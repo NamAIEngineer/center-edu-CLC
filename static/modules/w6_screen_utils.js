@@ -395,7 +395,7 @@ function setupCriteriaHtml(records) {
   const rows = Array.isArray(records) ? records : [];
   const body = rows.map((record, index) => {
     const data = record?.data || {};
-    return `<tr><td>${index + 1}</td><td>${esc(data.skill)}</td><td><span class="w6-criteria-link">• ${esc(data.assessment_type)}</span></td><td>${esc(data.value)}</td><td><button type="button" class="small-action" aria-label="Sửa">♢</button><button type="button" class="small-action" aria-label="Xóa">♧</button></td></tr>`;
+    return `<tr data-record-id="${esc(record.id)}"><td>${index + 1}</td><td>${esc(data.skill)}</td><td><span class="w6-criteria-link">• ${esc(data.assessment_type)}</span></td><td>${esc(data.value)}</td><td><button type="button" class="small-action w6-criteria-edit" data-record-id="${esc(record.id)}" aria-label="Sửa">♢</button><button type="button" class="small-action w6-criteria-delete" data-record-id="${esc(record.id)}" aria-label="Xóa">♧</button></td></tr>`;
   }).join('');
   return `<div class="w6-setup-criteria card"><div class="w6-panel-title"><span aria-hidden="true">◆</span><h1>Thiết lập tiêu chí test</h1></div><div class="w6-setup-panels"><section class="card"><div class="w6-panel-title"><h2>Bài test</h2></div><div class="w6-panel-actions"><button type="button" class="primary w6-action" data-w6-action="noop">＋ Bài test</button></div><p class="empty">Chưa có bài test</p></section><section class="card"><div class="w6-panel-title"><h2>Tiêu chí</h2></div><div class="w6-panel-actions"><button type="button" class="primary w6-action" data-w6-action="create">＋ Tạo tiêu chí</button></div><div class="table-wrap"><table><thead><tr><th>STT</th><th>Kỹ năng</th><th>Hình thức đánh giá</th><th>Giá trị</th><th>Hành động</th></tr></thead><tbody>${body || `<tr class="empty-row"><td colspan="5">Không tìm thấy dữ liệu</td></tr>`}</tbody></table></div></section></div></div>`;
 }
@@ -427,7 +427,7 @@ function filtersHtml(filters = [], config = {}) {
   return `<div class="filter-strip w6-filter-strip">${filters.map(filterControl).join('')}${clear}</div>`;
 }
 
-function attachForm(centerEdu, route, config, screen, records, formCard) {
+function attachForm(centerEdu, route, config, screen, records, formCard, record = null) {
   if (!formCard) return;
   const form = formCard.querySelector('form');
   form?.addEventListener('submit', async (event) => {
@@ -441,7 +441,8 @@ function attachForm(centerEdu, route, config, screen, records, formCard) {
       else payload[field.name] = input.value;
     }
     try {
-      await centerEdu.api('/api/generated/screens', { method: 'POST', body: { route, data: payload } });
+      const url = record ? `/api/generated/screens/${encodeURIComponent(record.id)}` : '/api/generated/screens';
+      await centerEdu.api(url, { method: 'POST', body: { route, data: payload } });
       await renderW6Screen(centerEdu, route, config, screen);
     } catch (error) {
       const message = form.querySelector('.w6-form-error');
@@ -493,6 +494,25 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
       attachForm(centerEdu, route, config, screen, records, card);
       card.scrollIntoView({ block: 'nearest' });
     }));
+    if (route === '/setup/criteria') {
+      screen.querySelectorAll('.w6-criteria-edit').forEach((button) => button.addEventListener('click', () => {
+        const record = records.find((item) => String(item.id) === String(button.dataset.recordId));
+        if (!record) return;
+        const holder = document.createElement('div');
+        holder.innerHTML = formHtml(config, record);
+        const card = holder.firstElementChild;
+        screen.append(card);
+        attachForm(centerEdu, route, config, screen, records, card, record);
+        card.scrollIntoView({ block: 'nearest' });
+      }));
+      screen.querySelectorAll('.w6-criteria-delete').forEach((button) => button.addEventListener('click', async () => {
+        const record = records.find((item) => String(item.id) === String(button.dataset.recordId));
+        if (!record) return;
+        if (!window.confirm('Xóa tiêu chí này?')) return;
+        await centerEdu.api(`/api/generated/screens/${encodeURIComponent(record.id)}?route=${encodeURIComponent(route)}`, { method: 'DELETE' });
+        await renderW6Screen(centerEdu, route, config, screen);
+      }));
+    }
     return true;
   }
   const table = route === TENANT_ROUTE

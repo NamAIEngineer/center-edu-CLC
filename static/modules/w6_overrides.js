@@ -303,6 +303,17 @@ const CONFIGS = {
   '/setup/classroom': {
     title: 'Phòng học', columns: [['no', 'No.'], ['code', 'Mã phòng học'], ['name', 'Tên phòng học'], ['capacity', 'Số ghế'], ['description', 'Mô tả'], ['status', 'Trạng thái'], ['action', 'Hành động']].map(([key, label]) => ({ key, label })), filters: [{ placeholder: 'Tìm...' }, { options: ['Tất cả', 'Đã khóa', 'Hoạt động'] }, { label: 'Hiển thị 10 25 50 100 bản ghi', options: ['10', '25', '50', '100'] }], tabs: ['Phòng học', 'Ca học'], buttons: ['Thêm mới'], fields: [{ name: 'code', label: 'Mã phòng học', required: true }, { name: 'name', label: 'Tên phòng học', required: true }, { name: 'capacity', label: 'Số ghế', type: 'number' }, { name: 'description', label: 'Mô tả', type: 'textarea' }, { name: 'status', label: 'Trạng thái', options: ['Hoạt động', 'Đã khóa'] }],
   },
+  '/setup/criteria': {
+    title: 'Thiết lập tiêu chí test',
+    columns: [['stt', 'STT'], ['skill', 'Kỹ năng'], ['assessment_type', 'Hình thức đánh giá'], ['value', 'Giá trị'], ['action', 'Hành động']].map(([key, label]) => ({ key, label })),
+    filters: [], tabs: [], buttons: ['＋ Tạo tiêu chí'],
+    fields: [
+      { name: 'skill', label: 'Kỹ năng', required: true },
+      { name: 'assessment_type', label: 'Hình thức đánh giá', options: ['Bằng số', 'Bằng phần trăm', 'Bằng ký tự', 'Bằng văn bản'] },
+      { name: 'value', label: 'Giá trị' },
+      { name: 'note', label: 'Ghi chú', type: 'textarea' },
+    ],
+  },
   '/setup/daily-evaluation': { title: 'Thiết lập đánh giá hàng ngày', columns: [], filters: [], tabs: [], buttons: ['Tạo'], fields: [{ name: 'name', label: 'Tên tiêu chí', required: true }, { name: 'description', label: 'Mô tả', type: 'textarea' }, { name: 'status', label: 'Trạng thái', options: ['Hoạt động', 'Đã khóa'] }] },
   '/center/manager/index': { title: 'Cơ cấu tổ chức trung tâm', columns: [], filters: [], tabs: [], buttons: [], fields: [{ name: 'fullname', label: 'Họ và tên', required: true }, { name: 'center', label: 'Trung tâm', required: true }, { name: 'phone', label: 'Số điện thoại' }, { name: 'email', label: 'Email' }, { name: 'status', label: 'Trạng thái', options: ['Đang hoạt động', 'Đang nghỉ'] }] },
   '/center/tool/center/index': { title: 'Tool', columns: [], filters: [{ placeholder: 'Nhập đường link của lớp' }, { placeholder: '2020/04/01 10:05:00' }, { placeholder: '2020/04/01 10:05:00', kind: 'date-text' }], tabs: [], buttons: ['Nhấn vào đây để khôi phục buổi hủy', 'Nhấn vào đây để đổi ngày bắt đầu'], fields: [{ name: 'class_url', label: 'Nhập đường link của lớp', required: true }, { name: 'cancelled_session_date', label: 'Ngày buổi hủy', type: 'date' }, { name: 'new_start_date', label: 'Ngày bắt đầu mới', type: 'date' }, { name: 'action', label: 'Thao tác', options: ['Khôi phục buổi hủy', 'Đổi ngày bắt đầu'] }] },

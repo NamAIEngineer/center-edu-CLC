@@ -43,6 +43,9 @@ html,body{font-family:var(--reference-font);font-size:13px;background:var(--refe
 @media(max-width:1150px){.filter-strip{grid-template-columns:repeat(4,minmax(120px,1fr))}}
 @media(max-width:1150px){.finance-summary{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:900px){.body-layout{grid-template-columns:1fr}.icon-button{display:grid}.sidebar{position:fixed;left:0;top:70px;bottom:0;width:112px;transform:translateX(-100%);transition:transform .18s}.sidebar.collapsed{width:112px;transform:none}.nav-flyout{position:fixed;left:112px;top:70px;max-height:calc(100vh - 70px)}.content{padding:0 12px 18px}#screen{padding:16px 12px}.filter-strip{grid-template-columns:repeat(2,minmax(120px,1fr))}.topbar{padding:0 14px}.center-selector{display:none}}
+
+/* Demo header identity: stacked CENTER ONLINE wordmark. */
+.brand-mark{display:grid;line-height:.86;font-size:20px;letter-spacing:-.06em;font-weight:800;color:#1473b8}.brand-mark span{display:block;color:#1473b8;font-weight:800}
 /* Shared shell controls: line icons, Vietnamese date entry, compact pagination. */
 .topbar-icon svg,.center-selector-icon svg{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .center-selector-icon{display:inline-flex;align-items:center}.center-selector-icon svg{width:16px;height:16px}

@@ -521,7 +521,7 @@ function wireTopbarActions() {
     }
   });
 
-  document.querySelector('.center-selector')?.addEventListener('click', () => toast('Đang dùng Trung tâm Center EDU - Demo'));
+  document.querySelector('.center-selector')?.addEventListener('click', () => toast('Đang dùng Trung tâm CenterOnline - Demo'));
 
   // ── Language switcher — real route navigation matching demo /change_language/vi|en ──
   const langBtn = document.querySelector('.language-button');
