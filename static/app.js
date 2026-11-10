@@ -11,7 +11,11 @@ const ROUTE_SCREENS = {
   '/sale/class_enroll_trail_wait': 'trials', '/sale/customer_test': 'customer-tests',
   '/sale/potential/appointment': 'care-appointments', '/sale/pending_enrollment/index': 'pending',
   '/finance/contract': 'finance-contracts', '/sale/contract': 'finance-contracts', '/finance/transfer/index': 'finance-transfers', '/finance/spend/index': 'finance-spends', '/sale/appointment_date': 'finance-appointments', '/finance/appointment_date': 'finance-appointments', '/finance/history_move_student': 'finance-history-move', '/finance/bill/index': 'finance-bills', '/finance/revenue': 'finance-revenues', '/finance/assessment': 'finance-assessments', '/finance/reserve': 'finance-reserves', '/finance/accumulate_points': 'finance-points', '/finance/item': 'finance-items', '/finance/bill/debit_item/index': 'finance-debit-items', '/finance/wallet_co/index': 'finance-wallets',
-  '/survey': 'surveys', '/survey/create_survey': 'surveys', '/callcenter/history': 'call-history',
+  '/survey': 'surveys', '/survey/create_survey': 'surveys',
+  // The reference exposes the call-center module under both its root and
+  // history entry point. Keep a direct /callcenter visit useful instead of
+  // falling through to the generic reference screen.
+  '/callcenter': 'call-history', '/callcenter/history': 'call-history',
   '/center/student/index': 'students', '/center/teacher': 'teachers', '/setup/classroom': 'classrooms'
 };
 const SCREEN_ROUTES = Object.fromEntries(Object.entries(ROUTE_SCREENS).map(([route, screen]) => [screen, route]));
