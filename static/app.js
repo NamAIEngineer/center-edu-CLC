@@ -698,6 +698,7 @@ async function normalizeObservedControls(screen, route) {
   // observed-spec normalizer otherwise replaces its current-year option and
   // resets the selected scope after the route renderer mounts.
   if (route === '/crm/target/index') return;
+  if (/^\/report\/training\/allocation_(student|hours)\/index$/.test(route)) return;
   const spec = await observedSpec(route);
   const expected = Array.isArray(spec?.filters) ? spec.filters : [];
   if (!screen) return;

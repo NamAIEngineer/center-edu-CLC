@@ -205,8 +205,11 @@ export function createTrainingReportRenderer() {
     loading.className = 'report-route-status'; loading.setAttribute('role', 'status');
     loading.textContent = 'Đang tải dữ liệu báo cáo…'; screen.append(loading);
     let response;
+    const allocationRoute = /^\/report\/training\/allocation_(student|hours)\/index$/.test(ctx.route);
+    const initialQuery = new URLSearchParams({route:ctx.route});
+    if (allocationRoute) initialQuery.set('year', String(new Date().getFullYear()));
     try {
-      response = await ctx.api(`/api/reports/run?route=${encodeURIComponent(ctx.route)}`);
+      response = await ctx.api(`/api/reports/run?${initialQuery}`);
     } catch (error) {
       loading.className = 'report-route-status error'; loading.setAttribute('role', 'alert');
       loading.textContent = error?.message || 'Không thể tải dữ liệu báo cáo.';
@@ -230,7 +233,8 @@ export function createTrainingReportRenderer() {
       }
       if (String(filter.type || '').toLowerCase().startsWith('select') || options.length) {
         const aria = escapeReportHtml(label);
-        return `<label>${escapeReportHtml(label)}<select name="${escapeReportHtml(name)}" aria-label="${aria}">${options.map(value => `<option value="${escapeReportHtml(value)}">${escapeReportHtml(value)}</option>`).join('')}</select></label>`;
+        const optionValue = value => allocationRoute && ['year','start_month','end_month'].includes(name) ? String(value).replace(/^(Năm|Tháng)\s+/, '') : value;
+        return `<label>${escapeReportHtml(label)}<select name="${escapeReportHtml(name)}" aria-label="${aria}">${options.map(value => `<option value="${escapeReportHtml(optionValue(value))}"${filter.default === value ? ' selected' : ''}>${escapeReportHtml(value)}</option>`).join('')}</select></label>`;
       }
       const placeholder = String(filter.placeholder || label);
       return `<label><input name="${escapeReportHtml(name)}" type="text" placeholder="${escapeReportHtml(placeholder)}" aria-label="${escapeReportHtml(placeholder)}"></label>`;
@@ -247,7 +251,7 @@ export function createTrainingReportRenderer() {
       : '';
     const title = escapeReportHtml(payload.title || trainingReportMetadata[ctx.route]?.title || 'Báo cáo');
     const routeActions = TRAINING_ROUTE_ACTIONS[ctx.route] || [];
-    const actions = `${routeActions.map(label => `<button class="ghost report-action" type="button">${escapeReportHtml(label)}</button>`).join('')}${ctx.route === '/report/training/class/v2' ? '' : `<a class="btn ghost report-action" href="/api/reports/export?route=${encodeURIComponent(ctx.route)}">Excel</a>`}`;
+    const actions = `${routeActions.map(label => `<button class="ghost report-action" type="button">${escapeReportHtml(label)}</button>`).join('')}${ctx.route === '/report/training/class/v2' ? '' : `<a class="btn ghost report-action" href="/api/reports/export?${initialQuery}">Excel</a>`}`;
     const tabLabels = TRAINING_ROUTE_TABS[ctx.route] || [title];
     const activeTab = ctx.route === '/report/training/allocation_hours/index' ? 1 : 0;
     const tabs = tabLabels.map((label, index) => `<button class="ref-tab${index === activeTab ? ' active' : ''}" role="tab" type="button" aria-selected="${index === activeTab ? 'true' : 'false'}">${escapeReportHtml(label)}</button>`).join('');
@@ -271,12 +275,17 @@ export function createTrainingReportRenderer() {
     repairRegisterLearningView();
     [0, 60, 180, 500, 1000].forEach(delay => setTimeout(repairRegisterLearningView, delay));
     const form = screen.querySelector('[data-report-form]');
+    if (allocationRoute) {
+      const year = form.querySelector('[name=year]'); if (year) year.value = String(new Date().getFullYear());
+      const endMonth = form.querySelector('[name=end_month]'); if (endMonth) endMonth.value = '12';
+    }
     const tableRoot = screen.querySelector('[data-report-table]');
     const pageSizeControl = pageConfig.observed ? { name: pageConfig.name } : null;
     const tableController = tableRoot ? mountReportTable(tableRoot, { columns, rows, cell: (row, column) => reportCell(ctx.route === '/report/training/register_learning' ? registerLearningDate(row[column.key]) : row[column.key]), pageSizes: pageConfig.values, pageSizeControl, pagination }) : null;
     const run = async () => {
       const query = new URLSearchParams({ route: ctx.route });
       for (const [key, value] of new FormData(form).entries()) if (String(value)) query.set(key, String(value));
+      screen.querySelectorAll('a[href^="/api/reports/export"]').forEach(link => { link.href = `/api/reports/export?${query}`; });
       const submit = form.querySelector('button[type="submit"]');
       if (submit) submit.disabled = true;
       try {
@@ -305,6 +314,7 @@ export function createTrainingReportRenderer() {
     // Reapply exact route shapes after that pass so generic search/page-size
     // controls cannot reappear or replace observed Vietnamese labels.
     const repair = () => {
+      if (allocationRoute) return;
       if (ctx.route === '/report/training/top_notebook') {
         const from = screen.querySelector('[name="tu_ngay"]');
         const to = screen.querySelector('[name="en_ngay"]');

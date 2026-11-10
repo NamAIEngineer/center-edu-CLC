@@ -444,6 +444,9 @@ def _enrollment_rows(db: Any, filters: Mapping[str, Any], *, paused: bool = Fals
         registered_count = session_count[0]["n"] if session_count else 0
         attendance = _rows(db, "SELECT session_date,status FROM attendance WHERE class_id=? AND student_id=?", (row["class_id"], row["student_id"]))
         present = {str(x["session_date"]): str(x["status"]).upper() for x in attendance}
+        allocation_year = str(filters.get("_allocation_year") or "")
+        if allocation_year:
+            present = {day: state for day, state in present.items() if day.startswith(allocation_year + "-")}
         absent_count = sum(1 for x in present.values() if x in {"ABSENT", "EXCUSED"})
         excused_count = sum(1 for x in present.values() if x == "EXCUSED")
         unexcused_count = sum(1 for x in present.values() if x == "ABSENT")
@@ -606,6 +609,12 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
         rows = _rows(db, "SELECT student_code,full_name,date_of_birth,school,gender,status FROM students ORDER BY full_name")
         return _with_index([{"ma_hoc_vien":r["student_code"],"ho_ten":r["full_name"],"ngay_sinh":r["date_of_birth"],"truong_hoc":r["school"],"gioi_tinh":_gender_vi(r["gender"]),"trang_thai":_vi_status(r["status"])} for r in rows])
     if kind.endswith("enroll_index") or kind.endswith("allocation_student_index") or kind.endswith("allocation_hours_index") or kind.endswith("due_date_student"):
+        if kind.endswith(("allocation_student_index", "allocation_hours_index")):
+            from datetime import date
+            raw_year = str(filters.get("year") or date.today().year).removeprefix("Năm ")
+            if not raw_year.isdigit() or not 2000 <= int(raw_year) <= date.today().year + 5:
+                raise ValueError("Năm phân bổ không hợp lệ")
+            filters["_allocation_year"] = raw_year
         return _enrollment_rows(db, filters)
     if kind.endswith("absent_classes"):
         rows = _rows(db, """SELECT c.code AS class_code,c.code AS class_name,c.status,
