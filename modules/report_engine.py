@@ -231,6 +231,10 @@ class ReportEngine:
 
     def run(self, route: str, *, filters: Mapping[str, Any] | None = None, group_by: str | None = None, limit: int = 100) -> dict[str, Any]:
         definition = self.definition(route); filters = dict(filters or {})
+        if route == "/report/center/birth_day/index" and str(filters.get("birthday_type") or "student").lower() == "staff":
+            definition = ReportDefinition(slug=definition.slug, route=definition.route, title="Báo cáo sinh nhật nhân viên - giáo viên", entity=definition.entity,
+                columns=tuple({"key": key, "label": label} for key, label in (("no", "No."), ("ho_ten", "Họ tên"), ("ngay_sinh", "Ngày sinh"), ("chuc_danh", "Chức danh"), ("phong_ban", "Phòng ban"), ("qua_tang", "Quà tặng"), ("ngay_tang", "Ngày tặng"), ("trang_thai", "Trạng thái"), ("hanh_ong", "Hành động"))),
+                filters=definition.filters, tabs=definition.tabs, buttons=definition.buttons)
         if route == "/report/teacher/sth/index":
             from .report_teacher import teacher_hours_columns
             definition = ReportDefinition(slug=definition.slug, route=definition.route, title=definition.title, entity=definition.entity, columns=tuple({"key": key, "label": label} for key, label in teacher_hours_columns(filters)), filters=definition.filters, tabs=definition.tabs, buttons=definition.buttons)

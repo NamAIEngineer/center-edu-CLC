@@ -419,7 +419,7 @@ class CrmCenterReportAdapter:
                     clauses.append("CAST(substr(date_of_birth,6,2) AS INTEGER)=?"); params.append(int(month))
                 where = " WHERE " + " AND ".join(clauses)
                 return [dict(row, ho_ten=row["full_name"], phu_huynh="", ngay_sinh=row["date_of_birth"],
-                             chuc_danh=("Giáo viên" if row["role"] == "TEACHER" else "Nhân viên"), phong_ban="",
+                             chuc_danh=None, phong_ban=None,
                              lop="", ca_hoc="", qua_tang=None, ngay_tang=None,
                              trang_thai=("Hoạt động" if row["active"] else "Ngừng hoạt động"),
                              trang_thai_loi_chuc=None, ngay_hen_gui=None, hanh_ong=None)
