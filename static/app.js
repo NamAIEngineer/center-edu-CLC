@@ -609,7 +609,8 @@ async function observedSpec(route) {
   if (observedSpecCache.has(normalized)) return observedSpecCache.get(normalized);
   try {
     const payload = await api(`/api/screen-specs?route=${encodeURIComponent(normalized)}`);
-    const spec = Array.isArray(payload?.data) ? payload.data[0] : payload?.data;
+    const rawSpec = Array.isArray(payload?.data) ? payload.data[0] : payload?.data;
+    const spec = rawSpec && typeof rawSpec === 'object' ? {...rawSpec, filters:(rawSpec.filters || []).map(filter => Array.isArray(filter.options) ? {...filter, options:filter.options.filter(option => !/^Synthetic option \d+$/.test(String(option).trim()))} : filter)} : rawSpec;
     if (spec && typeof spec === 'object') observedSpecCache.set(normalized, spec);
     return spec || null;
   } catch (_) {
