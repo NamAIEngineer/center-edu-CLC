@@ -320,7 +320,7 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
     // The aggregate is presentation-only because the local API has no bulk
     // update operation. Keep it visibly enabled when all uniquely rendered
     // rows are enabled; ambiguous duplicate titles stay fail-closed.
-    rows.push(`<tr class="w6-tenant-master-row"><td colspan="2"><strong>Tất cả</strong></td><td>${tenantSwitch({ master: true, disabled: masterAmbiguous, checked: uniqueEnabled })}</td></tr>`);
+    rows.push(`<tr class="w6-tenant-master-row"><td colspan="3"><strong>Tất cả</strong></td><td>${tenantSwitch({ master: true, disabled: masterAmbiguous, checked: uniqueEnabled })}</td></tr>`);
     groupedItems.forEach((groupReports, group) => {
       number += 1;
       rows.push(`<tr class="w6-tenant-group" data-w6-tenant-group="${esc(group)}"><td>${number}</td><td><strong style="color:#2e9fe6">${tenantRowIcon('group')} ${esc(group)}</strong></td><td></td></tr>`);
@@ -339,7 +339,7 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
         // duplicate titles stay fail-closed through the disabled branch above.
         const checked = record ? tenantEnabled(record.data?.enabled) : !duplicateTitle;
         const switchHtml = tenantSwitch({ checked, disabled, reportName: title, reportRoute: item.route });
-        rows.push(`<tr class="w6-tenant-report-row" data-w6-tenant-report data-report-route="${esc(item.route)}" data-report-name="${esc(title)}" data-record-id="${esc(recordId)}"${reason ? ` title="${esc(reason)}"` : ''}><td>${number}</td><td><strong style="color:#5064e8">${tenantRowIcon('report')} ${esc(title)}</strong></td><td>${switchHtml}</td></tr>`);
+        rows.push(`<tr class="w6-tenant-report-row" data-w6-tenant-report data-report-route="${esc(item.route)}" data-report-name="${esc(title)}" data-record-id="${esc(recordId)}"${reason ? ` title="${esc(reason)}"` : ''}><td>${number}</td><td><strong style="color:#5064e8">${tenantRowIcon('report')} ${esc(title)}</strong></td><td>${switchHtml}</td><td></td></tr>`);
       });
     });
   }
@@ -364,12 +364,12 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
       #screen .w6-tenant-config th,#screen .w6-tenant-config td{padding:9px 6px;white-space:normal;overflow-wrap:anywhere}
       #screen .w6-tenant-config th:first-child,#screen .w6-tenant-config td:first-child{width:40px}
       #screen .w6-tenant-config th:nth-child(2),#screen .w6-tenant-config td:nth-child(2){width:auto}
-      #screen .w6-tenant-config th:nth-child(3),#screen .w6-tenant-config td:nth-child(3){width:86px}
+      #screen .w6-tenant-config th:nth-child(3),#screen .w6-tenant-config td:nth-child(3),#screen .w6-tenant-config th:nth-child(4),#screen .w6-tenant-config td:nth-child(4){width:86px}
       #screen .w6-tenant-config .w6-tenant-report-row td{height:58px;padding-top:10px;padding-bottom:10px}
       #screen .w6-tenant-config .w6-tenant-group td{height:38px;padding-top:8px;padding-bottom:8px}
       #screen .w6-tenant-config .w6-tenant-group strong,#screen .w6-tenant-config .w6-tenant-report-row strong{font-size:12px}
     }
-  </style><div class="card table-card w6-tenant-config" data-w6-tenant-source="/api/reports/catalog" data-w6-tenant-persistence="/api/generated/screens"><div class="table-wrap" data-w6-scroll="horizontal" style="overflow-x:auto;overflow-y:visible"><table><thead><tr><th>No.</th><th>Báo cáo</th><th>Tắt/bật excel báo cáo</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`;
+  </style><div class="card table-card w6-tenant-config" data-w6-tenant-source="/api/reports/catalog" data-w6-tenant-persistence="/api/generated/screens"><div class="table-wrap" data-w6-scroll="horizontal" style="overflow-x:auto;overflow-y:visible"><table><thead><tr><th>No.</th><th>Báo cáo</th><th>Tắt/bật excel báo cáo</th><th>Tất cả</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`;
 }
 
 function formHtml(config, record = null) {
@@ -518,6 +518,37 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
         await renderW6Screen(centerEdu, route, config, screen);
       }));
     }
+    return true;
+  }
+  // The class tool is a two-workflow form in the reference.  It has no table
+  // or generic toolbar; keep both date inputs and their action beside the
+  // explanatory label so the route remains usable when the API has no rows.
+  if (route === '/center/tool/center/index') {
+    screen.classList.add('w6-center-tool-screen');
+    if (!document.querySelector('#w6-center-tool-style')) {
+      const style = document.createElement('style');
+      style.id = 'w6-center-tool-style';
+      style.textContent = `
+        .w6-center-tool-screen{padding:0 24px 32px}.w6-center-tool-screen .w6-tool-title{display:flex;align-items:center;gap:12px;padding:20px 0 16px;border-bottom:1px solid #edf0f6}.w6-center-tool-screen .w6-tool-title h1{margin:0;font-size:18px;font-weight:500}.w6-center-tool-screen .w6-tool-intro{padding:20px 0 8px;font-size:16px}.w6-center-tool-screen .w6-tool-workflow{padding:12px 0 20px;max-width:720px}.w6-center-tool-screen .w6-tool-workflow h2{margin:0 0 8px;font-size:14px;font-weight:500}.w6-center-tool-screen .w6-tool-workflow p{margin:0 0 8px;color:#697184;font-size:13px}.w6-center-tool-screen .w6-tool-workflow input{display:block;width:100%;max-width:560px;height:36px;box-sizing:border-box;border:1px solid #dfe4ee;border-radius:3px;padding:7px 10px;background:#fff}.w6-center-tool-screen .w6-tool-workflow button{margin-top:10px;height:36px;padding:0 14px;background:#6260e5;color:#fff;border:0;border-radius:3px;font-size:13px}.w6-center-tool-screen .w6-tool-message{min-height:18px;margin:6px 0 0;color:#268eaf;font-size:12px}
+      `;
+      document.head.append(style);
+    }
+    screen.innerHTML = `<section class="w6-screen w6-center-tool-screen"><div class="w6-tool-title"><span aria-hidden="true">◆</span><h1>Tool</h1></div><div class="w6-tool-intro">Công cụ cho lớp học</div><div class="w6-tool-workflow"><h2>Nhập đường link của lớp</h2><input name="ClassUrl" placeholder="Nhập đường link của lớp" aria-label="Nhập đường link của lớp"><h2>Ngày cần khôi phục hủy buổi</h2><p>Hãy chọn ngày mà cần khôi phục hủy buổi</p><input name="TimeTableDate" placeholder="2020/04/01 10:05:00" aria-label="Hãy chọn ngày mà cần khôi phục hủy buổi"><button type="button" data-w6-tool-action="restore">Nhấn vào đây để khôi phục buổi hủy</button><p class="w6-tool-message" data-w6-tool-message="restore"></p></div><div class="w6-tool-workflow"><h2>Ngày cần bắt đầu đúng</h2><p>Hãy chọn ngày bắt đầu đúng</p><input name="TimeTableDate" placeholder="2020/04/01 10:05:00" aria-label="Hãy chọn ngày bắt đầu đúng"><button type="button" data-w6-tool-action="start">Nhấn vào đây để đổi ngày bắt đầu</button><p class="w6-tool-message" data-w6-tool-message="start"></p></div></section>`;
+    // The local API exposes timetable CRUD by numeric session id only; this
+    // legacy URL/date workflow has no safe server contract. Keep the observed
+    // controls visible but disabled until that contract exists.
+    screen.querySelectorAll('[data-w6-tool-action]').forEach((button) => {
+      button.disabled = true;
+      button.title = 'Tạm thời chưa khả dụng';
+      const message = button.closest('.w6-tool-workflow')?.querySelector('.w6-tool-message');
+      if (message) message.textContent = 'Tạm thời chưa khả dụng';
+    });
+    const removeUnownedStrip = () => {
+      if (document.querySelector('#screen') !== screen) return;
+      screen.querySelectorAll('.filter-strip').forEach(strip => strip.remove());
+    };
+    setTimeout(removeUnownedStrip, 180);
+    setTimeout(removeUnownedStrip, 500);
     return true;
   }
   const table = route === TENANT_ROUTE
