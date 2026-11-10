@@ -62,6 +62,11 @@ function observedFinanceDefaults(route) {
   }
   if (REVENUE_CENTER_MONTH_ROUTES.has(route)) return { year: '2026', start_month: '1', end_month: '11' };
   if (CLASS_REVENUE_ROUTES.has(route)) return { year: '2026', start_month: '1', end_month: '12' };
+  if (route === '/report/finance/inventory_item/index') {
+    const now = new Date();
+    const pad = value => String(value).padStart(2, '0');
+    return { from_date: `01-${pad(now.getMonth() + 1)}-${now.getFullYear()}`, to_date: `${pad(now.getDate())}-${pad(now.getMonth() + 1)}-${now.getFullYear()}` };
+  }
   return {};
 }
 const REVENUE_CENTER_ACTIVE_TABS = Object.freeze({
@@ -700,6 +705,20 @@ function safeValue(value, helpers, label = '', route = '', key = '') {
   return date ? `${date[3]}/${date[2]}/${date[1]}${date[4] ? ` ${date[4]}` : ''}` : text;
 }
 
+function inventoryPresentationColumns(columns, filters = {}) {
+  const displayDate = value => String(value || '').trim().replace(/^(\d{2})-(\d{2})-(\d{4})$/, '$1/$2/$3');
+  const from = displayDate(filters.from_date);
+  const to = displayDate(filters.to_date);
+  const range = from && to ? ` (${from} - ${to})` : '';
+  const labels = {
+    'Tồn đầu tháng': `Tồn đầu kỳ${from ? ` (${from})` : ''}`,
+    'Nhập trong tháng': `Nhập trong kỳ${range}`,
+    'Xuất trong tháng': `Xuất trong kỳ${range}`,
+    'Tồn cuối tháng': `Tồn cuối kỳ${to ? ` (${to})` : ''}`,
+  };
+  return columns.map(column => labels[column.label] ? { ...column, label: labels[column.label], observed_label: labels[column.label] } : column);
+}
+
 function reportRenderer(scope) {
   return async (screen, ctx) => {
     const renderReport = async (activeFilters = {}) => {
@@ -711,6 +730,7 @@ function reportRenderer(scope) {
     const helpers = ctx.helpers || globalThis.CenterEdu?.helpers || {};
     let columns = Array.isArray(payload.columns) ? payload.columns : [];
     let rows = Array.isArray(payload.rows) ? payload.rows : [];
+    if (ctx.route === '/report/finance/inventory_item/index') columns = inventoryPresentationColumns(columns, requestFilters);
     let groups = [];
     if (CLASS_REVENUE_ROUTES.has(ctx.route)) ({ groups, columns, rows } = classRevenuePresentation(rows, columns));
     const filterDefs = Array.isArray(payload.filters) && payload.filters.length
