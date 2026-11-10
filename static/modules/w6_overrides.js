@@ -255,8 +255,10 @@ const CONFIGS = {
   '/callcenter/staff': {
     title: 'Danh sách nhân viên trực',
     columns: [
-      ['staff_name', 'Nhân viên'], ['total_calls', 'Tổng cuộc gọi'],
-      ['processed_calls', 'Đã xử lý'], ['successful_calls', 'Thành công'], ['failed_calls', 'Thất bại'],
+      ['staff_name', 'Nhân viên'], ['caller', 'Người gọi'], ['permission', 'Quyền'],
+      ['created_by', 'Người tạo'], ['phone_password', 'Password phone'], ['domain', 'domain'],
+      ['phone', 'Phone'], ['staff_code', 'Mã nhân viên'], ['phone_id', 'PhoneID'],
+      ['branch_address', 'Địa chỉ nhánh'], ['extension', 'Nhánh'],
     ].map(([key, label]) => ({ key, label })),
     filterLayout: 'columns', emptyText: 'Không tìm thấy dữ liệu!',
     filters: [{ column: 'staff_name', name: 'staff_name', kind: 'text', placeholder: 'Nhân viên' }],
