@@ -369,3 +369,5 @@ textarea {
 
 .login-aside{display:none}.login-card{border:0;border-radius:7px;backdrop-filter:none}.login-card .remember-login input{width:18px;height:18px;min-height:18px;appearance:none;border-radius:0;border:0;background:#4c87b9}.login-card .remember-login input:checked:after{content:"✓";color:white;position:relative;left:3px;top:-1px}.login-card .stack{gap:15px}.login-card #login-error:empty{display:none}.login-support{margin-top:47px;padding-top:44px}
 @media(min-width:901px){.sidebar{padding-top:0}}
+
+.breadcrumb{display:flex;align-items:center;gap:8px;color:#898b96}.breadcrumb>a{color:#5867dd;text-decoration:none}.breadcrumb>.reference-la{font-size:16px;color:#898b96;margin-right:10px}.breadcrumb-current{color:#36a3f7}
