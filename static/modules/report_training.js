@@ -217,6 +217,16 @@ export function createTrainingReportRenderer() {
     }
     const payload = response?.data || response || {};
     const filters = Array.isArray(payload.filters) ? payload.filters : [];
+    const homeworkRatio = ctx.route === '/report/training/homework_ratio/index';
+    const absenceReport = ctx.route === '/report/training/absent/classes';
+    if (homeworkRatio) {
+      const classFilter = filters.find(filter => filter.name === 'filter_3');
+      if (classFilter) { classFilter.label = 'Chọn lớp học'; classFilter.options = ['Chọn lớp học']; }
+    }
+    if (absenceReport) {
+      const center = filters.find(filter => filter.name === 'esttype');
+      if (center) { center.label = 'Chọn trung tâm'; center.options = (center.options || []).filter(value => !String(value).includes('::')); }
+    }
     // Some legacy report payloads repeat the same date control twice under
     // different transport keys. The reference register-learning form has one
     // From date and one To date; collapse only those duplicate date labels at
@@ -275,6 +285,16 @@ export function createTrainingReportRenderer() {
     repairRegisterLearningView();
     [0, 60, 180, 500, 1000].forEach(delay => setTimeout(repairRegisterLearningView, delay));
     const form = screen.querySelector('[data-report-form]');
+    if (homeworkRatio) {
+      const sources = await Promise.allSettled([ctx.api('/api/courses'), ctx.api('/api/classes')]);
+      const data = result => result.status === 'fulfilled' && Array.isArray(result.value?.data) ? result.value.data : [];
+      const courses = data(sources[0]), classes = data(sources[1]);
+      const course = form.querySelector('[name=filter_2]'), classSelect = form.querySelector('[name=filter_3]');
+      const fill = (select, label, rows, title) => { if (select) select.innerHTML = `<option value="">${label}</option>` + rows.map(row => `<option value="${escapeReportHtml(row.id)}">${escapeReportHtml(title(row))}</option>`).join(''); };
+      fill(course, 'Chọn khóa học', courses, row => row.name);
+      const fillClasses = () => fill(classSelect, 'Chọn lớp học', classes.filter(row => !course?.value || String(row.course_id) === course.value), row => row.code || row.name);
+      fillClasses(); course?.addEventListener('change', fillClasses);
+    }
     if (allocationRoute) {
       const year = form.querySelector('[name=year]'); if (year) year.value = String(new Date().getFullYear());
       const endMonth = form.querySelector('[name=end_month]'); if (endMonth) endMonth.value = '12';
@@ -314,7 +334,7 @@ export function createTrainingReportRenderer() {
     // Reapply exact route shapes after that pass so generic search/page-size
     // controls cannot reappear or replace observed Vietnamese labels.
     const repair = () => {
-      if (allocationRoute) return;
+      if (allocationRoute || homeworkRatio || absenceReport) return;
       if (ctx.route === '/report/training/top_notebook') {
         const from = screen.querySelector('[name="tu_ngay"]');
         const to = screen.querySelector('[name="en_ngay"]');

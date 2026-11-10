@@ -513,11 +513,19 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
           """ + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY e.session_date DESC,e.id DESC", args)
         return _with_index([{"ngay":r["session_date"],"lop_hoc":r["class_code"],"ho_ten":r["full_name"],"trang_thai":_vi_status(r["status"]),"diem":r["score"],"ghi_chu":r["note"]} for r in rows])
     if kind.endswith("homework_ratio_index"):
+        clauses, params = [], []
+        for key, column, placeholder in (("filter_2", "c.course_id", "Chọn khóa học"), ("filter_3", "c.id", "Chọn lớp học")):
+            value = str(filters.get(key) or "").strip()
+            if value and value != placeholder:
+                if not value.isdigit(): raise ValueError("Khóa học/lớp học không hợp lệ")
+                clauses.append(column + "=?"); params.append(int(value))
+        student_sql, student_args = _student_filter(filters)
+        if student_sql: clauses.append(student_sql); params.extend(student_args)
         rows = _rows(db, """SELECT c.code AS class_code,s.full_name,s.date_of_birth,s.gender,c.start_date,c.end_date,
           COUNT(DISTINCT h.id) AS homework_count,
           COUNT(DISTINCT CASE WHEN h.status='CLOSED' THEN h.id END) AS submitted
           FROM enrollments e JOIN students s ON s.id=e.student_id JOIN classes c ON c.id=e.class_id
-          LEFT JOIN homework h ON h.class_id=c.id GROUP BY s.id,c.id ORDER BY s.full_name""")
+          LEFT JOIN homework h ON h.class_id=c.id""" + (" WHERE " + " AND ".join(clauses) if clauses else "") + " GROUP BY s.id,c.id ORDER BY s.full_name", params)
         # The local schema has homework assignment state, not a per-student
         # submission ledger.  Report assignment counts only; submission ratio
         # stays empty until that durable source exists.
