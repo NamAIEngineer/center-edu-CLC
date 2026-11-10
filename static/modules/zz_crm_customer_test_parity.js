@@ -22,7 +22,7 @@ const isoDate = value => {
 function renderTable(screen, rows, canEdit) {
   const body = rows.length
     ? rows.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.customer_name)}</td><td>${escapeHtml(row.parent_name)}</td><td>${dateText(row.test_date)}</td><td>${canEdit ? `<button type="button" class="link-button customer-test-score" data-id="${escapeHtml(row.id)}">${row.score == null ? 'Nhập điểm' : 'Cập nhật điểm'}</button>` : row.score == null ? '—' : escapeHtml(row.score)}</td><td>${escapeHtml(row.sales_owner)}</td><td></td><td>${canEdit ? '<button type="button" class="small-action customer-test-edit" data-id="' + escapeHtml(row.id) + '">Sửa</button>' : '—'}</td></tr>`).join('')
-    : '<tr><td colspan="8" class="empty">Chưa có dữ liệu.</td></tr>';
+    : '<tr class="empty-row"><td colspan="8" class="empty">Chưa có dữ liệu.</td></tr>';
   const table = screen.querySelector('tbody');
   if (table) table.innerHTML = body;
   const count = screen.querySelector('[data-customer-test-count]');
@@ -55,7 +55,7 @@ async function render(screen, context) {
     const pageSize = requestedSize === 'All' ? Math.max(rows.length, 1) : Math.max(Number(requestedSize) || 10, 1);
     const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
     page = Math.min(page, pageCount);
-    renderTable(screen, rows.slice((page - 1) * pageSize, page * pageSize).map(row => ({...row, _rowNumber:(page-1)*pageSize+1})), canEdit);
+    renderTable(screen, rows.slice((page - 1) * pageSize, page * pageSize), canEdit);
     screen.querySelectorAll('tbody tr:not(.empty-row)').forEach((row, index) => {
       const number = row.querySelector('td'); if (number) number.textContent = String((page - 1) * pageSize + index + 1);
     });
