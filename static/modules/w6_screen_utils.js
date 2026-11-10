@@ -484,7 +484,7 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
       document.head.append(style);
       const referenceSetupStyle = document.createElement('style');
       referenceSetupStyle.id = 'w6-setup-reference-tokens';
-      referenceSetupStyle.textContent = '.w6-setup-panels{grid-template-columns:minmax(420px,.7fr) minmax(600px,1fr)}.w6-setup-panels .primary{background:#36bea5}.w6-setup-panels .primary:hover{background:#2cae95}';
+      referenceSetupStyle.textContent = '.w6-setup-panels{grid-template-columns:minmax(420px,.7fr) minmax(600px,1fr)}@media(max-width:800px){.w6-setup-panels{grid-template-columns:minmax(0,1fr)}}.w6-setup-panels .primary{background:#36bea5}.w6-setup-panels .primary:hover{background:#2cae95}';
       document.head.append(referenceSetupStyle);
     }
     screen.innerHTML = route === '/setup/daily-evaluation'
