@@ -354,3 +354,18 @@ textarea {
 /* Measured reference shell tokens (authenticated desktop, 1440px). */
 @media(min-width:901px){.sidebar{padding:5.3px 0 0;box-shadow:none}#reference-nav{gap:0}.nav-rail-group:first-child .nav-rail-item{min-height:83.6px}.nav-rail-item.active,.nav-rail-group.open>.nav-rail-item,.nav-rail-item:hover{background:#282a3a;color:#2192c7;font-weight:400}.nav-rail-item.active .nav-rail-icon svg.nav-svg-icon{stroke:#2192c7!important;color:#2192c7!important}.nav-rail-icon svg.nav-svg-icon{stroke:#fff!important;color:#fff!important;stroke-width:1.2}.nav-rail-item.active:after{right:0;top:36px}.nav-rail-label{max-width:110px}.topbar-icon{color:#149acf;width:34px;height:34px}.topbar-icon svg{width:22px;height:22px;stroke-width:1.1}.topbar-actions{gap:22px}.topbar-icon sup{background:#00bcd4}.center-selector{font-size:12px;font-weight:400;border-color:#36a3f7;color:#36a3f7}.breadcrumb{font-size:13px;font-weight:300}.nav-badge{top:14px;right:10px;min-width:21px;height:21px;line-height:21px;font-size:11px}}
 .brand-mark img{display:block;width:82px;height:auto}.login-logo img{display:block;width:128px;height:auto;margin:auto}.topbar .brand-mark{margin-right:0;min-width:82px;letter-spacing:0}.login-logo{line-height:normal}
+
+/* Reference login uses the purchased demo background and square logo asset. */
+.login-layout{align-items:start;padding-top:171px;background:#d8e2e8 url('/images/reference-login-background.jpg') center/cover no-repeat}
+.login-layout:before,.login-layout:after{display:none}
+.login-card{min-height:529px;padding:20px 30px 15px;background:rgba(255,255,255,.8);border-radius:0;box-shadow:none}
+.login-logo{width:300px;height:200px;margin:27px auto 20px;padding:1px;background:transparent;border:0;border-radius:0}
+.login-logo img{width:auto;max-width:22vh;height:auto;max-height:22vh;margin:auto}
+.login-copyright{position:absolute;top:100%;left:0;right:0;margin:0;text-align:center;color:#fff;font-size:13px;padding:10px;background:transparent}
+
+@media(max-width:500px){.login-layout{padding-top:60px}.login-logo{width:100%;height:auto;min-height:170px}.login-card{min-height:0}}
+
+.reference-rail-icon{font-size:26px;color:#fff}.nav-rail-item.active .reference-rail-icon{color:#2192c7}.nav-rail-group:first-child .reference-rail-icon{font-size:35px}.topbar-icon>i{font-size:22.75px}.reference-tab-icon{font-size:16px;margin-right:10px;color:#898b96}.ref-tab.active .reference-tab-icon{color:#7877e5}.nav-rail-icon:has(.reference-rail-icon){height:34px;display:grid;place-content:center}
+
+.login-aside{display:none}.login-card{border:0;border-radius:7px;backdrop-filter:none}.login-card .remember-login input{width:18px;height:18px;min-height:18px;appearance:none;border-radius:0;border:0;background:#4c87b9}.login-card .remember-login input:checked:after{content:"✓";color:white;position:relative;left:3px;top:-1px}.login-card .stack{gap:15px}.login-card #login-error:empty{display:none}.login-support{margin-top:47px;padding-top:44px}
+@media(min-width:901px){.sidebar{padding-top:0}}
