@@ -313,48 +313,43 @@ function wireTopbarActions() {
     } catch (error) { if (panel.isConnected) panel.innerHTML = head('Cuộc gọi nhỡ') + `<p role="alert">${esc(error.message)}</p>`; }
   };
 
-  // ── Icon 3: Tìm kiếm — focus in-screen search, or open global search overlay ──
   const openSearchOverlay = () => {
-    document.querySelectorAll('.global-search-overlay').forEach(x => x.remove());
-    const overlay = document.createElement('div');
-    overlay.className = 'global-search-overlay';
-    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:100;display:flex;align-items:flex-start;justify-content:center;padding-top:80px';
-    overlay.innerHTML = '<div style="background:#fff;border-radius:12px;width:min(560px,90vw);padding:16px 20px;box-shadow:0 8px 40px rgba(0,0,0,0.25)">'
-      + '<div style="display:flex;gap:8px;align-items:center">'
-      + '<svg viewBox="0 0 24 24" style="width:20px;height:20px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:2;color:#8f9bb3"><circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/></svg>'
-      + '<input id="global-search-inp" type="search" placeholder="Tìm kiếm học viên, lớp học, hợp đồng..." autocomplete="off" style="flex:1;border:0;outline:0;font-size:15px;color:#2d405d">'
-      + '<button type="button" id="global-search-close" style="background:transparent;border:0;cursor:pointer;color:#8f9bb3;font-size:18px;line-height:1">✕</button>'
-      + '</div>'
-      + '<div id="global-search-results" style="margin-top:8px;max-height:340px;overflow-y:auto"></div>'
-      + '</div>';
+    document.querySelectorAll('.global-search-overlay').forEach(node => node.remove());
+    const overlay = document.createElement('div'); overlay.className = 'modal-backdrop global-search-overlay';
+    overlay.innerHTML = `<section class="modal header-modal" role="dialog" aria-modal="true" aria-labelledby="global-search-title"><h2 id="global-search-title">Tìm kiếm</h2><label>Học viên, lớp học, hợp đồng<input id="global-search-inp" type="search" autocomplete="off" placeholder="Nhập tên, mã hoặc số điện thoại"></label><div id="global-search-results" class="header-list" role="status">Nhập từ khóa để tìm kiếm.</div><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div></section>`;
     document.body.append(overlay);
-    const inp = overlay.querySelector('#global-search-inp');
-    setTimeout(() => inp && inp.focus(), 50);
-    overlay.querySelector('#global-search-close')?.addEventListener('click', () => overlay.remove());
-    overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
-    document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { overlay.remove(); document.removeEventListener('keydown', esc); } });
-    let searchTimer;
-    inp && inp.addEventListener('input', () => {
-      clearTimeout(searchTimer);
-      const q = inp.value.trim();
-      const results = overlay.querySelector('#global-search-results');
-      if (!results) return;
-      if (!q) { results.innerHTML = ''; return; }
-      searchTimer = setTimeout(async () => {
-        results.innerHTML = '<div style="padding:10px 4px;color:var(--muted);font-size:13px">Đang tìm...</div>';
-        try {
-          const j = await api('/api/students?q=' + encodeURIComponent(q) + '&limit=8');
-          const rows = j.data || [];
-          if (!rows.length) { results.innerHTML = empty('Không tìm thấy kết quả.'); return; }
-          const esc2 = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-          results.innerHTML = rows.map(r => '<button type="button" data-nav="/crm/potential/index" style="display:block;width:100%;text-align:left;padding:8px 6px;border:0;border-top:1px solid var(--line);background:transparent;cursor:pointer;border-radius:0">'
-            + '<b style="font-size:13px;color:#2d405d">' + esc2(r.full_name||r.name||'—') + '</b>'
-            + '<span style="font-size:12px;color:var(--muted);margin-left:8px">' + esc2(r.phone||'') + '</span>'
-            + '</button>').join('');
-          results.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', () => { overlay.remove(); navigate(a.dataset.nav); }));
-        } catch (_) { results.innerHTML = empty('Lỗi tìm kiếm.'); }
-      }, 300);
-    });
+    const input = overlay.querySelector('input'), results = overlay.querySelector('#global-search-results');
+    let timer, version = 0;
+    overlay.querySelector('.close-modal').onclick = () => { clearTimeout(timer); overlay.remove(); };
+    input.oninput = () => {
+      clearTimeout(timer); const current = ++version, query = input.value.trim();
+      if (!query) { results.textContent = 'Nhập từ khóa để tìm kiếm.'; return; }
+      timer = setTimeout(async () => {
+        results.textContent = 'Đang tìm…';
+        const sources = [
+          { name:'Học viên', endpoint:'/api/students', route:'/center/student/index', fields:['full_name','student_code','phone'], detail:studentDetailModal },
+          { name:'Lớp học', endpoint:'/api/classes', route:'/training/class', fields:['code','name','course_name'], detail:classDetailModal },
+          { name:'Hợp đồng', endpoint:'/api/finance/contracts', route:'/finance/contract', fields:['contract_code','student_name','customer_name'] },
+        ];
+        const responses = await Promise.allSettled(sources.map(source => api(`${source.endpoint}?q=${encodeURIComponent(query)}`)));
+        if (current !== version || !overlay.isConnected) return;
+        const matches = [], errors = [];
+        responses.forEach((response,index) => {
+          const source = sources[index];
+          if (response.status === 'rejected') { errors.push(source.name); return; }
+          const data = response.value.data, rows = Array.isArray(data) ? data : data?.items || [];
+          rows.filter(row => source.fields.some(field => String(row[field] || '').toLocaleLowerCase('vi').includes(query.toLocaleLowerCase('vi')))).slice(0,8).forEach(row => matches.push({source,row}));
+        });
+        results.innerHTML = matches.map(({source,row},index) => `<button type="button" class="header-list-item" data-search-result="${index}"><strong>${esc(row.full_name || row.code || row.contract_code || row.student_name || '—')}</strong><small>${esc(source.name)} · ${esc(row.student_code || row.phone || row.course_name || row.customer_name || '')}</small></button>`).join('') || '<p class="empty">Không tìm thấy kết quả.</p>';
+        if (errors.length) results.insertAdjacentHTML('beforeend', `<p role="alert">Không tải được: ${esc(errors.join(', '))}.</p>`);
+        results.querySelectorAll('[data-search-result]').forEach(button => button.onclick = () => {
+          const {source,row} = matches[Number(button.dataset.searchResult)];
+          overlay.remove(); navigate(source.route);
+          if (source.detail) source.detail(row.id);
+        });
+      }, 200);
+    };
+    input.focus();
   };
 
   // ── Icon 4: Hỗ trợ — support modal ──
@@ -362,7 +357,7 @@ function wireTopbarActions() {
     document.querySelectorAll('.support-modal-backdrop').forEach(x => x.remove());
     const wrap = document.createElement('div');
     wrap.className = 'modal-backdrop support-modal-backdrop';
-    wrap.innerHTML = '<div class="modal" style="max-width:420px">'
+    wrap.innerHTML = '<div class="modal" role="dialog" aria-modal="true" aria-label="Hỗ trợ" style="max-width:420px">'
       + '<h2>Hỗ trợ</h2>'
       + '<div class="stack" style="gap:10px">'
       + '<button type="button" data-nav="/cso/support" class="ghost" style="justify-content:flex-start;text-align:left">📋 Yêu cầu hỗ trợ từ người dùng</button>'
@@ -437,9 +432,8 @@ function wireTopbarActions() {
     }
     return items.sort((a,b) => String(a.appointment_date).localeCompare(String(b.appointment_date)) || a.id - b.id);
   };
-  let calendarPreview = [];
   const refreshCalendarBadge = async () => {
-    try { calendarPreview = await loadCalendarAppointments(); setCalendarCount(calendarPreview.length); }
+    try { const items = await loadCalendarAppointments(); setCalendarCount(items.length); }
     catch { setCalendarCount(null); }
   };
   document.addEventListener('center-edu:authenticated', refreshCalendarBadge);
@@ -448,7 +442,7 @@ function wireTopbarActions() {
     if (!panel) return;
     try {
       const items = await loadCalendarAppointments();
-      calendarPreview = items; setCalendarCount(items.length);
+      setCalendarCount(items.length);
       if (!panel.isConnected) return;
       panel.innerHTML = head(`Lịch hẹn (${items.length})`) + `<div class="header-list">${items.map(row => `<button type="button" class="header-list-item" data-appointment-id="${Number(row.id)}"><strong>${esc(row.student_name || row.parent_name || '—')}</strong><small>${esc(formatDateValue(row.appointment_date))} · ${esc(row.reference_code)} · ${Number(row.amount || 0).toLocaleString('vi-VN')} VND</small></button>`).join('') || '<p class="empty">Không có lịch hẹn chờ xử lý.</p>'}</div>` + item('Xem tất cả lịch hẹn', '/finance/appointment_date');
       panel.querySelectorAll('[data-appointment-id]').forEach(button => button.addEventListener('click', () => {
