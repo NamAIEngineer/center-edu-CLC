@@ -615,6 +615,7 @@ async function observedSpec(route) {
   }
 }
 async function ensureObservedTabs(screen, route) {
+  if (route === '/crm/potential/index' || route === '/sale/potential/index') return;
   const spec = await observedSpec(route);
   const labels = Array.isArray(spec?.tabs) ? spec.tabs.map(value => String(value || '').trim()).filter(Boolean) : [];
   if (!labels.length || !screen) return;
@@ -655,6 +656,9 @@ function visibleControl(control) {
   return Boolean(box.width || box.height);
 }
 async function normalizeObservedControls(screen, route) {
+  // These route-owned controls are API-backed. The generic matcher otherwise
+  // injects synthetic options and breaks the content-tab contract.
+  if (route === '/crm/potential/index' || route === '/sale/potential/index') return;
   // The training class lane owns its API-backed multi-select/date controls and
   // listeners. Keep the shared normalizer out once that lane marks the route;
   // retain the generic fallback for screens without the marker.
@@ -2196,6 +2200,55 @@ async function customerTestEditModal(id){const d=await api(`/api/customer-tests/
 async function pendingModal(){const coursesList=state.data.courses||await load('/api/courses','courses');formModal('Tạo đăng ký chờ lớp','/api/pending-enrollments',[{name:'customer_name',label:'Họ tên'},{name:'phone',label:'Điện thoại',required:false},{name:'course_id',label:'Khóa học',required:false,options:[{value:'',label:'Chưa chọn'},...coursesList.map(x=>({value:x.id,label:`${x.code} — ${x.name}`}))]},{name:'preferred_day',label:'Ngày mong muốn',required:false},{name:'preferred_session',label:'Ca mong muốn',required:false},{name:'notes',label:'Ghi chú',required:false,wide:true}], 'Đã tạo đăng ký chờ lớp');}
 async function pendingEditModal(id){const [d,coursesList]=await Promise.all([api(`/api/pending-enrollments/${id}`),state.data.courses?Promise.resolve(state.data.courses):load('/api/courses','courses')]);const x=d.data;const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>Sửa đăng ký chờ lớp</h2><form><div class="form-grid"><label>Họ tên<input name="customer_name" value="${esc(x.customer_name)}" required></label><label>Điện thoại<input name="phone" value="${esc(x.phone||'')}"></label><label>Khóa học<select name="course_id"><option value="">Chưa chọn</option>${coursesList.map(c=>`<option value="${c.id}" ${String(c.id)===String(x.course_id)?'selected':''}>${esc(c.code)} — ${esc(c.name)}</option>`).join('')}</select></label><label>Trạng thái<select name="status">${['WAITING','ASSIGNED','CANCELLED'].map(s=>`<option ${s===x.status?'selected':''}>${s}</option>`).join('')}</select></label><label>Ngày mong muốn<input name="preferred_day" value="${esc(x.preferred_day||'')}"></label><label>Ca mong muốn<input name="preferred_session" value="${esc(x.preferred_session||'')}"></label><label class="wide">Ghi chú<input name="notes" value="${esc(x.notes||'')}"></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api(`/api/pending-enrollments/${id}`,{method:'POST',body:Object.fromEntries(new FormData(e.currentTarget))});wrap.remove();toast('Đã cập nhật đăng ký chờ');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};}
 async function pendingCancel(id){confirmDeleteModal({title:'Xác nhận hủy đăng ký',message:'Đăng ký chờ lớp sẽ chuyển sang trạng thái đã hủy.',onConfirm:async()=>{await api(`/api/pending-enrollments/${id}/cancel`,{method:'POST',body:{}});toast('Đã hủy đăng ký chờ');render();}});}
+function potentialInsightsMarkup(summary = {}) {
+  const count = value => Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : 0;
+  const segments = [
+    ['Khách hàng mới', count(summary.new), '#36a3f7', 'Mới'],
+    ['Đang chăm sóc', count(summary.contacted), '#f4516c', 'Đang chăm sóc'],
+    ['Chăm sóc thành công', count(summary.successful), '#34bfa3', 'Chăm sóc thành công'],
+    ['Đã hủy tư vấn', count(summary.cancelled), '#c4c5d6', 'Đã hủy tư vấn'],
+  ];
+  const total = segments.reduce((sum, [, value]) => sum + value, 0);
+  const customers = count(summary.total);
+  // The reference's four care buckets total 63 while unique customers total
+  // 47. Keep both series derived from the persisted API summary.
+  const chains = total;
+  const polar = (angle, radius) => [308 + Math.sin(angle) * radius, 212 - Math.cos(angle) * radius];
+  let cursor = 0;
+  const slices = segments.map(([label, value, color]) => {
+    if (!value || !total) return '';
+    const start = cursor, end = cursor + value / total * Math.PI * 2;
+    cursor = end;
+    // Two arcs also handle a single nonzero bucket, where a single SVG arc
+    // would have coincident endpoints and disappear.
+    const mid = (start + end) / 2;
+    const a = polar(start, 161), b = polar(mid, 161), c = polar(end, 161);
+    const d = polar(end, 96.6), e = polar(mid, 96.6), f = polar(start, 96.6);
+    const path = `M ${a} A 161 161 0 0 1 ${b} A 161 161 0 0 1 ${c} L ${d} A 96.6 96.6 0 0 0 ${e} A 96.6 96.6 0 0 0 ${f} Z`;
+    const near = polar(mid, 161), far = polar(mid, 191), right = Math.sin(mid) >= 0;
+    const x = far[0] + (right ? 10 : -10), y = far[1];
+    return `<g class="potential-chart-slice" tabindex="0" aria-label="${esc(label)}: ${value}"><title>${esc(label)}: ${value}</title><path d="${path}" fill="${color}" stroke="#fff" stroke-width="1"/><path d="M ${near} Q ${far} ${x},${y}" fill="none" stroke="${color}"/><text x="${x + (right ? 5 : -5)}" y="${y + 4}" text-anchor="${right ? 'start' : 'end'}">${esc(label)}: ${value}</text></g>`;
+  }).join('');
+  const pie = `<svg viewBox="0 0 628 400" role="img" aria-label="Phân bố trạng thái chăm sóc">${total ? slices : '<circle cx="308" cy="212" r="129" fill="none" stroke="#edf0f6" stroke-width="64"/><text x="308" y="216" text-anchor="middle" class="potential-chart-empty">Chưa có dữ liệu</text>'}</svg>`;
+  const rawStep = Math.max(1, customers * 1.15 / 7);
+  const magnitude = 10 ** Math.floor(Math.log10(rawStep));
+  const step = [1, 2, 2.5, 4, 5, 8, 10].map(n => n * magnitude).find(n => n >= rawStep) || magnitude * 10;
+  const max = step * 7;
+  const chainStep = Math.max(1, Math.ceil(chains * .1 / 7));
+  const chainMin = Math.max(0, Math.floor(chains / chainStep) * chainStep - 3 * chainStep);
+  const chainMax = chainMin + 7 * chainStep;
+  const baseY = 453, height = 435;
+  const grid = Array.from({length:8}, (_, index) => {
+    const y = baseY - index / 7 * height;
+    return `<line x1="70" y1="${y}" x2="392" y2="${y}" stroke="#e6e6e6"/><text x="54" y="${y + 4}" text-anchor="end" fill="#7cb5ec">${Number((index * step).toFixed(2))}</text><text x="407" y="${y + 4}" fill="#ff751a">${chainMin + index * chainStep}</text>`;
+  }).join('');
+  const barHeight = customers / max * height, pointY = baseY - (chains - chainMin) / (chainMax - chainMin) * height;
+  const branch = esc(document.querySelector('.center-selector span:nth-child(2)')?.textContent || 'Trung tâm CenterOnline - Demo');
+  const trend = `<svg viewBox="0 0 450 480" role="img" aria-label="Số khách ${customers}, Chuỗi chăm sóc ${chains}">${grid}<text transform="translate(31 236) rotate(-90)" text-anchor="middle" fill="#7cb5ec" class="potential-axis-title">Số khách</text><text transform="translate(432 236) rotate(90)" text-anchor="middle" fill="#ff751a" class="potential-axis-title">Chuỗi chăm sóc</text><g tabindex="0" class="potential-chart-slice" aria-label="Số khách: ${customers}"><title>Số khách: ${customers}</title><rect x="154" y="${baseY - barHeight}" width="154" height="${barHeight}" fill="#3366ff"/></g><g tabindex="0" class="potential-chart-slice" aria-label="Chuỗi chăm sóc: ${chains}"><title>Chuỗi chăm sóc: ${chains}</title><circle cx="231" cy="${pointY}" r="4" fill="#ff751a"/></g><g class="potential-chart-legend"><circle cx="152" cy="132" r="6" fill="#3366ff"/><text x="165" y="137">Số khách</text><path d="M 145 148 H 159" stroke="#ff751a"/><circle cx="152" cy="148" r="4" fill="#ff751a"/><text x="165" y="153">Chuỗi chăm sóc</text></g><text x="231" y="472" text-anchor="middle" fill="#666">${branch}</text></svg>`;
+  const legend = segments.map(([, value, color, label], index) => `<span style="color:${color}">${esc(label)} ${value}${index < 3 ? ' ,' : ''}</span>`).join('');
+  return `<section class="potential-insights" aria-label="Thống kê khách hàng tiềm năng"><header class="potential-insights-head"><div class="potential-insights-summary"><svg class="potential-insights-icon" viewBox="0 0 32 26" aria-hidden="true"><path d="M2 1v23h29M7 20V11h3v9M13 20V7h3v13M19 20V3h3v17M25 20V9h3v11" fill="none" stroke="currentColor" stroke-width="2"/></svg><div>${legend}</div></div><button type="button" class="potential-insights-toggle" aria-expanded="false" aria-controls="potential-chart-content" aria-label="Mở rộng biểu đồ">＋</button></header><div id="potential-chart-content" class="potential-insights-body" hidden><div class="potential-donut-panel">${pie}</div><div class="potential-trend-panel">${trend}</div></div></section>`;
+}
+
 async function potentialCustomers(el){
   const saleRoute=state.route==='/sale/potential/index';
   const scopeQuery=saleRoute?'?scope=sale':'';
@@ -2205,7 +2258,7 @@ async function potentialCustomers(el){
   const canEdit=['ADMIN','STAFF'].includes(state.user.role);
   const saleOwners=[...new Set(list.map(x=>x.sale_owner).filter(Boolean))];
   const saleAssistants=[...new Set(list.map(x=>x.sale_assistant).filter(Boolean))];
-  const statusSummary=`<div class="potential-status-summary" role="tab"><span class="is-new">Mới ${esc(summary.new??0)}</span><span class="is-contacted">Đang chăm sóc ${esc(summary.contacted??0)}</span><span class="is-success">Chăm sóc thành công ${esc(summary.successful??0)}</span><span class="is-lost">Đã hủy tư vấn ${esc(summary.cancelled??0)}</span></div>`;
+  const statusSummary=potentialInsightsMarkup(summary);
   const tabs=referenceTabs(saleRoute?[{label:'Khách hàng tiềm năng'},{label:'Lịch sử chăm sóc'}]:[{label:'Khách hàng tiềm năng'},{label:'Khách hàng thô'},{label:'Lịch sử chăm sóc'}]);
   const cols=[
     {label:'No.',render:(_x,index)=>esc(index+1)},
@@ -2227,6 +2280,15 @@ async function potentialCustomers(el){
   const excelButton=saleRoute?'':'<button class="ghost" id="export-potential" type="button">Excel</button>';
   const queryPlaceholder=saleRoute?'Tìm kiếm khách hàng':'Tìm kiếm...';
   el.innerHTML=head('Khách hàng tiềm năng','',actions)+statusSummary+tabs+`<div class="potential-total">Tổng số khách hàng <b>${esc(summary.total??list.length)}</b></div><div class="filter-strip potential-filters"><label><input id="potential-query" placeholder="${queryPlaceholder}"></label>${ownerFilter}<label><select id="potential-assistant-filter"><option value="">Sale phụ</option>${saleAssistants.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></label><button class="filter-apply" id="potential-filter-apply" type="button"><span aria-hidden="true">⌕</span> Lọc</button>${excelButton}<button class="ghost" id="potential-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('khách hàng',cols,list,{pageSizes:[10,20],pageSizeLabel:'10 20'});
+  el.querySelector('.potential-insights-toggle')?.addEventListener('click', event => {
+    const button = event.currentTarget;
+    const body = el.querySelector('.potential-insights-body');
+    const expanded = button.getAttribute('aria-expanded') !== 'false';
+    button.setAttribute('aria-expanded', String(!expanded));
+    button.setAttribute('aria-label', expanded ? 'Mở rộng biểu đồ' : 'Thu gọn biểu đồ');
+    button.textContent = expanded ? '＋' : '−';
+    if (body) body.hidden = expanded;
+  });
   $('#add-potential')?.addEventListener('click',()=>potentialCustomerModal());
   $('#export-potential')?.addEventListener('click',()=>{const q=new URLSearchParams();const values={q:$('#potential-query')?.value||'',sale_owner:$('#potential-owner-filter')?.value||'',sale_assistant:$('#potential-assistant-filter')?.value||''};Object.entries(values).forEach(([k,v])=>{if(v)q.set(k,v);});if(saleRoute)q.set('scope','sale');downloadCsv('/api/export/potential-customers'+(q.toString()?'?'+q.toString():''),'potential-customers.csv');});
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
