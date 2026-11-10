@@ -254,7 +254,7 @@ export function createTrainingReportRenderer() {
     const runLabel = routeActions.includes('Cập nhật dữ liệu') ? 'Cập nhật dữ liệu' : 'Lọc';
     // Reference report forms never show generic Lọc/Xóa lọc controls; filters apply on change.
     const observedAutoFilters = true;
-    screen.innerHTML = `<section class="card"><div class="page-head"><div><h1>${title}</h1></div><div class="page-actions">${actions}</div></div><div class="ref-tabs" role="tablist">${tabs}</div><form class="filter-strip" data-report-form>${fields}${observedAutoFilters ? '' : `<button class="primary" type="submit">${escapeReportHtml(runLabel)}</button><button class="ghost" type="reset">Xóa lọc</button>`}</form>${registerSummary}${table}</section>`;
+    screen.innerHTML = `<section class="card report-route-${ctx.route.slice(1).replace(/[^a-z0-9]+/gi, '-')}" style="--report-action-gap:8px"><div class="page-head"><div><h1>${title}</h1></div><div class="page-actions" style="display:flex;gap:var(--report-action-gap);align-items:center">${actions}</div></div><div class="ref-tabs" role="tablist">${tabs}</div><form class="filter-strip" data-report-form>${fields}${observedAutoFilters ? '' : `<button class="primary" type="submit">${escapeReportHtml(runLabel)}</button><button class="ghost" type="reset">Xóa lọc</button>`}</form>${registerSummary}${table}</section>`;
     bindTrainingTabNavigation(screen, ctx.route);
     const repairRegisterLearningView = () => {
       if (ctx.route !== '/report/training/register_learning') return;
@@ -305,6 +305,16 @@ export function createTrainingReportRenderer() {
     // Reapply exact route shapes after that pass so generic search/page-size
     // controls cannot reappear or replace observed Vietnamese labels.
     const repair = () => {
+      if (ctx.route === '/report/training/top_notebook') {
+        const from = screen.querySelector('[name="tu_ngay"]');
+        const to = screen.querySelector('[name="en_ngay"]');
+        const today = new Date();
+        const day = value => String(value).padStart(2, '0');
+        const startOfMonth = `01/${day(today.getMonth() + 1)}/${today.getFullYear()}`;
+        const currentDay = `${day(today.getDate())}/${day(today.getMonth() + 1)}/${today.getFullYear()}`;
+        if (from) { if (!from.value) from.value = startOfMonth; from.placeholder = 'Từ ngày'; }
+        if (to) { if (!to.value) to.value = currentDay; to.placeholder = 'Đến ngày'; }
+      }
       if (ctx.route === '/report/teacher/sth/index') {
         const from = screen.querySelector('[name="from_date"]');
         const to = screen.querySelector('[name="to_date"]');
