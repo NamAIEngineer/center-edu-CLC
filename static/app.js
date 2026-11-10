@@ -615,7 +615,7 @@ async function observedSpec(route) {
   }
 }
 async function ensureObservedTabs(screen, route) {
-  if (route === '/crm/potential/index' || route === '/sale/potential/index') return;
+  if (['/crm/potential/index', '/sale/potential/index', '/crm/customer/raw', '/crm/opportunity_history', '/center/upload_address', '/center/upload_address/index_customer'].includes(route)) return;
   const spec = await observedSpec(route);
   const labels = Array.isArray(spec?.tabs) ? spec.tabs.map(value => String(value || '').trim()).filter(Boolean) : [];
   if (!labels.length || !screen) return;
@@ -658,7 +658,7 @@ function visibleControl(control) {
 async function normalizeObservedControls(screen, route) {
   // These route-owned controls are API-backed. The generic matcher otherwise
   // injects synthetic options and breaks the content-tab contract.
-  if (route === '/crm/potential/index' || route === '/sale/potential/index') return;
+  if (['/crm/potential/index', '/sale/potential/index', '/crm/customer/raw', '/crm/opportunity_history', '/center/upload_address', '/center/upload_address/index_customer'].includes(route)) return;
   // The training class lane owns its API-backed multi-select/date controls and
   // listeners. Keep the shared normalizer out once that lane marks the route;
   // retain the generic fallback for screens without the marker.
@@ -2289,6 +2289,13 @@ async function potentialCustomers(el){
     button.textContent = expanded ? '＋' : '−';
     if (body) body.hidden = expanded;
   });
+  const potentialTabRoutes = {'Khách hàng thô':'/crm/customer/raw','Lịch sử chăm sóc':'/crm/opportunity_history'};
+  if (!saleRoute) el.querySelectorAll('.ref-tab').forEach(button => button.addEventListener('click', event => {
+    const target = potentialTabRoutes[button.textContent.trim()];
+    if (!target) return;
+    event.stopImmediatePropagation();
+    navigate(target);
+  }, true));
   $('#add-potential')?.addEventListener('click',()=>potentialCustomerModal());
   $('#export-potential')?.addEventListener('click',()=>{const q=new URLSearchParams();const values={q:$('#potential-query')?.value||'',sale_owner:$('#potential-owner-filter')?.value||'',sale_assistant:$('#potential-assistant-filter')?.value||''};Object.entries(values).forEach(([k,v])=>{if(v)q.set(k,v);});if(saleRoute)q.set('scope','sale');downloadCsv('/api/export/potential-customers'+(q.toString()?'?'+q.toString():''),'potential-customers.csv');});
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
