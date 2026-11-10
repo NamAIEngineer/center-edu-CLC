@@ -6564,6 +6564,21 @@ class RequestHandler(BaseHTTPRequestHandler):
         try:
             parsed = urlparse(self.path)
             path = parsed.path.rstrip("/") or "/"
+            if path.startswith("/change_language/"):
+                language = path.rsplit("/", 1)[-1]
+                if language not in {"vi", "en"}:
+                    raise AppError(404, "LANGUAGE_NOT_SUPPORTED", "supported languages are vi and en")
+                target = parse_qs(parsed.query).get("next", ["/"])[0]
+                if not target.startswith("/") or target.startswith("//") or "\\" in target or any(ord(char) < 32 for char in target):
+                    target = "/"
+                self.send_response(303)
+                self.send_header("Location", target)
+                self.send_header("Set-Cookie", "center_edu_language=" + language + "; Path=/; Max-Age=31536000; SameSite=Lax")
+                self.send_header("Content-Length", "0")
+                self.send_header("Cache-Control", "no-store")
+                self.send_security_headers()
+                self.end_headers()
+                return
             if path == "/api/health":
                 self.send_json(200, {"ok": True, "service": "center-edu-rebuild", "database": "sqlite", "time": now()})
                 return

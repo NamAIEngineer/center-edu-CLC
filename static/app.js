@@ -17,7 +17,8 @@ const ROUTE_SCREENS = {
 const SCREEN_ROUTES = Object.fromEntries(Object.entries(ROUTE_SCREENS).map(([route, screen]) => [screen, route]));
 function routePath() { return window.location.pathname || '/'; }
 function screenForRoute(path) { if (String(path).startsWith('/report/')) return 'reports'; return ROUTE_SCREENS[path] || `reference:${path}`; }
-const state = { user: null, csrf: '', language: window.localStorage.getItem('center_edu_language') || (routePath().endsWith('/en') ? 'en' : 'vi'), screen: screenForRoute(routePath()), route: routePath(), data: {}, tableRegistry: {}, tableSeq: 0 };
+const savedLanguage = document.cookie.match(/(?:^|;\s*)center_edu_language=(vi|en)(?:;|$)/)?.[1] || window.localStorage.getItem('center_edu_language') || 'vi';
+const state = { user: null, csrf: '', language: savedLanguage === 'en' ? 'en' : 'vi', screen: screenForRoute(routePath()), route: routePath(), data: {}, tableRegistry: {}, tableSeq: 0 };
 const frontendModuleState = { promise: null, loaded: [], errors: [] };
 const screenRenderers = new Map();
 window.CenterEdu = window.CenterEdu || {};
@@ -113,6 +114,33 @@ function parseDisplayDate(value){const m=String(value||'').trim().match(/^(\d{1,
 function formatDisplayDate(value){const m=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:value;}
 function wireDateInputs(root=document){root.querySelectorAll('[data-date-input]').forEach(input=>{if(input.dataset.dateWired)return; input.dataset.dateWired='1'; const iso=parseDisplayDate(input.value); if(input.dataset.dateText==='1'){if(iso) input.value=formatDisplayDate(iso); input.inputMode='numeric'; input.addEventListener('change',()=>{input.dataset.iso=parseDisplayDate(input.value);}); return;} if(iso) input.value=iso; if(input.type!=='date'){try{input.type='date';}catch(_){}} input.addEventListener('change',()=>{input.dataset.iso=input.value;});});}
 async function bootstrap() { try { const j=await api('/api/auth/me'); if(j.authenticated){state.user=j.user;state.csrf=j.csrf_token;await showApp()}else showLogin(); } catch { showLogin(); } }
+// Language preference is persisted by the real server route. Dynamic data retains
+// its source values; these dictionaries translate the navigation and account shell.
+const SHELL_ENGLISH = {
+  'Trang chủ':'Home', 'Tương tác':'Interaction', 'Đào tạo':'Training', 'Tài chính':'Finance',
+  'Báo cáo':'Reports', 'Khảo sát':'Surveys', 'Tài khoản':'Accounts', 'Thiết lập':'Setup',
+  'Danh sách học viên':'Students', 'Danh sách giáo viên':'Teachers', 'Danh sách phụ huynh':'Parents',
+  'Danh sách nhân viên':'Staff', 'Lịch nghỉ':'Holidays', 'Thiết lập trung tâm':'Center settings',
+  'Cấu hình giá trị':'Custom values', 'Phòng học - Ca học':'Classrooms - Sessions',
+  'Mật khẩu':'Password', 'Đăng nhập':'Sign in', 'Lưu tài khoản':'Remember account',
+  'Hồ sơ cá nhân':'Profile', 'Đổi mật khẩu':'Change password', 'Về Center EDU':'About Center EDU',
+  'Chính sách bảo mật':'Privacy policy', 'Báo lỗi hệ thống':'Report an issue', 'Thoát':'Sign out',
+};
+function applyShellLanguage() {
+  document.documentElement.lang = state.language;
+  const button = document.querySelector('.language-button');
+  if (button && button.textContent !== state.language.toUpperCase()) button.textContent = state.language.toUpperCase();
+  const dictionary = state.language === 'en' ? SHELL_ENGLISH : Object.fromEntries(Object.entries(SHELL_ENGLISH).map(([vi,en]) => [en,vi]));
+  document.querySelectorAll('#reference-nav,.avatar-dropdown,#login-form,.screen-head').forEach(root => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = walker.currentNode, value = text.nodeValue.trim();
+      if (dictionary[value]) text.nodeValue = text.nodeValue.replace(value, dictionary[value]);
+    }
+  });
+}
+new MutationObserver(applyShellLanguage).observe(document.querySelector('#app'), {childList:true,subtree:true});
+applyShellLanguage();
 const rememberedLogin = window.localStorage.getItem(rememberedLoginKey);
 if (rememberedLogin) { $('#login-form [name="login"]').value = rememberedLogin; $('#remember-login').checked = true; }
 $('#remember-login').addEventListener('change',e=>{if(!e.currentTarget.checked) window.localStorage.removeItem(rememberedLoginKey);});
@@ -498,13 +526,7 @@ function wireTopbarActions() {
         const code = b.dataset.lang;
         langBtn.textContent = code;
         document.querySelectorAll('.topbar-panel').forEach(x => x.remove());
-        const route = '/change_language/' + code.toLowerCase();
-        window.localStorage.setItem('center_edu_language', code.toLowerCase());
-        document.documentElement.lang = code.toLowerCase();
-        // Keep the language endpoint in the address bar and let the server
-        // serve the normal authenticated shell at that route.
-        navigate(route, 'overview');
-        toast(code === 'VI' ? 'Ngôn ngữ: Tiếng Việt' : 'Language: English');
+        window.location.assign('/change_language/' + code.toLowerCase() + '?next=' + encodeURIComponent(state.route));
       }));
     });
   }
