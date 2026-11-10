@@ -108,7 +108,7 @@ async function loadFrontendModules() {
   return frontendModuleState.promise;
 }
 function showLogin() { $('#login-view').hidden=false; $('#main-view').hidden=true; }
-async function showApp() { $('#login-view').hidden=true; $('#main-view').hidden=false; await loadFrontendModules(); buildReferenceNav(); await render(); }
+async function showApp() { $('#login-view').hidden=true; $('#main-view').hidden=false; document.dispatchEvent(new Event('center-edu:authenticated')); await loadFrontendModules(); buildReferenceNav(); await render(); }
 function parseDisplayDate(value){const m=String(value||'').trim().match(/^(\d{1,2})[\\/-](\d{1,2})[\\/-](\d{4})$/);return m?`${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`:value;}
 function formatDisplayDate(value){const m=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:value;}
 function wireDateInputs(root=document){root.querySelectorAll('[data-date-input]').forEach(input=>{if(input.dataset.dateWired)return; input.dataset.dateWired='1'; const iso=parseDisplayDate(input.value); if(input.dataset.dateText==='1'){if(iso) input.value=formatDisplayDate(iso); input.inputMode='numeric'; input.addEventListener('change',()=>{input.dataset.iso=parseDisplayDate(input.value);}); return;} if(iso) input.value=iso; if(input.type!=='date'){try{input.type='date';}catch(_){}} input.addEventListener('change',()=>{input.dataset.iso=input.value;});});}
@@ -459,28 +459,49 @@ function wireTopbarActions() {
   const bellBadge = document.querySelector('.topbar-icon[title="Thông báo"] sup');
   if (bellBadge) { bellBadge.textContent = notificationTabs.length; bellBadge.title = '13 thông báo mẫu'; }
 
-  // ── Icon 6: Lịch — upcoming appointments dropdown (matches demo get_list_dating) ──
-  const openCalendarDropdown = async (button) => {
-    const esc2 = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    let items = [];
-    try {
-      const j = await api('/api/appointments-upcoming');
-      items = j.data?.items || [];
-    } catch (_) {}
-    let html = head('Lịch hẹn sắp tới');
-    if (items.length) {
-      html += items.slice(0,8).map(it => '<div style="padding:7px 10px;border-top:1px solid var(--line);cursor:pointer" data-nav="/finance/appointment_date">'
-        + '<b style="font-size:13px">' + esc2(it.name||'—') + '</b>'
-        + '<span style="font-size:11px;color:var(--muted);float:right">' + esc2(it.date||'') + '</span>'
-        + (it.amount ? '<div style="font-size:12px;color:var(--muted)">' + Number(it.amount).toLocaleString('vi-VN') + ' đ</div>' : '')
-        + '</div>').join('');
-    } else {
-      html += empty('Không có lịch hẹn chờ xử lý.');
+  const calendarButton = document.querySelector('.topbar-icon[title="Lịch"]');
+  const setCalendarCount = count => {
+    const badge = calendarButton?.querySelector('sup');
+    if (badge) badge.textContent = count == null ? '—' : count;
+  };
+  // Use persisted payment appointments and pending status from their owning API.
+  const loadCalendarAppointments = async () => {
+    const items = [];
+    for (let page = 1; ; page++) {
+      const payload = (await api(`/api/finance/appointments?page=${page}&page_size=100`)).data;
+      items.push(...(payload.items || []).filter(row => row.status === 'Chưa xử lý'));
+      if (page >= (payload.pages || 1)) break;
     }
-    html += item('Xem tất cả lịch hẹn', '/finance/appointment_date');
-    html += item('Lịch nghỉ', '/center/holiday/index');
-    html += item('Thời khóa biểu', '/training/timetable');
-    openTopbarDropdown(button, html);
+    return items.sort((a,b) => String(a.appointment_date).localeCompare(String(b.appointment_date)) || a.id - b.id);
+  };
+  let calendarPreview = [];
+  const refreshCalendarBadge = async () => {
+    try { calendarPreview = await loadCalendarAppointments(); setCalendarCount(calendarPreview.length); }
+    catch { setCalendarCount(null); }
+  };
+  document.addEventListener('center-edu:authenticated', refreshCalendarBadge);
+  const openCalendarDropdown = async button => {
+    const panel = openTopbarDropdown(button, head('Lịch hẹn') + '<p role="status">Đang tải lịch hẹn…</p>');
+    if (!panel) return;
+    try {
+      const items = await loadCalendarAppointments();
+      calendarPreview = items; setCalendarCount(items.length);
+      if (!panel.isConnected) return;
+      panel.innerHTML = head(`Lịch hẹn (${items.length})`) + `<div class="header-list">${items.map(row => `<button type="button" class="header-list-item" data-appointment-id="${Number(row.id)}"><strong>${esc(row.student_name || row.parent_name || '—')}</strong><small>${esc(formatDateValue(row.appointment_date))} · ${esc(row.reference_code)} · ${Number(row.amount || 0).toLocaleString('vi-VN')} VND</small></button>`).join('') || '<p class="empty">Không có lịch hẹn chờ xử lý.</p>'}</div>` + item('Xem tất cả lịch hẹn', '/finance/appointment_date');
+      panel.querySelectorAll('[data-appointment-id]').forEach(button => button.addEventListener('click', () => {
+        const row = items.find(item => item.id === Number(button.dataset.appointmentId));
+        closeTopbarPanels();
+        const wrap = document.createElement('div'); wrap.className = 'modal-backdrop header-modal';
+        wrap.innerHTML = `<section class="modal" role="dialog" aria-modal="true" aria-labelledby="calendar-detail-title"><h2 id="calendar-detail-title">Lịch hẹn ${esc(row.reference_code)}</h2><p>${esc(row.student_name)}</p><p>${esc(row.parent_name)}</p><p>${esc(formatDateValue(row.appointment_date))} · ${Number(row.amount || 0).toLocaleString('vi-VN')} VND</p><p>${esc(row.note)}</p><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button><button type="button" class="primary calendar-open-list">Danh sách lịch hẹn</button></div></section>`;
+        document.body.append(wrap);
+        wrap.querySelector('.close-modal').onclick = () => wrap.remove();
+        wrap.querySelector('.calendar-open-list').onclick = () => { wrap.remove(); navigate('/finance/appointment_date'); };
+        wrap.querySelector('.close-modal').focus();
+      }));
+    } catch (error) {
+      setCalendarCount(null);
+      if (panel.isConnected) panel.innerHTML = head('Lịch hẹn') + `<p role="alert">${esc(error.message)}</p>`;
+    }
   };
 
   // ── Wire all 6 icons ──
