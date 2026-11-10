@@ -2279,6 +2279,9 @@ async function potentialCustomers(el){
     {label:'Học thử',render:x=>esc(x.trial_status||'Chưa đăng ký')},
     {label:'Ghi chú',render:x=>esc(x.note||'—')},
     {label:'Chăm sóc',render:x=>{const progress=String(x.care_progress||'0/5');const m=progress.match(/(\d+)\s*\/\s*(\d+)/);const done=m?Number(m[1]):0,total=m?Number(m[2]):5;return `<div class="care-progress" aria-label="${esc(progress)}"><span>${esc(progress)}</span><i><b style="width:${Math.min(100,Math.round(done/Math.max(1,total)*100))}%"></b></i></div>`;}},
+    // The reference table exposes a trailing ellipsis action column for each lead.
+    // Keep it route-owned and source-backed; existing delegated handlers open edit/follow-up.
+    {label:'',render:x=>canEdit?`<button type="button" class="small-action potential-edit" data-id="${esc(x.id)}" aria-label="Thao tác với ${esc(x.full_name||'khách hàng')}" title="Thao tác">⋯</button>`:'—'},
   ];
   const actions=canEdit?`${saleRoute?'':'<button class="primary transfer-potential" type="button"><i class="reference-fa fa-reply-all" aria-hidden="true"></i> Chuyển khách hàng</button>'}<button class="upload-action" type="button"><i class="reference-fa fa-upload" aria-hidden="true"></i> Tải lên</button><button class="primary" id="add-potential"><i class="reference-fa fa-user-plus" aria-hidden="true"></i> Tạo khách hàng</button>`:'';
   const ownerFilter=saleRoute?'':`<label><select id="potential-owner-filter"><option value="">Tất cả</option>${saleOwners.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select></label>`;
