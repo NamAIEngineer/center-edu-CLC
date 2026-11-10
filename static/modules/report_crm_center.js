@@ -705,7 +705,16 @@ function crmRenderer(scope) {
       const response = await ctx.api(`/api/reports/run?${query.toString()}`);
       const payload = response?.data || response || {};
       let rows = Array.isArray(payload.rows) ? payload.rows : [];
-      const columns = Array.isArray(payload.columns) ? payload.columns : [];
+      let columns = Array.isArray(payload.columns) ? payload.columns : [];
+      if (ctx.route === '/report/center/birth_day/index' && birthdayView === 'staff') {
+        columns = [
+          { key: 'no', label: 'No.' }, { key: 'ho_ten', label: 'Họ tên' },
+          { key: 'ngay_sinh', label: 'Ngày sinh' }, { key: 'chuc_danh', label: 'Chức danh' },
+          { key: 'phong_ban', label: 'Phòng ban' }, { key: 'qua_tang', label: 'Quà tặng' },
+          { key: 'ngay_tang', label: 'Ngày tặng' }, { key: 'trang_thai', label: 'Trạng thái' },
+          { key: 'hanh_ong', label: 'Hành động' },
+        ];
+      }
       let customerCareCenterCustomers = [];
       let customerCareCenterMemberships = [];
       if (ctx.route === '/report/crm/customer_care_result_by_center') {
@@ -748,7 +757,7 @@ function crmRenderer(scope) {
             : `<input name="${name}" type="text" placeholder="${escapeHtml(label)}"${valueAttr}>`;
         return `<label>${escapeHtml(label)}${options}</label>`;
       }).join('');
-      const exportQuery = new URLSearchParams({ route: ctx.route, ...activeFilters });
+      const exportQuery = new URLSearchParams({ route: ctx.route, ...(ctx.route === '/report/center/birth_day/index' ? { birthday_type: birthdayView } : {}), ...activeFilters });
       const pageConfig = reportPageSizes(filters);
       const table = ctx.route === '/report/crm/customer_care_result_by_center'
         ? customerCareCenterTableMarkup(rows, customerCareCenterView)
@@ -809,7 +818,10 @@ function crmRenderer(scope) {
         : ctx.route === '/report/center/access_history'
           ? ' style="grid-template-columns:repeat(4,minmax(0,1fr))"'
           : '';
-      screen.innerHTML = `<section class="card"><div class="page-head"><div><h1>${escapeHtml(payload.title || 'Báo cáo CRM / Trung tâm')}</h1></div><div class="page-actions">${inlineRoute ? '' : actions}</div></div>${tabStrip}<form class="filter-strip" data-report-form${formStyle}>${fields}${inlineActions}${observedAutoFilters ? '' : '<button class="primary" type="submit">Chạy báo cáo</button><button class="ghost" type="reset">Xóa lọc</button>'}</form>${summary}${table}</section>`;
+      const reportTitle = ctx.route === '/report/center/birth_day/index' && birthdayView === 'staff'
+        ? 'Báo cáo sinh nhật nhân viên - giáo viên'
+        : (payload.title || 'Báo cáo CRM / Trung tâm');
+      screen.innerHTML = `<section class="card"><div class="page-head"><div><h1>${escapeHtml(reportTitle)}</h1></div><div class="page-actions">${inlineRoute ? '' : actions}</div></div>${tabStrip}<form class="filter-strip" data-report-form${formStyle}>${fields}${inlineActions}${observedAutoFilters ? '' : '<button class="primary" type="submit">Chạy báo cáo</button><button class="ghost" type="reset">Xóa lọc</button>'}</form>${summary}${table}</section>`;
       screen.__birthdayViewHandler = index => {
         const form = screen.querySelector('[data-report-form]');
         const filters = form ? Object.fromEntries(new FormData(form)) : {};
