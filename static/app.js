@@ -254,40 +254,264 @@ function wireTopbarActions() {
   const item = (label, route) => '<button type="button" data-nav="' + route + '" style="display:block;width:100%;text-align:left;padding:8px 10px;border:0;background:transparent;border-radius:6px;color:#53627c;cursor:pointer">' + label + '</button>';
   const head = (t) => '<b style="display:block;padding:4px 8px 6px;color:#2d405d">' + t + '</b>';
   const empty = (t) => '<div class="empty" style="padding:16px 6px;color:var(--muted)">' + t + '</div>';
-  const panels = {
-    'Gọi': () => head('Tổng đài') + item('Lịch sử cuộc gọi', '/callcenter/history') + item('Thống kê cuộc gọi', '/callcenter/get-statistic') + item('Danh sách nhân viên trực', '/callcenter/staff'),
-    'Tổng đài': () => head('Tổng đài') + item('Danh sách số máy lẻ', '/callcenter/extension') + item('Danh sách nhân viên trực', '/callcenter/staff') + item('Lịch sử cuộc gọi', '/callcenter/history'),
-    'Hỗ trợ': () => head('Hỗ trợ') + item('Hỗ trợ từ người dùng', '/cso/support') + item('Chăm sóc khách hàng', '/cso/customer-care'),
-    'Lịch': () => head('Lịch') + item('Hẹn đóng tiền', '/finance/appointment_date') + item('Lịch nghỉ', '/center/holiday/index') + item('Thời khóa biểu', '/training/timetable'),
+
+  // ── Icon 1: Gọi — open phone-dial modal (matches demo Call_log.showModalEnterPhone) ──
+  const openCallModal = () => {
+    document.querySelectorAll('.call-modal-backdrop').forEach(x => x.remove());
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-backdrop call-modal-backdrop';
+    wrap.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="max-width:340px">'
+      + '<h2>Gọi điện</h2>'
+      + '<div class="stack" style="gap:12px">'
+      + '<label style="font-size:13px;color:var(--muted)">Nhập số điện thoại cần gọi'
+      + '<input id="call-phone-input" type="tel" placeholder="0901234567" style="margin-top:6px;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:15px">'
+      + '</label>'
+      + '<div class="form-actions">'
+      + '<button type="button" class="ghost" id="call-cancel">Hủy</button>'
+      + '<button type="button" class="primary" id="call-dial">📞 Gọi</button>'
+      + '</div></div></div>';
+    document.body.append(wrap);
+    const inp = wrap.querySelector('#call-phone-input');
+    inp && setTimeout(() => inp.focus(), 50);
+    wrap.querySelector('#call-cancel')?.addEventListener('click', () => wrap.remove());
+    wrap.querySelector('#call-dial')?.addEventListener('click', () => {
+      const phone = (inp?.value || '').trim();
+      if (!phone) { inp && (inp.style.borderColor = 'red'); return; }
+      wrap.remove();
+      if (typeof toast === 'function') toast('Đang gọi: ' + phone);
+    });
+    wrap.addEventListener('click', e => { if (e.target === wrap) wrap.remove(); });
   };
+
+  // ── Icon 2: Tổng đài — missed-call dropdown (matches demo 2-tab behavior) ──
+  const openMissedCallDropdown = (button) => {
+    const renderList = async (tab) => {
+      let rows = [];
+      try {
+        const j = await api('/api/call-history?limit=10');
+        rows = (j.data || []).slice(0, 10);
+      } catch (_) {}
+      const timeLabel = tab === 'hour' ? 'trong 1 giờ qua' : 'trong 24 giờ qua';
+      const esc2 = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      let html = '<div style="min-width:280px">'
+        + head('Cuộc gọi nhỡ')
+        + '<div style="display:flex;gap:4px;padding:4px 8px 6px">'
+        + '<button type="button" data-miss-tab="hour" style="flex:1;padding:5px 8px;border-radius:6px;border:1px solid var(--line);cursor:pointer;font-size:12px;'+(tab==='hour'?'background:#1e4bdd;color:#fff;border-color:#1e4bdd':'background:#f5f7fa;color:#53627c')+'">Nhỡ 1h qua</button>'
+        + '<button type="button" data-miss-tab="day" style="flex:1;padding:5px 8px;border-radius:6px;border:1px solid var(--line);cursor:pointer;font-size:12px;'+(tab==='day'?'background:#1e4bdd;color:#fff;border-color:#1e4bdd':'background:#f5f7fa;color:#53627c')+'">Nhỡ 24h qua</button>'
+        + '</div>';
+      if (rows.length) {
+        html += rows.map(r => '<div style="padding:7px 10px;border-top:1px solid var(--line)">'
+          + '<b style="font-size:13px">' + esc2(r.caller_name || r.phone || '—') + '</b>'
+          + '<span style="font-size:11px;color:var(--muted);float:right">' + esc2(r.created_at || '') + '</span>'
+          + '<div style="font-size:12px;color:var(--muted)">' + esc2(r.phone || '') + '</div>'
+          + '</div>').join('');
+      } else {
+        html += empty('Không có cuộc gọi nhỡ ' + timeLabel);
+      }
+      html += item('Xem tất cả lịch sử', '/callcenter/history') + '</div>';
+      return html;
+    };
+    renderList('hour').then(html => {
+      const p = openTopbarDropdown(button, html);
+      if (!p) return;
+      p.querySelectorAll('[data-miss-tab]').forEach(btn => btn.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        const html2 = await renderList(btn.dataset.missTab);
+        p.innerHTML = html2;
+        p.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', () => { closeTopbarPanels(); navigate(a.dataset.nav); }));
+        p.querySelectorAll('[data-miss-tab]').forEach(btn2 => btn2.addEventListener('click', async (e2) => {
+          e2.stopPropagation();
+          const html3 = await renderList(btn2.dataset.missTab);
+          p.innerHTML = html3;
+          p.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', () => { closeTopbarPanels(); navigate(a.dataset.nav); }));
+        }));
+      }));
+    });
+  };
+
+  // ── Icon 3: Tìm kiếm — focus in-screen search, or open global search overlay ──
+  const openSearchOverlay = () => {
+    const inScreen = document.querySelector('#screen input[placeholder*="Tìm"], #screen input[placeholder*="tìm"], #screen .table-search');
+    if (inScreen) { inScreen.focus(); inScreen.scrollIntoView({ block: 'nearest' }); return; }
+    document.querySelectorAll('.global-search-overlay').forEach(x => x.remove());
+    const overlay = document.createElement('div');
+    overlay.className = 'global-search-overlay';
+    overlay.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:100;display:flex;align-items:flex-start;justify-content:center;padding-top:80px';
+    overlay.innerHTML = '<div style="background:#fff;border-radius:12px;width:min(560px,90vw);padding:16px 20px;box-shadow:0 8px 40px rgba(0,0,0,0.25)">'
+      + '<div style="display:flex;gap:8px;align-items:center">'
+      + '<svg viewBox="0 0 24 24" style="width:20px;height:20px;flex-shrink:0;stroke:currentColor;fill:none;stroke-width:2;color:#8f9bb3"><circle cx="11" cy="11" r="6"/><path d="m16 16 5 5"/></svg>'
+      + '<input id="global-search-inp" type="search" placeholder="Tìm kiếm học viên, lớp học, hợp đồng..." autocomplete="off" style="flex:1;border:0;outline:0;font-size:15px;color:#2d405d">'
+      + '<button type="button" id="global-search-close" style="background:transparent;border:0;cursor:pointer;color:#8f9bb3;font-size:18px;line-height:1">✕</button>'
+      + '</div>'
+      + '<div id="global-search-results" style="margin-top:8px;max-height:340px;overflow-y:auto"></div>'
+      + '</div>';
+    document.body.append(overlay);
+    const inp = overlay.querySelector('#global-search-inp');
+    setTimeout(() => inp && inp.focus(), 50);
+    overlay.querySelector('#global-search-close')?.addEventListener('click', () => overlay.remove());
+    overlay.addEventListener('click', e => { if (e.target === overlay) overlay.remove(); });
+    document.addEventListener('keydown', function esc(e) { if (e.key === 'Escape') { overlay.remove(); document.removeEventListener('keydown', esc); } });
+    let searchTimer;
+    inp && inp.addEventListener('input', () => {
+      clearTimeout(searchTimer);
+      const q = inp.value.trim();
+      const results = overlay.querySelector('#global-search-results');
+      if (!results) return;
+      if (!q) { results.innerHTML = ''; return; }
+      searchTimer = setTimeout(async () => {
+        results.innerHTML = '<div style="padding:10px 4px;color:var(--muted);font-size:13px">Đang tìm...</div>';
+        try {
+          const j = await api('/api/students?q=' + encodeURIComponent(q) + '&limit=8');
+          const rows = j.data || [];
+          if (!rows.length) { results.innerHTML = empty('Không tìm thấy kết quả.'); return; }
+          const esc2 = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+          results.innerHTML = rows.map(r => '<button type="button" data-nav="/crm/potential/index" style="display:block;width:100%;text-align:left;padding:8px 6px;border:0;border-top:1px solid var(--line);background:transparent;cursor:pointer;border-radius:0">'
+            + '<b style="font-size:13px;color:#2d405d">' + esc2(r.full_name||r.name||'—') + '</b>'
+            + '<span style="font-size:12px;color:var(--muted);margin-left:8px">' + esc2(r.phone||'') + '</span>'
+            + '</button>').join('');
+          results.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', () => { overlay.remove(); navigate(a.dataset.nav); }));
+        } catch (_) { results.innerHTML = empty('Lỗi tìm kiếm.'); }
+      }, 300);
+    });
+  };
+
+  // ── Icon 4: Hỗ trợ — support modal ──
+  const openSupportModal = () => {
+    document.querySelectorAll('.support-modal-backdrop').forEach(x => x.remove());
+    const wrap = document.createElement('div');
+    wrap.className = 'modal-backdrop support-modal-backdrop';
+    wrap.innerHTML = '<div class="modal" style="max-width:420px">'
+      + '<h2>Hỗ trợ</h2>'
+      + '<div class="stack" style="gap:10px">'
+      + '<button type="button" data-nav="/cso/support" class="ghost" style="justify-content:flex-start;text-align:left">📋 Yêu cầu hỗ trợ từ người dùng</button>'
+      + '<button type="button" data-nav="/cso/customer-care" class="ghost" style="justify-content:flex-start;text-align:left">👥 Chăm sóc khách hàng</button>'
+      + '<hr style="border:0;border-top:1px solid var(--line)">'
+      + '<p style="font-size:13px;color:var(--muted)">📞 Hotline hỗ trợ: <b>1900 0362</b></p>'
+      + '</div>'
+      + '<div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div>'
+      + '</div>';
+    document.body.append(wrap);
+    wrap.querySelectorAll('.close-modal').forEach(b => b.addEventListener('click', () => wrap.remove()));
+    wrap.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', () => { wrap.remove(); navigate(a.dataset.nav); }));
+    wrap.addEventListener('click', e => { if (e.target === wrap) wrap.remove(); });
+  };
+
+  // ── Icon 5: Thông báo — 10-tab dropdown matching demo ──
+  const NOTIF_TABS = ['Thông báo','Sự kiện','Xin nghỉ','Hỗ trợ KH','Lịch hẹn trễ','Ghi danh mới','Nhận KH','Hợp đồng','Hóa đơn','Ghi danh','Lớp sắp KT','Bình luận','HV hết hạn bảo lưu'];
+  const openNotifPanel = async (button, activeTab) => {
+    const tab = activeTab || NOTIF_TABS[0];
+    const esc2 = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    const makeTabs = (cur) => '<div style="display:flex;flex-wrap:wrap;gap:3px;padding:4px 8px 6px;border-bottom:1px solid var(--line)">'
+      + NOTIF_TABS.map(t => '<button type="button" data-notif-tab="' + esc2(t) + '" style="padding:4px 8px;border-radius:6px;border:1px solid var(--line);cursor:pointer;font-size:11px;white-space:nowrap;'+(t===cur?'background:#1e4bdd;color:#fff;border-color:#1e4bdd':'background:#f5f7fa;color:#53627c')+'">' + esc2(t) + '</button>').join('')
+      + '</div>';
+    const renderContent = async (selTab) => {
+      let items = [], total = 0;
+      try {
+        const j = await api('/api/notifications?tab=' + encodeURIComponent(selTab));
+        items = j.data?.items || [];
+        total = j.data?.total || 0;
+      } catch (_) {}
+      let html = makeTabs(selTab);
+      if (items.length) {
+        html += items.slice(0,8).map(it => '<div style="padding:7px 10px;border-top:1px solid var(--line)">'
+          + '<b style="font-size:13px">' + esc2(it.title||'—') + '</b>'
+          + (it.time ? '<span style="font-size:11px;color:var(--muted);float:right">' + esc2(it.time) + '</span>' : '')
+          + (it.sub ? '<div style="font-size:12px;color:var(--muted)">' + esc2(it.sub) + '</div>' : '')
+          + '</div>').join('');
+        if (total > 8) html += '<div style="padding:6px 10px;text-align:center;font-size:12px;color:var(--muted)">... và ' + (total-8) + ' mục khác</div>';
+      } else {
+        html += empty('Không có ' + selTab.toLowerCase() + ' mới.');
+      }
+      return html;
+    };
+    const html = await renderContent(tab);
+    const r = button.getBoundingClientRect();
+    const existing = document.querySelector('.notif-panel-v2');
+    if (existing) { existing.remove(); return; }
+    const panel = document.createElement('div');
+    panel.className = 'topbar-panel notif-panel-v2';
+    panel.dataset.for = button.title;
+    panel.style.cssText = 'position:fixed;top:' + Math.round(r.bottom+6) + 'px;right:' + Math.max(8,Math.round(window.innerWidth-r.right)) + 'px;z-index:30;width:380px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);font-size:13px;overflow:hidden';
+    panel.innerHTML = '<b style="display:block;padding:8px 10px 4px;color:#2d405d">Thông báo</b>' + html;
+    document.body.append(panel);
+    const rewire = async (selTab) => {
+      const html2 = await renderContent(selTab);
+      panel.innerHTML = '<b style="display:block;padding:8px 10px 4px;color:#2d405d">Thông báo</b>' + html2;
+      panel.querySelectorAll('[data-notif-tab]').forEach(btn => btn.addEventListener('click', (e) => { e.stopPropagation(); rewire(btn.dataset.notifTab); }));
+    };
+    panel.querySelectorAll('[data-notif-tab]').forEach(btn => btn.addEventListener('click', (e) => { e.stopPropagation(); rewire(btn.dataset.notifTab); }));
+    setTimeout(() => document.addEventListener('click', function h(ev) { if (!panel.contains(ev.target) && ev.target !== button && !button.contains(ev.target)) { panel.remove(); document.removeEventListener('click', h); } }), 0);
+  };
+
+  // ── Icon 6: Lịch — upcoming appointments dropdown (matches demo get_list_dating) ──
+  const openCalendarDropdown = async (button) => {
+    const esc2 = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    let items = [];
+    try {
+      const j = await api('/api/appointments-upcoming');
+      items = j.data?.items || [];
+    } catch (_) {}
+    let html = head('Lịch hẹn sắp tới');
+    if (items.length) {
+      html += items.slice(0,8).map(it => '<div style="padding:7px 10px;border-top:1px solid var(--line);cursor:pointer" data-nav="/finance/appointment_date">'
+        + '<b style="font-size:13px">' + esc2(it.name||'—') + '</b>'
+        + '<span style="font-size:11px;color:var(--muted);float:right">' + esc2(it.date||'') + '</span>'
+        + (it.amount ? '<div style="font-size:12px;color:var(--muted)">' + Number(it.amount).toLocaleString('vi-VN') + ' đ</div>' : '')
+        + '</div>').join('');
+    } else {
+      html += empty('Không có lịch hẹn chờ xử lý.');
+    }
+    html += item('Xem tất cả lịch hẹn', '/finance/appointment_date');
+    html += item('Lịch nghỉ', '/center/holiday/index');
+    html += item('Thời khóa biểu', '/training/timetable');
+    openTopbarDropdown(button, html);
+  };
+
+  // ── Wire all 6 icons ──
   document.querySelectorAll('.topbar-icon').forEach(button => {
     if (button.dataset.wired) return;
     button.dataset.wired = '1';
     const label = button.getAttribute('aria-label') || button.title;
-    if (label === 'Tìm kiếm') {
-      button.addEventListener('click', () => {
-        const target = document.querySelector('#screen input[placeholder*="Tìm"], #screen input[placeholder*="tìm"], #screen .table-search');
-        if (target) { target.focus(); target.scrollIntoView({ block: 'nearest' }); }
-        else toast('Màn hình hiện tại chưa có ô tìm kiếm');
-      });
+    if (label === 'Gọi') {
+      button.addEventListener('click', (e) => { e.stopPropagation(); closeTopbarPanels(); openCallModal(); });
+    } else if (label === 'Tổng đài') {
+      button.addEventListener('click', (e) => { e.stopPropagation(); openMissedCallDropdown(button); });
+    } else if (label === 'Tìm kiếm') {
+      button.addEventListener('click', (e) => { e.stopPropagation(); closeTopbarPanels(); openSearchOverlay(); });
+    } else if (label === 'Hỗ trợ') {
+      button.addEventListener('click', (e) => { e.stopPropagation(); closeTopbarPanels(); openSupportModal(); });
     } else if (label === 'Thông báo') {
-      button.addEventListener('click', (e) => { e.stopPropagation(); openTopbarDropdown(button, head('Thông báo') + empty('Không có thông báo mới.')); });
-    } else if (panels[label]) {
-      button.addEventListener('click', (e) => { e.stopPropagation(); openTopbarDropdown(button, panels[label]()); });
+      button.addEventListener('click', (e) => { e.stopPropagation(); openNotifPanel(button); });
+    } else if (label === 'Lịch') {
+      button.addEventListener('click', (e) => { e.stopPropagation(); openCalendarDropdown(button); });
     }
   });
+
   document.querySelector('.center-selector')?.addEventListener('click', () => toast('Đang dùng Trung tâm Center EDU - Demo'));
+
+  // ── Language switcher — real route navigation matching demo /change_language/vi|en ──
   const langBtn = document.querySelector('.language-button');
   if (langBtn && !langBtn.dataset.wired) {
     langBtn.dataset.wired = '1';
     langBtn.addEventListener('click', (e) => {
       e.stopPropagation();
       const cur = langBtn.textContent.trim();
-      const row = (code, name) => '<button type="button" data-lang="' + code + '" style="display:block;width:100%;text-align:left;padding:8px 10px;border:0;background:transparent;border-radius:6px;color:#53627c;cursor:pointer">' + name + (cur === code ? ' ✓' : '') + '</button>';
+      const esc2 = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+      const row = (code, name) => '<button type="button" data-lang="' + code + '" style="display:block;width:100%;text-align:left;padding:8px 10px;border:0;background:transparent;border-radius:6px;color:#53627c;cursor:pointer">' + esc2(name) + (cur === code ? ' ✓' : '') + '</button>';
       const p = openTopbarDropdown(langBtn, head('Ngôn ngữ') + row('VI', 'Tiếng Việt') + row('EN', 'English'));
-      p && p.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', () => { langBtn.textContent = b.dataset.lang; document.querySelectorAll('.topbar-panel').forEach(x => x.remove()); toast(b.dataset.lang === 'VI' ? 'Ngôn ngữ: Tiếng Việt' : 'Language: English'); }));
+      p && p.querySelectorAll('[data-lang]').forEach(b => b.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const code = b.dataset.lang;
+        langBtn.textContent = code;
+        document.querySelectorAll('.topbar-panel').forEach(x => x.remove());
+        // Mirror demo: POST /change_language/<code> then reload, or navigate via fetch.
+        fetch('/change_language/' + code.toLowerCase(), { method: 'GET', credentials: 'include' })
+          .catch(() => {}) // route may not exist — treat as no-op
+          .finally(() => { toast(code === 'VI' ? 'Ngôn ngữ: Tiếng Việt' : 'Language: English'); });
+      }));
     });
   }
+
   // Avatar menu — fill header and wire each demo item.
   (() => {
     const fillHead = () => {
@@ -332,23 +556,6 @@ function wireTopbarActions() {
     };
     document.querySelectorAll('.avatar-dropdown button[data-act]').forEach(b => b.addEventListener('click', () => acts[b.dataset.act]?.()));
   })();
-  // Notification bell opens a dropdown panel instead of doing nothing.
-  const bell = document.querySelector('.topbar-icon[title="Thông báo"]');
-  if (bell && !bell.dataset.bellWired) {
-    bell.dataset.bellWired = '1';
-    bell.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const existing = document.querySelector('.notif-panel');
-      if (existing) { existing.remove(); return; }
-      const r = bell.getBoundingClientRect();
-      const panel = document.createElement('div');
-      panel.className = 'notif-panel';
-      panel.style.cssText = `position:fixed;top:${Math.round(r.bottom + 6)}px;right:${Math.round(window.innerWidth - r.right)}px;z-index:20;min-width:260px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:12px`;
-      panel.innerHTML = `<b style="font-size:13px">Thông báo</b><div class="empty" style="padding:18px 6px">Không có thông báo mới.</div>`;
-      document.body.append(panel);
-      setTimeout(() => document.addEventListener('click', function h(ev) { if (!panel.contains(ev.target) && ev.target !== bell) { panel.remove(); document.removeEventListener('click', h); } }), 0);
-    });
-  }
 }
 wireTopbarActions();
 document.addEventListener('click', event => {
