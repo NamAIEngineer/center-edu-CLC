@@ -693,6 +693,10 @@ async function normalizeObservedControls(screen, route) {
   // listeners. Their options are hydrated from persisted rows, so the shared
   // screen-spec normalizer must leave those controls untouched.
   if (route === '/training/timetable' || route === '/training/attendance') return;
+  // CRM target owns year/scope controls and nested month tables. The generic
+  // observed-spec normalizer otherwise replaces its current-year option and
+  // resets the selected scope after the route renderer mounts.
+  if (route === '/crm/target/index') return;
   const spec = await observedSpec(route);
   const expected = Array.isArray(spec?.filters) ? spec.filters : [];
   if (!screen) return;
