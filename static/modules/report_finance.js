@@ -80,33 +80,15 @@ const REVENUE_CENTER_MONTH_ROUTES_BY_LABEL = Object.freeze({
   'Nhóm sale': '/report/finance/revenue_center/by_month/sale_team/index',
   Sale: '/report/finance/revenue_center/by_month/sale/index',
 });
-const CLASS_REVENUE_PRESENTATION_COLUMNS = Object.freeze([
-  ['ten_lop', 'Lớp học'],
-  ['khoa_hoc', 'Khóa học'],
-  ['si_so', 'Học viên'],
-  ['hoc_phi_chua_vat', 'Học phí'],
-  ['paid_amount', 'Đã thu'],
-  ['remaining_amount', 'Còn lại'],
-]);
 
-export function classRevenuePresentation(rows = []) {
-  const number = value => value === null || value === undefined || value === '' ? null
-    : Number.isFinite(Number(value)) ? Number(value) : null;
-  const projectedRows = rows.map(row => {
-    // These are the named producer fields from FinanceReportAdapter._class_revenue.
-    const total = number(row.total_amount ?? row.phai_thu ?? row.doanh_thu_tong ?? row.hoc_phi_chua_vat);
-    const paid = number(row.paid_amount ?? row.so_tien_luy_ke_a_ong_theo_hoa_on ?? row.so_tien_luy_ke_a_ong_a_xuat_hoa_on_theo_bo_loc_thoi_gian_luy_ke_en_thoi_iem_gan_nhat);
-    return {
-      ...row,
-      ten_lop: row.class_name ?? row.ten_lop ?? null,
-      khoa_hoc: row.course_name ?? row.khoa_hoc ?? null,
-      si_so: row.enrolled ?? row.si_so ?? row.so_hoc_vien ?? null,
-      hoc_phi_chua_vat: total,
-      paid_amount: paid,
-      remaining_amount: total !== null && paid !== null ? total - paid : null,
-    };
-  });
-  return { columns: CLASS_REVENUE_PRESENTATION_COLUMNS.map(([key, label]) => ({ key, label })), rows: projectedRows };
+
+export function classRevenuePresentation(rows = [], columns = []) {
+  const sourceColumns = Array.isArray(columns) ? columns : [];
+  const firstLeaf = sourceColumns.findIndex(column => ['stt', 'STT'].includes(String(column.key || column.name || '')));
+  if (firstLeaf < 0) return { groups: [], columns: sourceColumns, rows };
+  const groups = sourceColumns.slice(0, firstLeaf).map(column => ({ ...column, key: column.key || column.name, label: column.label || column.observed_label || column.key || column.name }));
+  const leaves = sourceColumns.slice(firstLeaf).map(column => ({ ...column, key: column.key || column.name, label: column.label || column.observed_label || column.key || column.name }));
+  return { groups, columns: leaves, rows };
 }
 
 function financeReportTabs(route) {
@@ -246,8 +228,8 @@ const REFERENCE_LABELS = {
   'Customer': 'Khách hàng', 'Source': 'Nguồn dữ liệu', Status: 'Trạng thái',
 };
 const ROUTE_BUTTONS = {
-  '/report/finance/class_revenue_tracking/index': ['Excel'],
-  '/report/finance/class_revenue_tracking_new/index': ['Excel'],
+  '/report/finance/class_revenue_tracking/index': ['Lọc', 'Excel'],
+  '/report/finance/class_revenue_tracking_new/index': ['Lọc', 'Excel'],
   // Refresh remains beside the filters; payment/status controls are rendered
   // in the page header below.
   // Reference order: export first, refresh second.
@@ -660,6 +642,22 @@ function ensureMonthlyRevenueHeader(screen, columns = [], route = '') {
   const before = childStart ? `<th colspan="${childStart}" aria-hidden="true"></th>` : '';
   tableHead.insertAdjacentHTML('afterbegin', `<tr data-month-group>${before}<th colspan="${fallbackCount}">Tháng 11</th></tr>`);
 }
+function ensureClassRevenueHeader(screen, groups = [], columns = [], route = '') {
+  const table = screen?.querySelector('[data-report-table] table');
+  if (!table || !groups.length || table.dataset.classRevenueHeader) return;
+  const head = table.querySelector('thead tr');
+  if (!head) return;
+  const staticGroups = groups.slice(0, -12);
+  const staticCount = Math.max(0, columns.length - 12 * 7);
+  const groupRow = document.createElement('tr');
+  staticGroups.forEach((group, index) => {
+    const cell = document.createElement('th');
+    cell.colSpan = staticGroups.length === 1 ? staticCount : index === 0 ? 3 : staticCount - 3;
+    cell.textContent = group.label; groupRow.append(cell);
+  });
+  for (let month = 1; month <= 12; month += 1) { const cell = document.createElement('th'); cell.colSpan = 7; cell.textContent = `Tháng ${month}`; groupRow.append(cell); }
+  table.querySelector('thead').insertBefore(groupRow, head); table.dataset.classRevenueHeader = '1';
+}
 
 function htmlEscape(value) {
   return String(value ?? '').replace(/[&<>'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
@@ -692,7 +690,8 @@ function reportRenderer(scope) {
     const helpers = ctx.helpers || globalThis.CenterEdu?.helpers || {};
     let columns = Array.isArray(payload.columns) ? payload.columns : [];
     let rows = Array.isArray(payload.rows) ? payload.rows : [];
-    if (CLASS_REVENUE_ROUTES.has(ctx.route)) ({ columns, rows } = classRevenuePresentation(rows, columns));
+    let groups = [];
+    if (CLASS_REVENUE_ROUTES.has(ctx.route)) ({ groups, columns, rows } = classRevenuePresentation(rows, columns));
     const filterDefs = Array.isArray(payload.filters) && payload.filters.length
       ? payload.filters
       : (scope.filtersFor(presentationRoute) || []).map(name => ({ name, label: FILTER_LABELS[name] || name }));
@@ -745,6 +744,7 @@ function reportRenderer(scope) {
     }
     const pageSizeControl = pageConfig.observed ? { name: pageConfig.name } : null;
     if (tableRoot) mountReportTable(tableRoot, { columns, rows, header: col => htmlEscape(REFERENCE_LABELS[col.label] || col.label || col.key || ''), cell: (row, col) => htmlEscape(safeValue(row[col.key], helpers, col.label || col.key, ctx.route, col.key)), pageSizes: pageConfig.values, pagination, pageSizeControl });
+    if (CLASS_REVENUE_ROUTES.has(ctx.route)) ensureClassRevenueHeader(screen, groups, columns, ctx.route);
     // app.js applies its generic observed-control normalizer after this
     // renderer returns. Reapply the route-exact shape while that pass settles;
     // this keeps real page-size/select controls from being removed by the
