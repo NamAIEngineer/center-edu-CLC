@@ -235,22 +235,41 @@ $('#sidebar-toggle')?.addEventListener('click', () => {
 // Keep the search action local and non-destructive; route actions reuse the
 // existing navigation contract so browser back/forward remains correct.
 function wireTopbarActions() {
-  const closeTopbarPanels = () => document.querySelectorAll('.topbar-panel').forEach(p => p.remove());
+  let activeButton = null;
+  const closeTopbarPanels = () => {
+    document.querySelectorAll('.topbar-panel,.notif-panel').forEach(panel => panel.remove());
+    activeButton?.setAttribute('aria-expanded', 'false');
+    activeButton = null;
+  };
   const openTopbarDropdown = (button, html) => {
-    const already = document.querySelector('.topbar-panel[data-for="' + button.title + '"]');
+    const already = activeButton === button && document.querySelector('.topbar-panel');
     closeTopbarPanels();
-    if (already) return;
+    if (already) return null;
+    activeButton = button;
+    button.setAttribute('aria-expanded', 'true');
     const r = button.getBoundingClientRect();
-    const panel = document.createElement('div');
+    const panel = document.createElement('section');
     panel.className = 'topbar-panel';
-    panel.dataset.for = button.title;
-    panel.style.cssText = 'position:fixed;top:' + Math.round(r.bottom + 6) + 'px;right:' + Math.max(8, Math.round(window.innerWidth - r.right)) + 'px;z-index:30;min-width:240px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:8px;font-size:13px';
+    panel.dataset.for = button.title || button.getAttribute('aria-label');
+    panel.setAttribute('aria-label', panel.dataset.for);
+    panel.style.top = `${Math.round(r.bottom + 6)}px`;
+    panel.style.right = `${Math.max(8, Math.round(window.innerWidth - r.right))}px`;
     panel.innerHTML = html;
+    panel.addEventListener('click', event => {
+      const link = event.target.closest('[data-nav]');
+      if (link) { closeTopbarPanels(); navigate(link.dataset.nav); }
+    });
     document.body.append(panel);
-    panel.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', () => { closeTopbarPanels(); navigate(a.dataset.nav); }));
-    setTimeout(() => document.addEventListener('click', function h(ev) { if (!panel.contains(ev.target) && ev.target !== button && !button.contains(ev.target)) { closeTopbarPanels(); document.removeEventListener('click', h); } }), 0);
     return panel;
   };
+  document.addEventListener('click', event => {
+    if (!event.target.closest('.topbar-panel') && !activeButton?.contains(event.target)) closeTopbarPanels();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && activeButton) { const button = activeButton; closeTopbarPanels(); button.focus(); }
+  });
+  window.addEventListener('popstate', closeTopbarPanels);
+  window.addEventListener('resize', closeTopbarPanels);
   const item = (label, route) => '<button type="button" data-nav="' + route + '" style="display:block;width:100%;text-align:left;padding:8px 10px;border:0;background:transparent;border-radius:6px;color:#53627c;cursor:pointer">' + label + '</button>';
   const head = (t) => '<b style="display:block;padding:4px 8px 6px;color:#2d405d">' + t + '</b>';
   const empty = (t) => '<div class="empty" style="padding:16px 6px;color:var(--muted)">' + t + '</div>';
@@ -396,52 +415,49 @@ function wireTopbarActions() {
     wrap.addEventListener('click', e => { if (e.target === wrap) wrap.remove(); });
   };
 
-  // ── Icon 5: Thông báo — 10-tab dropdown matching demo ──
-  const NOTIF_TABS = ['Thông báo','Sự kiện','Xin nghỉ','Hỗ trợ KH','Lịch hẹn trễ','Ghi danh mới','Nhận KH','Hợp đồng','Hóa đơn','Ghi danh','Lớp sắp KT','Bình luận','HV hết hạn bảo lưu'];
-  const openNotifPanel = async (button, activeTab) => {
-    const tab = activeTab || NOTIF_TABS[0];
-    const esc2 = s => String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-    const makeTabs = (cur) => '<div style="display:flex;flex-wrap:wrap;gap:3px;padding:4px 8px 6px;border-bottom:1px solid var(--line)">'
-      + NOTIF_TABS.map(t => '<button type="button" data-notif-tab="' + esc2(t) + '" style="padding:4px 8px;border-radius:6px;border:1px solid var(--line);cursor:pointer;font-size:11px;white-space:nowrap;'+(t===cur?'background:#1e4bdd;color:#fff;border-color:#1e4bdd':'background:#f5f7fa;color:#53627c')+'">' + esc2(t) + '</button>').join('')
-      + '</div>';
-    const renderContent = async (selTab) => {
-      let items = [], total = 0;
-      try {
-        const j = await api('/api/notifications?tab=' + encodeURIComponent(selTab));
-        items = j.data?.items || [];
-        total = j.data?.total || 0;
-      } catch (_) {}
-      let html = makeTabs(selTab);
-      if (items.length) {
-        html += items.slice(0,8).map(it => '<div style="padding:7px 10px;border-top:1px solid var(--line)">'
-          + '<b style="font-size:13px">' + esc2(it.title||'—') + '</b>'
-          + (it.time ? '<span style="font-size:11px;color:var(--muted);float:right">' + esc2(it.time) + '</span>' : '')
-          + (it.sub ? '<div style="font-size:12px;color:var(--muted)">' + esc2(it.sub) + '</div>' : '')
-          + '</div>').join('');
-        if (total > 8) html += '<div style="padding:6px 10px;text-align:center;font-size:12px;color:var(--muted)">... và ' + (total-8) + ' mục khác</div>';
-      } else {
-        html += empty('Không có ' + selTab.toLowerCase() + ' mới.');
-      }
-      return html;
+  // Local sample notifications are explicitly identified; no DB alert count is implied.
+  const notificationTabs = [
+    ['Thông báo', 'Cập nhật thông tin trung tâm', '/center/manager/index'],
+    ['Sự kiện', 'Lịch sự kiện trung tâm', '/training/event'],
+    ['Xin nghỉ', 'Yêu cầu nghỉ học', '/training/absent-v2'],
+    ['Hỗ trợ khách hàng', 'Yêu cầu hỗ trợ khách hàng', '/cso/support'],
+    ['Lịch hẹn trễ', 'Lịch chăm sóc cần kiểm tra', '/crm/potential/appointment'],
+    ['Ghi danh mới', 'Hồ sơ ghi danh mới', '/training/pending_enrollment/index'],
+    ['Nhận khách hàng', 'Khách hàng cần tiếp nhận', '/crm/potential/index'],
+    ['Hợp đồng', 'Hợp đồng cần kiểm tra', '/finance/contract'],
+    ['Hóa đơn', 'Hóa đơn cần kiểm tra', '/finance/bill/index'],
+    ['Ghi danh', 'Danh sách ghi danh', '/training/pending_enrollment/index'],
+    ['Lớp sắp kết thúc', 'Lịch kết thúc lớp học', '/training/class'],
+    ['Bình luận', 'Trao đổi trong lớp học', '/training/class'],
+    ['HV hết hạn bảo lưu', 'Học viên cần kiểm tra bảo lưu', '/finance/reserve'],
+  ];
+  const openNotifPanel = button => {
+    const panel = openTopbarDropdown(button, head('Thông báo') + '<small class="header-source">Dữ liệu mẫu</small>' +
+      `<div class="header-tabs" role="tablist" aria-label="Loại thông báo">${notificationTabs.map(([label], index) => `<button type="button" role="tab" id="header-notification-${index}" aria-controls="header-notification-content" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-notification-tab="${index}">${esc(label)} <span>1</span></button>`).join('')}</div><div id="header-notification-content" class="header-list" role="tabpanel"></div>`);
+    if (!panel) return;
+    panel.classList.add('notification-dropdown');
+    const select = index => {
+      const [label, title, route] = notificationTabs[index];
+      panel.querySelectorAll('[role="tab"]').forEach((tab, i) => {
+        tab.setAttribute('aria-selected', String(i === index)); tab.tabIndex = i === index ? 0 : -1;
+      });
+      const content = panel.querySelector('[role="tabpanel"]');
+      content.setAttribute('aria-labelledby', `header-notification-${index}`);
+      content.innerHTML = `<button type="button" class="header-list-item" data-nav="${esc(route)}"><strong>${esc(title)}</strong><small>${esc(label)} · Thông báo mẫu</small></button>`;
     };
-    const html = await renderContent(tab);
-    const r = button.getBoundingClientRect();
-    const existing = document.querySelector('.notif-panel-v2');
-    if (existing) { existing.remove(); return; }
-    const panel = document.createElement('div');
-    panel.className = 'topbar-panel notif-panel-v2';
-    panel.dataset.for = button.title;
-    panel.style.cssText = 'position:fixed;top:' + Math.round(r.bottom+6) + 'px;right:' + Math.max(8,Math.round(window.innerWidth-r.right)) + 'px;z-index:30;width:380px;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);font-size:13px;overflow:hidden';
-    panel.innerHTML = '<b style="display:block;padding:8px 10px 4px;color:#2d405d">Thông báo</b>' + html;
-    document.body.append(panel);
-    const rewire = async (selTab) => {
-      const html2 = await renderContent(selTab);
-      panel.innerHTML = '<b style="display:block;padding:8px 10px 4px;color:#2d405d">Thông báo</b>' + html2;
-      panel.querySelectorAll('[data-notif-tab]').forEach(btn => btn.addEventListener('click', (e) => { e.stopPropagation(); rewire(btn.dataset.notifTab); }));
-    };
-    panel.querySelectorAll('[data-notif-tab]').forEach(btn => btn.addEventListener('click', (e) => { e.stopPropagation(); rewire(btn.dataset.notifTab); }));
-    setTimeout(() => document.addEventListener('click', function h(ev) { if (!panel.contains(ev.target) && ev.target !== button && !button.contains(ev.target)) { panel.remove(); document.removeEventListener('click', h); } }), 0);
+    panel.querySelectorAll('[data-notification-tab]').forEach((tab, index) => {
+      tab.addEventListener('click', () => select(index));
+      tab.addEventListener('keydown', event => {
+        if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+        event.preventDefault();
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? notificationTabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + notificationTabs.length) % notificationTabs.length;
+        select(next); panel.querySelectorAll('[role="tab"]')[next].focus();
+      });
+    });
+    select(0);
   };
+  const bellBadge = document.querySelector('.topbar-icon[title="Thông báo"] sup');
+  if (bellBadge) { bellBadge.textContent = notificationTabs.length; bellBadge.title = '13 thông báo mẫu'; }
 
   // ── Icon 6: Lịch — upcoming appointments dropdown (matches demo get_list_dating) ──
   const openCalendarDropdown = async (button) => {
