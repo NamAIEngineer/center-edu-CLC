@@ -6,6 +6,7 @@ import { renderW6Screen } from './w6_screen_utils.js';
 import { renderCenterSpecial } from './w6_center_views.js';
 import { bindW6Tabs } from './w6_tabs.js';
 import { bindAddressImport } from './w6_address_import.js';
+import { mountCallStatistics } from './call_statistic.js';
 
 const STAFF = ['Nguyễn Ngọc Mai', 'Lê Hoàng Anh', 'Trần Minh Tú'];
 const CLASSES = ['Lớp Tiếng Anh giao tiếp A1', 'Lớp IELTS Foundation', 'Lớp Thiếu nhi Starters'];
@@ -31,7 +32,7 @@ function alignCallStatisticAndSupport(route, screen, records, centerEdu) {
       .w6-statistic-screen .w6-filter-strip label,.w6-support-screen .w6-filter-strip label{display:flex;align-items:center;gap:10px;min-width:0;font-size:13px;color:#25272c}
       .w6-statistic-screen .w6-filter-strip input{min-width:210px}
       .w6-statistic-screen .w6-filter-strip .w6-actions,.w6-support-screen .w6-filter-strip .w6-actions{margin-left:auto;display:flex;gap:8px}
-      .w6-statistic-screen .w6-actions .w6-action[data-w6-action=export]{background:#2fbda5;color:#fff;border:0}
+      .w6-statistic-screen .w6-actions .w6-action[data-call-export]{background:#2fbda5;color:#fff;border:0}
       .w6-support-screen .w6-screen{position:relative;padding-top:0}
       .w6-support-screen .ref-tabs{display:flex;justify-content:flex-end;border:0;margin:0;padding-right:24px}
       .w6-support-screen .ref-tabs .ref-tab{padding:18px 12px}
@@ -50,40 +51,13 @@ function alignCallStatisticAndSupport(route, screen, records, centerEdu) {
     document.head.append(style);
   }
   screen.classList.toggle('w6-statistic-screen', route === '/callcenter/get-statistic');
+  if (route === '/callcenter/get-statistic') { screen.classList.remove('w6-support-screen'); mountCallStatistics(screen, records, centerEdu); return; }
   screen.classList.toggle('w6-support-screen', route === '/cso/support');
   const head = screen.querySelector('.screen-head');
   const title = screen.querySelector('.screen-title');
   let actions = screen.querySelector('.w6-actions');
   const filters = screen.querySelector('.w6-filter-strip');
   const tabs = screen.querySelector('.ref-tabs');
-  if (route === '/callcenter/get-statistic') {
-    title?.remove();
-    if (tabs) screen.insertBefore(tabs, screen.firstChild);
-    if (actions && filters) filters.append(actions);
-    const controls = [...(filters?.querySelectorAll('input') || [])];
-    controls.forEach((control, i) => {
-      const caption = document.createElement('span'); caption.textContent = i === 0 ? 'Từ ngày:' : 'Đến ngày:';
-      control.parentElement?.insertBefore(caption, control);
-      if (!control.value) control.value = '01-11-2026';
-    });
-    head?.remove();
-    // The shell normalizer appends a generic observed filter strip after the
-    // worker renderer. Reassert the route-owned date row once that pass ends.
-    const restore = () => {
-      screen.querySelectorAll('.training-observed-filters').forEach(node => node.remove());
-      let strip = screen.querySelector('.w6-filter-strip');
-      if (!strip) {
-        strip = document.createElement('div'); strip.className = 'filter-strip w6-filter-strip';
-        strip.innerHTML = '<label><span>Từ ngày:</span><input type="text" name="from_date" placeholder="Từ ngày" value="01-11-2026"></label><label><span>Đến ngày:</span><input type="text" name="to_date" placeholder="Đến ngày" value="01-11-2026"></label>';
-        screen.append(strip);
-      }
-      if (actions && !strip.contains(actions)) strip.append(actions);
-      const content = screen.querySelector('.w6-screen');
-      if (content && strip.parentElement !== content) content.insertBefore(strip, content.firstChild);
-    };
-    setTimeout(restore, 650); setTimeout(restore, 1100);
-    return;
-  }
   if (head && actions) { head.after(actions); title?.remove(); head.remove(); }
   const content = screen.querySelector('.w6-screen') || screen;
   if (tabs) content.insertBefore(tabs, content.firstChild);
@@ -340,7 +314,7 @@ export function register(centerEdu = globalThis.CenterEdu) {
       if (handled !== false && ['/callcenter/get-statistic', '/cso/support'].includes(route)) {
         const records = await centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`).then(payload => payload?.data?.records || []).catch(() => []);
         alignCallStatisticAndSupport(route, screen, records, centerEdu);
-        bindW6Tabs(route, screen, records);
+        if (route !== '/callcenter/get-statistic') bindW6Tabs(route, screen, records);
       }
       if (handled !== false && ['/center/upload_address', '/center/upload_address/index_customer'].includes(route)) {
         const records = await centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`).then(payload => payload?.data?.records || []).catch(() => []);

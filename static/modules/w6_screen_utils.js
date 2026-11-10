@@ -622,6 +622,7 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
   // presentation strip is safe: filtering is server/API scoped and the
   // create/export listeners are attached below this strip.
   const restoreReferenceControls = () => {
+    if (route === '/callcenter/get-statistic') return;
     if (document.querySelector('#screen') !== screen || !screen.querySelector('.w6-screen')) return;
     if (route === TENANT_ROUTE || config.filterLayout === 'columns') {
       // Column filters already belong to their table cells. The optional shared

@@ -660,6 +660,7 @@ function visibleControl(control) {
   return Boolean(box.width || box.height);
 }
 async function normalizeObservedControls(screen, route) {
+  if (route === '/callcenter/get-statistic') return;
   if (route === '/report/center/birth_day/index' && screen?.dataset.birthdayView === 'staff') return;
   if (route === '/crm/customer_test' && screen?.dataset.crmCustomerTestParity === '1') return;
   // These route-owned controls are API-backed. The generic matcher otherwise

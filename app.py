@@ -6615,6 +6615,18 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.generated_screen(user, route, parse_qs(parsed.query).get("q", [""])[0])})
                 return
             if path == "/api/export/generated-screen":
+                export_params = parse_qs(parsed.query)
+                if export_params.get("route", [""])[0] == "/callcenter/get-statistic":
+                    require_role(user, "ADMIN", "STAFF")
+                    filters = {key: export_params.get(key, [""])[0] for key in ("direction", "date_from", "date_to")}
+                    from modules.center_lane import export_csv as export_call_statistic_csv
+                    try:
+                        content = export_call_statistic_csv(self.service.db, "/callcenter/get-statistic", filters, role=user["role"])
+                    except ValueError as exc:
+                        raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
+                    if filters.get("direction") == "outbound": content = content.replace("Nhân viên nghe", "Nhân viên gọi", 1)
+                    self.send_csv_text("call-statistics.csv", content.lstrip("\ufeff"))
+                    return
                 route = parse_qs(parsed.query).get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
