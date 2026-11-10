@@ -282,6 +282,11 @@ export function createTrainingReportRenderer() {
       try {
         const next = await ctx.api(`/api/reports/run?${query.toString()}`);
         const data = next?.data || next || {};
+        if (ctx.route === '/report/teacher/sth/index' && Array.isArray(data.columns)) {
+          columns.splice(0, columns.length, ...data.columns);
+          const header = screen.querySelector('[data-report-table] thead tr');
+          if (header) header.innerHTML = columns.map(column => `<th scope="col">${escapeReportHtml(column.label || column.key || '')}</th>`).join('');
+        }
         if (Array.isArray(data.rows)) tableController?.setRows(data.rows);
       } catch (error) {
         const body = screen.querySelector('tbody');
@@ -300,6 +305,12 @@ export function createTrainingReportRenderer() {
     // Reapply exact route shapes after that pass so generic search/page-size
     // controls cannot reappear or replace observed Vietnamese labels.
     const repair = () => {
+      if (ctx.route === '/report/teacher/sth/index') {
+        const from = screen.querySelector('[name="from_date"]');
+        const to = screen.querySelector('[name="to_date"]');
+        if (from && !from.value) from.value = '01-11-2026';
+        if (to && !to.value) to.value = '10-11-2026';
+      }
       const expected = filters.filter(filter => !/length|10 20 50|hiển thị.*bản ghi/i.test(`${filter.name || ''} ${filter.label || ''} ${filter.placeholder || ''}`));
       const controls = [...screen.querySelectorAll('.filter-strip input,.filter-strip select')];
       expected.forEach((filter, index) => {

@@ -14732,6 +14732,60 @@
           "key": "01_11_2026",
           "observed_label": "01/11/2026",
           "source_index": 10
+        },
+        {
+          "label": "02/11/2026",
+          "key": "02_11_2026",
+          "observed_label": "02/11/2026",
+          "source_index": 11
+        },
+        {
+          "label": "03/11/2026",
+          "key": "03_11_2026",
+          "observed_label": "03/11/2026",
+          "source_index": 12
+        },
+        {
+          "label": "04/11/2026",
+          "key": "04_11_2026",
+          "observed_label": "04/11/2026",
+          "source_index": 13
+        },
+        {
+          "label": "05/11/2026",
+          "key": "05_11_2026",
+          "observed_label": "05/11/2026",
+          "source_index": 14
+        },
+        {
+          "label": "06/11/2026",
+          "key": "06_11_2026",
+          "observed_label": "06/11/2026",
+          "source_index": 15
+        },
+        {
+          "label": "07/11/2026",
+          "key": "07_11_2026",
+          "observed_label": "07/11/2026",
+          "source_index": 16
+        },
+        {
+          "label": "08/11/2026",
+          "key": "08_11_2026",
+          "observed_label": "08/11/2026",
+          "source_index": 17
+        },
+        {
+          "label": "09/11/2026",
+          "key": "09_11_2026",
+          "observed_label": "09/11/2026",
+          "source_index": 18
+        },
+        {
+          "label": "10/11/2026",
+          "key": "10_11_2026",
+          "observed_label": "10/11/2026",
+          "source_index": 19
         }
       ],
       "filters": [
