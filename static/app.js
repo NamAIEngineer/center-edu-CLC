@@ -659,6 +659,7 @@ function visibleControl(control) {
   return Boolean(box.width || box.height);
 }
 async function normalizeObservedControls(screen, route) {
+  if (route === '/crm/customer_test' && screen?.dataset.crmCustomerTestParity === '1') return;
   // These route-owned controls are API-backed. The generic matcher otherwise
   // injects synthetic options and breaks the content-tab contract.
   if (['/crm/potential/index', '/sale/potential/index', '/crm/customer/raw', '/crm/opportunity_history', '/center/upload_address', '/center/upload_address/index_customer'].includes(route)) return;
