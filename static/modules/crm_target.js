@@ -69,10 +69,14 @@ export function renderCrmTarget(screen, records) {
     if (year && scope) body.innerHTML = rowsFor(Number(year.value), scope.value);
   };
   const mountControls = () => {
-    strip.innerHTML = `<label class="crm-target-select"><select name="year" aria-label="Năm">${yearOptions}</select></label><label class="crm-target-select"><select name="scope" aria-label="Phạm vi"><option value="center">Toàn trung tâm</option><option value="sales_team">Nhóm sale</option><option value="sales_owner">Nhân viên sale</option></select></label>`;
+    strip.innerHTML = `<span class="crm-target-filter-label">Chỉ tiêu tài chính:</span><label class="crm-target-select"><button type="button" class="crm-target-select-button"><span data-target-label></span><span aria-hidden="true">⌄</span></button><select name="year" aria-label="Năm">${yearOptions}</select></label><label class="crm-target-select"><button type="button" class="crm-target-select-button"><span data-target-label></span><span aria-hidden="true">⌄</span></button><select name="scope" aria-label="Phạm vi"><option value="center">Toàn trung tâm</option><option value="sales_team">Nhóm sale</option><option value="sales_owner">Nhân viên sale</option></select></label>`;
     const year = strip.querySelector('[name="year"]');
     if ([...year.options].some(option => option.value === String(currentYear))) year.value = String(currentYear);
-    strip.querySelectorAll('select').forEach(control => control.addEventListener('change', refresh));
+    strip.querySelectorAll('select').forEach(control => {
+      const syncLabel = () => { const label = control.closest('.crm-target-select')?.querySelector('[data-target-label]'); if (label) label.textContent = control.options[control.selectedIndex]?.textContent || ''; };
+      control.addEventListener('change', () => { syncLabel(); refresh(); });
+      syncLabel();
+    });
   };
   mountControls();
   // The shell's post-render control normalizer can replace module-owned
