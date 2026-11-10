@@ -58,7 +58,7 @@ function observedFinanceDefaults(route) {
   if (route === '/report/finance/revenue_center') {
     const now = new Date();
     const pad = value => String(value).padStart(2, '0');
-    return { year: String(now.getFullYear()), from_date: `01/${pad(now.getMonth() + 1)}/${now.getFullYear()}`, to_date: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}` };
+    return { year: String(now.getFullYear()), from_date: `01/01/${now.getFullYear()}`, to_date: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}` };
   }
   if (REVENUE_CENTER_MONTH_ROUTES.has(route)) return { year: '2026', start_month: '1', end_month: '11' };
   if (CLASS_REVENUE_ROUTES.has(route)) return { year: '2026', start_month: '1', end_month: '12' };
