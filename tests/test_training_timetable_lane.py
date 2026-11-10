@@ -15,6 +15,8 @@ class TrainingTimetableLaneTests(unittest.TestCase):
         source = (Path(__file__).parents[1] / "static/modules/training_routes.js").read_text(encoding="utf-8")
         for marker in ("timetableMatrix", "Phòng học Ca học", "Ma trận thời khóa biểu theo phòng học", "Đang tải dữ liệu…", "Không thể tải dữ liệu thời khóa biểu.", "Chưa có dữ liệu", "scope = 'col'", "scope = 'row'"):
             self.assertIn(marker, source)
+        for action in ("timetable-edit", "timetable-students", "timetable-cancel", "window.timetableEditModal(id)", "window.timetableStudentsModal(id)", "window.timetableCancel(id)"):
+            self.assertIn(action, source)
 
     def test_timetable_controls_have_query_wiring_and_nonempty_only(self):
         source = (Path(__file__).parents[1] / "static/modules/training_routes.js").read_text(encoding="utf-8")

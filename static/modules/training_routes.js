@@ -1143,7 +1143,7 @@ export function timetableCsv(rows = []) {
   return `\ufeff${columns.map(([, label]) => cell(label)).join(',')}\r\n${(Array.isArray(rows) ? rows : []).map(row => columns.map(([key]) => cell(key === 'status' ? statusLabel(row?.[key]) : row?.[key])).join(',')).join('\r\n')}`;
 }
 
-function timetableMatrix(rows = [], weekStart = '', roomInventory = [], knownRows = rows) {
+function timetableMatrix(rows = [], weekStart = '', roomInventory = [], knownRows = rows, { canManage = false } = {}) {
   // Reference room headings define the matrix shape. Persisted room names
   // outside that inventory get their own literal column; sessions are never
   // remapped to a similarly named reference room.
@@ -1158,10 +1158,26 @@ function timetableMatrix(rows = [], weekStart = '', roomInventory = [], knownRow
   const head = document.createElement('thead'); const hr = document.createElement('tr');
   ['Ngày', 'Phòng học Ca học', ...rooms].forEach((label) => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; hr.append(th); }); head.append(hr); table.append(head);
   const body = document.createElement('tbody');
-  slots.forEach(({ date, day: weekday, slot }, index) => { const tr = document.createElement('tr'); if (index === 0 || slots[index - 1].date !== date) { const day = document.createElement('th'); day.scope = 'row'; day.rowSpan = slots.filter(item => item.date === date).length; day.innerHTML = `${weekday}<br>${displayDateFull(date)}`; tr.append(day); } const time = document.createElement('th'); time.scope = 'row'; time.textContent = slot; tr.append(time); const sessions = rows.filter((row) => String(row.session_date || '').slice(0, 10) === date && ([String(row.start_time || ''), String(row.end_time || '')].filter(Boolean).join(' - ') || '') === slot); rooms.forEach((room) => { const td = document.createElement('td'); td.className = 'timetable-session-cell'; td.textContent = sessions.filter((row) => String(row.room || '') === room).map((row) => [row.class_code || row.class_name, row.teacher || row.teacher_name, statusLabel(row.status)].filter(Boolean).join(' · ')).join(' | '); tr.append(td); }); body.append(tr); });
+  slots.forEach(({ date, day: weekday, slot }, index) => { const tr = document.createElement('tr'); if (index === 0 || slots[index - 1].date !== date) { const day = document.createElement('th'); day.scope = 'row'; day.rowSpan = slots.filter(item => item.date === date).length; day.innerHTML = `${weekday}<br>${displayDateFull(date)}`; tr.append(day); } const time = document.createElement('th'); time.scope = 'row'; time.textContent = slot; tr.append(time); const sessions = rows.filter((row) => String(row.session_date || '').slice(0, 10) === date && ([String(row.start_time || ''), String(row.end_time || '')].filter(Boolean).join(' - ') || '') === slot); rooms.forEach((room) => { const td = document.createElement('td'); td.className = 'timetable-session-cell'; sessions.filter((row) => String(row.room || '') === room).forEach(row => {
+    const item = document.createElement('article'); item.className = 'timetable-matrix-session';
+    const title = document.createElement('strong'); title.textContent = String(row.class_code || row.class_name || ''); item.append(title);
+    if (row.session_number != null || row.session_no != null) { const lesson = document.createElement('small'); lesson.textContent = `Buổi ${row.session_number ?? row.session_no}`; item.append(lesson); }
+    const teacher = document.createElement('span'); teacher.textContent = String(row.teacher || row.teacher_name || ''); if (teacher.textContent) item.append(teacher);
+    const status = document.createElement('span'); status.className = 'timetable-matrix-status'; status.textContent = statusLabel(row.status); item.append(status);
+    if (row.id != null && String(row.id) !== '') {
+      const actions = document.createElement('div'); actions.className = 'timetable-matrix-actions';
+      const students = document.createElement('button'); students.type = 'button'; students.className = 'timetable-students'; students.dataset.id = String(row.id); students.setAttribute('aria-label', 'Xem danh sách học viên'); students.textContent = 'Học viên'; actions.append(students);
+      if (canManage) {
+        const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'timetable-edit'; edit.dataset.id = String(row.id); edit.setAttribute('aria-label', 'Sửa buổi học'); edit.textContent = 'Sửa'; actions.append(edit);
+        if (String(row.status) === 'SCHEDULED') { const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'timetable-cancel'; cancel.dataset.id = String(row.id); cancel.setAttribute('aria-label', 'Hủy buổi học'); cancel.textContent = 'Hủy'; actions.append(cancel); }
+      }
+      item.append(actions);
+    }
+    td.append(item);
+  }); tr.append(td); }); body.append(tr); });
   if (!slots.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = Math.max(2, rooms.length + 2); td.textContent = 'Chưa có dữ liệu'; td.setAttribute('role', 'status'); tr.append(td); body.append(tr); }
   table.append(body);
-  table.className = 'timetable-grid'; wrap.append(table); card.append(wrap); const style = document.createElement('style'); style.textContent = `.timetable-grid{min-width:${Math.max(980, (rooms.length + 2) * 140)}px}.timetable-grid thead th{background:#4a9ed6;color:#fff;text-align:center;min-width:140px}.timetable-grid tbody th{background:#c7cada;font-weight:600;white-space:nowrap}.timetable-grid tbody tr{height:98px}.timetable-grid td{vertical-align:top;padding:12px;font-size:12px}.timetable-session-cell{background:#fff}`; card.append(style); return card;
+  table.className = 'timetable-grid'; wrap.append(table); card.append(wrap); const style = document.createElement('style'); style.textContent = `.timetable-grid{min-width:${Math.max(980, (rooms.length + 2) * 140)}px}.timetable-grid thead th{background:#4a9ed6;color:#fff;text-align:center;min-width:140px}.timetable-grid tbody th{background:#c7cada;font-weight:600;white-space:nowrap}.timetable-grid tbody tr{height:98px}.timetable-grid td{vertical-align:top;padding:12px;font-size:12px}.timetable-session-cell{background:#fff}.timetable-matrix-session{display:grid;gap:4px;border:1px solid #dce1ef;border-radius:4px;padding:8px;margin:2px 0;color:#59627a}.timetable-matrix-session strong{color:#333}.timetable-matrix-session small,.timetable-matrix-session span{font-size:11px}.timetable-matrix-actions{display:flex;gap:5px;flex-wrap:wrap}.timetable-matrix-actions button{border:0;background:transparent;color:#4a62d8;font-size:11px;cursor:pointer;padding:2px 4px}.timetable-matrix-actions .timetable-cancel{color:#d9445d}`; card.append(style); return card;
 }
 
 export function timetableQueryFromControls(controls) {
@@ -1199,6 +1215,18 @@ async function renderTimetableRoute(target, { api } = {}) {
   }); actions.append(excel);
   const teacherView = document.createElement('button'); teacherView.type = 'button'; teacherView.className = 'ghost'; teacherView.textContent = 'TKB GV'; teacherView.disabled = true; teacherView.title = 'Chưa có dữ liệu TKB giáo viên trong hệ thống cục bộ'; actions.append(teacherView);
   target.append(controls, actions, status);
+  if (target.dataset.timetableActionsBound !== 'true') {
+    target.dataset.timetableActionsBound = 'true';
+    target.addEventListener('click', event => {
+      if (target.dataset.trainingObservedRoute !== '/training/timetable') return;
+      const button = event.target.closest?.('.timetable-edit,.timetable-students,.timetable-cancel');
+      if (!button || !target.contains(button)) return;
+      const id = button.dataset.id;
+      if (button.classList.contains('timetable-edit') && typeof window.timetableEditModal === 'function') window.timetableEditModal(id);
+      else if (button.classList.contains('timetable-students') && typeof window.timetableStudentsModal === 'function') window.timetableStudentsModal(id);
+      else if (button.classList.contains('timetable-cancel') && typeof window.timetableCancel === 'function') window.timetableCancel(id);
+    });
+  }
   // Read persisted rows once before choosing the initial week.  A fixed
   // reference year can point at an empty week while the API contains valid
   // rows from another year; options therefore come from the API response.
@@ -1252,7 +1280,9 @@ async function renderTimetableRoute(target, { api } = {}) {
           : await api(`/api/timetable/week?start=${encodeURIComponent(weekStart)}`);
       const rows = scopeTimetableRows(observedRows(filtered), controls);
       currentRows = rows;
-      target.querySelector('.timetable-matrix-card')?.remove(); target.append(timetableMatrix(rows, weekStart, roomInventory, allRows));
+      target.querySelector('.timetable-matrix-card')?.remove();
+      const role = String(globalThis.CenterEdu?.state?.user?.role || '').toUpperCase();
+      target.append(timetableMatrix(rows, weekStart, roomInventory, allRows, { canManage: ['ADMIN', 'STAFF', 'TEACHER'].includes(role) }));
     status.textContent = rows.length ? '' : 'Chưa có dữ liệu'; status.hidden = Boolean(rows.length);
     } catch (_error) {
       target.querySelector('.timetable-matrix-card')?.remove(); status.textContent = 'Không thể tải dữ liệu thời khóa biểu.'; status.className = 'training-route-status error';
