@@ -410,7 +410,7 @@ function actionHtml(centerEdu, route, config, screen, records) {
   }).join('');
   // The address correction screen places its save action below the table;
   // keeping it out of the shared header matches the observed reference.
-  if (route === '/center/upload_address') return '';
+  if (route === '/center/upload_address' || route === '/center/upload_address/index_customer') return '';
   if (!buttons && !canWrite) return '';
   return `<div class="screen-head"><div class="screen-title"><h1>${esc(config.title || route)}</h1></div><div class="w6-actions">${buttons}</div></div>`;
 }
@@ -472,9 +472,10 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
     payload = await centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`);
   }
   const rawRecords = payload?.data?.records;
-  const records = route === '/center/upload_address' ? [] : (Array.isArray(rawRecords) ? rawRecords : []);
+  const records = Array.isArray(rawRecords) ? rawRecords : [];
+  const uploadAddressRoute = route === '/center/upload_address' || route === '/center/upload_address/index_customer';
   if (route === TENANT_ROUTE && !Array.isArray(rawRecords)) settingsReadable = false;
-  screen.classList.toggle('upload-address-screen', route === '/center/upload_address');
+  screen.classList.toggle('upload-address-screen', uploadAddressRoute);
   const writable = ['ADMIN', 'STAFF'].includes(String(centerEdu.state?.user?.role || ''));
   if (route === '/setup/daily-evaluation' || route === '/setup/criteria') {
     if (!document.querySelector('#w6-setup-layout-style')) {
@@ -522,10 +523,10 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
   const table = route === TENANT_ROUTE
     ? tenantConfigHtml(catalog, records, { writable, settingsReadable })
     : (config.formOnly ? formHtml(config) : tableHtml(config, records));
-  const trailingFooter = route === '/center/upload_address'
-    ? `<div class="upload-address-footer"><span>Hiển thị 0 đến 0 của 0 bản ghi</span><label>Hiển thị <select aria-label="Hiển thị 5 10 25 50 bản ghi">${(config.pageSizes || ['5', '10', '25', '50']).map((size) => `<option${size === '25' ? ' selected' : ''}>${size}</option>`).join('')}</select> bản ghi</label><span class="upload-address-pagination"><button type="button" disabled aria-label="Trang trước">‹</button><button type="button" disabled aria-label="Trang sau">›</button></span></div>`
+  const trailingFooter = uploadAddressRoute
+    ? `<div class="upload-address-footer"><span>Hiển thị ${records.length ? 1 : 0} đến ${records.length} của ${records.length} bản ghi</span><label>Hiển thị <select aria-label="Hiển thị 5 10 25 50 bản ghi">${(config.pageSizes || ['5', '10', '25', '50']).map((size) => `<option${size === '25' ? ' selected' : ''}>${size}</option>`).join('')}</select> bản ghi</label><span class="upload-address-pagination"><button type="button" disabled aria-label="Trang trước">‹</button><button type="button" disabled aria-label="Trang sau">›</button></span></div>`
     : '';
-  const trailingAction = route === '/center/upload_address'
+  const trailingAction = uploadAddressRoute
     ? '<div class="upload-address-save"><button type="button" class="upload-save w6-action" data-w6-action="save-address">Lưu</button></div>'
     : '';
   const headings = Array.isArray(config.headings) && config.headings.length

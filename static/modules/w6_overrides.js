@@ -5,6 +5,7 @@
 import { renderW6Screen } from './w6_screen_utils.js';
 import { renderCenterSpecial } from './w6_center_views.js';
 import { bindW6Tabs } from './w6_tabs.js';
+import { bindAddressImport } from './w6_address_import.js';
 
 const STAFF = ['Nguyễn Ngọc Mai', 'Lê Hoàng Anh', 'Trần Minh Tú'];
 const CLASSES = ['Lớp Tiếng Anh giao tiếp A1', 'Lớp IELTS Foundation', 'Lớp Thiếu nhi Starters'];
@@ -321,7 +322,8 @@ const CONFIGS = {
   '/center/tool/center/index': { title: 'Tool', columns: [], filters: [{ placeholder: 'Nhập đường link của lớp' }, { placeholder: '2020/04/01 10:05:00' }, { placeholder: '2020/04/01 10:05:00', kind: 'date-text' }], tabs: [], buttons: ['Nhấn vào đây để khôi phục buổi hủy', 'Nhấn vào đây để đổi ngày bắt đầu'], fields: [{ name: 'class_url', label: 'Nhập đường link của lớp', required: true }, { name: 'cancelled_session_date', label: 'Ngày buổi hủy', type: 'date' }, { name: 'new_start_date', label: 'Ngày bắt đầu mới', type: 'date' }, { name: 'action', label: 'Thao tác', options: ['Khôi phục buổi hủy', 'Đổi ngày bắt đầu'] }] },
   '/center/document-permission': { title: 'Phân quyền tài liệu', columns: [], filters: [{ options: ['Chọn khóa học', 'IELTS Foundation', 'Tiếng anh cơ bản'] }, { placeholder: 'Tìm kiếm ...' }], tabs: [], buttons: ['Cập nhật'], fields: [{ name: 'course', label: 'Khóa học', required: true }, { name: 'document', label: 'Tài liệu', required: true }, { name: 'role', label: 'Vai trò', options: ['Giáo viên', 'Nhân viên'] }, { name: 'enabled', label: 'Được phép', options: ['Có', 'Không'] }] },
   '/tenant/config_excel': { title: 'Cấu hình xuất excel báo cáo', columns: [['no', 'No.'], ['report_name', 'Báo cáo'], ['enabled', 'Tắt/bật excel báo cáo']].map(([key, label]) => ({ key, label })), filters: [], tabs: ['Cấu hình xuất excel báo cáo'], buttons: [], fields: [] },
-  '/center/upload_address': { title: 'Tool chinh sửa địa chỉ', noClear: true, columns: [['no', 'No.'], ['branch', 'Chi nhánh'], ['student_code', 'Mã học viên'], ['student_name', 'Học viên'], ['identity_code', 'Mã định danh'], ['english_name', 'Tên tiếng anh'], ['gender', 'Giới tính'], ['dob', 'Ngày sinh'], ['username', 'Tài khoản'], ['phone', 'SĐT'], ['email', 'Email'], ['old_province', 'Tỉnh cũ'], ['old_district', 'Huyện cũ'], ['old_ward', 'Xã phường'], ['new_province', 'Tỉnh mới'], ['new_ward', 'Phường xã mới']].map(([key, label]) => ({ key, label })), filters: [{ name: 'file', kind: 'file' }], pageSizes: ['5', '10', '25', '50'], tabs: ['Lịch sử import', 'Hướng dẫn'], buttons: ['Lưu'], fields: [{ name: 'branch', label: 'Chi nhánh', required: true }, { name: 'student_code', label: 'Mã học viên', required: true }, { name: 'student_name', label: 'Học viên', required: true }, { name: 'phone', label: 'Số điện thoại' }, { name: 'email', label: 'Email' }, { name: 'old_province', label: 'Tỉnh cũ' }, { name: 'new_province', label: 'Tỉnh mới' }] },
+  '/center/upload_address': { title: 'Tool chinh sửa địa chỉ', noClear: true, columns: [['no', 'No.'], ['branch', 'Chi nhánh'], ['student_code', 'Mã học viên'], ['student_name', 'Học viên'], ['identity_code', 'Mã định danh'], ['english_name', 'Tên tiếng anh'], ['gender', 'Giới tính'], ['dob', 'Ngày sinh'], ['username', 'Tài khoản'], ['phone', 'SĐT'], ['email', 'Email'], ['old_province', 'Tỉnh cũ'], ['old_district', 'Huyện cũ'], ['old_ward', 'Xã phường'], ['new_province', 'Tỉnh mới'], ['new_ward', 'Phường xã mới']].map(([key, label]) => ({ key, label })), filters: [{ name: 'file', kind: 'file' }], pageSizes: ['5', '10', '25', '50'], tabs: ['Công cụ chỉnh sửa địa chỉ học sinh', 'Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng'], buttons: ['Lưu'], fields: [{ name: 'branch', label: 'Chi nhánh', required: true }, { name: 'student_code', label: 'Mã học viên', required: true }, { name: 'student_name', label: 'Học viên', required: true }, { name: 'phone', label: 'Số điện thoại' }, { name: 'email', label: 'Email' }, { name: 'old_province', label: 'Tỉnh cũ' }, { name: 'new_province', label: 'Tỉnh mới' }] },
+  '/center/upload_address/index_customer': { title: 'Tool chinh sửa địa chỉ', noClear: true, columns: [['no','No.'],['branch','Chi nhánh'],['customer_name','Họ tên khách hàng'],['customer_dob','Ngày sinh khách hàng'],['customer_gender','Giới tính khách hàng'],['customer_code','Mã khách hàng'],['identity_code','Mã định danh'],['phone','SĐT'],['email','Email'],['old_province','Tỉnh cũ'],['old_district','Huyện cũ'],['old_ward','Xã phường'],['new_province','Tỉnh mới'],['new_ward','Phường xã mới']].map(([key, label]) => ({ key, label })), filters: [{ name: 'file', kind: 'file' }], pageSizes: ['5', '10', '25', '50'], tabs: ['Công cụ chỉnh sửa địa chỉ học viên', 'Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng'], buttons: ['Lưu'], fields: [{ name: 'branch', label: 'Chi nhánh', required: true }, { name: 'customer_name', label: 'Họ tên khách hàng', required: true }, { name: 'customer_dob', label: 'Ngày sinh khách hàng', type: 'date' }, { name: 'customer_gender', label: 'Giới tính khách hàng' }, { name: 'customer_code', label: 'Mã khách hàng', required: true }, { name: 'identity_code', label: 'Mã định danh' }, { name: 'phone', label: 'Số điện thoại' }, { name: 'email', label: 'Email' }, { name: 'old_province', label: 'Tỉnh cũ' }, { name: 'old_district', label: 'Huyện cũ' }, { name: 'old_ward', label: 'Xã phường' }, { name: 'new_province', label: 'Tỉnh mới' }, { name: 'new_ward', label: 'Phường xã mới' }] },
 };
 
 export function register(centerEdu = globalThis.CenterEdu) {
@@ -335,10 +337,14 @@ export function register(centerEdu = globalThis.CenterEdu) {
     centerEdu.registerScreen?.(route, async (screen) => {
       if (route === '/center/options' || route === '/center/manager/index' || route === '/center/document-permission') return renderCenterSpecial(centerEdu, route, screen);
       const handled = await renderW6Screen(centerEdu, route, config, screen);
-      if (handled !== false && ['/callcenter/get-statistic', '/cso/support', '/center/upload_address'].includes(route)) {
+      if (handled !== false && ['/callcenter/get-statistic', '/cso/support'].includes(route)) {
         const records = await centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`).then(payload => payload?.data?.records || []).catch(() => []);
-        if (route !== '/center/upload_address') alignCallStatisticAndSupport(route, screen, records, centerEdu);
+        alignCallStatisticAndSupport(route, screen, records, centerEdu);
         bindW6Tabs(route, screen, records);
+      }
+      if (handled !== false && ['/center/upload_address', '/center/upload_address/index_customer'].includes(route)) {
+        const records = await centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`).then(payload => payload?.data?.records || []).catch(() => []);
+        bindAddressImport(route, screen, records);
       }
       return handled;
     });
