@@ -482,6 +482,10 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
       style.id = 'w6-setup-layout-style';
       style.textContent = '.w6-setup-panels{display:grid;grid-template-columns:minmax(300px,.8fr) minmax(420px,1.5fr);gap:30px}.w6-setup-panels>.card,.w6-setup-criteria{background:#fff;border-radius:4px;box-shadow:0 5px 20px rgba(31,45,61,.06);overflow:hidden}.w6-panel-title{display:flex;align-items:center;gap:12px;padding:18px 24px;border-bottom:1px solid #edf0f6}.w6-panel-title h1,.w6-panel-title h2{margin:0;font-size:18px;font-weight:500}.w6-panel-actions{display:flex;justify-content:flex-end;padding:24px 30px 10px}.w6-evaluation-list{padding:8px 28px 24px}.w6-evaluation-item{display:flex;justify-content:space-between;align-items:center;width:100%;padding:13px 2px;border:0;background:transparent;color:#6d7384;text-align:left;cursor:pointer}.w6-evaluation-item b{border-radius:16px;background:#2fbda5;color:#fff;padding:5px 12px;font-size:11px;font-weight:500}.w6-evaluation-detail{padding:28px 24px;color:#20212a}.w6-setup-criteria>.w6-panel-title{margin-bottom:22px}.w6-setup-criteria>.w6-setup-panels{padding:0 22px 22px}.w6-criteria-link{color:#5666e9}.w6-setup-criteria table{width:100%;border-collapse:collapse}.w6-setup-criteria th,.w6-setup-criteria td{padding:14px 10px;border:1px solid #edf0f6;text-align:left}.w6-setup-criteria th{text-align:center}@media(max-width:800px){.w6-setup-panels{grid-template-columns:1fr}}';
       document.head.append(style);
+      const referenceSetupStyle = document.createElement('style');
+      referenceSetupStyle.id = 'w6-setup-reference-tokens';
+      referenceSetupStyle.textContent = '.w6-setup-panels{grid-template-columns:minmax(420px,.7fr) minmax(600px,1fr)}.w6-setup-panels .primary{background:#36bea5}.w6-setup-panels .primary:hover{background:#2cae95}';
+      document.head.append(referenceSetupStyle);
     }
     screen.innerHTML = route === '/setup/daily-evaluation'
       ? setupDailyEvaluationHtml(records, config)
