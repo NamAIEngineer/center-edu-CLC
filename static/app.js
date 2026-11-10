@@ -306,14 +306,22 @@ function wireTopbarActions() {
     closeTopbarPanels();
     document.querySelectorAll('.call-modal-backdrop').forEach(node => node.remove());
     const wrap = document.createElement('div'); wrap.className = 'modal-backdrop call-modal-backdrop';
-    wrap.innerHTML = `<section class="modal header-modal" role="dialog" aria-modal="true" aria-labelledby="dial-title"><h2 id="dial-title">Gọi điện</h2><form class="stack"><label>Số điện thoại<input id="call-phone-input" name="phone" type="tel" autocomplete="tel" required pattern="[+0-9() .-]{7,24}" value="${esc(initialPhone)}" placeholder="Nhập số điện thoại"></label><p class="muted">Mở ứng dụng gọi điện trên thiết bị.</p><p class="error" role="alert"></p><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary" id="call-dial">Gọi</button></div></form></section>`;
+    wrap.innerHTML = `<section class="modal header-modal dial-modal" role="dialog" aria-modal="true" aria-labelledby="dial-title"><h2 id="dial-title">Gọi điện</h2><form class="stack"><label>Số điện thoại<input id="call-phone-input" name="phone" type="tel" autocomplete="tel" required pattern="[+0-9() .-]{7,24}" value="${esc(initialPhone)}" placeholder="Số điện thoại"></label><div class="dial-keypad" role="group" aria-label="Bàn phím gọi điện">${['1','2','3','4','5','6','7','8','9','*','0','#'].map(key => `<button type="button" class="dial-key" data-dial-key="${key}" aria-label="${key}">${key}</button>`).join('')}</div><label class="dial-extension">Sử dụng nhánh số<input name="extension" inputmode="numeric" autocomplete="off" placeholder="Nhánh số"></label><p class="muted">Mở ứng dụng gọi điện trên thiết bị.</p><p class="error" role="alert"></p><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary" id="call-dial">Gọi</button></div></form></section>`;
     document.body.append(wrap);
     wrap.querySelector('.close-modal').onclick = () => wrap.remove();
+    wrap.querySelectorAll('[data-dial-key]').forEach(key => key.addEventListener('click', () => {
+      const input = wrap.querySelector('#call-phone-input');
+      input.value += key.dataset.dialKey;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.focus();
+    }));
     wrap.querySelector('form').onsubmit = event => {
       event.preventDefault();
       const phone = wrap.querySelector('[name="phone"]').value.replace(/[() .-]/g, '');
       if (!/^\+?\d{7,15}$/.test(phone)) { wrap.querySelector('[role="alert"]').textContent = 'Số điện thoại không hợp lệ.'; return; }
-      window.location.href = `tel:${phone}`;
+      const extension = wrap.querySelector('[name="extension"]').value.trim();
+      if (extension && !/^\d{1,12}$/.test(extension)) { wrap.querySelector('[role="alert"]').textContent = 'Nhánh số chỉ gồm 1 đến 12 chữ số.'; return; }
+      window.location.href = `tel:${phone}${extension ? ';ext=' + extension : ''}`;
       wrap.querySelector('[role="alert"]').textContent = 'Đã yêu cầu mở ứng dụng gọi điện.';
     };
     wrap.querySelector('[name="phone"]').focus();
