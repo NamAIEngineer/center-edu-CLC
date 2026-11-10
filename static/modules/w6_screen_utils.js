@@ -320,7 +320,7 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
     // The aggregate is presentation-only because the local API has no bulk
     // update operation. Keep it visibly enabled when all uniquely rendered
     // rows are enabled; ambiguous duplicate titles stay fail-closed.
-    rows.push(`<tr class="w6-tenant-master-row"><td colspan="3"><strong>Tất cả</strong></td><td>${tenantSwitch({ master: true, disabled: masterAmbiguous, checked: uniqueEnabled })}</td></tr>`);
+    rows.push(`<tr class="w6-tenant-master-row"><td colspan="2"><strong>Tất cả</strong></td><td>${tenantSwitch({ master: true, disabled: masterAmbiguous, checked: uniqueEnabled })}</td></tr>`);
     groupedItems.forEach((groupReports, group) => {
       number += 1;
       rows.push(`<tr class="w6-tenant-group" data-w6-tenant-group="${esc(group)}"><td>${number}</td><td><strong style="color:#2e9fe6">${tenantRowIcon('group')} ${esc(group)}</strong></td><td></td></tr>`);
@@ -339,12 +339,14 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
         // duplicate titles stay fail-closed through the disabled branch above.
         const checked = record ? tenantEnabled(record.data?.enabled) : !duplicateTitle;
         const switchHtml = tenantSwitch({ checked, disabled, reportName: title, reportRoute: item.route });
-        rows.push(`<tr class="w6-tenant-report-row" data-w6-tenant-report data-report-route="${esc(item.route)}" data-report-name="${esc(title)}" data-record-id="${esc(recordId)}"${reason ? ` title="${esc(reason)}"` : ''}><td>${number}</td><td><strong style="color:#5064e8">${tenantRowIcon('report')} ${esc(title)}</strong></td><td>${switchHtml}</td><td></td></tr>`);
+        rows.push(`<tr class="w6-tenant-report-row" data-w6-tenant-report data-report-route="${esc(item.route)}" data-report-name="${esc(title)}" data-record-id="${esc(recordId)}"${reason ? ` title="${esc(reason)}"` : ''}><td>${number}</td><td><strong style="color:#5064e8">${tenantRowIcon('report')} ${esc(title)}</strong></td><td>${switchHtml}</td></tr>`);
       });
     });
   }
   return `<style>
-    #screen .w6-tenant-config{margin:36px 14px 0;border:0;border-radius:0;box-shadow:none;overflow:visible}
+    #screen .w6-reference-screen:has(.w6-tenant-config)>.ref-tabs{margin:0;padding:0 24px;min-height:66px;display:flex;align-items:stretch;border-bottom:1px solid #edf0f5}
+    #screen .w6-reference-screen:has(.w6-tenant-config)>.ref-tabs .ref-tab{padding:0 0;margin-right:24px;border-radius:0;color:#17191f;font-size:13px;font-weight:400;background:none;border-bottom:1px solid #716aca}
+    #screen .w6-tenant-config{margin:36px 36px 0;border:0;border-radius:0;box-shadow:none;overflow:visible}
     #screen .w6-tenant-config table{width:100%;min-width:620px;table-layout:fixed;border:1px solid #edf0f5;font-size:13px}
     #screen .w6-tenant-config th,#screen .w6-tenant-config td{padding:10px;border-right:1px solid #edf0f5;border-bottom:1px solid #edf0f5;line-height:1.35;color:#17191f}
     #screen .w6-tenant-config th{height:40px;padding-top:11px;padding-bottom:11px;background:#fff;color:#111;font-size:13px;text-transform:none;letter-spacing:0;font-weight:700;text-align:left}
@@ -354,7 +356,7 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
     #screen .w6-tenant-config .w6-tenant-master-row td{height:68px;padding:16px 10px}
     #screen .w6-tenant-config .w6-tenant-master-row td[colspan="2"]{width:74%;text-align:center}
     #screen .w6-tenant-config .w6-tenant-group td{height:42px;padding-top:10px;padding-bottom:10px}
-    #screen .w6-tenant-config .w6-tenant-report-row td{height:67px;padding-top:18px;padding-bottom:18px}
+    #screen .w6-tenant-config .w6-tenant-report-row td{height:67px;padding-top:14px;padding-bottom:14px;box-sizing:border-box}
     #screen .w6-tenant-config .w6-tenant-group strong,#screen .w6-tenant-config .w6-tenant-report-row strong{font-size:13px}
     #screen .w6-tenant-config .w6-tenant-group strong svg,#screen .w6-tenant-config .w6-tenant-report-row strong svg{margin-right:5px}
     #screen .w6-tenant-config .w6-excel-toggle:focus-within span{outline:2px solid #78b9f8;outline-offset:2px}
@@ -364,12 +366,12 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
       #screen .w6-tenant-config th,#screen .w6-tenant-config td{padding:9px 6px;white-space:normal;overflow-wrap:anywhere}
       #screen .w6-tenant-config th:first-child,#screen .w6-tenant-config td:first-child{width:40px}
       #screen .w6-tenant-config th:nth-child(2),#screen .w6-tenant-config td:nth-child(2){width:auto}
-      #screen .w6-tenant-config th:nth-child(3),#screen .w6-tenant-config td:nth-child(3),#screen .w6-tenant-config th:nth-child(4),#screen .w6-tenant-config td:nth-child(4){width:86px}
+      #screen .w6-tenant-config th:nth-child(3),#screen .w6-tenant-config td:nth-child(3){width:86px}
       #screen .w6-tenant-config .w6-tenant-report-row td{height:58px;padding-top:10px;padding-bottom:10px}
       #screen .w6-tenant-config .w6-tenant-group td{height:38px;padding-top:8px;padding-bottom:8px}
       #screen .w6-tenant-config .w6-tenant-group strong,#screen .w6-tenant-config .w6-tenant-report-row strong{font-size:12px}
     }
-  </style><div class="card table-card w6-tenant-config" data-w6-tenant-source="/api/reports/catalog" data-w6-tenant-persistence="/api/generated/screens"><div class="table-wrap" data-w6-scroll="horizontal" style="overflow-x:auto;overflow-y:visible"><table><thead><tr><th>No.</th><th>Báo cáo</th><th>Tắt/bật excel báo cáo</th><th>Tất cả</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`;
+  </style><div class="card table-card w6-tenant-config" data-w6-tenant-source="/api/reports/catalog" data-w6-tenant-persistence="/api/generated/screens"><div class="table-wrap" data-w6-scroll="horizontal" style="overflow-x:auto;overflow-y:visible"><table><thead><tr><th>No.</th><th>Báo cáo</th><th>Tắt/bật excel báo cáo</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`;
 }
 
 function formHtml(config, record = null) {
