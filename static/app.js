@@ -274,78 +274,43 @@ function wireTopbarActions() {
   const head = (t) => '<b style="display:block;padding:4px 8px 6px;color:#2d405d">' + t + '</b>';
   const empty = (t) => '<div class="empty" style="padding:16px 6px;color:var(--muted)">' + t + '</div>';
 
-  // ── Icon 1: Gọi — open phone-dial modal (matches demo Call_log.showModalEnterPhone) ──
-  const openCallModal = () => {
-    document.querySelectorAll('.call-modal-backdrop').forEach(x => x.remove());
-    const wrap = document.createElement('div');
-    wrap.className = 'modal-backdrop call-modal-backdrop';
-    wrap.innerHTML = '<div class="modal" role="dialog" aria-modal="true" style="max-width:340px">'
-      + '<h2>Gọi điện</h2>'
-      + '<div class="stack" style="gap:12px">'
-      + '<label style="font-size:13px;color:var(--muted)">Nhập số điện thoại cần gọi'
-      + '<input id="call-phone-input" type="tel" placeholder="0901234567" style="margin-top:6px;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:8px;font-size:15px">'
-      + '</label>'
-      + '<div class="form-actions">'
-      + '<button type="button" class="ghost" id="call-cancel">Hủy</button>'
-      + '<button type="button" class="primary" id="call-dial">📞 Gọi</button>'
-      + '</div></div></div>';
+  const openCallModal = (initialPhone = '') => {
+    closeTopbarPanels();
+    document.querySelectorAll('.call-modal-backdrop').forEach(node => node.remove());
+    const wrap = document.createElement('div'); wrap.className = 'modal-backdrop call-modal-backdrop';
+    wrap.innerHTML = `<section class="modal header-modal" role="dialog" aria-modal="true" aria-labelledby="dial-title"><h2 id="dial-title">Gọi điện</h2><form class="stack"><label>Số điện thoại<input id="call-phone-input" name="phone" type="tel" autocomplete="tel" required pattern="[+0-9() .-]{7,24}" value="${esc(initialPhone)}" placeholder="Nhập số điện thoại"></label><p class="muted">Mở ứng dụng gọi điện trên thiết bị.</p><p class="error" role="alert"></p><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary" id="call-dial">Gọi</button></div></form></section>`;
     document.body.append(wrap);
-    const inp = wrap.querySelector('#call-phone-input');
-    inp && setTimeout(() => inp.focus(), 50);
-    wrap.querySelector('#call-cancel')?.addEventListener('click', () => wrap.remove());
-    wrap.querySelector('#call-dial')?.addEventListener('click', () => {
-      const phone = (inp?.value || '').trim();
-      if (!phone) { inp && (inp.style.borderColor = 'red'); return; }
-      wrap.remove();
-      if (typeof toast === 'function') toast('Đang gọi: ' + phone);
-    });
-    wrap.addEventListener('click', e => { if (e.target === wrap) wrap.remove(); });
-  };
-
-  // ── Icon 2: Tổng đài — missed-call dropdown (matches demo 2-tab behavior) ──
-  const openMissedCallDropdown = (button) => {
-    const renderList = async (tab) => {
-      let rows = [];
-      try {
-        const j = await api('/api/call-history?limit=10');
-        rows = (j.data || []).slice(0, 10);
-      } catch (_) {}
-      const timeLabel = tab === 'hour' ? 'trong 1 giờ qua' : 'trong 24 giờ qua';
-      const esc2 = s => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
-      let html = '<div style="min-width:280px">'
-        + head('Cuộc gọi nhỡ')
-        + '<div style="display:flex;gap:4px;padding:4px 8px 6px">'
-        + '<button type="button" data-miss-tab="hour" style="flex:1;padding:5px 8px;border-radius:6px;border:1px solid var(--line);cursor:pointer;font-size:12px;'+(tab==='hour'?'background:#1e4bdd;color:#fff;border-color:#1e4bdd':'background:#f5f7fa;color:#53627c')+'">Nhỡ 1h qua</button>'
-        + '<button type="button" data-miss-tab="day" style="flex:1;padding:5px 8px;border-radius:6px;border:1px solid var(--line);cursor:pointer;font-size:12px;'+(tab==='day'?'background:#1e4bdd;color:#fff;border-color:#1e4bdd':'background:#f5f7fa;color:#53627c')+'">Nhỡ 24h qua</button>'
-        + '</div>';
-      if (rows.length) {
-        html += rows.map(r => '<div style="padding:7px 10px;border-top:1px solid var(--line)">'
-          + '<b style="font-size:13px">' + esc2(r.caller_name || r.phone || '—') + '</b>'
-          + '<span style="font-size:11px;color:var(--muted);float:right">' + esc2(r.created_at || '') + '</span>'
-          + '<div style="font-size:12px;color:var(--muted)">' + esc2(r.phone || '') + '</div>'
-          + '</div>').join('');
-      } else {
-        html += empty('Không có cuộc gọi nhỡ ' + timeLabel);
-      }
-      html += item('Xem tất cả lịch sử', '/callcenter/history') + '</div>';
-      return html;
+    wrap.querySelector('.close-modal').onclick = () => wrap.remove();
+    wrap.querySelector('form').onsubmit = event => {
+      event.preventDefault();
+      const phone = wrap.querySelector('[name="phone"]').value.replace(/[() .-]/g, '');
+      if (!/^\+?\d{7,15}$/.test(phone)) { wrap.querySelector('[role="alert"]').textContent = 'Số điện thoại không hợp lệ.'; return; }
+      window.location.href = `tel:${phone}`;
+      wrap.querySelector('[role="alert"]').textContent = 'Đã yêu cầu mở ứng dụng gọi điện.';
     };
-    renderList('hour').then(html => {
-      const p = openTopbarDropdown(button, html);
-      if (!p) return;
-      p.querySelectorAll('[data-miss-tab]').forEach(btn => btn.addEventListener('click', async (e) => {
-        e.stopPropagation();
-        const html2 = await renderList(btn.dataset.missTab);
-        p.innerHTML = html2;
-        p.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', () => { closeTopbarPanels(); navigate(a.dataset.nav); }));
-        p.querySelectorAll('[data-miss-tab]').forEach(btn2 => btn2.addEventListener('click', async (e2) => {
-          e2.stopPropagation();
-          const html3 = await renderList(btn2.dataset.missTab);
-          p.innerHTML = html3;
-          p.querySelectorAll('[data-nav]').forEach(a => a.addEventListener('click', () => { closeTopbarPanels(); navigate(a.dataset.nav); }));
-        }));
-      }));
-    });
+    wrap.querySelector('[name="phone"]').focus();
+  };
+  const openMissedCallDropdown = async button => {
+    const panel = openTopbarDropdown(button, head('Cuộc gọi nhỡ') + '<p role="status">Đang tải…</p>');
+    if (!panel) return;
+    try {
+      const rows = (await api('/api/call-history?status=MISSED')).data || [];
+      if (!panel.isConnected) return;
+      panel.innerHTML = head('Cuộc gọi nhỡ') + '<div class="header-tabs" role="tablist" aria-label="Thời gian cuộc gọi nhỡ"><button type="button" role="tab" aria-selected="true" data-missed-hours="1">cuộc gọi nhỡ 1h qua</button><button type="button" role="tab" aria-selected="false" data-missed-hours="24">Cuộc gọi nhỡ trong vòng 24h</button></div><div class="header-list" role="tabpanel"></div>' + item('Xem lịch sử cuộc gọi', '/callcenter/history');
+      const select = hours => {
+        panel.querySelectorAll('[data-missed-hours]').forEach(tab => tab.setAttribute('aria-selected', String(Number(tab.dataset.missedHours) === hours)));
+        const cutoff = Date.now() - hours * 3600000;
+        const visible = rows.filter(row => {
+          // called_at uses the local wall clock; the DB created_at fallback is UTC.
+          const stamp = row.called_at ? new Date(String(row.called_at).replace(' ', 'T')).getTime() : new Date(String(row.created_at).replace(' ', 'T') + 'Z').getTime();
+          return row.status === 'MISSED' && Number.isFinite(stamp) && stamp >= cutoff && stamp <= Date.now();
+        });
+        panel.querySelector('[role="tabpanel"]').innerHTML = visible.map(row => `<button type="button" class="header-list-item" data-callback="${esc(row.phone)}"><strong>${esc(row.full_name || row.phone)}</strong><small>${esc(row.phone)} · ${esc(row.called_at || row.created_at)}</small></button>`).join('') || '<p class="empty">Không có cuộc gọi nhỡ trong khoảng thời gian này.</p>';
+        panel.querySelectorAll('[data-callback]').forEach(button => button.onclick = () => openCallModal(button.dataset.callback));
+      };
+      panel.querySelectorAll('[data-missed-hours]').forEach(tab => tab.onclick = () => select(Number(tab.dataset.missedHours)));
+      select(1);
+    } catch (error) { if (panel.isConnected) panel.innerHTML = head('Cuộc gọi nhỡ') + `<p role="alert">${esc(error.message)}</p>`; }
   };
 
   // ── Icon 3: Tìm kiếm — focus in-screen search, or open global search overlay ──
