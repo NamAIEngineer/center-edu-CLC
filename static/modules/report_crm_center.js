@@ -1,5 +1,6 @@
 /** Client metadata for the non-training/non-finance report lane. */
 import { createReportTable, mountReportTable, reportPageSizes } from './report_table.js';
+import { openBirthdayConfig } from './birthday_config.js';
 export const crmCenterReportScope = {
   routePrefixes: ['/report/crm/', '/report/center/', '/report/cso/', '/report/callcenter/'],
   utilityRoutes: {
@@ -891,6 +892,11 @@ function crmRenderer(scope) {
         });
       }
       bindReportTabNavigation(screen, ctx.route);
+      if (ctx.route === '/report/center/birth_day/index') screen.querySelector('[data-report-action="Cấu hình lời chúc"]')?.addEventListener('click', () => {
+        openBirthdayConfig(ctx).catch(error => {
+          const message = document.createElement('p'); message.className = 'error'; message.setAttribute('role', 'alert'); message.textContent = error.message; screen.append(message);
+        });
+      });
       if (ctx.route === '/report/crm/customer_care_result_by_center') stabilizeCustomerCareCenterTabs(screen, renderReport, customerCareCenterView);
       if (ctx.route === '/report/crm/customer_statistic/index') bindCustomerStatisticTabs(screen, renderReport, customerStatisticView);
       if (!staffBirthday) {

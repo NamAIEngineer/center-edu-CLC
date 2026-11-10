@@ -72,6 +72,12 @@ _CLASSES = ("Lớp Tiếng Anh giao tiếp A1", "Lớp IELTS Foundation", "Lớp
 
 
 CONTRACTS: dict[str, RouteContract] = {
+    "/report/center/birth_day/config": RouteContract(
+        "/report/center/birth_day/config", "Cấu hình lời chúc sinh nhật", "birthday_wish_config", (),
+        (_f("days_before", "Gửi trước ngày sinh nhật", required=True, options=tuple(str(day) for day in range(31))),
+         _f("time_sent", "Thời gian gửi", required=True, options=tuple(str(hour) for hour in range(24))),
+         _f("content", "Nội dung lời chúc", "textarea")),
+    ),
     "/center/student/index": RouteContract(
         "/center/student/index", "Danh sách học viên", "center_students",
         (("no", "No."), ("hoc_vien", "Học viên"), ("tai_khoan", "Tài khoản"), ("phu_huynh", "Phụ huynh"), ("sales_rep", "Sales rep"), ("lop_hoc", "Lớp học"), ("nguon_gioi_thieu", "Nguồn giới thiệu"), ("ghi_chu", "Ghi chú")),
