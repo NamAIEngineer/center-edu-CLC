@@ -55,7 +55,12 @@ const CLASS_REVENUE_ROUTES = new Set([
 ]);
 
 function observedFinanceDefaults(route) {
-  if (REVENUE_CENTER_MONTH_ROUTES.has(route) || route === '/report/finance/revenue_center') return { year: '2026', start_month: '1', end_month: '11' };
+  if (route === '/report/finance/revenue_center') {
+    const now = new Date();
+    const pad = value => String(value).padStart(2, '0');
+    return { year: String(now.getFullYear()), from_date: `01/${pad(now.getMonth() + 1)}/${now.getFullYear()}`, to_date: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}` };
+  }
+  if (REVENUE_CENTER_MONTH_ROUTES.has(route)) return { year: '2026', start_month: '1', end_month: '11' };
   if (CLASS_REVENUE_ROUTES.has(route)) return { year: '2026', start_month: '1', end_month: '12' };
   return {};
 }
@@ -69,6 +74,10 @@ const REVENUE_CENTER_ACTIVE_TABS = Object.freeze({
 
 const REVENUE_CENTER_MAIN_TABS = Object.freeze(['Theo tháng', 'Theo nguồn', 'Theo lớp', 'Theo lớp mới']);
 const REVENUE_CENTER_MONTH_TABS = Object.freeze(['Trung tâm', 'Nhóm sale', 'Sale']);
+const REVENUE_CENTER_ANNUAL_TABS = Object.freeze([
+  'Doanh thu theo năm', 'Doanh thu theo trung tâm', 'Doanh thu theo nhóm sale',
+  'Doanh thu theo sale', 'Doanh thu theo nguồn', 'Doanh thu theo ngày', 'Doanh thu CSO',
+]);
 const REVENUE_CENTER_OVERVIEW_ROUTES = Object.freeze({
   'Theo tháng': '/report/finance/revenue_center/by_month/center/index',
   'Theo nguồn': '/report/finance/revenue_source/index',
@@ -99,7 +108,11 @@ function financeReportTabs(route) {
   if (isClassRevenue) {
     return [{ label: 'Báo cáo doanh thu lớp', active: true, group: 'main' }];
   }
-  if (!(isMonthlyDetail || isMainRevenue || isRevenueSource)) {
+  if (isMainRevenue) {
+    const supported = new Set(['Doanh thu theo năm', 'Doanh thu theo trung tâm', 'Doanh thu theo nhóm sale', 'Doanh thu theo sale', 'Doanh thu theo nguồn']);
+    return REVENUE_CENTER_ANNUAL_TABS.map((label, index) => ({ label, active: index === 0, group: 'main', unavailable: !supported.has(label) }));
+  }
+  if (!(isMonthlyDetail || isRevenueSource)) {
     return (ROUTE_TABS[route] || []).map((label, index) => ({ label, active: index === (REVENUE_CENTER_ACTIVE_TABS[route] ?? 0), group: 'main' }));
   }
   const activeMain = isMainRevenue || REVENUE_CENTER_MONTH_ROUTES.has(route) ? 0 : isRevenueSource ? 1 : isClassRevenue ? (route.endsWith('_new/index') ? 3 : 2) : 0;
@@ -131,9 +144,10 @@ function settleObservedFinanceTabs(screen, route) {
     const replacement = groups.map(group => {
       const list = document.createElement('div'); list.className = 'ref-tabs'; list.setAttribute('role', 'tablist');
       list.dataset.financeTabGroup = group[0].group;
-      group.forEach(({ label, active }) => {
+      group.forEach(({ label, active, unavailable }) => {
         const tab = document.createElement('button'); tab.type = 'button'; tab.className = `ref-tab${active ? ' active' : ''}`;
         tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', String(active)); tab.textContent = label;
+        if (unavailable) { tab.disabled = true; tab.title = 'Chưa có screen trong bản rebuild'; }
         list.append(tab);
       });
       return list;
@@ -152,7 +166,16 @@ function settleObservedFinanceTabs(screen, route) {
 // contract is present in the local report inventory.  Leave labels without a
 // registered sibling untouched instead of inventing an endpoint.
 const FINANCE_REPORT_TAB_ROUTES = Object.freeze({
-  '/report/finance/revenue_center': REVENUE_CENTER_OVERVIEW_ROUTES,
+  // The annual screen exposes seven observed links. Two targets are present
+  // in the reference only and remain inert until their local route contracts
+  // exist; no replacement content is fabricated here.
+  '/report/finance/revenue_center': Object.freeze({
+    'Doanh thu theo năm': '/report/finance/revenue_center',
+    'Doanh thu theo trung tâm': '/report/finance/revenue_center/by_month/center/index',
+    'Doanh thu theo nhóm sale': '/report/finance/revenue_center/by_month/sale_team/index',
+    'Doanh thu theo sale': '/report/finance/revenue_center/by_month/sale/index',
+    'Doanh thu theo nguồn': '/report/finance/revenue_source/index',
+  }),
   '/report/finance/revenue_center/by_month/center/index': Object.freeze({ ...REVENUE_CENTER_OVERVIEW_ROUTES, ...REVENUE_CENTER_MONTH_ROUTES_BY_LABEL }),
   '/report/finance/revenue_center/by_month/sale_team/index': Object.freeze({ ...REVENUE_CENTER_OVERVIEW_ROUTES, ...REVENUE_CENTER_MONTH_ROUTES_BY_LABEL }),
   '/report/finance/revenue_center/by_month/sale/index': Object.freeze({ ...REVENUE_CENTER_OVERVIEW_ROUTES, ...REVENUE_CENTER_MONTH_ROUTES_BY_LABEL }),
@@ -442,7 +465,7 @@ function repairFinanceControls(screen, filterDefs, activeFilters = {}, route = '
       // the retained reference contract opens these monthly screens at 2026.
       // Add that observed selectable value at this route-owned boundary; no
       // row or business data is synthesized.
-      if ((REVENUE_CENTER_MONTH_ROUTES.has(route) || CLASS_REVENUE_ROUTES.has(route)) && name === 'year'
+      if ((REVENUE_CENTER_MONTH_ROUTES.has(route) || CLASS_REVENUE_ROUTES.has(route) || route === '/report/finance/revenue_center') && name === 'year'
           && ![...select.options].some(option => option.value === '2026' || option.textContent.trim() === 'Năm 2026')) {
         const node = document.createElement('option');
         node.value = '2026';
@@ -680,9 +703,7 @@ function safeValue(value, helpers, label = '', route = '', key = '') {
 function reportRenderer(scope) {
   return async (screen, ctx) => {
     const renderReport = async (activeFilters = {}) => {
-    const presentationRoute = ctx.route === '/report/finance/revenue_center'
-      ? '/report/finance/revenue_center/by_month/center/index'
-      : ctx.route;
+    const presentationRoute = ctx.route;
     const observedDefaults = observedFinanceDefaults(ctx.route);
       const requestFilters = { ...observedDefaults, ...activeFilters };
       const result = await ctx.api(scope.runUrl(presentationRoute, requestFilters));
@@ -719,7 +740,7 @@ function reportRenderer(scope) {
     const actionButtons = routeButtons(ctx.route)
       .filter(label => !headerLabels.has(label))
       .map(label => renderActionButton(label, exportHref)).join('');
-    const tabs = financeReportTabs(ctx.route).map(tab => `<button class="ref-tab${tab.active ? ' active' : ''}" data-finance-tab-group="${tab.group}" role="tab" type="button" aria-selected="${tab.active ? 'true' : 'false'}">${htmlEscape(tab.label)}</button>`).join('');
+    const tabs = financeReportTabs(ctx.route).map(tab => `<button class="ref-tab${tab.active ? ' active' : ''}" data-finance-tab-group="${tab.group}" role="tab" type="button" aria-selected="${tab.active ? 'true' : 'false'}"${tab.unavailable ? ' disabled title="Chưa có screen trong bản rebuild"' : ''}>${htmlEscape(tab.label)}</button>`).join('');
     const tabStrip = tabs ? `<div class="ref-tabs" role="tablist">${tabs}</div>` : '';
     const filterActions = (!observedDebt && FINANCE_FILTER_BUTTON_ROUTES.has(ctx.route)) ? `<button class="primary filter-apply" type="button" data-report-run>Lọc</button>` : '';
     const inlineActions = observedDebt ? `<div class="screen-actions" data-report-filter-actions style="display:flex;align-items:center;gap:6px;grid-column:span 2;flex-wrap:wrap">${actionButtons}</div>` : '';
@@ -753,9 +774,7 @@ function reportRenderer(scope) {
     if (REVENUE_CENTER_MONTH_ROUTES.has(ctx.route)) {
       ensureMonthlyRevenueHeader(screen, columns, ctx.route);
     }
-    if (REVENUE_CENTER_MONTH_ROUTES.has(ctx.route) || ctx.route === '/report/finance/revenue_center') {
-      settleRevenueCenterRoute(screen, presentationRoute, columns, requestFilters);
-    }
+    if (REVENUE_CENTER_MONTH_ROUTES.has(ctx.route)) settleRevenueCenterRoute(screen, presentationRoute, columns, requestFilters);
     screen._financeRenderReport = renderReport;
     screen._financeReportRoute = ctx.route;
     if (!screen.dataset.financeDelegated) {
