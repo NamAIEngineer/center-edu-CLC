@@ -900,7 +900,19 @@ function confirmDeleteModal({title='Xác nhận xóa', message='Bạn có chắc
 }
 async function referenceScreen(el) {
   const route=state.route||'/'; const payload=await load(`/api/generated/screens?route=${encodeURIComponent(route)}`,'generated-screen'); const spec=payload.spec||{}; const records=payload.records||[]; const canEdit=['ADMIN','STAFF'].includes(state.user.role);
-  const columns=(spec.columns||[]).filter(x=>x&&x.key&&String(x.key).toLowerCase()!=='no'&&String(x.label||'').trim().toLowerCase()!=='no.').map(x=>({label:x.label,key:x.key,render:row=>esc(displayValue(row.display_data?.[x.key] ?? row.data?.[x.key]))}));
+  // W6 keeps durable domain keys in its payload while the reference inventory
+  // uses transliterated table keys. Resolve that projection at the display
+  // boundary; changing the API keys would break filters, exports and CRUD.
+  const columnAliases={
+    '/setup/criteria': {ky_nang:'skill',hinh_thuc_anh_gia:'assessment_type',gia_tri:'value'},
+  }[route] || {};
+  const actionColumn = column => /hành động|công cụ|action/i.test(String(column?.label||'')) || /^(action|hanh_ong|cong_cu)$/i.test(String(column?.key||''));
+  const columns=(spec.columns||[]).filter(x=>x&&x.key&&String(x.key).toLowerCase()!=='no'&&String(x.label||'').trim().toLowerCase()!=='no.').map(x=>({label:x.label,key:x.key,render:(row,index)=>{
+    if(String(x.key).toLowerCase()==='stt') return esc(index+1);
+    if(route==='/setup/criteria' && actionColumn(x)) return canEdit?`<button class="small-action generated-edit" data-id="${esc(row.id)}">Sửa</button> <button class="small-action generated-delete" data-id="${esc(row.id)}">Xóa</button>`:'—';
+    const key=columnAliases[x.key] || x.key;
+    return esc(displayValue(row.display_data?.[x.key] ?? row.data?.[key] ?? row.data?.[x.key]));
+  }}));
   if(!columns.length) columns.push({label:'Thông tin',render:row=>esc(JSON.stringify(row.data||{}))});
   const observedColumns=(spec.columns||[]).map(x=>String(x?.label||'').trim().toLowerCase());
   // The display-only sequence column follows the observed reference shape:
@@ -935,18 +947,13 @@ async function referenceScreen(el) {
   });
   $('#generated-add')?.addEventListener('click',()=>genericRecordModal(spec,null,render));
   el.querySelectorAll('[id^="generated-add-"]').forEach(button=>button.addEventListener('click',()=>genericRecordModal(spec,null,render)));
-  el.querySelectorAll('.generated-edit').forEach(btn=>btn.addEventListener('click',()=>{const r=records.find(x=>String(x.id)===String(btn.dataset.id));if(r)genericRecordModal(spec,r,render);}));
   el.querySelectorAll('.generated-export').forEach(button=>button.addEventListener('click',()=>downloadCsv(`/api/export/generated-screen?route=${encodeURIComponent(route)}`,'generated-screen.csv')));
-  el.querySelectorAll('.generated-delete').forEach(btn=>btn.addEventListener('click',async()=>{
-    const id=btn.dataset.id;
-    if(!id) return;
-    confirmDeleteModal({message:'Bản ghi sẽ được xóa khỏi màn hình hiện tại.',onConfirm:async()=>{
-      await api(`/api/generated/screens/${encodeURIComponent(id)}?route=${encodeURIComponent(route)}`,{method:'DELETE'});
-      toast('Đã xóa bản ghi'); render();
-    }});
-  }));
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
-  if(tableId){const card=el.querySelector(`[data-table-card="${tableId}"]`);const registry=state.tableRegistry[tableId];const apply=()=>{const values=[...el.querySelectorAll('[data-generated-filter]')].map(x=>String(x.value||'').toLowerCase());registry.rows=records.filter(row=>!values.some((v,i)=>v&&JSON.stringify(row.data||{}).toLowerCase().indexOf(v)<0));card.dataset.page='0';bindDataTable(tableId);};el.querySelectorAll('[data-generated-filter]').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',apply));$('#generated-filter-clear')?.addEventListener('click',()=>{el.querySelectorAll('[data-generated-filter]').forEach(x=>x.value='');apply();});}
+  if(tableId){const card=el.querySelector(`[data-table-card="${tableId}"]`);const registry=state.tableRegistry[tableId];const apply=()=>{const values=[...el.querySelectorAll('[data-generated-filter]')].map(x=>String(x.value||'').toLowerCase());registry.rows=records.filter(row=>!values.some((v,i)=>v&&JSON.stringify(row.data||{}).toLowerCase().indexOf(v)<0));card.dataset.page='0';bindDataTable(tableId);};
+    // dataTable fills tbody in a microtask, so binding buttons by querying the
+    // empty tbody is a no-op. Delegate from the stable card instead.
+    card.addEventListener('click',event=>{const btn=event.target.closest('.generated-edit,.generated-delete');if(!btn)return;const row=records.find(x=>String(x.id)===String(btn.dataset.id));if(!row)return;if(btn.classList.contains('generated-edit')){genericRecordModal(spec,row,render);return;}confirmDeleteModal({message:'Bản ghi sẽ được xóa khỏi màn hình hiện tại.',onConfirm:async()=>{await api(`/api/generated/screens/${encodeURIComponent(row.id)}?route=${encodeURIComponent(route)}`,{method:'DELETE'});toast('Đã xóa bản ghi');render();}});});
+    el.querySelectorAll('[data-generated-filter]').forEach(x=>x.addEventListener(x.tagName==='INPUT'?'input':'change',apply));$('#generated-filter-clear')?.addEventListener('click',()=>{el.querySelectorAll('[data-generated-filter]').forEach(x=>x.value='');apply();});}
 }
 function head(title, subtitle, action=''){ queueMicrotask(enhanceShellChrome); return `<div class="screen-head"><div class="screen-title"><h1>${esc(title || '')}</h1>${subtitle ? `<p>${esc(subtitle)}</p>` : ''}</div>${action || ''}</div>`; }
 function referenceTabs(items, active=0) { return `<div class="ref-tabs" role="tablist">${items.map((item, index) => `<button type="button" class="ref-tab ${index===active?'active':''}" role="tab" aria-selected="${index===active?'true':'false'}" data-ref-tab="${index}">${esc(item.label)}${item.count == null ? '' : ` <span class="ref-tab-count">${esc(item.count)}</span>`}</button>`).join('')}</div>`; }
