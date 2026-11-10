@@ -1,5 +1,5 @@
 const ROUTE_SCREENS = {
-  '/': 'overview', '/dashboard/training': 'training-dashboard',
+  '/': 'overview', '/change_language/vi': 'overview', '/change_language/en': 'overview', '/dashboard/training': 'training-dashboard',
   '/training/course': 'courses', '/training/class': 'classes', '/training/timetable': 'timetable',
   '/training/attendance': 'attendance', '/training/daily-evaluation-v2': 'evaluations',
   '/training/test': 'tests', '/training/homework': 'homework',
@@ -17,7 +17,7 @@ const ROUTE_SCREENS = {
 const SCREEN_ROUTES = Object.fromEntries(Object.entries(ROUTE_SCREENS).map(([route, screen]) => [screen, route]));
 function routePath() { return window.location.pathname || '/'; }
 function screenForRoute(path) { if (String(path).startsWith('/report/')) return 'reports'; return ROUTE_SCREENS[path] || `reference:${path}`; }
-const state = { user: null, csrf: '', screen: screenForRoute(routePath()), route: routePath(), data: {}, tableRegistry: {}, tableSeq: 0 };
+const state = { user: null, csrf: '', language: window.localStorage.getItem('center_edu_language') || (routePath().endsWith('/en') ? 'en' : 'vi'), screen: screenForRoute(routePath()), route: routePath(), data: {}, tableRegistry: {}, tableSeq: 0 };
 const frontendModuleState = { promise: null, loaded: [], errors: [] };
 const screenRenderers = new Map();
 window.CenterEdu = window.CenterEdu || {};
@@ -108,7 +108,7 @@ async function loadFrontendModules() {
   return frontendModuleState.promise;
 }
 function showLogin() { $('#login-view').hidden=false; $('#main-view').hidden=true; }
-async function showApp() { $('#login-view').hidden=true; $('#main-view').hidden=false; document.dispatchEvent(new Event('center-edu:authenticated')); await loadFrontendModules(); buildReferenceNav(); await render(); }
+async function showApp() { $('#login-view').hidden=true; $('#main-view').hidden=false; document.documentElement.lang = state.language; const languageButton = document.querySelector('.language-button'); if (languageButton) languageButton.textContent = state.language.toUpperCase(); document.dispatchEvent(new Event('center-edu:authenticated')); await loadFrontendModules(); buildReferenceNav(); await render(); }
 function parseDisplayDate(value){const m=String(value||'').trim().match(/^(\d{1,2})[\\/-](\d{1,2})[\\/-](\d{4})$/);return m?`${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`:value;}
 function formatDisplayDate(value){const m=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:value;}
 function wireDateInputs(root=document){root.querySelectorAll('[data-date-input]').forEach(input=>{if(input.dataset.dateWired)return; input.dataset.dateWired='1'; const iso=parseDisplayDate(input.value); if(input.dataset.dateText==='1'){if(iso) input.value=formatDisplayDate(iso); input.inputMode='numeric'; input.addEventListener('change',()=>{input.dataset.iso=parseDisplayDate(input.value);}); return;} if(iso) input.value=iso; if(input.type!=='date'){try{input.type='date';}catch(_){}} input.addEventListener('change',()=>{input.dataset.iso=input.value;});});}
@@ -315,8 +315,6 @@ function wireTopbarActions() {
 
   // ── Icon 3: Tìm kiếm — focus in-screen search, or open global search overlay ──
   const openSearchOverlay = () => {
-    const inScreen = document.querySelector('#screen input[placeholder*="Tìm"], #screen input[placeholder*="tìm"], #screen .table-search');
-    if (inScreen) { inScreen.focus(); inScreen.scrollIntoView({ block: 'nearest' }); return; }
     document.querySelectorAll('.global-search-overlay').forEach(x => x.remove());
     const overlay = document.createElement('div');
     overlay.className = 'global-search-overlay';
@@ -506,10 +504,13 @@ function wireTopbarActions() {
         const code = b.dataset.lang;
         langBtn.textContent = code;
         document.querySelectorAll('.topbar-panel').forEach(x => x.remove());
-        // Mirror demo: POST /change_language/<code> then reload, or navigate via fetch.
-        fetch('/change_language/' + code.toLowerCase(), { method: 'GET', credentials: 'include' })
-          .catch(() => {}) // route may not exist — treat as no-op
-          .finally(() => { toast(code === 'VI' ? 'Ngôn ngữ: Tiếng Việt' : 'Language: English'); });
+        const route = '/change_language/' + code.toLowerCase();
+        window.localStorage.setItem('center_edu_language', code.toLowerCase());
+        document.documentElement.lang = code.toLowerCase();
+        // Keep the language endpoint in the address bar and let the server
+        // serve the normal authenticated shell at that route.
+        navigate(route, 'overview');
+        toast(code === 'VI' ? 'Ngôn ngữ: Tiếng Việt' : 'Language: English');
       }));
     });
   }
