@@ -111,7 +111,7 @@ const CUSTOMER_CARE_CENTER_TABS = Object.freeze(['Trung tâm', 'Nhóm sale', 'Sa
 
 export function customerCareCenterRows(records, dimension, teamMemberships = []) {
   const groups = new Map();
-  const knownProcessed = new Set(['CONTACTED', 'QUALIFIED', 'CONVERTED', 'LOST']);
+  const acceptedStatuses = new Set(['CONTACTED', 'QUALIFIED', 'CONVERTED']);
   const teamBySaleOwner = new Map();
   for (const record of Array.isArray(teamMemberships) ? teamMemberships : []) {
     const data = record?.data && typeof record.data === 'object' ? record.data : record;
@@ -125,20 +125,26 @@ export function customerCareCenterRows(records, dimension, teamMemberships = [])
       : dimension === 'sale' ? String(record?.sale_owner || '').trim()
         : teamBySaleOwner.get(String(record?.sale_owner || '').trim()) || '';
     if (!key) continue;
-    const current = groups.get(key) || { label: key, total: 0, processed: 0, pending: 0 };
+    const current = groups.get(key) || { label: key, total: 0, accepted: 0, rejected: 0, new: 0 };
     current.total += 1;
-    if (knownProcessed.has(status)) current.processed += 1;
-    else if (status === 'NEW') current.pending += 1;
+    if (acceptedStatuses.has(status)) current.accepted += 1;
+    else if (status === 'LOST') current.rejected += 1;
+    else if (status === 'NEW') current.new += 1;
     groups.set(key, current);
   }
   return [...groups.values()].sort((a, b) => b.total - a.total || a.label.localeCompare(b.label, 'vi'))
-    .map(row => ({ ...row, rate: row.total ? (row.processed * 100) / row.total : 0 }));
+    .map(row => ({ ...row }));
 }
 
 function customerCareCenterTableMarkup(rows, dimension) {
-  const label = dimension === 'center' ? 'Trung tâm' : dimension === 'team' ? 'Nhóm sale' : 'Nhân viên sale';
-  const body = rows.length ? rows.map(row => `<tr><td>${escapeHtml(row.label)}</td><td>${row.total.toLocaleString('vi-VN')}</td><td>${row.processed.toLocaleString('vi-VN')}</td><td>${row.pending.toLocaleString('vi-VN')}</td><td>${row.rate.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} %</td></tr>`).join('') : `<tr><td colspan="5" class="empty" role="status">Chưa có dữ liệu${dimension === 'team' ? ' nhóm sale' : ''}.</td></tr>`;
-  return `<div class="report-table-container" data-report-table><div class="table-wrap report-table-scroll" tabindex="0" role="region" aria-label="Bảng báo cáo"><table><thead><tr><th>${label}</th><th>Tổng KH</th><th>Đã xử lý</th><th>Chưa xử lý</th><th>Tỷ lệ xử lý</th></tr></thead><tbody data-report-table-body>${body}</tbody></table></div></div>`;
+  const label = dimension === 'center' ? 'Facility' : dimension === 'team' ? 'Nhóm sale' : 'Nhân viên sale';
+  const percent = (value, total) => `${total ? Number(((value * 100) / total).toFixed(2)) : 0}%`;
+  const numericCells = row => `<td>${row.total.toLocaleString('vi-VN')}</td><td>${row.accepted.toLocaleString('vi-VN')}</td><td>${percent(row.accepted, row.total)}</td><td>${row.rejected.toLocaleString('vi-VN')}</td><td>${percent(row.rejected, row.total)}</td><td>${row.new.toLocaleString('vi-VN')}</td><td>${percent(row.new, row.total)}</td>`;
+  const totals = rows.reduce((sum, row) => ({ total: sum.total + row.total, accepted: sum.accepted + row.accepted, rejected: sum.rejected + row.rejected, new: sum.new + row.new }), { total: 0, accepted: 0, rejected: 0, new: 0 });
+  const body = rows.length
+    ? rows.map(row => `<tr><td>${escapeHtml(row.label)}</td>${numericCells(row)}</tr>`).join('') + `<tr class="report-total"><th scope="row">Tổng</th>${numericCells(totals)}</tr>`
+    : `<tr><td colspan="8" class="empty" role="status">Chưa có dữ liệu${dimension === 'team' ? ' nhóm sale' : ''}.</td></tr>`;
+  return `<div class="report-table-container" data-report-table><div class="table-wrap report-table-scroll" tabindex="0" role="region" aria-label="Bảng báo cáo"><table><thead><tr><th rowspan="2">${label}</th><th rowspan="2">Số lượng khách hàng</th><th colspan="2">KH đồng ý</th><th colspan="2">KH từ chối</th><th colspan="2">Khách hàng mới</th></tr><tr><th>Số lượng</th><th>Tỉ lệ</th><th>Số lượng</th><th>Tỉ lệ</th><th>Số lượng</th><th>Tỉ lệ</th></tr></thead><tbody data-report-table-body>${body}</tbody></table></div></div>`;
 }
 
 function stabilizeCustomerCareCenterTabs(screen, renderReport, view) {

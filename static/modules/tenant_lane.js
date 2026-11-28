@@ -10,12 +10,12 @@ export function register(centerEdu = globalThis.CenterEdu) {
       routes: TENANT_LANE_ROUTES,
       status: "PERSISTENT_LOCAL_CONTRACT",
       source: "/api/reports/catalog",
-      persistence: "/api/generated/screens?route=/tenant/config_excel",
+      persistence: "/api/report-export-settings",
     },
   };
   // The actual projection is owned by w6_screen_utils.js. Keep this lane
-  // registration as metadata only; synthetic checkbox grids and an extra
-  // unsupported column previously advertised controls with no API backing.
+  // registration as metadata only; the route-keyed settings API backs both
+  // individual and bulk switches and gates report downloads.
   for (const route of TENANT_LANE_ROUTES) centerEdu.registerScreen?.(route, async () => false);
   return { routes: TENANT_LANE_ROUTES, status: "PERSISTENT_LOCAL_CONTRACT" };
 }

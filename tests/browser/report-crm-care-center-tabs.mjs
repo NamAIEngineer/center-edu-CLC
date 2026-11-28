@@ -20,21 +20,20 @@ try {
 
   const expectedTabs = ['Trung tâm', 'Nhóm sale', 'Sale'];
   assert.deepEqual(await page.locator('#screen .ref-tabs .ref-tab').allTextContents(), expectedTabs);
-  assert.deepEqual(await page.locator('#screen thead th').allTextContents(), ['Trung tâm', 'Tổng KH', 'Đã xử lý', 'Chưa xử lý', 'Tỷ lệ xử lý']);
-  const centerTotals = await page.locator('#screen tbody tr').evaluateAll(rows => rows.map(row => [...row.cells].map(cell => cell.textContent.trim())));
-  assert.ok(centerTotals.length > 0);
-  assert.ok(centerTotals.every(row => row.length === 5));
+  const expectedHeaders = ['Facility', 'Số lượng khách hàng', 'KH đồng ý', 'KH từ chối', 'Khách hàng mới', 'Số lượng', 'Tỉ lệ', 'Số lượng', 'Tỉ lệ', 'Số lượng', 'Tỉ lệ'];
+  assert.deepEqual((await page.locator('#screen thead th').allTextContents()).map(value => value.trim()), expectedHeaders);
+  assert.equal(await page.locator('#screen thead th[rowspan="2"]').count(), 2);
+  assert.equal(await page.locator('#screen tbody .empty').count(), 1);
 
   await page.getByRole('tab', { name: 'Sale', exact: true }).click();
   await page.waitForTimeout(350);
   assert.equal(await page.locator('#screen .ref-tabs .ref-tab.active').textContent(), 'Sale');
-  assert.equal((await page.locator('#screen thead th').first().textContent()).trim(), 'Nhân viên sale');
-  assert.ok(await page.locator('#screen tbody tr').count() > 0);
+  assert.deepEqual((await page.locator('#screen thead th').allTextContents()).map(value => value.trim()), ['Nhân viên sale', ...expectedHeaders.slice(1)]);
 
   await page.getByRole('tab', { name: 'Nhóm sale', exact: true }).click();
   await page.waitForTimeout(350);
   assert.equal(await page.locator('#screen .ref-tabs .ref-tab.active').textContent(), 'Nhóm sale');
-  assert.equal((await page.locator('#screen thead th').first().textContent()).trim(), 'Nhóm sale');
+  assert.deepEqual((await page.locator('#screen thead th').allTextContents()).map(value => value.trim()), ['Nhóm sale', ...expectedHeaders.slice(1)]);
   assert.match(await page.locator('#screen tbody').innerText(), /Chưa có dữ liệu nhóm sale/);
 } finally {
   await browser.close();

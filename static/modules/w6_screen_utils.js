@@ -679,10 +679,6 @@ function tenantGroupForRoute(route) {
   return '';
 }
 
-function tenantEnabled(value) {
-  return ['1', 'true', 'yes', 'có', 'on'].includes(String(value ?? '').trim().toLowerCase());
-}
-
 function tenantSwitch({ checked = false, disabled = false, master = false, reportName = '', reportRoute = '' } = {}) {
   const stateColor = checked ? '#2fbda5' : '#b9c2d2';
   const disabledStyle = disabled ? 'opacity:.58;cursor:not-allowed;' : 'cursor:pointer;';
@@ -693,7 +689,6 @@ function tenantSwitch({ checked = false, disabled = false, master = false, repor
     master ? 'data-w6-tenant-master="true"' : 'data-w6-tenant-toggle',
     disabled ? 'disabled' : '',
     checked ? 'checked' : '',
-    master ? 'title="Chưa có API cục bộ cho thao tác áp dụng tất cả báo cáo"' : '',
   ].filter(Boolean).join(' ');
   return `<label class="w6-excel-toggle" style="display:inline-flex;position:relative;width:52px;height:30px;align-items:center;${disabledStyle}"><input type="checkbox" ${attrs} style="position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:inherit"><span aria-hidden="true" style="display:block;width:52px;height:30px;border:1px solid #e3e8f0;border-radius:16px;background:#fff;box-shadow:0 2px 8px rgba(37,56,92,.08);padding:3px"><i style="display:block;width:22px;height:22px;border-radius:50%;background:${stateColor};box-shadow:0 2px 5px rgba(42,76,122,.18);transform:translateX(${checked ? '22px' : '0'});transition:transform .14s ease"></i></span></label>`;
 }
@@ -720,22 +715,8 @@ function tenantCatalogItems(catalog) {
   });
 }
 
-function tenantConfigHtml(catalog, records, { writable = false, settingsReadable = true } = {}) {
+function tenantConfigHtml(catalog, { writable = false, settingsReadable = true } = {}) {
   const items = tenantCatalogItems(catalog);
-  const persisted = new Map();
-  const persistedCounts = new Map();
-  (Array.isArray(records) ? records : []).forEach((record) => {
-    const name = String(record?.data?.report_name || '');
-    if (name) {
-      persistedCounts.set(name, (persistedCounts.get(name) || 0) + 1);
-      if (!persisted.has(name)) persisted.set(name, record);
-    }
-  });
-  const titleCounts = new Map();
-  items.forEach((item) => {
-    const title = String(item.title).trim();
-    titleCounts.set(title, (titleCounts.get(title) || 0) + 1);
-  });
   let number = 0;
   const groupedItems = new Map();
   items.forEach((item) => {
@@ -744,46 +725,22 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
     groupedItems.get(group).push(item);
   });
   const rows = [];
+  let masterRow = '';
   if (!items.length) {
     rows.push('<tr class="empty-row"><td colspan="3">Không tìm thấy dữ liệu</td></tr>');
   } else {
-    // Derive the master state from every rendered/persisted report row. A
-    // duplicate title is still a real row; it must not force the aggregate
-    // switch off when each persisted instance is enabled. Missing records
-    // represent the observed default ON state.
-    const uniqueEnabled = items.every((item) => {
-      const title = String(item.title).trim();
-      const matching = (Array.isArray(records) ? records : []).filter(record => String(record?.data?.report_name || '').trim() === title);
-      const ambiguous = (titleCounts.get(title) || 0) > 1 && matching.length === 0;
-      return ambiguous ? false : (matching.length ? matching.every(record => tenantEnabled(record.data?.enabled)) : true);
-    });
-    const masterAmbiguous = items.some(item => (titleCounts.get(String(item.title).trim()) || 0) > 1 && !(Array.isArray(records) ? records : []).some(record => String(record?.data?.report_name || '').trim() === String(item.title).trim()));
-    // The aggregate is presentation-only because the local API has no bulk
-    // update operation. Keep it visibly enabled when all uniquely rendered
-    // rows are enabled; ambiguous duplicate titles stay fail-closed.
-    // The reference exposes the aggregate label as a header cell, not a
-    // plain data cell. Keep the visible row and switch layout unchanged while
-    // preserving the observable column-header contract.
-    rows.push(`<tr class="w6-tenant-master-row"><th scope="rowgroup" colspan="2"><strong>Tất cả</strong></th><th scope="rowgroup">${tenantSwitch({ master: true, disabled: masterAmbiguous, checked: uniqueEnabled })}</th></tr>`);
+    masterRow = `<tr class="w6-tenant-master-row"><th colspan="2"><strong>Tất cả</strong></th><th>${tenantSwitch({ master: true, disabled: !writable || !settingsReadable, checked: items.every(item => item.export_enabled !== false) })}</th></tr>`;
     groupedItems.forEach((groupReports, group) => {
       number += 1;
       rows.push(`<tr class="w6-tenant-group" data-w6-tenant-group="${esc(group)}"><td>${number}</td><td><strong style="color:#2e9fe6">${tenantRowIcon('group')} ${esc(group)}</strong></td><td></td></tr>`);
       groupReports.forEach((item) => {
         number += 1;
         const title = String(item.title).trim();
-        const duplicateTitle = (titleCounts.get(title) || 0) > 1 || (persistedCounts.get(title) || 0) > 1;
-        const record = duplicateTitle ? null : persisted.get(title);
-        const recordId = record?.id == null ? '' : String(record.id);
-        const disabled = duplicateTitle || !writable || !settingsReadable;
-        const reason = duplicateTitle
-          ? 'Tên báo cáo trùng; API cục bộ chưa có khóa tuyến để lưu riêng'
-          : (!settingsReadable ? 'Không đọc được API cấu hình cục bộ' : (!writable ? 'Tài khoản chỉ có quyền xem' : ''));
-        // The reference enables a uniquely identified report by default when
-        // no local persistence row exists. Persisted values remain authoritative;
-        // duplicate titles stay fail-closed through the disabled branch above.
-        const checked = record ? tenantEnabled(record.data?.enabled) : !duplicateTitle;
+        const disabled = !writable || !settingsReadable;
+        const reason = !settingsReadable ? 'Không đọc được API cấu hình cục bộ' : (!writable ? 'Tài khoản chỉ có quyền xem' : '');
+        const checked = item.export_enabled !== false;
         const switchHtml = tenantSwitch({ checked, disabled, reportName: title, reportRoute: item.route });
-        rows.push(`<tr class="w6-tenant-report-row" data-w6-tenant-report data-report-route="${esc(item.route)}" data-report-name="${esc(title)}" data-record-id="${esc(recordId)}"${reason ? ` title="${esc(reason)}"` : ''}><td>${number}</td><td><strong style="color:#5064e8">${tenantRowIcon('report')} ${esc(title)}</strong></td><td>${switchHtml}</td></tr>`);
+        rows.push(`<tr class="w6-tenant-report-row" data-w6-tenant-report data-report-route="${esc(item.route)}" data-report-name="${esc(title)}"${reason ? ` title="${esc(reason)}"` : ''}><td>${number}</td><td><strong style="color:#5064e8">${tenantRowIcon('report')} ${esc(title)}</strong></td><td>${switchHtml}</td></tr>`);
       });
     });
   }
@@ -797,8 +754,8 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
     #screen .w6-tenant-config th:first-child,#screen .w6-tenant-config td:first-child{width:7%;text-align:left}
     #screen .w6-tenant-config th:nth-child(2),#screen .w6-tenant-config td:nth-child(2){width:67%}
     #screen .w6-tenant-config th:nth-child(3),#screen .w6-tenant-config td:nth-child(3){width:26%;text-align:left}
-    #screen .w6-tenant-config .w6-tenant-master-row td{height:68px;padding:16px 10px}
-    #screen .w6-tenant-config .w6-tenant-master-row td[colspan="2"]{width:74%;text-align:center}
+    #screen .w6-tenant-config .w6-tenant-master-row th{height:68px;padding:16px 10px}
+    #screen .w6-tenant-config .w6-tenant-master-row th[colspan="2"]{width:74%;text-align:center}
     #screen .w6-tenant-config .w6-tenant-group td{height:42px;padding-top:10px;padding-bottom:10px}
     #screen .w6-tenant-config .w6-tenant-report-row td{height:67px;padding-top:14px;padding-bottom:14px;box-sizing:border-box}
     #screen .w6-tenant-config .w6-tenant-group strong,#screen .w6-tenant-config .w6-tenant-report-row strong{font-size:13px}
@@ -815,7 +772,7 @@ function tenantConfigHtml(catalog, records, { writable = false, settingsReadable
       #screen .w6-tenant-config .w6-tenant-group td{height:38px;padding-top:8px;padding-bottom:8px}
       #screen .w6-tenant-config .w6-tenant-group strong,#screen .w6-tenant-config .w6-tenant-report-row strong{font-size:12px}
     }
-  </style><div class="card table-card w6-tenant-config" data-w6-tenant-source="/api/reports/catalog" data-w6-tenant-persistence="/api/generated/screens"><div class="table-wrap" data-w6-scroll="horizontal" style="overflow-x:auto;overflow-y:visible"><table><thead><tr><th>No.</th><th>Báo cáo</th><th>Tắt/bật excel báo cáo</th></tr></thead><tbody>${rows.join('')}</tbody></table></div></div>`;
+  </style><div class="card table-card w6-tenant-config" data-w6-tenant-source="/api/reports/catalog" data-w6-tenant-persistence="/api/report-export-settings"><div class="table-wrap" data-w6-scroll="horizontal" style="overflow-x:auto;overflow-y:visible"><table><thead><tr><th>No.</th><th>Báo cáo</th><th>Tắt/bật excel báo cáo</th></tr>${masterRow}</thead><tbody>${rows.join('')}</tbody></table></div><p class="error w6-tenant-error" role="alert"></p></div>`;
 }
 
 function formHtml(config, record = null) {
@@ -921,15 +878,12 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
   let settingsReadable = true;
   if (route === TENANT_ROUTE) {
     try {
-      payload = await centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`);
-    } catch {
-      settingsReadable = false;
-    }
-    try {
       const catalogPayload = await centerEdu.api('/api/reports/catalog');
       catalog = catalogPayload?.data;
+      settingsReadable = Array.isArray(catalog);
     } catch {
       catalog = [];
+      settingsReadable = false;
     }
   } else {
     payload = await centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`);
@@ -937,7 +891,6 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
   const rawRecords = payload?.data?.records;
   const records = Array.isArray(rawRecords) ? rawRecords : [];
   const uploadAddressRoute = route === '/center/upload_address' || route === '/center/upload_address/index_customer';
-  if (route === TENANT_ROUTE && !Array.isArray(rawRecords)) settingsReadable = false;
   screen.classList.toggle('upload-address-screen', uploadAddressRoute);
   screen.classList.toggle('upload-address-customer-screen', route === '/center/upload_address/index_customer');
   const writable = ['ADMIN', 'STAFF'].includes(String(centerEdu.state?.user?.role || ''));
@@ -1066,7 +1019,7 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
   }
   const renderConfig = ['/center/holiday/index', '/callcenter/extension'].includes(route) ? { ...config, rowActionsWritable: writable } : config;
   const table = route === TENANT_ROUTE
-    ? tenantConfigHtml(catalog, records, { writable, settingsReadable })
+    ? tenantConfigHtml(catalog, { writable: String(centerEdu.state?.user?.role || '') === 'ADMIN', settingsReadable })
     : (config.formOnly ? formHtml(config) : tableHtml(renderConfig, records));
   const trailingFooter = uploadAddressRoute
     ? `<div class="upload-address-footer"><span>Hiển thị ${records.length ? 1 : 0} đến ${records.length} của ${records.length} bản ghi</span><label>Hiển thị <select aria-label="Hiển thị 5 10 25 50 bản ghi">${(config.pageSizes || ['5', '10', '25', '50']).map((size) => `<option${size === '25' ? ' selected' : ''}>${size}</option>`).join('')}</select> bản ghi</label><span class="upload-address-pagination"><button type="button" disabled aria-label="Trang trước">‹</button><button type="button" disabled aria-label="Trang sau">›</button></span></div>`
@@ -1109,23 +1062,38 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
       master.checked = allOn;
       updateTenantSwitch(master);
     };
-    [0, 80, 220, 600, 1000].forEach(delay => setTimeout(syncMasterFromRenderedRows, delay));
+    syncMasterFromRenderedRows();
+    screen.querySelector('[data-w6-tenant-master="true"]')?.addEventListener('change', async (event) => {
+      const toggle = event.currentTarget;
+      const enabled = toggle.checked;
+      toggle.disabled = true;
+      try {
+        await centerEdu.api('/api/report-export-settings', { method: 'POST', body: { all: true, enabled } });
+        await renderW6Screen(centerEdu, route, config, screen);
+      } catch (error) {
+        toggle.checked = !enabled;
+        toggle.disabled = false;
+        updateTenantSwitch(toggle);
+        const message = screen.querySelector('.w6-tenant-error');
+        if (message) message.textContent = error?.message || 'Không thể cập nhật cấu hình Excel.';
+      }
+    });
   }
   screen.querySelectorAll('[data-w6-tenant-toggle]').forEach((toggle) => toggle.addEventListener('change', async () => {
     const row = toggle.closest('[data-w6-tenant-report]');
-    const record = records.find((item) => String(item.id) === String(row?.dataset.recordId || ''));
-    const reportName = String(row?.dataset.reportName || '').trim();
-    if (!reportName || row?.querySelector('input[disabled]')) return;
+    const reportRoute = String(row?.dataset.reportRoute || '').trim();
+    if (!reportRoute) return;
+    const enabled = toggle.checked;
+    toggle.disabled = true;
     try {
-      if (record) {
-        await centerEdu.api(`/api/generated/screens/${encodeURIComponent(record.id)}?route=${encodeURIComponent(route)}`, { method: 'POST', body: { route, data: { ...record.data, enabled: toggle.checked ? 'Có' : 'Không' } } });
-      } else {
-        await centerEdu.api('/api/generated/screens', { method: 'POST', body: { route, data: { report_name: reportName, enabled: toggle.checked ? 'Có' : 'Không' } } });
-      }
+      await centerEdu.api('/api/report-export-settings', { method: 'POST', body: { route: reportRoute, enabled } });
       await renderW6Screen(centerEdu, route, config, screen);
-    } catch {
-      toggle.checked = !toggle.checked;
+    } catch (error) {
+      toggle.checked = !enabled;
+      toggle.disabled = false;
       updateTenantSwitch(toggle);
+      const message = screen.querySelector('.w6-tenant-error');
+      if (message) message.textContent = error?.message || 'Không thể cập nhật cấu hình Excel.';
     }
   }));
   const formCard = screen.querySelector('.w6-form-card');

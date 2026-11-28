@@ -358,6 +358,13 @@ CREATE TABLE IF NOT EXISTS course_assignment_skills (
     PRIMARY KEY(assignment_id,skill_id)
 );
 
+CREATE TABLE IF NOT EXISTS report_export_settings (
+    route TEXT PRIMARY KEY,
+    enabled INTEGER NOT NULL DEFAULT 1 CHECK (enabled IN (0,1)),
+    updated_by INTEGER REFERENCES users(id),
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS classes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id),
@@ -5369,6 +5376,47 @@ class CenterEduService:
         sql += " GROUP BY c.id ORDER BY c.code"
         return rows_dict(self.db.execute(sql, params).fetchall())
 
+    def report_export_catalog(self) -> List[Dict[str, Any]]:
+        settings = {row["route"]: bool(row["enabled"]) for row in self.db.execute(
+            "SELECT route,enabled FROM report_export_settings"
+        ).fetchall()}
+        return [{**entry, "export_enabled": settings.get(entry["route"], True)}
+                for entry in self.report_engine_v2.catalog()]
+
+    def report_export_enabled(self, route: str) -> bool:
+        try:
+            canonical = self.report_engine_v2.definition(route).route
+        except KeyError as exc:
+            raise AppError(404, "REPORT_NOT_FOUND", "report route not found") from exc
+        row = self.db.execute("SELECT enabled FROM report_export_settings WHERE route=?", (canonical,)).fetchone()
+        return row is None or bool(row["enabled"])
+
+    def set_report_export(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN")
+        enabled = payload.get("enabled")
+        if not isinstance(enabled, bool):
+            raise AppError(400, "VALIDATION_ERROR", "enabled must be a boolean")
+        if payload.get("all") is True:
+            routes = [entry["route"] for entry in self.report_engine_v2.catalog()]
+        else:
+            try:
+                routes = [self.report_engine_v2.definition(clean_text(payload.get("route"), 240)).route]
+            except KeyError as exc:
+                raise AppError(400, "VALIDATION_ERROR", "known report route is required") from exc
+        try:
+            self.db.executemany(
+                "INSERT INTO report_export_settings(route,enabled,updated_by) VALUES(?,?,?) "
+                "ON CONFLICT(route) DO UPDATE SET enabled=excluded.enabled,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",
+                [(route, int(enabled), actor["id"]) for route in routes],
+            )
+            self.audit(actor["id"], "UPDATE", "report_export_settings", None,
+                       {"all": payload.get("all") is True, "routes": len(routes), "enabled": enabled}, commit=False)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        return {"enabled": enabled, "routes_updated": len(routes)}
+
     def report_engine(
         self,
         user: sqlite3.Row,
@@ -8947,7 +8995,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
                 self.send_json(200, {"ok": True, "data": data})
             elif path == "/api/reports/catalog":
-                self.send_json(200, {"ok": True, "data": self.service.report_engine_v2.catalog()})
+                self.send_json(200, {"ok": True, "data": self.service.report_export_catalog()})
             elif path == "/api/reports/run":
                 params = parse_qs(parsed.query)
                 route = params.get("route", [""])[0]
@@ -8969,6 +9017,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
                 if user["role"] in {"TEACHER", "STUDENT"} and not (route.startswith("/report/training/") or route.startswith("/report/teacher/")):
                     raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
+                if not self.service.report_export_enabled(route):
+                    raise AppError(403, "EXPORT_DISABLED", "Excel export is disabled for this report")
                 filters = {key: values[0] for key, values in params.items() if key not in {"route", "group_by"}}
                 filters["_actor_role"] = user["role"]
                 filters["_actor_id"] = user["id"]
@@ -9334,7 +9384,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 ))
             elif path == "/api/export/report-engine":
                 params = parse_qs(parsed.query)
-                report = self.service.report_engine(user, params.get("route", ["/report/training/attendance"])[0], params.get("q", [""])[0], params.get("date_from", [""])[0], params.get("date_to", [""])[0], params.get("class_id", [""])[0], params.get("teacher", [""])[0])
+                route = params.get("route", ["/report/training/attendance"])[0]
+                if not self.service.report_export_enabled(route):
+                    raise AppError(403, "EXPORT_DISABLED", "Excel export is disabled for this report")
+                report = self.service.report_engine(user, route, params.get("q", [""])[0], params.get("date_from", [""])[0], params.get("date_to", [""])[0], params.get("class_id", [""])[0], params.get("teacher", [""])[0])
                 if report["rows"]:
                     self.send_csv("report.csv", report["rows"])
                 else:
@@ -9385,6 +9438,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             user, session = self.current_user()
             self.check_csrf(session)
+            if path == "/api/report-export-settings":
+                self.send_json(200, {"ok": True, "data": self.service.set_report_export(user, payload)})
+                return
             if path == "/api/auth/logout":
                 self.service.destroy_session(self.cookie_token())
                 secure = "; Secure" if cookie_secure_enabled() else ""

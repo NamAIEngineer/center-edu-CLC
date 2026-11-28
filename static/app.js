@@ -147,6 +147,27 @@ async function api(path, options={}) {
 window.CenterEdu.api = api;
 window.CenterEdu.state = state;
 window.CenterEdu.helpers = { esc, statusLabel, displayValue, formatDateValue };
+document.addEventListener('click', async (event) => {
+  if (!state.route?.startsWith('/report/')) return;
+  const control = event.target.closest('a,button');
+  if (!control || control.dataset.exportGatePassed === '1') return;
+  const label = control.textContent.trim();
+  if (control.id !== 'export-report' && !control.matches('a[href*="/api/reports/export"]') && !/^(excel|xuất excel)$/i.test(label)) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+  try {
+    const catalog = (await api('/api/reports/catalog')).data || [];
+    const entry = catalog.find(item => item.route === state.route);
+    if (entry?.export_enabled === false) {
+      toast('Xuất Excel đang tắt cho báo cáo này.');
+      return;
+    }
+    control.dataset.exportGatePassed = '1';
+    try { control.click(); } finally { delete control.dataset.exportGatePassed; }
+  } catch (error) {
+    toast(error?.message || 'Không đọc được cấu hình xuất Excel.');
+  }
+}, true);
 async function loadFrontendModules() {
   if (frontendModuleState.promise) return frontendModuleState.promise;
   frontendModuleState.promise = (async () => {

@@ -15,10 +15,10 @@ function reportRow(html, title) {
   return html.match(new RegExp(`<tr class="w6-tenant-report-row"[^>]*data-report-name="${escaped}"[^>]*>[\\s\\S]*?<\\/tr>`))?.[0] || '';
 }
 
-test('tenant config defaults unique missing records on and preserves persisted off', () => {
-  const html = tenantConfigHtml(catalog, [
-    { id: 7, data: { report_name: 'Báo cáo đã tắt', enabled: 'Không' } },
-  ], { writable: true, settingsReadable: true });
+test('tenant config reads route-keyed export settings and defaults on', () => {
+  const html = tenantConfigHtml(catalog.map(item => ({
+    ...item, export_enabled: item.route !== '/report/training/off',
+  })), { writable: true, settingsReadable: true });
 
   const missing = reportRow(html, 'Báo cáo mới');
   const persistedOff = reportRow(html, 'Báo cáo đã tắt');
@@ -26,14 +26,14 @@ test('tenant config defaults unique missing records on and preserves persisted o
   assert.doesNotMatch(persistedOff, /data-w6-tenant-toggle[^>]*checked/);
 });
 
-test('tenant config keeps duplicate titles disabled and master disabled', () => {
-  const html = tenantConfigHtml(catalog, [], { writable: true, settingsReadable: true });
+test('tenant config controls duplicate titles independently by route', () => {
+  const html = tenantConfigHtml(catalog, { writable: true, settingsReadable: true });
   const duplicateRows = [...html.matchAll(/<tr class="w6-tenant-report-row"[^>]*data-report-name="Báo cáo trùng"[^>]*>[\s\S]*?<\/tr>/g)].map((match) => match[0]);
   assert.equal(duplicateRows.length, 2);
   for (const row of duplicateRows) {
-    assert.match(row, /data-w6-tenant-toggle disabled/);
-    assert.doesNotMatch(row, /data-w6-tenant-toggle[^>]*checked/);
+    assert.match(row, /data-w6-tenant-toggle[^>]*checked/);
+    assert.doesNotMatch(row, /data-w6-tenant-toggle disabled/);
   }
-  assert.match(html, /data-w6-tenant-master="true" disabled/);
-  assert.doesNotMatch(html, /data-w6-tenant-master="true"[^>]*checked/);
+  assert.match(html, /data-w6-tenant-master="true"[^>]*checked/);
+  assert.match(html, /<thead>[\s\S]*<th colspan="2"><strong>Tất cả<\/strong><\/th>/);
 });
