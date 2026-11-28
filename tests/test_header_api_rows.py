@@ -60,6 +60,30 @@ class HeaderApiRowsTests(unittest.TestCase):
         self.assertEqual(payload["data"]["items"][0]["id"], row["id"])
         self.assertEqual(payload["data"]["items"][0]["name"], "TEST_HEADER_API_STUDENT")
 
+    def test_notification_tab_validation_and_teacher_data_boundary(self) -> None:
+        status, error = self.client.request("GET", "/api/notifications?tab=unknown")
+        self.assertEqual(status, 400, error)
+        branch = self.client.request("POST", "/api/branch-manager/branches", {
+            "code": "HEADER-BOUNDARY", "name": "Header Boundary Center",
+        })[1]["data"]
+        status, teacher = self.client.request("POST", "/api/teachers", {
+            "full_name": "Header Teacher", "username": "header_teacher", "email": "header-teacher@example.test",
+            "password": "header-teacher-password", "branch_id": branch["id"],
+        })
+        self.assertEqual(status, 201, teacher)
+        status, pending = self.client.request("POST", "/api/pending-enrollments", {
+            "customer_name": "PRIVATE-HEADER-LEAD", "phone": "0901234567",
+        })
+        self.assertEqual(status, 201, pending)
+        teacher_client = ApiClient(self.server)
+        self.assertEqual(teacher_client.request("POST", "/api/auth/login", {
+            "login": "header_teacher", "password": "header-teacher-password",
+        })[0], 200)
+        status, payload = teacher_client.request("GET", "/api/notifications?tab=Ghi%20danh%20m%E1%BB%9Bi")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["data"]["items"], [])
+        self.assertEqual(payload["data"]["total"], 0)
+
     def test_classroom_all_filter_and_profile_persist_on_disposable_db(self) -> None:
         status, payload = self.client.request("GET", "/api/classrooms?q=TEST_NO_MATCH&status=")
         self.assertEqual(status, 200, payload)

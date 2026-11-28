@@ -9150,6 +9150,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "Ghi danh mới", "Nhận KH", "Hợp đồng", "Hóa đơn", "Ghi danh",
                     "Lớp sắp KT", "Bình luận", "HV hết hạn bảo lưu"
                 ]
+                if tab not in NOTIF_TABS:
+                    raise AppError(400, "VALIDATION_ERROR", "notification tab is invalid")
+                # The legacy notification queries below are tenant-wide. Do
+                # not expose them to teacher, student or branch-scoped users.
+                if user["role"] not in {"ADMIN", "STAFF"}:
+                    self.send_json(200, {"ok": True, "data": {"tab": tab, "tabs": NOTIF_TABS, "total": 0, "items": []}})
+                    return
                 items = []
                 total = 0
                 try:
@@ -9158,38 +9165,32 @@ class RequestHandler(BaseHTTPRequestHandler):
                         items = [{"title": dict(r).get("customer_name", ""), "sub": dict(r).get("phone", ""), "time": str(dict(r).get("created_at") or "")} for r in rows]
                         total = db.execute("SELECT COUNT(*) FROM pending_enrollments").fetchone()[0]
                     elif tab == "Lịch hẹn trễ":
-                        rows = db.execute("SELECT student_name,appointment_date,amount FROM finance_appointments WHERE status=? ORDER BY appointment_date LIMIT 20", ("Chưa xử lý",)).fetchall() if db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_appointments'").fetchone() else []
+                        rows = db.execute("SELECT student_name,appointment_date,amount FROM finance_appointments WHERE status=? AND appointment_date<date('now','+7 hours') ORDER BY appointment_date LIMIT 20", ("Chưa xử lý",)).fetchall() if db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_appointments'").fetchone() else []
                         items = [{"title": dict(r).get("student_name", ""), "sub": dict(r).get("appointment_date", ""), "time": str(dict(r).get("amount") or "")} for r in rows]
-                        total = len(items)
+                        total = db.execute("SELECT COUNT(*) FROM finance_appointments WHERE status=? AND appointment_date<date('now','+7 hours')", ("Chưa xử lý",)).fetchone()[0] if rows else 0
                     elif tab == "Hợp đồng":
                         rows = db.execute("SELECT f.contract_code,COALESCE(s.full_name,f.package_name,'') AS subject,f.created_at FROM finance_contracts f LEFT JOIN students s ON s.id=f.student_id ORDER BY f.id DESC LIMIT 20").fetchall() if db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_contracts'").fetchone() else []
                         items = [{"title": dict(r).get("contract_code", ""), "sub": dict(r).get("subject", ""), "time": str(dict(r).get("created_at") or "")} for r in rows]
-                        total = len(items)
+                        total = db.execute("SELECT COUNT(*) FROM finance_contracts").fetchone()[0] if rows else 0
                     elif tab == "Hóa đơn":
                         rows = db.execute("SELECT invoice_code,customer_name,created_at FROM finance_bills ORDER BY id DESC LIMIT 20").fetchall() if db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_bills'").fetchone() else []
                         items = [{"title": dict(r).get("invoice_code", ""), "sub": dict(r).get("customer_name", ""), "time": str(dict(r).get("created_at") or "")} for r in rows]
-                        total = len(items)
+                        total = db.execute("SELECT COUNT(*) FROM finance_bills").fetchone()[0] if rows else 0
                     elif tab == "Hỗ trợ KH":
                         rows = db.execute("SELECT title,customer_name,created_at FROM support_tickets ORDER BY id DESC LIMIT 20").fetchall() if db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='support_tickets'").fetchone() else []
                         items = [{"title": dict(r).get("title", ""), "sub": dict(r).get("customer_name", ""), "time": str(dict(r).get("created_at") or "")} for r in rows]
-                        total = len(items)
+                        total = db.execute("SELECT COUNT(*) FROM support_tickets").fetchone()[0] if rows else 0
                     elif tab == "Lớp sắp KT":
-                        rows = db.execute("SELECT name,end_date FROM classes WHERE end_date IS NOT NULL ORDER BY end_date LIMIT 20").fetchall()
-                        items = [{"title": dict(r).get("name", ""), "sub": "Kết thúc: " + str(dict(r).get("end_date") or ""), "time": ""} for r in rows]
-                        total = len(items)
+                        # A class end date does not prove an upcoming test.
+                        pass
                     elif tab == "HV hết hạn bảo lưu":
-                        # The local student contract stores this state as
-                        # PAUSED; tolerate legacy RESERVED rows without
-                        # inventing a new status or table.
-                        rows = db.execute("SELECT full_name,phone FROM students WHERE UPPER(status) IN ('PAUSED','RESERVED') ORDER BY id DESC LIMIT 20").fetchall()
-                        items = [{"title": dict(r).get("full_name", ""), "sub": dict(r).get("phone") or "", "time": ""} for r in rows]
-                        total = len(items)
+                        # Paused status alone does not prove an expired reserve.
+                        pass
                     else:
                         items = []
                         total = 0
-                except Exception:
-                    items = []
-                    total = 0
+                except sqlite3.Error as exc:
+                    raise AppError(500, "NOTIFICATION_QUERY_FAILED", "notifications could not be loaded") from exc
                 self.send_json(200, {"ok": True, "data": {"tab": tab, "tabs": NOTIF_TABS, "total": total, "items": items}})
             elif path == "/api/appointments-upcoming":
                 # Header calendar icon — upcoming appointments for the dating badge.

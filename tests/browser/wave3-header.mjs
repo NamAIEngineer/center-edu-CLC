@@ -18,9 +18,16 @@ try {
  await page.goto(base);await page.locator('[name=login]').fill('admin');await page.locator('[name=password]').fill(password);await page.locator('button[type=submit]').click();await page.locator('#main-view').waitFor();await page.locator('#screen table').first().waitFor();
  await icon('Thông báo').click();const panel=page.locator('.notification-dropdown');await panel.waitFor();
  const names=['Thông báo','Sự kiện','Xin nghỉ','Hỗ trợ khách hàng','Lịch hẹn trễ','Ghi danh mới','Nhận khách hàng','Hợp đồng','Hóa đơn','Ghi danh','Lớp sắp kết thúc','Bình luận','HV hết hạn bảo lưu'];
- assert.deepEqual(await panel.getByRole('tab').allTextContents(),names.map(x=>x+' 1'));
- const contents=[];for(const name of names){await panel.getByRole('tab',{name:name+' 1',exact:true}).click();contents.push(await panel.getByRole('tabpanel').innerText());assert.equal(await panel.locator('[aria-selected=true]').count(),1);assert.equal(await panel.getByRole('tabpanel').locator('button').count(),1)}
- assert.equal(new Set(contents).size,13);assert.equal(await icon('Thông báo').locator('sup').innerText(),'13');await shot('header-notifications');check('13 notification tabs: distinct sample item, selected state, badge');
+ const apiNames=names.map(name=>({'Hỗ trợ khách hàng':'Hỗ trợ KH','Nhận khách hàng':'Nhận KH','Lớp sắp kết thúc':'Lớp sắp KT'}[name]||name));
+ const expectedNotifications=await page.evaluate(async tabs=>Promise.all(tabs.map(async tab=>(await CenterEdu.api('/api/notifications?tab='+encodeURIComponent(tab))).data)),apiNames);
+ for(let i=0;i<names.length;i++){
+   const tab=panel.getByRole('tab').nth(i);
+   await tab.click();
+   await page.waitForFunction(({index,total})=>document.querySelectorAll('.notification-dropdown [role=tab]')[index]?.querySelector('span')?.textContent===String(total),{index:i,total:expectedNotifications[i].total});
+   assert.equal(await panel.locator('[aria-selected=true]').count(),1);
+   assert.equal(await panel.getByRole('tabpanel').locator('button').count(),expectedNotifications[i].items.length);
+ }
+ assert.equal(await icon('Thông báo').locator('sup').innerText(),String(expectedNotifications.reduce((sum,data)=>sum+data.total,0)));await shot('header-notifications');check('13 notification tabs: persisted rows, selected state, badge');
  await icon('Lịch').click();assert.equal(await page.locator('.topbar-panel').count(),1);await page.waitForFunction(()=>!document.querySelector('.topbar-panel [role=status]'));
  const expected=await page.evaluate(async()=>{const data=(await CenterEdu.api('/api/finance/appointments?page_size=100')).data;return data.items.filter(x=>x.status==='Chưa xử lý').sort((a,b)=>a.appointment_date.localeCompare(b.appointment_date)||a.id-b.id)});
  assert.ok(expected.length>0);assert.equal(await page.locator('[data-appointment-id]').count(),expected.length);assert.equal(await icon('Lịch').locator('sup').innerText(),String(expected.length));await shot('header-calendar');

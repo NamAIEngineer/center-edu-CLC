@@ -382,7 +382,7 @@ function buildReferenceNav() {
   nav.innerHTML = navigationGroups().map(([group, items]) => {
     const active = items.some(item => referenceNavPath(item.route) === referenceNavPath(current));
     const icon = svgIcon(group);
-    const badge = group === 'CSO' ? '<span class="nav-badge" aria-label="4 thông báo">4</span>' : '';
+    const badge = '';
     const submenu = items.map(item => {
       const route = referenceNavPath(item.route), known = item.screen || screenForRoute(route), screen = known || `reference:${route}`;
       const itemActive = referenceNavPath(current) === route;
@@ -607,52 +607,96 @@ function wireTopbarActions() {
     wrap.addEventListener('click', e => { if (e.target === wrap) wrap.remove(); });
   };
 
-  // Local sample notifications are explicitly identified; no DB alert count is implied.
   const notificationTabs = [
-    ['Thông báo', 'Cập nhật thông tin trung tâm', '/center/manager/index'],
-    ['Sự kiện', 'Lịch sự kiện trung tâm', '/training/event'],
-    ['Xin nghỉ', 'Yêu cầu nghỉ học', '/training/absent-v2'],
-    ['Hỗ trợ khách hàng', 'Yêu cầu hỗ trợ khách hàng', '/cso/support'],
-    ['Lịch hẹn trễ', 'Lịch chăm sóc cần kiểm tra', '/crm/potential/appointment'],
-    ['Ghi danh mới', 'Hồ sơ ghi danh mới', '/training/pending_enrollment/index'],
-    ['Nhận khách hàng', 'Khách hàng cần tiếp nhận', '/crm/potential/index'],
-    ['Hợp đồng', 'Hợp đồng cần kiểm tra', '/finance/contract'],
-    ['Hóa đơn', 'Hóa đơn cần kiểm tra', '/finance/bill/index'],
-    ['Ghi danh', 'Danh sách ghi danh', '/training/pending_enrollment/index'],
-    ['Lớp sắp kết thúc', 'Lịch kết thúc lớp học', '/training/class'],
-    ['Bình luận', 'Trao đổi trong lớp học', '/training/class'],
-    ['HV hết hạn bảo lưu', 'Học viên cần kiểm tra bảo lưu', '/finance/reserve'],
+    ['Thông báo', 'Thông báo', '/training/announcement'],
+    ['Sự kiện', 'Sự kiện', '/training/event'],
+    ['Xin nghỉ', 'Xin nghỉ', '/training/absent-v2'],
+    ['Hỗ trợ khách hàng', 'Hỗ trợ KH', '/cso/support'],
+    ['Lịch hẹn trễ', 'Lịch hẹn trễ', '/crm/potential/appointment'],
+    ['Ghi danh mới', 'Ghi danh mới', '/training/pending_enrollment/index'],
+    ['Nhận khách hàng', 'Nhận KH', '/crm/potential/index'],
+    ['Hợp đồng', 'Hợp đồng', '/finance/contract'],
+    ['Hóa đơn', 'Hóa đơn', '/finance/bill/index'],
+    ['Ghi danh', 'Ghi danh', '/training/pending_enrollment/index'],
+    ['Lớp sắp kết thúc', 'Lớp sắp KT', '/training/class'],
+    ['Bình luận', 'Bình luận', '/training/class'],
+    ['HV hết hạn bảo lưu', 'HV hết hạn bảo lưu', '/finance/reserve'],
   ];
-  const visibleNotificationTabs = notificationTabs.filter(([, , route]) => canReadRoute(route));
+  const permittedNotificationTabs = () => notificationTabs.filter(([, , route]) => canReadRoute(route));
+  const bellBadge = document.querySelector('.topbar-icon[title="Thông báo"] sup');
+  const notificationRows = new Map();
+  const notificationErrors = new Map();
+  const setNotificationBadge = () => {
+    if (!bellBadge) return;
+    if (notificationErrors.size) {
+      bellBadge.textContent = '—';
+      bellBadge.title = 'Không tải được thông báo';
+      return;
+    }
+    const count = [...notificationRows.values()].reduce((sum, data) => sum + Number(data.total || 0), 0);
+    bellBadge.textContent = String(count);
+    bellBadge.title = `${count} thông báo`;
+  };
+  const fetchNotificationTab = async ([, apiTab]) => {
+    try {
+      const data = (await api(`/api/notifications?tab=${encodeURIComponent(apiTab)}`)).data;
+      notificationRows.set(apiTab, data);
+      notificationErrors.delete(apiTab);
+    } catch (error) {
+      notificationRows.delete(apiTab);
+      notificationErrors.set(apiTab, error.message);
+    }
+    setNotificationBadge();
+  };
+  const refreshNotifications = async () => {
+    notificationRows.clear();
+    notificationErrors.clear();
+    setNotificationBadge();
+    await Promise.all(permittedNotificationTabs().map(fetchNotificationTab));
+  };
+  document.addEventListener('center-edu:authenticated', refreshNotifications);
   const openNotifPanel = button => {
-    const panel = openTopbarDropdown(button, head('Thông báo') + '<small class="header-source">Dữ liệu mẫu</small>' +
-      `<div class="header-tabs" role="tablist" aria-label="Loại thông báo">${visibleNotificationTabs.map(([label], index) => `<button type="button" role="tab" id="header-notification-${index}" aria-controls="header-notification-content" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-notification-tab="${index}">${esc(label)} <span>1</span></button>`).join('')}</div><div id="header-notification-content" class="header-list" role="tabpanel"></div>`);
+    const visibleNotificationTabs = permittedNotificationTabs();
+    const panel = openTopbarDropdown(button, head('Thông báo') +
+      `<div class="header-tabs" role="tablist" aria-label="Loại thông báo">${visibleNotificationTabs.map(([label, apiTab], index) => `<button type="button" role="tab" id="header-notification-${index}" aria-controls="header-notification-content" aria-selected="${index === 0}" tabindex="${index === 0 ? 0 : -1}" data-notification-tab="${index}">${esc(label)} <span>${Number(notificationRows.get(apiTab)?.total || 0)}</span></button>`).join('')}</div><div id="header-notification-content" class="header-list" role="tabpanel"></div>`);
     if (!panel) return;
     panel.classList.add('notification-dropdown');
-    const select = index => {
-      const [label, title, route] = visibleNotificationTabs[index] || [];
-      if (!label) return;
+    let selectedIndex = 0;
+    const show = index => {
+      const [label, apiTab, route] = visibleNotificationTabs[index] || [];
+      const content = panel.querySelector('[role="tabpanel"]');
+      if (!label || !content) return;
+      selectedIndex = index;
       panel.querySelectorAll('[role="tab"]').forEach((tab, i) => {
         tab.setAttribute('aria-selected', String(i === index)); tab.tabIndex = i === index ? 0 : -1;
       });
-      const content = panel.querySelector('[role="tabpanel"]');
       content.setAttribute('aria-labelledby', `header-notification-${index}`);
-      content.innerHTML = `<button type="button" class="header-list-item" data-nav="${esc(route)}"><strong>${esc(title)}</strong><small>${esc(label)} · Thông báo mẫu</small></button>`;
+      const error = notificationErrors.get(apiTab);
+      const data = notificationRows.get(apiTab);
+      if (error) content.innerHTML = `<p role="alert">${esc(error)}</p>`;
+      else if (!data) content.innerHTML = '<p role="status">Đang tải thông báo…</p>';
+      else content.innerHTML = (data.items || []).map(row => `<button type="button" class="header-list-item" data-nav="${esc(route)}"><strong>${esc(row.title || label)}</strong><small>${esc([row.sub, row.time].filter(Boolean).join(' · '))}</small></button>`).join('') || '<p class="empty">Không có thông báo.</p>';
     };
     panel.querySelectorAll('[data-notification-tab]').forEach((tab, index) => {
-      tab.addEventListener('click', () => select(index));
+      tab.addEventListener('click', () => show(index));
       tab.addEventListener('keydown', event => {
         if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
         event.preventDefault();
         const next = event.key === 'Home' ? 0 : event.key === 'End' ? visibleNotificationTabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + visibleNotificationTabs.length) % visibleNotificationTabs.length;
-        select(next); panel.querySelectorAll('[role="tab"]')[next].focus();
+        show(next); panel.querySelectorAll('[role="tab"]')[next].focus();
       });
     });
-    if (visibleNotificationTabs.length) select(0);
+    if (visibleNotificationTabs.length) show(0);
     else panel.querySelector('[role="tabpanel"]').innerHTML = '<p class="empty">Không có thông báo được phép xem.</p>';
+    Promise.all(visibleNotificationTabs.map(async entry => {
+      await fetchNotificationTab(entry);
+      if (!panel.isConnected) return;
+      const index = visibleNotificationTabs.indexOf(entry);
+      const count = panel.querySelectorAll('[data-notification-tab]')[index]?.querySelector('span');
+      if (count) count.textContent = String(Number(notificationRows.get(entry[1])?.total || 0));
+      if (index === selectedIndex) show(index);
+    }));
   };
-  const bellBadge = document.querySelector('.topbar-icon[title="Thông báo"] sup');
-  if (bellBadge) { bellBadge.textContent = visibleNotificationTabs.length; bellBadge.title = `${visibleNotificationTabs.length} thông báo`; }
 
   const calendarButton = document.querySelector('.topbar-icon[title="Lịch"]');
   const setCalendarCount = count => {
