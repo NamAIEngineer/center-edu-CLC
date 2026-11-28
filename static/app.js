@@ -212,7 +212,8 @@ async function renderBranchManagerScope() {
   const host = document.querySelector('#branch-manager-scope');
   if (!host) return;
   const role = String(state.user?.role || '').toUpperCase();
-  if (!['ADMIN','STAFF','BRANCH_MANAGER'].includes(role)) { host.hidden = true; return; }
+  const removeFirstBranchButton = () => document.querySelector('#branch-first-setup')?.remove();
+  if (!['ADMIN','STAFF','BRANCH_MANAGER'].includes(role)) { host.hidden = true; removeFirstBranchButton(); return; }
   const status = host.querySelector('[data-branch-manager-status]');
   const select = host.querySelector('select');
   try {
@@ -227,7 +228,15 @@ async function renderBranchManagerScope() {
       const persist = () => { window.localStorage.setItem(storageKey, select.value || ''); document.dispatchEvent(new CustomEvent('center-edu:branch-changed', { detail: { branchId: select.value || '' } })); };
       select.onchange = () => { persist(); render(); };
       if (branches.length) persist();
+      select.hidden = !branches.length;
     }
+    if (role === 'ADMIN' && !branches.length) {
+      if (!document.querySelector('#branch-first-setup')) {
+        const button = document.createElement('button'); button.id = 'branch-first-setup'; button.type = 'button'; button.textContent = 'Tạo chi nhánh đầu tiên';
+        button.onclick = async () => { await navigate('/center/manager/index'); document.querySelector('[data-w6-branch-create]')?.click(); };
+        host.after(button);
+      }
+    } else removeFirstBranchButton();
     if (status) status.textContent = branches.length
       ? (role === 'ADMIN' ? `Tất cả chi nhánh (ADMIN) · ${branches.length} lựa chọn` : `${branches.length} chi nhánh`)
       : 'Chưa có phạm vi chi nhánh';
@@ -239,9 +248,11 @@ async function renderBranchManagerScope() {
     // Hide the scope control and keep the shell usable without exposing raw
     // backend messages (FIX-10 access-denied contract).
     host.hidden = true;
+    removeFirstBranchButton();
     if (status) status.textContent = 'Chưa có phạm vi chi nhánh';
   }
 }
+document.addEventListener('center-edu:branches-changed', () => { renderBranchManagerScope(); });
 function currentBranchId() { return document.querySelector('#branch-manager-scope select')?.value || ''; }
 function appendBranchScope(payload = {}) { const branchId = currentBranchId(); return branchId ? { ...payload, branch_id: Number(branchId) } : payload; }
 function branchQuery(query = new URLSearchParams()) { const branchId = currentBranchId(); if (branchId) query.set('branch_id', branchId); return query; }
@@ -1448,15 +1459,48 @@ async function teachers(el){
     {label:'Tài khoản',render:x=>esc(x.username||'—')},
     {label:'Liên hệ',render:x=>`<span class="class-multiline">${esc(x.phone||'—')}<small>${esc(x.email||'—')}</small></span>`},
     {label:'Quốc tịch',render:x=>esc(x.nationality||'—')},
-    {label:'Phân quyền',render:x=>esc(Array.isArray(x.permissions)?x.permissions.join(', '):(x.permissions||'Giáo viên'))},
+    {label:'Phân quyền',render:x=>esc(Array.isArray(x.permissions)&&x.permissions.length?x.permissions.join(', '):(x.permissions||'Teacher'))},
     {label:'Trạng thái',render:x=>statusBadge(x.active?'ACTIVE':'INACTIVE')},
-    {label:'',render:x=>canEdit?`<button class="small-action teacher-edit" data-id="${esc(x.id)}">Sửa</button><button class="small-action teacher-disable" data-id="${esc(x.id)}">${x.active?'Khóa':'Mở lại'}</button>`:'—'}
+    {label:'',render:x=>canEdit?`<div class="teacher-row-actions"><details class="teacher-row-menu"><summary aria-label="Công cụ giáo viên ${esc(x.full_name)}">⋯</summary><div class="teacher-row-menu-list"><button type="button" class="teacher-edit" data-id="${esc(x.id)}">Sửa</button><button type="button" class="teacher-disable" data-id="${esc(x.id)}">${x.active?'Khóa tài khoản':'Mở lại tài khoản'}</button>${state.user.role==='ADMIN'?`<button type="button" class="teacher-password" data-id="${esc(x.id)}">Đổi mật khẩu</button><button type="button" class="teacher-move" data-id="${esc(x.id)}">Thêm trung tâm</button>`:''}</div></details><button type="button" class="small-action teacher-edit" data-id="${esc(x.id)}" aria-label="Sửa giáo viên ${esc(x.full_name)}" title="Sửa">✎</button></div>`:'—'}
   ];
   const actions=canEdit?'<button class="primary" id="add-teacher">Thêm giáo viên</button><button class="ghost" id="export-teachers">Excel</button>':'';
   el.innerHTML=head('Danh sách giáo viên','Thông tin giáo viên, tài khoản và phân quyền.',actions)+`<div class="filter-strip"><label><input id="teacher-query" placeholder="Tìm kiếm"></label><label><select id="teacher-nationality"><option value="">Chọn quốc tịch</option>${['Vietnamese','American','British','Australian','Canadian'].map(x=>`<option>${x}</option>`).join('')}</select></label><label><select id="teacher-status"><option value="">Chọn trạng thái</option><option value="1">Kích hoạt</option><option value="0">Đang khóa</option></select></label><button class="ghost" id="teacher-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('giáo viên',columns,list);
-  const modal=(record=null)=>{const x=record||{};const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal modal-wide"><h2>${record?'Sửa giáo viên':'Thêm giáo viên'}</h2><form><div class="form-grid"><label>Họ và tên<input name="full_name" required value="${esc(x.full_name||'')}"></label><label>Mã tài khoản<input name="account_code" value="${esc(x.account_code||'')}"></label><label>Email<input type="email" name="email" required value="${esc(x.email||'')}"></label><label>Điện thoại<input name="phone" value="${esc(x.phone||'')}"></label><label>Ngày sinh<input name="date_of_birth" data-date-input inputmode="numeric" placeholder="dd/mm/yyyy" value="${esc(formatDisplayDate(x.date_of_birth||''))}"></label><label>Giới tính<select name="gender"><option value="">Chọn giới tính</option><option ${x.gender==='F'?'selected':''} value="F">Nữ</option><option ${x.gender==='M'?'selected':''} value="M">Nam</option></select></label><label>Quốc tịch<select name="nationality"><option value="">Chọn quốc tịch</option>${['Vietnamese','American','British','Australian','Canadian'].map(v=>`<option ${x.nationality===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Tên đăng nhập<input name="username" required value="${esc(x.username||'')}"></label>${record?'':'<label>Mật khẩu<input type="password" name="password" required minlength="8"></label>'}<label>Phân quyền<input name="permissions" value="${esc(Array.isArray(x.permissions)?x.permissions.join(', '):(x.permissions||'Giáo viên'))}"></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wireDateInputs(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const body=Object.fromEntries(new FormData(e.currentTarget));body.permissions=String(body.permissions||'').split(',').map(v=>v.trim()).filter(Boolean);body.date_of_birth=parseDisplayDate(body.date_of_birth||'');if(record){body.version=record.version;body.updated_at=record.updated_at;body.full_body=true;}else Object.assign(body,appendBranchScope({}));await api(record?`/api/teachers/${record.id}`:'/api/teachers',{method:'POST',body});wrap.remove();toast('Đã lưu giáo viên');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};};
+  const modal=(record=null)=>{const x=record||{};const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal modal-wide"><h2>${record?'Chỉnh sửa thông tin giáo viên':'Thêm giáo viên'}</h2><form><div class="form-grid"><label>Họ và tên<input name="full_name" required value="${esc(x.full_name||'')}"></label><label>Mã tài khoản<input name="account_code" value="${esc(x.account_code||'')}" ${record?'disabled':''}></label><label>Email<input type="email" name="email" required value="${esc(x.email||'')}"></label><label>Điện thoại<input name="phone" value="${esc(x.phone||'')}"></label><label>Ngày sinh<input name="date_of_birth" data-date-input inputmode="numeric" placeholder="dd/mm/yyyy" value="${esc(formatDisplayDate(x.date_of_birth||''))}"></label><label>Giới tính<select name="gender"><option value="">Chọn giới tính</option><option ${x.gender==='F'?'selected':''} value="F">Nữ</option><option ${x.gender==='M'?'selected':''} value="M">Nam</option></select></label><label>Quốc tịch<select name="nationality"><option value="">Chọn quốc tịch</option>${['Vietnamese','American','British','Australian','Canadian'].map(v=>`<option ${x.nationality===v?'selected':''}>${v}</option>`).join('')}</select></label><label>Tên đăng nhập<input name="username" required value="${esc(x.username||'')}" ${record?'disabled':''}></label>${record?'':'<label>Mật khẩu<input type="password" name="password" required minlength="8"></label>'}<label>Phân quyền<input name="permissions" value="${esc(Array.isArray(x.permissions)?x.permissions.join(', '):(x.permissions||'Giáo viên'))}"></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wireDateInputs(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const body=Object.fromEntries(new FormData(e.currentTarget));body.permissions=String(body.permissions||'').split(',').map(v=>v.trim()).filter(Boolean);body.date_of_birth=parseDisplayDate(body.date_of_birth||'');if(record){body.version=record.version;body.updated_at=record.updated_at;body.full_body=true;}else Object.assign(body,appendBranchScope({}));await api(record?`/api/teachers/${record.id}`:'/api/teachers',{method:'POST',body});wrap.remove();toast('Đã lưu giáo viên');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};};
+  const passwordModal=record=>{
+    const wrap=document.createElement('div');wrap.className='modal-backdrop';
+    wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="teacher-password-title"><h2 id="teacher-password-title">Đổi mật khẩu</h2><p>Mã tài khoản: <b>${esc(record.account_code||'—')}</b></p><p>Tài khoản Giáo viên: <b>${esc(record.username)}</b></p><p>Họ và Tên: <b>${esc(record.full_name)}</b></p><form><label>Mật khẩu mới<input type="password" name="new_password" autocomplete="new-password" minlength="6" required></label><p>Việc thay đổi mật khẩu, tài khoản sẽ không thể đăng nhập với mật khẩu cũ.</p><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Đổi mật khẩu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+    document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('[name=new_password]').focus();
+    wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api(`/api/teachers/${record.id}/password`,{method:'POST',body:{new_password:new FormData(e.currentTarget).get('new_password'),version:record.version}});wrap.remove();toast('Đã đổi mật khẩu giáo viên');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};
+  };
+  const moveModal=async record=>{
+    let branches;
+    try{branches=(await api('/api/branch-manager/branches')).data.filter(branch=>String(branch.status||'ACTIVE').toUpperCase()!=='INACTIVE');}
+    catch(err){toast(err.message);return;}
+    const wrap=document.createElement('div');wrap.className='modal-backdrop';
+    wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="teacher-move-title"><h2 id="teacher-move-title">Chuyển giáo viên tới trung tâm ${esc(record.full_name)}</h2><form><div class="form-grid"><label>Trung tâm chuyển tới *<select name="branch_id" required><option value="">Chọn trung tâm</option>${branches.map(branch=>`<option value="${esc(branch.id)}" ${String(branch.id)===String(record.branch_id)?'selected':''}>${esc(branch.name)}</option>`).join('')}</select></label><label>Phòng ban *<input name="department" required value="${esc(record.department||'')}"></label><label>Chức danh *<input name="position" required value="${esc(record.position||'')}"></label><label>Phân quyền<input value="Teacher" readonly></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+    document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+    wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(e.currentTarget));try{await api(`/api/teachers/${record.id}`,{method:'POST',body:{...values,version:record.version,full_body:true}});wrap.remove();toast('Đã chuyển giáo viên tới trung tâm');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};
+  };
+  const lockModal=async record=>{
+    let related=[];
+    if(record.active){try{related=(await api('/api/classes')).data.filter(item=>Number(item.teacher_id)===Number(record.id));}catch(err){toast(err.message);return;}}
+    const wrap=document.createElement('div');wrap.className='modal-backdrop';
+    wrap.innerHTML=`<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="teacher-lock-title"><h2 id="teacher-lock-title">${record.active?'Khóa tài khoản':'Mở lại tài khoản'}</h2><p>Mã tài khoản: <b>${esc(record.account_code||'—')}</b></p><p>Tài khoản Giáo viên: <b>${esc(record.username)}</b></p><p>Họ và Tên: <b>${esc(record.full_name)}</b></p><p>Trạng Thái: <b>${record.active?'Tạm khóa':'Kích hoạt'}</b></p>${related.length?`<p class="error">Hãy bỏ giáo viên khỏi các lớp liên quan trước khi khóa tài khoản.</p><div class="table-wrap"><table><thead><tr><th>Trung tâm</th><th>Tên lớp</th><th>Lịch học</th><th></th></tr></thead><tbody>${related.map(item=>`<tr><td>${esc(item.branch_name||'—')}</td><td>${esc(item.code||'—')}</td><td>${esc(item.schedule||'—')}</td><td><button type="button" class="small-action teacher-class-open" data-id="${esc(item.id)}">Chỉnh sửa lịch học</button></td></tr>`).join('')}</tbody></table></div>`:''}<form><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary" ${related.length?'disabled':''}>Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+    document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+    wrap.querySelectorAll('.teacher-class-open').forEach(button=>button.onclick=()=>{wrap.remove();navigate(`/training/class/detail/${button.dataset.id}`);});
+    wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api(`/api/teachers/${record.id}`,{method:'POST',body:{active:!record.active,version:record.version}});wrap.remove();toast(record.active?'Đã khóa tài khoản':'Đã mở lại tài khoản');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};
+  };
   $('#add-teacher')?.addEventListener('click',()=>modal()); $('#export-teachers')?.addEventListener('click',()=>{const q=branchQuery(teacherFilterQuery(Object.fromEntries(['teacher-query','teacher-nationality','teacher-status'].map(id=>[id,$(`#${id}`)?.value||'']))));downloadCsv('/api/export/teachers'+(q.toString()?`?${q}`:''),'teachers.csv');});
-  el.onclick=async e=>{const edit=e.target.closest('.teacher-edit'),disable=e.target.closest('.teacher-disable');if(edit){const row=list.find(x=>String(x.id)===String(edit.dataset.id));if(row)modal(row);}if(disable){try{await api(`/api/teachers/${disable.dataset.id}`,{method:'POST',body:{active:!list.find(x=>String(x.id)===String(disable.dataset.id))?.active}});render();}catch(err){toast(err.message);}}};
+  el.onclick=async e=>{
+    const action=e.target.closest('.teacher-edit,.teacher-disable,.teacher-password,.teacher-move');
+    if(!action)return;
+    e.target.closest('details')?.removeAttribute('open');
+    const row=list.find(x=>String(x.id)===String(action.dataset.id));if(!row)return;
+    if(action.classList.contains('teacher-edit'))modal(row);
+    else if(action.classList.contains('teacher-password')&&state.user.role==='ADMIN')passwordModal(row);
+    else if(action.classList.contains('teacher-move')&&state.user.role==='ADMIN')await moveModal(row);
+    else if(action.classList.contains('teacher-disable'))await lockModal(row);
+  };
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;attachServerTableFilters(el,tableId,['teacher-query','teacher-nationality','teacher-status','teacher-filter-clear'],'/api/teachers',teacherFilterQuery,'teachers');
 }
 async function studentImportPreview(csv){

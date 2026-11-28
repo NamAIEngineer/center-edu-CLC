@@ -102,7 +102,7 @@ function centerManagerMarkup(branches = []) {
 function centerBranchModal(centerEdu, route, screen, record = null) {
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
-  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true"><h2>${record ? 'Sửa chi nhánh' : 'Thêm chi nhánh'}</h2><form><label>Mã chi nhánh<input name="code" required maxlength="64" value="${esc(record?.code || '')}" ${record ? 'readonly' : ''}></label><label>Tên chi nhánh<input name="name" required maxlength="160" value="${esc(record?.name || '')}"></label><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+  wrap.innerHTML = `<div class="modal" role="dialog" aria-modal="true" aria-labelledby="branch-modal-title"><h2 id="branch-modal-title">${record ? 'Sửa chi nhánh' : 'Thêm chi nhánh'}</h2><form><label>Mã chi nhánh<input name="code" required maxlength="64" value="${esc(record?.code || '')}" ${record ? 'readonly' : ''}></label><label>Tên chi nhánh<input name="name" required maxlength="160" value="${esc(record?.name || '')}"></label><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
   document.body.append(wrap);
   const close = () => wrap.remove();
   wrap.querySelector('.close-modal').onclick = close;
@@ -126,6 +126,7 @@ async function renderCenterManager(centerEdu, route, screen) {
   try { branches = (await centerEdu.api('/api/branch-manager/branches')).data || []; }
   catch (err) { screen.innerHTML = `<section class="w6-center-manager"><h1>⚙ Cơ cấu tổ chức trung tâm</h1><p class="error" role="alert">${esc(err?.message || 'Bạn không có quyền quản lý chi nhánh.')}</p></section>`; return; }
   screen.innerHTML = centerManagerMarkup(branches);
+  document.dispatchEvent(new Event('center-edu:branches-changed'));
   screen.querySelector('[data-w6-branch-create]')?.addEventListener('click', () => centerBranchModal(centerEdu, route, screen));
   const error = screen.querySelector('.w6-branch-error');
   screen.querySelectorAll('.w6-branch-save').forEach(button => button.addEventListener('click', async () => {

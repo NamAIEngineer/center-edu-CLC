@@ -3600,6 +3600,12 @@ class CenterEduService:
                 raise AppError(400, "VALIDATION_ERROR", "teacher status is invalid")
             filters.append("active=?")
             params.append(1 if normalized == "ACTIVE" else 0)
+        scope_actor = self.branch_actor(actor)
+        if scope_actor is None:
+            return []
+        if actor["role"] in {"ADMIN", "STAFF"}:
+            filters.append("(EXISTS (SELECT 1 FROM bm_entity_scopes scoped_t WHERE scoped_t.entity='teacher' AND scoped_t.entity_id=users.id AND scoped_t.tenant_id=?) OR (?=1 AND NOT EXISTS (SELECT 1 FROM bm_entity_scopes unmapped_t WHERE unmapped_t.entity='teacher' AND unmapped_t.entity_id=users.id)))")
+            params.extend((scope_actor.tenant_id, scope_actor.tenant_id))
         if branch_id not in (None, ""):
             selected_branch = self.resolve_branch_id(actor, branch_id)
             scoped_teacher_ids = self.scoped_entity_ids(actor, "teacher", selected_branch)
@@ -3618,7 +3624,7 @@ class CenterEduService:
             marks = ",".join("?" for _ in scoped_class_ids)
             filters.append(f"EXISTS (SELECT 1 FROM classes scoped_c WHERE scoped_c.teacher_id=users.id AND scoped_c.id IN ({marks}))")
             params.extend(sorted(scoped_class_ids))
-        sql = "SELECT id,username,full_name,email,phone,date_of_birth,gender,nationality,account_code,permissions_json,active,version,updated_at FROM users WHERE " + " AND ".join(filters) + " ORDER BY full_name,id"
+        sql = "SELECT id,username,full_name,email,phone,date_of_birth,gender,nationality,account_code,permissions_json,department,position,active,version,updated_at,(SELECT branch_id FROM bm_entity_scopes WHERE entity='teacher' AND entity_id=users.id) AS branch_id FROM users WHERE " + " AND ".join(filters) + " ORDER BY full_name,id"
         rows = rows_dict(self.db.execute(sql, params).fetchall())
         for row in rows:
             try:
@@ -3666,25 +3672,70 @@ class CenterEduService:
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", "teacher id must be numeric") from exc
         current = self.db.execute("SELECT * FROM users WHERE id=? AND role='TEACHER'", (parsed_id,)).fetchone()
         if current is None: raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
+        if not self.branch_store.scope_entity(self.branch_actor(actor), "teacher", parsed_id):
+            raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
         version_token, updated_token = check_optimistic_conflict(current, {**payload, "full_body": True}, required_fields=("full_name", "email"))
         dob = self._optional_date(payload.get("date_of_birth", current["date_of_birth"]), "date_of_birth")
         permissions = payload.get("permissions", json.loads(current["permissions_json"] or "[]"))
         if not isinstance(permissions, list): raise AppError(400, "VALIDATION_ERROR", "permissions must be a list")
         active = payload.get("active", current["active"])
         active = int(bool(active)) if isinstance(active, bool) else (1 if str(active).upper() in {"1", "TRUE", "ACTIVE"} else 0)
-        params = [clean_text(payload.get("full_name", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), dob, clean_text(payload.get("gender", current["gender"]), 32), clean_text(payload.get("nationality", current["nationality"]), 80), clean_text(payload.get("account_code", current["account_code"]), 64), json.dumps(permissions, ensure_ascii=False), active, parsed_id]
+        if not active and current["active"]:
+            linked_class = self.db.execute("SELECT 1 FROM classes WHERE teacher_id=? LIMIT 1", (parsed_id,)).fetchone()
+            if linked_class:
+                raise AppError(409, "TEACHER_HAS_CLASSES", "Hãy bỏ giáo viên khỏi các lớp liên quan trước khi khóa tài khoản")
+        branch_id = None
+        if "branch_id" in payload:
+            require_role(actor, "ADMIN")
+            branch_id = self.resolve_branch_id(actor, payload["branch_id"])
+            if branch_id is None:
+                raise AppError(409, "BRANCH_REQUIRED", "select a branch before moving a teacher")
+        params = [clean_text(payload.get("full_name", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), dob, clean_text(payload.get("gender", current["gender"]), 32), clean_text(payload.get("nationality", current["nationality"]), 80), clean_text(payload.get("account_code", current["account_code"]), 64), json.dumps(permissions, ensure_ascii=False), clean_text(payload.get("department", current["department"]), 120), clean_text(payload.get("position", current["position"]), 120), active, parsed_id]
         predicate = "id=?"
         if version_token is not None:
             predicate += " AND version=?"; params.append(version_token)
         elif updated_token is not None:
             predicate += " AND updated_at=?"; params.append(updated_token)
-        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,nationality=?,account_code=?,permissions_json=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
+        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,nationality=?,account_code=?,permissions_json=?,department=?,position=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
         if (version_token is not None or updated_token is not None) and cur.rowcount != 1:
             self.db.rollback()
             raise concurrency_conflict(self.db.execute("SELECT * FROM users WHERE id=?", (parsed_id,)).fetchone())
+        if branch_id is not None:
+            branch_actor = self.branch_actor(actor)
+            self.branch_store.map_entity(entity="teacher", entity_id=parsed_id, tenant_id=branch_actor.tenant_id, branch_id=branch_id, commit=False)
         self.db.commit()
-        self.audit(actor["id"], "UPDATE", "teacher", parsed_id, {"active": active})
+        self.audit(actor["id"], "UPDATE", "teacher", parsed_id, {"active": active, "branch_id": branch_id})
         return next(row for row in self.teachers(actor, status="ACTIVE" if active else "INACTIVE") if row["id"] == parsed_id)
+
+    def reset_teacher_password(self, actor: sqlite3.Row, teacher_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN")
+        try:
+            parsed_id = int(teacher_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "teacher id must be numeric") from exc
+        current = self.db.execute("SELECT * FROM users WHERE id=? AND role='TEACHER'", (parsed_id,)).fetchone()
+        if current is None:
+            raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
+        if not self.branch_store.scope_entity(self.branch_actor(actor), "teacher", parsed_id):
+            raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
+        new_password = payload.get("new_password")
+        if not isinstance(new_password, str) or not new_password.strip() or not 6 <= len(new_password) <= 512:
+            raise AppError(400, "VALIDATION_ERROR", "Mật khẩu mới phải từ 6 ký tự")
+        version_token, updated_token = check_optimistic_conflict(current, payload)
+        predicate = "id=? AND role='TEACHER'"
+        params: List[Any] = [password_hash(new_password), parsed_id]
+        if version_token is not None:
+            predicate += " AND version=?"; params.append(version_token)
+        elif updated_token is not None:
+            predicate += " AND updated_at=?"; params.append(updated_token)
+        cur = self.db.execute("UPDATE users SET password_hash=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
+        if cur.rowcount != 1:
+            self.db.rollback()
+            raise concurrency_conflict(self.db.execute("SELECT * FROM users WHERE id=?", (parsed_id,)).fetchone())
+        self.db.execute("DELETE FROM sessions WHERE user_id=?", (parsed_id,))
+        self.db.commit()
+        self.audit(actor["id"], "CHANGE_PASSWORD", "teacher", parsed_id, {})
+        return {"id": parsed_id, "updated": True}
 
     def _parent_row(self, row: sqlite3.Row) -> Dict[str, Any]:
         result = row_dict(row) or {}
@@ -8766,7 +8817,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.student_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/teachers":
                 params = parse_qs(parsed.query)
-                self.send_json(200, {"ok": True, "data": self.service.teachers(user, params.get("q", [""])[0], params.get("nationality", [""])[0], params.get("status", [""])[0])})
+                self.send_json(200, {"ok": True, "data": self.service.teachers(user, params.get("q", [""])[0], params.get("nationality", [""])[0], params.get("status", [""])[0], params.get("branch_id", [None])[0])})
             elif path == "/api/parents":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.parents(user, params.get("q", [""])[0], params.get("status", [""])[0], params.get("branch_id", [None])[0])})
@@ -9515,6 +9566,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_student(user, payload)})
             elif path == "/api/teachers":
                 self.send_json(201, {"ok": True, "data": self.service.add_teacher(user, payload)})
+            elif re.fullmatch(r"/api/teachers/[^/]+/password", path):
+                self.send_json(200, {"ok": True, "data": self.service.reset_teacher_password(user, path.split("/")[-2], payload)})
             elif path.startswith("/api/teachers/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_teacher(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/parents":

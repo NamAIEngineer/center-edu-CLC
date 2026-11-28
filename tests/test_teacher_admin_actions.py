@@ -1,0 +1,98 @@
+"""Admin-only teacher password and center changes use persisted user/branch data."""
+from __future__ import annotations
+
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app import create_server
+from test_app import ApiClient
+
+
+class TeacherAdminActionsTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory(prefix="center-edu-teacher-actions-")
+        self.env = patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-teacher-actions-admin"})
+        self.env.start()
+        self.server = create_server(Path(self.tmp.name) / "production.sqlite3", "127.0.0.1", 0, production=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.admin = ApiClient(self.server)
+        self.assertEqual(self.admin.request("POST", "/api/auth/login", {"login": "admin", "password": "test-teacher-actions-admin"})[0], 200)
+
+    def tearDown(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+        self.server.service.close()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def test_move_and_password_reset_require_admin_and_invalidate_old_sessions(self) -> None:
+        branch_a = self.admin.request("POST", "/api/branch-manager/branches", {"code": "TEACH-A", "name": "Center A"})[1]["data"]
+        branch_b = self.admin.request("POST", "/api/branch-manager/branches", {"code": "TEACH-B", "name": "Center B"})[1]["data"]
+        status, created = self.admin.request("POST", "/api/teachers", {
+            "full_name": "Teacher Audit", "username": "teacher_audit", "email": "teacher-audit@example.test",
+            "password": "old-teacher-password", "branch_id": branch_a["id"],
+        })
+        self.assertEqual(status, 201, created)
+        teacher = created["data"]
+        self.assertEqual(teacher["branch_id"], branch_a["id"])
+        teacher_client = ApiClient(self.server)
+        self.assertEqual(teacher_client.request("POST", "/api/auth/login", {"login": "teacher_audit", "password": "old-teacher-password"})[0], 200)
+        self.assertEqual(teacher_client.request("POST", f"/api/teachers/{teacher['id']}/password", {"new_password": "attempted"})[0], 403)
+        staff_status, _ = self.admin.request("POST", "/api/staff", {
+            "fullname": "Staff Audit", "username": "staff_audit", "email": "staff-audit@example.test",
+            "password": "staff-audit-password", "branch_id": branch_a["id"],
+        })
+        self.assertEqual(staff_status, 201)
+        staff_client = ApiClient(self.server)
+        self.assertEqual(staff_client.request("POST", "/api/auth/login", {"login": "staff_audit", "password": "staff-audit-password"})[0], 200)
+        self.assertEqual(staff_client.request("POST", f"/api/teachers/{teacher['id']}/password", {"new_password": "attempted"})[0], 403)
+        self.assertEqual(staff_client.request("POST", f"/api/teachers/{teacher['id']}", {
+            "branch_id": branch_b["id"], "version": teacher["version"],
+        })[0], 403)
+
+        status, moved = self.admin.request("POST", f"/api/teachers/{teacher['id']}", {
+            "branch_id": branch_b["id"], "department": "Academic", "position": "Teacher",
+            "version": teacher["version"], "full_body": True,
+        })
+        self.assertEqual(status, 200, moved)
+        self.assertEqual((moved["data"]["branch_id"], moved["data"]["department"], moved["data"]["position"]),
+                         (branch_b["id"], "Academic", "Teacher"))
+        self.assertEqual(self.admin.request("GET", f"/api/teachers?branch_id={branch_a['id']}")[1]["data"], [])
+        self.assertEqual(len(self.admin.request("GET", f"/api/teachers?branch_id={branch_b['id']}")[1]["data"]), 1)
+
+        reset_path = f"/api/teachers/{teacher['id']}/password"
+        self.assertEqual(self.admin.request("POST", reset_path, {"new_password": "short", "version": moved["data"]["version"]})[0], 400)
+        self.assertEqual(self.admin.request("POST", reset_path, {"new_password": "new-teacher-password", "version": teacher["version"]})[0], 409)
+        self.assertEqual(self.admin.request("POST", reset_path, {"new_password": "new-teacher-password", "version": moved["data"]["version"]})[0], 200)
+        self.assertEqual(teacher_client.request("GET", "/api/timetable")[0], 401)
+        old_login = ApiClient(self.server)
+        self.assertEqual(old_login.request("POST", "/api/auth/login", {"login": "teacher_audit", "password": "old-teacher-password"})[0], 401)
+        new_login = ApiClient(self.server)
+        self.assertEqual(new_login.request("POST", "/api/auth/login", {"login": "teacher_audit", "password": "new-teacher-password"})[0], 200)
+
+    def test_lock_requires_removing_related_classes_first(self) -> None:
+        branch = self.admin.request("POST", "/api/branch-manager/branches", {"code": "TEACH-LOCK", "name": "Center lock"})[1]["data"]
+        teacher = self.admin.request("POST", "/api/teachers", {
+            "full_name": "Teacher Lock", "username": "teacher_lock", "email": "teacher-lock@example.test",
+            "password": "teacher-lock-password", "branch_id": branch["id"],
+        })[1]["data"]
+        course = self.admin.request("POST", "/api/courses", {"code": "TEACH-LOCK-COURSE", "name": "Lock Course"})[1]["data"]
+        klass = self.admin.request("POST", "/api/classes", {
+            "course_id": course["id"], "code": "TEACH-LOCK-CLASS", "teacher_id": teacher["id"],
+            "status": "OPEN", "branch_id": branch["id"],
+        })[1]["data"]
+        status, blocked = self.admin.request("POST", f"/api/teachers/{teacher['id']}", {"active": False, "version": teacher["version"]})
+        self.assertEqual((status, blocked["error"]["code"]), (409, "TEACHER_HAS_CLASSES"))
+        self.assertEqual(self.admin.request("POST", f"/api/classes/{klass['id']}", {"teacher_id": ""})[0], 200)
+        status, locked = self.admin.request("POST", f"/api/teachers/{teacher['id']}", {"active": False, "version": teacher["version"]})
+        self.assertEqual(status, 200, locked)
+        self.assertEqual(locked["data"]["active"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

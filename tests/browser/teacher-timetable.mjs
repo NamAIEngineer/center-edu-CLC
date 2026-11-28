@@ -28,7 +28,7 @@ try {
     await api('/api/timetable', { method: 'POST', body: { class_id: klass.id, session_date: '2026-11-28', start_time: '09:00', end_time: '10:00', room: `Audit room ${suffix}` } });
   }, { suffix, teacherName });
 
-  await page.evaluate(() => navigate('/training/timetable'));
+  await page.goto(`${base}/training/timetable`);
   const teacherButton = page.getByRole('button', { name: 'TKB GV' });
   await teacherButton.waitFor();
   assert.equal(await teacherButton.isDisabled(), false);

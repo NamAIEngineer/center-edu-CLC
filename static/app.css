@@ -136,6 +136,19 @@ select[multiple] option:checked{background:linear-gradient(0deg,#e8f6fc,#e8f6fc)
 .training-teacher-timetable-screen .timetable-matrix-session{display:grid;gap:4px;border:1px solid #dce1ef;border-radius:4px;padding:8px;margin:2px 0}
 @media(max-width:900px){.training-teacher-timetable-screen{padding:14px}.training-teacher-timetable-screen .training-observed-filters{grid-template-columns:1fr}}
 
+.teacher-row-actions{display:flex;align-items:flex-start;gap:6px}
+.teacher-row-menu{position:relative}
+.teacher-row-menu summary{display:grid;place-items:center;width:28px;height:28px;border-radius:50%;color:#4a62d8;cursor:pointer;list-style:none}
+.teacher-row-menu summary::-webkit-details-marker{display:none}
+.teacher-row-menu summary:hover,.teacher-row-menu summary:focus-visible{background:#eef3ff}
+.teacher-row-menu-list{position:absolute;top:calc(100% + 4px);right:0;z-index:5;display:grid;min-width:158px;padding:4px;border:1px solid #dce1ef;border-radius:4px;background:#fff;box-shadow:0 6px 20px rgba(24,35,62,.12)}
+.teacher-row-menu:not([open]) .teacher-row-menu-list{display:none}
+tr:last-child .teacher-row-menu-list{top:auto;bottom:calc(100% + 4px)}
+#branch-first-setup{padding:6px 10px;border:1px solid #2bbbad;border-radius:4px;background:#ecfbf7;color:#168f7d;font-size:11px;white-space:nowrap}
+#branch-first-setup:hover,#branch-first-setup:focus-visible{background:#d9f8f0}
+.teacher-row-menu-list button{padding:8px 10px;text-align:left;background:transparent;color:#36405b;font-size:12px}
+.teacher-row-menu-list button:hover,.teacher-row-menu-list button:focus-visible{background:#eef3ff}
+
 /* Keep narrow viewports bounded by the shell. Wide data tables retain their
    horizontal scroll inside `.table-wrap`, while filters and cards stay within
    the viewport instead of widening the document. */

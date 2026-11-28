@@ -27,9 +27,11 @@ try {
   const row = page.locator(`#screen table tbody tr:has(.teacher-edit[data-id="${teacherId}"])`);
   await row.waitFor();
   assert.equal((await page.locator('#screen table thead th').last().textContent()).trim(), '');
-  await row.locator('.teacher-edit').click();
+  await row.locator('.teacher-edit[title="Sửa"]').click();
   assert.equal(await page.locator('.modal-backdrop').count(), 1);
   const form = page.locator('.modal-backdrop form');
+  assert.equal(await form.locator('[name=account_code]').isDisabled(), true);
+  assert.equal(await form.locator('[name=username]').isDisabled(), true);
   await form.locator('[name=full_name]').fill(`AUDIT Teacher Updated ${suffix}`);
   await form.locator('[name=date_of_birth]').fill('1990-01-01');
   await form.locator('button.primary').click();
@@ -38,7 +40,7 @@ try {
   assert.equal(updated.date_of_birth, '1990-01-01');
   await page.reload();
   await page.locator(`#screen table tbody tr:has(.teacher-edit[data-id="${teacherId}"])`, { hasText: 'AUDIT Teacher Updated' }).waitFor();
-  await page.locator(`#screen table tbody tr:has(.teacher-edit[data-id="${teacherId}"]) .teacher-edit`).click();
+  await page.locator(`#screen table tbody tr:has(.teacher-edit[data-id="${teacherId}"]) .teacher-edit[title="Sửa"]`).click();
   assert.equal(await page.locator('.modal-backdrop').count(), 1);
   console.log('PASS teacher edit: one popup, versioned save, date conversion, reload');
 } finally {
