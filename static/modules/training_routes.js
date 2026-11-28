@@ -1008,6 +1008,31 @@ function ensureTrainingPageSizeControl(target, route) {
   appendObservedControl(strip, { kind: 'select', ...config });
 }
 
+function courseFormFields(data = {}) {
+  const grid = document.createElement('div');
+  grid.className = 'form-grid';
+  COURSE_FIELDS.forEach((field) => {
+    const label = document.createElement('label');
+    label.textContent = field.label;
+    const control = field.options ? document.createElement('select') : document.createElement('input');
+    control.name = field.name;
+    if (field.options) {
+      field.options.forEach((option) => control.add(new Option(option, option)));
+      control.value = field.name === 'status'
+        ? (data.active === 0 ? 'Tạm khóa' : 'Hoạt động')
+        : String(data[field.name] ?? field.options[0]);
+    } else {
+      control.type = field.type === 'number' ? 'number' : 'text';
+      if (field.type === 'number') control.min = '0';
+      control.value = String(data[field.name] ?? '');
+    }
+    control.required = Boolean(field.required);
+    label.append(control);
+    grid.append(label);
+  });
+  return grid;
+}
+
 function observedActions(route, api, rerender, rows = [], filters = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'training-observed-actions';
@@ -1057,7 +1082,8 @@ function observedActions(route, api, rerender, rows = [], filters = {}) {
     if (route === '/training/course' && label === 'Thêm mới') button.addEventListener('click', () => {
       const form = document.createElement('form');
       form.className = 'modal-backdrop';
-      form.innerHTML = `<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="course-create-title"><h2 id="course-create-title">Thêm khóa học</h2><div class="form-grid">${COURSE_FIELDS.map((field) => `<label>${field.label}${field.options ? `<select name="${field.name}">${field.options.map((option) => `<option>${option}</option>`).join('')}</select>` : `<input name="${field.name}" type="${field.type === 'number' ? 'number' : 'text'}"${field.type === 'number' ? ' min="0"' : ''}${field.required ? ' required' : ''}>`}</label>`).join('')}</div><div class="form-actions"><button type="button" class="ghost course-modal-close">Hủy</button><button class="primary">Lưu</button></div><p class="error course-modal-error" role="alert" hidden></p></div>`;
+      form.innerHTML = '<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="course-create-title"><h2 id="course-create-title">Thêm khóa học</h2><div class="form-grid"></div><div class="form-actions"><button type="button" class="ghost course-modal-close">Hủy</button><button class="primary">Lưu</button></div><p class="error course-modal-error" role="alert" hidden></p></div>';
+      form.querySelector('.form-grid').replaceWith(courseFormFields());
       document.body.append(form);
       form.querySelector('.course-modal-close').addEventListener('click', () => form.remove());
       form.addEventListener('submit', async (event) => {
@@ -1106,7 +1132,7 @@ function observedActions(route, api, rerender, rows = [], filters = {}) {
   return wrap;
 }
 
-export function courseDetailModal(api, id) {
+export function courseDetailModal(api, id, onSaved = () => {}) {
   if (!id) return;
   api(`/api/courses/${encodeURIComponent(id)}`).then((payload) => {
     const data = payload?.data ?? payload ?? {};
@@ -1122,7 +1148,27 @@ export function courseDetailModal(api, id) {
     panel.append(grid);
     const actions = document.createElement('div'); actions.className = 'form-actions';
     const close = document.createElement('button'); close.type = 'button'; close.className = 'ghost course-modal-close'; close.textContent = 'Đóng';
-    actions.append(close); panel.append(actions); modal.append(panel);
+    actions.append(close);
+    if (globalThis.CenterEdu?.state?.policy?.allowed_actions?.includes('update')) {
+      const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'primary'; edit.textContent = 'Sửa';
+      edit.addEventListener('click', () => {
+        const form = document.createElement('form');
+        form.append(courseFormFields(data));
+        const buttons = document.createElement('div'); buttons.className = 'form-actions';
+        const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy'; cancel.addEventListener('click', () => modal.remove());
+        const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu';
+        buttons.append(cancel, save); form.append(buttons);
+        const error = document.createElement('p'); error.className = 'error'; error.setAttribute('role', 'alert'); form.append(error);
+        form.addEventListener('submit', async (event) => {
+          event.preventDefault(); error.textContent = '';
+          try { await api(`/api/courses/${encodeURIComponent(id)}`, { method: 'POST', body: Object.fromEntries(new FormData(form)) }); modal.remove(); await onSaved(); }
+          catch (reason) { error.textContent = reason?.message || 'Không thể cập nhật khóa học'; }
+        });
+        panel.replaceChildren(heading, form);
+      });
+      actions.append(edit);
+    }
+    panel.append(actions); modal.append(panel);
     document.body.append(modal); close.addEventListener('click', () => modal.remove());
   }).catch(() => {});
 }
@@ -2654,7 +2700,7 @@ export async function renderCourseRoute(target, { api } = {}) {
   const renderRows = (rows, error = false) => {
     target.querySelector('.table-card')?.remove();
     target.append(courseRowsTable(rows, { error }));
-    target.querySelectorAll('.course-detail').forEach((button) => button.addEventListener('click', () => courseDetailModal(api, button.dataset.id)));
+    target.querySelectorAll('.course-detail').forEach((button) => button.addEventListener('click', () => courseDetailModal(api, button.dataset.id, load)));
     target.querySelectorAll('.course-duplicate').forEach((button) => button.addEventListener('click', async () => { try { await api(`/api/courses/${encodeURIComponent(button.dataset.id)}/duplicate`, { method: 'POST', body: {} }); await load(); } catch (_error) { status.textContent = 'Không thể nhân bản khóa học.'; status.className = 'training-route-status error'; } }));
   };
   const load = async () => {

@@ -22,6 +22,7 @@ Phép quét trạng thái rỗng có thể chạy lại bằng `tests/browser/em
 - Các bộ sửa giao diện chạy trễ không còn xóa bộ lọc của màn hình kế tiếp khi chuyển route nhanh.
 - Bộ lọc vật phẩm tài chính không còn gây lỗi `insertBefore` khi nút nằm trong phần tử con.
 - Trạng thái **Tạm khóa** của khóa học được lưu thật; quản trị viên vẫn xem và bật lại được khóa học. Popup tạo khóa học dùng danh sách chọn thay vì input văn bản cho trạng thái và phương thức thu tiền. Hai kiểm thử API mới đạt.
+- Kiểm thử trình duyệt riêng tạo khóa học ở trạng thái **Tạm khóa**, thấy bản ghi trong danh sách, mở popup chi tiết, sửa thành **Hoạt động** và thấy trạng thái mới. Có thể chạy lại trên database production tạm bằng `tests/browser/course-status-ui.mjs` với cùng biến môi trường như phép quét trạng thái rỗng.
 
 ## Chưa đạt điều kiện đẩy `main`
 
