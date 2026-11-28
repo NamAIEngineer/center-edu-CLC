@@ -25575,6 +25575,30 @@
           "key": "trang_thai_hoc_phi_tat_ca_con_phi_het_phi",
           "observed_label": "Trạng thái học phí Tất cả Còn phí Hết phí",
           "source_index": 32
+        },
+        {
+          "label": "Số buổi đã học",
+          "key": "so_buoi_a_hoc",
+          "observed_label": "Số buổi đã học",
+          "source_index": 33
+        },
+        {
+          "label": "Số buổi ghi danh không hợp đồng",
+          "key": "so_buoi_ghi_danh_khong_hop_ong",
+          "observed_label": "Số buổi ghi danh không hợp đồng",
+          "source_index": 34
+        },
+        {
+          "label": "Số buổi đăng ký (khởi tạo ban đầu, không hợp đồng)",
+          "key": "so_buoi_ang_ky_khoi_tao_ban_au_khong_hop_ong",
+          "observed_label": "Số buổi đăng ký (khởi tạo ban đầu, không hợp đồng)",
+          "source_index": 35
+        },
+        {
+          "label": "Ngày đăng ký học",
+          "key": "ngay_ang_ky_hoc",
+          "observed_label": "Ngày đăng ký học",
+          "source_index": 36
         }
       ],
       "filters": [

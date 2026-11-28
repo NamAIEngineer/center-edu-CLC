@@ -1587,7 +1587,9 @@ class _SQLiteReportProvider:
             or entity in {"finance_revenues", "finance_bills", "contracts", "report_crm_contract_index", "report_crm_bill_index"}
         ):
             finance_rows = list(self.finance_adapter.query_report(entity=entity, filters=filters))
-            rows = finance_rows if finance_rows else self._query_report_base(entity=entity, filters=filters)
+            # An empty contract report is genuinely empty.  Falling through to
+            # invoice or revenue rows invents unrelated student-finance rows.
+            rows = finance_rows if finance_rows or entity in {"report_finance_debt", "report_finance_student_finance"} else self._query_report_base(entity=entity, filters=filters)
         elif self.crm_adapter is not None and entity.startswith(("report_crm_", "report_center_", "report_cso_", "report_callcenter_")):
             rows = self.crm_adapter.query_report(entity=entity, filters=filters)
         else:

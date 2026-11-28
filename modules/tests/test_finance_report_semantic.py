@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import sqlite3
 import unittest
+from types import SimpleNamespace
 
+from app import _SQLiteReportProvider
 from modules.finance_report_adapter import FinanceReportProvider
 from modules.report_engine import ReportEngine
 
@@ -58,6 +60,46 @@ class FinanceReportSemanticTests(unittest.TestCase):
             entity="report_finance_student_finance", filters={}
         ))
         self.assertEqual(rows[0]["invoice_code"], None)
+
+    def test_debt_report_last_four_columns_use_enrollment_and_attendance(self) -> None:
+        self.db.executescript(
+            """
+            ALTER TABLE students ADD COLUMN expected_sessions INTEGER;
+            ALTER TABLE classes ADD COLUMN sessions_count INTEGER;
+            UPDATE students SET expected_sessions=16 WHERE id=1;
+            INSERT INTO classes(id,code,sessions_count) VALUES(2,'ENG-02',4);
+            CREATE TABLE enrollments (
+                student_id INTEGER, class_id INTEGER, sessions_count INTEGER, enrolled_at TEXT
+            );
+            INSERT INTO enrollments VALUES
+                (1,1,12,'2026-10-20 08:00:00'),
+                (1,2,NULL,'2026-11-04 08:00:00');
+            CREATE TABLE attendance (student_id INTEGER, class_id INTEGER, status TEXT);
+            INSERT INTO attendance VALUES
+                (1,1,'PRESENT'),(1,1,'LATE'),(1,1,'ABSENT'),(1,2,'PRESENT');
+            """
+        )
+        result = ReportEngine(FinanceReportProvider(self.db)).run('/report/finance/debt')
+        self.assertEqual(len(result['columns']), 36)
+        row = result['rows'][0]
+        self.assertEqual(row['so_buoi_a_hoc'], 2)
+        self.assertEqual(row['so_buoi_ghi_danh_khong_hop_ong'], 4)
+        self.assertEqual(row['so_buoi_ang_ky_khoi_tao_ban_au_khong_hop_ong'], 16)
+        self.assertEqual(row['ngay_ang_ky_hoc'], '2026-10-20')
+
+    def test_debt_report_keeps_missing_session_sources_unknown(self) -> None:
+        row = ReportEngine(FinanceReportProvider(self.db)).run('/report/finance/debt')['rows'][0]
+        self.assertIsNone(row['so_buoi_a_hoc'])
+        self.assertIsNone(row['so_buoi_ghi_danh_khong_hop_ong'])
+        self.assertIsNone(row['so_buoi_ang_ky_khoi_tao_ban_au_khong_hop_ong'])
+        self.assertIsNone(row['ngay_ang_ky_hoc'])
+
+    def test_empty_debt_report_does_not_fall_back_to_invoice_rows(self) -> None:
+        self.db.execute("DELETE FROM finance_contracts")
+        rows = list(_SQLiteReportProvider(SimpleNamespace(db=self.db)).query_report(
+            entity='report_finance_debt', filters={}
+        ))
+        self.assertEqual(rows, [])
 
     def test_contract_status_is_presentation_only(self) -> None:
         rows = list(FinanceReportProvider(self.db).query_report(

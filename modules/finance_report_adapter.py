@@ -491,7 +491,8 @@ class FinanceReportProvider:
             student_code_projection = "c.student_code AS student_code"
         elif has_students and self._has_column("students", "student_code"):
             student_code_projection = "s.student_code AS student_code"
-        private_projection = f",{student_id_projection},{student_code_projection}" if summary_source else ""
+        class_id_projection = "c.class_id AS class_id" if self._has_column("finance_contracts", "class_id") else "NULL AS class_id"
+        private_projection = f",{student_id_projection},{student_code_projection},{class_id_projection}" if summary_source else ""
         amounts = ",".join(f"c.{name}" if self._has_column("finance_contracts", name) else f"NULL AS {name}" for name in ("total_amount", "paid_amount", "debt_amount"))
         class_projection = "COALESCE(cl.code,'') AS class_code" if has_classes else "'' AS class_code"
         creator_projection = "CASE WHEN u.full_name IS NOT NULL AND u.full_name != '' THEN u.full_name ELSE COALESCE(CAST(c.created_by AS TEXT), '') END AS created_by_name" if has_users else "CAST(c.created_by AS TEXT) AS created_by_name"
@@ -508,7 +509,54 @@ class FinanceReportProvider:
         return [_vi_status_row(row) for row in self.db.execute(query, params).fetchall()]
 
     def _student_finance(self, f: Mapping[str, Any]) -> list[dict[str, Any]]:
-        rows = self._contracts(f)
+        rows = self._contracts(f, summary_source=True)
+        student_ids = sorted({int(row["student_id"]) for row in rows if row.get("student_id") is not None})
+        if student_ids:
+            marks = ",".join("?" for _ in student_ids)
+            has_attendance = self._exists("attendance") and all(self._has_column("attendance", key) for key in ("student_id", "class_id", "status"))
+            has_enrollments = self._exists("enrollments") and all(self._has_column("enrollments", key) for key in ("student_id", "class_id", "sessions_count", "enrolled_at"))
+            initial: dict[int, Any] = {}
+            if self._exists("students") and self._has_column("students", "expected_sessions"):
+                initial = {int(row["id"]): row["expected_sessions"] for row in self.db.execute(
+                    f"SELECT id,expected_sessions FROM students WHERE id IN ({marks})", student_ids
+                )}
+            attended: dict[tuple[int, int], int] = {}
+            if has_attendance:
+                attended = {(int(row["student_id"]), int(row["class_id"])): int(row["sessions"])
+                    for row in self.db.execute(
+                        f"SELECT student_id,class_id,COUNT(*) AS sessions FROM attendance WHERE status IN ('PRESENT','LATE') AND student_id IN ({marks}) GROUP BY student_id,class_id",
+                        student_ids,
+                    )}
+            enrollments: dict[tuple[int, int], dict[str, Any]] = {}
+            uncontracted: dict[int, int] = {student_id: 0 for student_id in student_ids}
+            if has_enrollments:
+                contracted = {(int(row["student_id"]), int(row["class_id"])) for row in self.db.execute(
+                    f"SELECT student_id,class_id FROM finance_contracts WHERE student_id IN ({marks}) AND class_id IS NOT NULL", student_ids
+                )} if self._has_column("finance_contracts", "class_id") else set()
+                class_sessions: dict[int, int] = {}
+                if self._exists("classes") and self._has_column("classes", "sessions_count"):
+                    class_sessions = {int(row["id"]): int(row["sessions_count"] or 0) for row in self.db.execute("SELECT id,sessions_count FROM classes")}
+                for enrollment in self.db.execute(
+                    f"SELECT student_id,class_id,sessions_count,enrolled_at FROM enrollments WHERE student_id IN ({marks})", student_ids
+                ):
+                    student_id, class_id = int(enrollment["student_id"]), int(enrollment["class_id"])
+                    enrollments[(student_id, class_id)] = dict(enrollment)
+                    if (student_id, class_id) not in contracted:
+                        sessions = enrollment["sessions_count"]
+                        uncontracted[student_id] += int(sessions if sessions is not None else class_sessions.get(class_id, 0))
+            for row in rows:
+                if row.get("student_id") is None:
+                    continue
+                student_id = int(row["student_id"])
+                class_id = int(row["class_id"]) if row.get("class_id") is not None else None
+                key = (student_id, class_id) if class_id is not None else None
+                enrollment = enrollments.get(key) if key is not None else None
+                row.update({
+                    "sessions_attended": attended.get(key, 0) if key is not None and has_attendance else None,
+                    "uncontracted_enrollment_sessions": uncontracted[student_id] if has_enrollments else None,
+                    "initial_sessions": initial.get(student_id),
+                    "enrolled_date": str(enrollment["enrolled_at"])[:10] if enrollment and enrollment.get("enrolled_at") else None,
+                })
         for row in rows:
             row.update({"full_name": row.get("student_name"), "payment_amount": row.get("paid_amount"), "amount_due": row.get("total_amount"), "course_name": row.get("package_name")})
         return rows
