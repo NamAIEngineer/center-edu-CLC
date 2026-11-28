@@ -1057,7 +1057,7 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
     screen.querySelector('[data-w6-tool-action="restore"]')?.addEventListener('click', () => runTool('restore', '/api/center-tool/restore-cancelled', 'cancelled_session_date', 'Khôi phục buổi học đã hủy?'));
     screen.querySelector('[data-w6-tool-action="start"]')?.addEventListener('click', () => runTool('start', '/api/center-tool/change-start-date', 'new_start_date', 'Đổi ngày bắt đầu và dời lịch học?'));
     const removeUnownedStrip = () => {
-      if (document.querySelector('#screen') !== screen) return;
+      if (document.querySelector('#screen') !== screen || window.location.pathname !== route) return;
       screen.querySelectorAll('.filter-strip').forEach(strip => strip.remove());
     };
     setTimeout(removeUnownedStrip, 180);
@@ -1139,7 +1139,7 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
   // create/export listeners are attached below this strip.
   const restoreReferenceControls = () => {
     if (route === '/callcenter/get-statistic') return;
-    if (document.querySelector('#screen') !== screen || !screen.querySelector('.w6-screen')) return;
+    if (document.querySelector('#screen') !== screen || window.location.pathname !== route || !screen.querySelector('.w6-screen')) return;
     if (route === TENANT_ROUTE || config.filterLayout === 'columns') {
       // Column filters already belong to their table cells. The optional shared
       // screen-spec reconciliation may add a legacy strip; remove only that strip.

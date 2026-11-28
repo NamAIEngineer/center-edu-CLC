@@ -785,6 +785,7 @@ async function ensureObservedTabs(screen, route) {
   // search control. Generic observed matching would append a second copy.
   if (route === '/center/document-permission') return;
   const spec = await observedSpec(route);
+  if (state.route !== route || !screen?.isConnected) return;
   const labels = Array.isArray(spec?.tabs) ? spec.tabs.map(value => String(value || '').trim()).filter(Boolean) : [];
   if (!labels.length || !screen) return;
   // Modules may render the observed tab strip themselves, with either the
@@ -877,6 +878,7 @@ async function normalizeObservedControls(screen, route) {
   if (/^\/report\/training\/allocation_(student|hours)\/index$/.test(route)) return;
   if (route === '/report/training/homework_ratio/index' || route === '/report/training/absent/classes') return;
   const spec = await observedSpec(route);
+  if (state.route !== route || !screen?.isConnected) return;
   const expected = Array.isArray(spec?.filters) ? spec.filters : [];
   if (!screen) return;
   const isSearch = filter => /tìm trong bảng|tìm kiếm|search/i.test(`${filter?.name || ''} ${filter?.label || ''} ${filter?.placeholder || ''}`);
@@ -2760,30 +2762,50 @@ async function audit(el){
 }
 function emptyDataCreateButton(screen) {
   return [...screen.querySelectorAll('button')]
-    .find(button => !button.closest('.modal') && !button.classList.contains('empty-data-trigger') && !button.disabled && /^(thêm|tạo|ghi điểm danh|nhập dữ liệu)/i.test(String(button.textContent || '').trim()));
+    .find(button => !button.closest('.modal,.reference-tabs,[role="tablist"]') && !button.classList.contains('empty-data-trigger') && !button.disabled && /^(thêm|tạo|ghi điểm danh|ghi log|nhập dữ liệu)/i.test(String(button.textContent || '').trim().replace(/^\+\s*/,'')));
 }
-function emptyReportSources(route) {
+function emptyDataSources(route) {
   if (route === '/report/training/register_learning') return [
     ['/training/course','1. Tạo khóa học'],
     ['/training/class','2. Tạo lớp học'],
     ['/center/student/index','3. Tạo học viên'],
   ];
+  const derived = {
+    '/': [['/training/course','Tạo khóa học'],['/training/class','Tạo lớp học'],['/center/student/index','Tạo học viên']],
+    '/dashboard/training': [['/training/course','Tạo khóa học'],['/training/class','Tạo lớp học']],
+    '/training/timetable': [['/training/class','Tạo lớp học và buổi học']],
+    '/training/attendance': [['/training/class','Tạo lớp học rồi điểm danh']],
+    '/training/class_enroll_trail_wait': [['/crm/potential/index','Tạo khách hàng tiềm năng']],
+    '/training/confirm': [['/training/class','Tạo lớp học'],['/center/student/index','Tạo học viên']],
+    '/training/customer_test': [['/crm/potential/index','Tạo khách hàng tiềm năng']],
+    '/crm/potential/appointment': [['/crm/potential/index','Tạo khách hàng tiềm năng và lịch hẹn']],
+    '/crm/class_enroll_trail_wait': [['/crm/potential/index','Tạo khách hàng tiềm năng']],
+    '/crm/customer_test': [['/crm/potential/index','Tạo khách hàng tiềm năng']],
+    '/crm/sale_team/index': [['/center/staff','Tạo nhân viên sale'],['/crm/potential/index','Tạo khách hàng tiềm năng']],
+    '/sale/class_enroll_trail_wait': [['/crm/potential/index','Tạo khách hàng tiềm năng']],
+    '/sale/customer_test': [['/crm/potential/index','Tạo khách hàng tiềm năng']],
+    '/sale/potential/appointment': [['/crm/potential/index','Tạo khách hàng tiềm năng và lịch hẹn']],
+    '/finance/reserve': [['/center/student/index','Tạo học viên'],['/training/class','Tạo lớp học']],
+    '/finance/wallet_co/index': [['/finance/bill/index','Tạo hóa đơn']],
+  };
+  if (derived[route]) return derived[route].filter(([source]) => canReadRoute(source));
   const section = route.split('/')[2];
-  const sources = {
+  const reports = {
     training: [['/training/course','Tạo khóa học'],['/training/class','Tạo lớp học'],['/center/student/index','Tạo học viên']],
     teacher: [['/center/teacher','Tạo giáo viên'],['/training/class','Tạo lớp học']],
     center: [['/center/student/index','Tạo học viên'],['/center/staff','Tạo nhân viên']],
     crm: [['/crm/potential/index','Tạo khách hàng tiềm năng']],
     finance: [['/finance/contract','Tạo hợp đồng'],['/finance/bill/index','Tạo hóa đơn']],
   };
-  return (sources[section] || []).filter(([source]) => canReadRoute(source));
+  return route.startsWith('/report/') ? (reports[section] || []).filter(([source]) => canReadRoute(source)) : [];
 }
-function openEmptyReportGuide(route) {
-  const sources = emptyReportSources(route);
+function openEmptyDataGuide(route) {
+  const sources = emptyDataSources(route);
   if (!sources.length) return;
+  const report = route.startsWith('/report/');
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
-  wrap.innerHTML = `<section class="modal empty-data-guide" role="dialog" aria-modal="true" aria-labelledby="empty-data-title"><h2 id="empty-data-title">Nhập dữ liệu để thử báo cáo</h2><p>Báo cáo được tính từ dữ liệu nghiệp vụ. Hãy tạo bản ghi ở màn hình nguồn; dữ liệu sẽ xuất hiện trong báo cáo sau khi ghi danh hoặc hoàn tất thao tác liên quan.</p>${route === '/report/training/register_learning' ? '<p>Sau khi tạo khóa học, lớp và học viên, mở lớp để ghi danh học viên.</p>' : ''}<div class="empty-data-steps">${sources.map(([source,label],index) => `<button type="button" data-empty-source="${index}">${esc(label)}</button>`).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div></section>`;
+  wrap.innerHTML = `<section class="modal empty-data-guide" role="dialog" aria-modal="true" aria-labelledby="empty-data-title"><h2 id="empty-data-title">${report ? 'Nhập dữ liệu để thử báo cáo' : 'Nhập dữ liệu để thử màn hình'}</h2><p>${report ? 'Báo cáo được tính từ dữ liệu nghiệp vụ.' : 'Màn hình này hiển thị dữ liệu từ thao tác ở màn hình khác.'} Hãy tạo bản ghi ở màn hình nguồn rồi quay lại để kiểm tra.</p>${route === '/report/training/register_learning' ? '<p>Sau khi tạo khóa học, lớp và học viên, mở lớp để ghi danh học viên.</p>' : ''}<div class="empty-data-steps">${sources.map(([source,label],index) => `<button type="button" data-empty-source="${index}">${esc(label)}</button>`).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div></section>`;
   const close = () => { document.removeEventListener('keydown', onKey); wrap.remove(); };
   const onKey = event => { if (event.key === 'Escape') close(); };
   wrap.querySelector('.close-modal').addEventListener('click',close);
@@ -2803,7 +2825,7 @@ function enhanceEmptyScreens() {
   const screen = document.querySelector('#screen');
   if (!screen || !state.user || !canAction('create')) return;
   const creator = emptyDataCreateButton(screen);
-  if (!creator && !state.route.startsWith('/report/')) return;
+  if (!creator && !emptyDataSources(state.route).length) return;
   screen.querySelectorAll('td.empty,[data-report-table-body] .empty,div.empty,[role="status"]').forEach(marker => {
     if (screen.querySelector('.empty-data-trigger') || marker.parentElement?.closest('.empty') || !/^(chưa có dữ liệu|không có dữ liệu)/i.test(String(marker.textContent || '').trim())) return;
     const button = document.createElement('button');
@@ -2811,7 +2833,7 @@ function enhanceEmptyScreens() {
     button.addEventListener('click', () => {
       const current = emptyDataCreateButton(screen);
       if (current) current.click();
-      else if (state.route.startsWith('/report/')) openEmptyReportGuide(state.route);
+      else openEmptyDataGuide(state.route);
     });
     marker.append(document.createElement('br'), button);
   });

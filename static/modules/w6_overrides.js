@@ -90,8 +90,9 @@ function alignCallStatisticAndSupport(route, screen, records, centerEdu) {
     table.insertAdjacentHTML('beforeend', `<div class="w6-table-footer"><span>Hiển thị ${count ? 1 : 0} đến ${count} của ${count} bản ghi</span><span><button type="button" aria-label="Trang 1">1</button></span></div>`);
   }
   const restoreSupportControls = () => {
+    if (window.location.pathname !== route || !screen.isConnected) return;
     const tableCard = screen.querySelector('.w6-table-card');
-    if (!tableCard) return;
+    if (!tableCard?.parentElement) return;
     screen.querySelectorAll('.training-observed-filters,.w6-filter-strip').forEach(node => node.remove());
     const strip = document.createElement('div'); strip.className = 'filter-strip w6-filter-strip';
     strip.innerHTML = '<label><select aria-label="Tất cả trạng thái"><option>Tất cả trạng thái</option><option>Mới tiếp nhận</option><option>Đang xử lý</option><option>Đã xử lý</option><option>Đã đóng</option></select></label><label><select aria-label="Tất cả loại"><option>Tất cả loại</option><option>Phản hồi/Hỗ trợ</option><option>Khiếu nại</option></select></label><label><input type="text" name="from_date" placeholder="Từ ngày" aria-label="Từ ngày"></label><label><input type="text" name="to_date" placeholder="Đến ngày" aria-label="Đến ngày"></label><label><input type="text" name="q" placeholder="Tìm..." aria-label="Tìm..."></label><div class="w6-actions"><button type="button" class="ghost w6-action" data-w6-action="export">Excel</button><button type="button" class="primary w6-action" data-w6-action="create">＋ Tạo</button></div>';
@@ -128,7 +129,7 @@ function alignCallStatisticAndSupport(route, screen, records, centerEdu) {
       };
       screen.append(form);
     });
-    content.insertBefore(strip, tableCard);
+    tableCard.parentElement.insertBefore(strip, tableCard);
   };
   setTimeout(restoreSupportControls, 650); setTimeout(restoreSupportControls, 1100);
 }

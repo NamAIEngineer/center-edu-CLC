@@ -441,6 +441,11 @@ function trainingActionAllowed(label) {
 }
 
 const TRAINING_MUTATION_FIELDS = Object.freeze({
+  '/training/absent-v2': [
+    ['student_id', 'Học viên', 'select'], ['class_id', 'Lớp học', 'select'],
+    ['from_date', 'Từ ngày', 'date'], ['to_date', 'Đến ngày', 'date'],
+    ['reason', 'Lý do', 'textarea'],
+  ],
   '/training/announcement': [
     ['image', 'Ảnh đại diện', 'file'], ['title', 'Tiêu đề', 'textarea'],
     ['fullnames', 'Tên tài liệu', 'text'], ['file_paths', 'Đường dẫn tệp', 'text'],
@@ -457,6 +462,10 @@ const TRAINING_MUTATION_FIELDS = Object.freeze({
     ['important', 'Quan trọng', 'checkbox'], ['send_noti', 'Hẹn gửi', 'checkbox'],
     ['range', 'Phạm vi', 'select', ['Chọn phạm vi', 'Toàn trung tâm', 'Theo lớp', 'Từng tài khoản']],
   ],
+  '/training/post': [
+    ['content', 'Nội dung', 'textarea'], ['fullnames', 'Tên tài liệu', 'text'],
+    ['link_video', 'Đường dẫn video', 'text'],
+  ],
 });
 
 function trainingMutationValue(row, key) {
@@ -465,24 +474,43 @@ function trainingMutationValue(row, key) {
 }
 
 async function openTrainingMutationModal(route, api, rerender, row = null) {
-  const definitions = TRAINING_MUTATION_FIELDS[route];
+  let definitions = TRAINING_MUTATION_FIELDS[route];
   if (!definitions || typeof api !== 'function') return;
   const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop training-mutation-modal';
   const panel = document.createElement('div'); panel.className = 'modal'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
-  const heading = document.createElement('h2'); heading.textContent = row?.id ? (route === '/training/event' ? 'Sửa sự kiện đào tạo' : 'Sửa thông báo') : (route === '/training/event' ? 'Tạo sự kiện đào tạo' : 'Tạo thông báo'); panel.append(heading);
+  const heading = document.createElement('h2'); heading.textContent = row?.id ? ({'/training/event':'Sửa sự kiện đào tạo','/training/absent-v2':'Sửa xin nghỉ','/training/post':'Sửa bài viết'}[route] || 'Sửa thông báo') : ({'/training/event':'Tạo sự kiện đào tạo','/training/absent-v2':'Thêm xin nghỉ','/training/post':'Tạo bài viết'}[route] || 'Tạo thông báo'); panel.setAttribute('aria-label', heading.textContent); panel.append(heading);
   const form = document.createElement('form'); form.className = 'form-grid training-mutation-form';
   const error = document.createElement('p'); error.className = 'error training-mutation-error'; error.setAttribute('role', 'alert'); error.hidden = true;
   let branches = [];
-  try { branches = (await api('/api/branch-manager/scope'))?.data?.branches || []; } catch (_error) { branches = []; }
+  if (route === '/training/announcement' || route === '/training/event') {
+    try { branches = (await api('/api/branch-manager/scope'))?.data?.branches || []; } catch (_error) { branches = []; }
+  }
+  if (route === '/training/absent-v2') {
+    const [studentResult, classResult] = await Promise.allSettled([
+      observedApiRows(api, '/api/students'), observedApiRows(api, '/api/classes'),
+    ]);
+    const students = studentResult.status === 'fulfilled' ? studentResult.value : [];
+    const classes = classResult.status === 'fulfilled' ? classResult.value : [];
+    if (studentResult.status === 'rejected' || classResult.status === 'rejected') {
+      error.textContent = 'Không thể tải học viên hoặc lớp học. Kiểm tra kết nối rồi mở lại biểu mẫu.';
+      error.hidden = false;
+    }
+    definitions = definitions.map(([name, label, type, options]) => {
+      if (name === 'student_id') return [name, label, type, [{value:'',label:'Chọn học viên'}, ...students.map(student => ({value:String(student.id),label:String(student.full_name || student.student_code || student.id)}))]];
+      if (name === 'class_id') return [name, label, type, [{value:'',label:'Chọn lớp học'}, ...classes.map(item => ({value:String(item.id),label:String(item.code || item.name || item.id)}))]];
+      return [name, label, type, options];
+    });
+  }
   const controls = new Map();
   const addField = (name, label, type, options = []) => {
     const wrapper = document.createElement('label'); wrapper.className = 'training-mutation-field';
     const caption = document.createElement('span'); caption.textContent = label; wrapper.append(caption);
     let control;
     if (type === 'textarea') control = document.createElement('textarea');
-    else if (type === 'select') { control = document.createElement('select'); options.forEach((option, index) => { const item = document.createElement('option'); item.value = index === 0 ? '' : option; item.textContent = option; control.append(item); }); }
+    else if (type === 'select') { control = document.createElement('select'); options.forEach((option, index) => { const item = document.createElement('option'); item.value = typeof option === 'object' ? option.value : index === 0 ? '' : option; item.textContent = typeof option === 'object' ? option.label : option; control.append(item); }); }
     else { control = document.createElement('input'); control.type = type === 'checkbox' ? 'checkbox' : type; }
     control.name = name; const current = trainingMutationValue(row, name);
+    if ((route === '/training/absent-v2' && ['student_id','class_id','from_date','to_date'].includes(name)) || (route === '/training/post' && name === 'content')) control.required = true;
     if (type === 'checkbox') control.checked = current === true || ['1', 'true', 'Có', 'Đã gửi'].includes(String(current));
     else if (type !== 'file') control.value = String(current ?? '');
     wrapper.append(control); form.append(wrapper); controls.set(name, control);
@@ -499,7 +527,7 @@ async function openTrainingMutationModal(route, api, rerender, row = null) {
   const branchValue = trainingMutationValue(row, 'branch_id') || document.querySelector('#branch-manager-scope select')?.value || '';
   if (branchValue) branchSelect.value = String(branchValue);
   if (branches.length > 1) branchSelect.required = true;
-  branchWrapper.append(branchSelect); form.append(branchWrapper);
+  if (route === '/training/announcement' || route === '/training/event') { branchWrapper.append(branchSelect); form.append(branchWrapper); }
   const actions = document.createElement('div'); actions.className = 'form-actions';
   const close = document.createElement('button'); close.type = 'button'; close.className = 'ghost'; close.textContent = 'Hủy';
   const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu'; form.id = `training-mutation-${Date.now()}`; save.setAttribute('form', form.id); actions.append(close, save);
@@ -513,7 +541,7 @@ async function openTrainingMutationModal(route, api, rerender, row = null) {
       else if (control.type === 'file') data[name] = control.files?.[0]?.name || '';
       else data[name] = control.value;
     });
-    if (branchSelect.value) {
+    if ((route === '/training/announcement' || route === '/training/event') && branchSelect.value) {
       data.branch_id = Number(branchSelect.value);
       data.branch = branchSelect.selectedOptions?.[0]?.textContent || '';
     }
@@ -1036,6 +1064,36 @@ function observedActions(route, api, rerender, rows = [], filters = {}) {
         try { await api('/api/courses', { method: 'POST', body: Object.fromEntries(new FormData(form)) }); form.remove(); await rerender(); }
         catch (error) { const message = form.querySelector('.course-modal-error'); message.textContent = error?.message || 'Không thể tạo khóa học'; message.hidden = false; }
       });
+    });
+    if (route === '/training/pending_enrollment/index' && label === 'Tạo mới') button.addEventListener('click', async () => {
+      try {
+        const courses = await observedApiRows(api, '/api/courses');
+        const form = document.createElement('form');
+        form.className = 'modal-backdrop';
+        form.innerHTML = '<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="pending-enrollment-title"><h2 id="pending-enrollment-title">Tạo đăng ký chờ lớp</h2><div class="form-grid"><label>Khách hàng<input name="customer_name" required maxlength="120"></label><label>Số điện thoại<input name="phone" type="tel" maxlength="40"></label><label>Khóa học<select name="course_id"><option value="">Chọn khóa học</option></select></label><label>Ngày bắt đầu mong muốn<input name="preferred_day" type="date"></label><label>Ca học mong muốn<input name="preferred_session" maxlength="80"></label><label class="wide">Ghi chú<textarea name="notes" maxlength="1000"></textarea></label></div><div class="form-actions"><button type="button" class="ghost pending-enrollment-close">Hủy</button><button class="primary">Lưu</button></div><p class="error pending-enrollment-error" role="alert" hidden></p></div>';
+        const courseSelect = form.querySelector('[name="course_id"]');
+        courses.forEach(course => courseSelect.add(new Option([course.code, course.name].filter(Boolean).join(' — '), String(course.id))));
+        document.body.append(form);
+        form.querySelector('.pending-enrollment-close').addEventListener('click', () => form.remove());
+        form.addEventListener('submit', async event => {
+          event.preventDefault();
+          try {
+            await api('/api/pending-enrollments', { method: 'POST', body: Object.fromEntries(new FormData(form)) });
+            form.remove();
+            await rerender();
+          } catch (error) {
+            const message = form.querySelector('.pending-enrollment-error');
+            message.textContent = error?.message || 'Không thể tạo đăng ký chờ lớp';
+            message.hidden = false;
+          }
+        });
+      } catch (error) {
+        const message = document.createElement('p');
+        message.className = 'error training-class-import-feedback';
+        message.setAttribute('role', 'alert');
+        message.textContent = error?.message || 'Không thể tải khóa học';
+        wrap.append(message);
+      }
     });
     if (label === 'Nhân bản') button.addEventListener('click', async () => {
       const row = rows[0];
@@ -2739,7 +2797,7 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
   target.append(heading);
   const rerender = () => renderObservedTrainingRoute(target, { api, route });
   const action = observedActions(route, api, rerender, rows);
-  if ((route === '/training/announcement' || route === '/training/event') && action.childElementCount) {
+  if (TRAINING_MUTATION_FIELDS[route] && action.childElementCount) {
     const create = action.querySelector('button');
     create?.addEventListener('click', () => openTrainingMutationModal(route, api, rerender));
   }

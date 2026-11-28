@@ -11,6 +11,35 @@ from app import CenterEduService, password_matches
 
 
 class ProductionBootstrapTests(unittest.TestCase):
+    def test_training_post_body_is_writable_on_fresh_production_db(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="center-edu-post-") as root:
+            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "R17-only-password"}, clear=False):
+                service = CenterEduService(Path(root) / "center.sqlite3", production=True)
+            try:
+                admin = service.user_by_login("admin")
+                spec = service.screen_specs(admin, "/training/post")[0]
+                self.assertIn("content", [field["name"] for field in spec["form"]["fields"]])
+                created = service.add_generated_record(admin, "/training/post", {"data": {"content": "Bài thử"}})
+                listed = service.generated_screen(admin, "/training/post")
+                self.assertTrue(any(row["id"] == created["id"] and row["data"]["content"] == "Bài thử" for row in listed["records"]))
+            finally:
+                service.close()
+
+    def test_pending_enrollment_without_course_persists_on_fresh_production_db(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="center-edu-pending-") as root:
+            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "R17-only-password"}, clear=False):
+                service = CenterEduService(Path(root) / "center.sqlite3", production=True)
+            try:
+                admin = service.user_by_login("admin")
+                created = service.add_pending_enrollment(admin, {
+                    "customer_name": "Khách kiểm thử", "course_id": "", "preferred_day": "2026-12-05",
+                })
+                self.assertIsNone(created["course_id"])
+                self.assertEqual(created["preferred_day"], "2026-12-05")
+                self.assertEqual(service.db.execute("SELECT COUNT(*) FROM pending_enrollments").fetchone()[0], 1)
+            finally:
+                service.close()
+
     def test_empty_production_db_creates_only_admin_and_needs_explicit_password(self) -> None:
         with tempfile.TemporaryDirectory(prefix="center-edu-production-") as root:
             db_path = Path(root) / "center.sqlite3"

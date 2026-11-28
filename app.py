@@ -2722,6 +2722,16 @@ class CenterEduService:
         specs = list(self._screen_specs().values())
         if route:
             specs = [item for item in specs if item.get("route") == route]
+        # The reference post editor stores its rich-text body outside the
+        # scraped input list. Expose the body in the local write contract so
+        # the create form can persist an actual post rather than a file label.
+        specs = [
+            {**item, "form": {**item.get("form", {}), "fields": [
+                *item.get("form", {}).get("fields", []),
+                {"name": "content", "label": "Nội dung", "type": "textarea", "required": True, "source_status": "LOCAL_EXTENSION"},
+            ]}} if item.get("route") == "/training/post" else item
+            for item in specs
+        ]
         return specs
 
     def _screen_spec(self, actor: sqlite3.Row, route: str) -> Dict[str, Any]:
@@ -7802,7 +7812,9 @@ class CenterEduService:
         if not customer_name:
             raise AppError(400, "VALIDATION_ERROR", "customer_name is required")
         course_id = payload.get("course_id")
-        if course_id not in (None, ""):
+        if course_id in (None, ""):
+            course_id = None
+        else:
             try:
                 course_id = int(course_id)
             except (TypeError, ValueError) as exc:
@@ -9382,6 +9394,7 @@ class RequestHandler(BaseHTTPRequestHandler):
         except ValueError as exc:
             self.error(AppError(400, "REQUEST_ERROR", str(exc)))
         except sqlite3.Error:
+            self.service.db.rollback()
             self.error(AppError(500, "STORAGE_ERROR", "storage operation failed"))
 
     def do_DELETE(self) -> None:
