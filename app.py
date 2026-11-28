@@ -4618,6 +4618,7 @@ class CenterEduService:
             self.db.execute("UPDATE courses SET code=?,name=?,level=?,description=?,sessions_count=?,hours=?,fee_method=?,fee=?,daily_evaluation=?,unit=?,subject=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (code, name, level, description, sessions_count, hours, fee_method, fee, daily_evaluation, unit, subject, active, current["id"]))
             self.db.commit()
         except sqlite3.IntegrityError as exc:
+            self.db.rollback()
             raise AppError(409, "DUPLICATE_COURSE", "course code must be unique") from exc
         self.audit(actor["id"], "UPDATE", "course", current["id"], {"code": code})
         return self.course(current["id"])
@@ -8270,6 +8271,7 @@ class CenterEduService:
             )
             self.db.commit()
         except sqlite3.IntegrityError as exc:
+            self.db.rollback()
             raise AppError(409, "DUPLICATE_COURSE", "course code must be unique") from exc
         self.audit(actor["id"], "CREATE", "course", cur.lastrowid, {"code": code})
         return self.course(cur.lastrowid)

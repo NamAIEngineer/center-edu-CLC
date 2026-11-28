@@ -80,6 +80,19 @@ class CourseWizardApiTests(unittest.TestCase):
         }, 400)
         self.assertEqual(error["code"], "VALIDATION_ERROR")
 
+    def test_duplicate_course_code_does_not_leave_open_transaction(self):
+        first = self.request("POST", "/api/courses", {"code": "UNIQUE-A", "name": "A"}, 201)
+        second = self.request("POST", "/api/courses", {"code": "UNIQUE-B", "name": "B"}, 201)
+        error = self.request("POST", "/api/courses", {"code": "UNIQUE-A", "name": "Duplicate"}, 409)
+        self.assertEqual(error["code"], "DUPLICATE_COURSE")
+        self.assertFalse(self.server.service.db.in_transaction)
+        error = self.request("POST", f"/api/courses/{second['id']}", {"code": "UNIQUE-A"}, 409)
+        self.assertEqual(error["code"], "DUPLICATE_COURSE")
+        self.assertFalse(self.server.service.db.in_transaction)
+        renamed = self.request("POST", f"/api/courses/{second['id']}", {"code": "UNIQUE-C"})
+        self.assertEqual(renamed["code"], "UNIQUE-C")
+        self.assertEqual(self.request("GET", f"/api/courses/{first['id']}")["code"], "UNIQUE-A")
+
     def test_duplicate_course_copies_skills_assignments_and_links(self):
         original = self.request("POST", "/api/courses", {"code": "COPY-SOURCE", "name": "Source"}, 201)
         skill = self.request("POST", f"/api/courses/{original['id']}/skills", {

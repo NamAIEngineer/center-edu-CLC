@@ -13,7 +13,7 @@ Mốc so sánh: `origin/main` tại `ed4ecac`. Bản kiểm tra chạy từ work
 - Phản hồi tải/lưu/sửa/xóa dùng lớp hiển thị chung cho lời gọi API cùng nguồn, có trạng thái đang chạy, thành công, lỗi và hỗ trợ giảm chuyển động.
 - Khi một yêu cầu đọc kết thúc sau thao tác ghi, phản hồi **Đã lưu/Đã xóa** vẫn xuất hiện. Kiểm thử trình duyệt chặn chậm GET và thực hiện POST/DELETE song song đã đạt trên database tạm.
 - Kiểm thử CSS tại 390, 1280, 1440 và 1920 px: 24 ảnh chụp, 556/556 điều kiện bố cục đạt. Ảnh 390 px cho thấy nút nhập thử của bảng học viên bị khuất trong vùng cuộn ngang; đã chuyển lời nhắc lên trên bảng và kiểm thử lại vị trí/nút mở form đạt.
-- Bộ kiểm thử JavaScript: 36 đạt, 1 bỏ qua. Bộ kiểm thử Python: 166 đạt ở lượt toàn bộ cuối. Kiểm thử mới bao gồm database production rỗng, đăng ký chờ lớp không chọn khóa, nội dung bài viết, trạng thái khóa học, CRUD kỹ năng/bài kiểm tra, liên kết kỹ năng đúng khóa và từ chối giáo viên ghi nội dung khóa học.
+- Bộ kiểm thử JavaScript: 36 đạt, 1 bỏ qua. Bộ kiểm thử Python: 166 đạt ở lượt toàn bộ cuối; sau đó thêm ca rollback mã khóa trùng và chạy riêng module khóa học 6/6 đạt. Kiểm thử mới bao gồm database production rỗng, đăng ký chờ lớp không chọn khóa, nội dung bài viết, trạng thái khóa học, CRUD kỹ năng/bài kiểm tra, liên kết kỹ năng đúng khóa và từ chối giáo viên ghi nội dung khóa học.
 
 Phép quét trạng thái rỗng có thể chạy lại bằng `tests/browser/empty-state-coverage.mjs`. Khởi động server với `CENTER_EDU_PRODUCTION=1`, một mật khẩu admin tạm và một đường dẫn database mới trong `/tmp`; đặt `CENTER_EDU_TEST_BASE` và `CENTER_EDU_TEST_PASSWORD` tương ứng khi chạy script. Script chỉ mở route và popup, không ghi bản ghi.
 
@@ -25,6 +25,7 @@ Phép quét trạng thái rỗng có thể chạy lại bằng `tests/browser/em
 - Các bộ sửa giao diện chạy trễ không còn xóa bộ lọc của màn hình kế tiếp khi chuyển route nhanh.
 - Bộ lọc vật phẩm tài chính không còn gây lỗi `insertBefore` khi nút nằm trong phần tử con.
 - Trạng thái **Tạm khóa** của khóa học được lưu thật; quản trị viên vẫn xem và bật lại được khóa học. Form tạo khóa học dùng danh sách chọn thay vì input văn bản cho trạng thái và phương thức thu tiền.
+- API tạo/sửa khóa học rollback khi mã khóa trùng rồi trả 409; ca kiểm tra xác nhận giao dịch đã đóng và lần sửa hợp lệ tiếp theo vẫn lưu được.
 - Trang tạo khóa học theo 3 bước **Khóa học → Kỹ năng → Bài kiểm tra** có API SQLite riêng, thao tác thêm/sửa/xóa, kiểm tra kỹ năng thuộc cùng khóa, từ chối xóa khóa đã có lớp. Các bước tiếp tục được qua tải lại trang. Kiểm thử `tests/browser/course-wizard-ui.mjs` đạt trên database tạm; form kỹ năng dạng ký tự nhận cặp ký tự/điểm như `A:10`.
 - Kiểm thử trình duyệt riêng tạo khóa học ở trạng thái **Tạm khóa**, thấy bản ghi trong danh sách, mở popup chi tiết, sửa thành **Hoạt động** và thấy trạng thái mới. Có thể chạy lại trên database production tạm bằng `tests/browser/course-status-ui.mjs` với cùng biến môi trường như phép quét trạng thái rỗng.
 - Hai báo cáo đăng ký học và học sinh tạm dừng cuối cùng hiển thị 12 và 10 cột sau khi script của demo hoàn tất; các bảng 14 và 13 cột lúc mới tải chỉ là trạng thái chuyển tiếp. Đã sửa nhãn cột theo trạng thái ổn định và bổ sung dữ liệu ngày bắt đầu học, tỷ lệ số buổi vốn bị trống. Kiểm thử UI và CSV đều đạt đúng 12/10 cột.
