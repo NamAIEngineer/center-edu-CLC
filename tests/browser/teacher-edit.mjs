@@ -16,6 +16,14 @@ try {
   await page.locator('[name=password]').fill(password);
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
+  await page.evaluate(() => navigate('/center/teacher'));
+  await page.locator('#add-teacher').click();
+  const create = page.locator('.modal-backdrop');
+  assert.equal(await create.locator('[name=nationality] option').count(), 104);
+  assert.equal(await create.locator('[name=department] option').count(), 6);
+  assert.equal(await create.locator('[name=position] option').count(), 3);
+  assert.equal(await create.locator('[name=permissions] option').count(), 3);
+  await create.locator('.close-modal').click();
   const suffix = String(Date.now());
   const teacherId = await page.evaluate(async suffix => {
     const branch = (await api('/api/branch-manager/branches', { method: 'POST', body: { code: `AUDIT-TEACH-${suffix}`, name: 'Audit teacher branch' } })).data;

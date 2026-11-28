@@ -40,13 +40,13 @@ try {
   await row.getByRole('button', { name: 'Thêm trung tâm' }).click();
   const moveDialog = page.getByRole('dialog', { name: /Chuyển giáo viên tới trung tâm/ });
   await moveDialog.locator('[name=branch_id]').selectOption(String(fixture.branchId));
-  await moveDialog.locator('[name=department]').fill('Academic');
-  await moveDialog.locator('[name=position]').fill('Teacher');
+  await moveDialog.locator('[name=department]').selectOption('Teacher');
+  await moveDialog.locator('[name=position]').selectOption('Quản lý đào tạo');
   await moveDialog.getByRole('button', { name: 'Lưu' }).click();
   await moveDialog.waitFor({ state: 'detached' });
   const saved = await page.evaluate(async id => (await api('/api/teachers')).data.find(row => row.id === id), fixture.id);
   assert.equal(saved.branch_id, fixture.branchId);
-  assert.equal(saved.department, 'Academic');
+  assert.equal(saved.department, 'Teacher');
   const classId = await page.evaluate(async ({ id, branchId, suffix }) => {
     const course = (await api('/api/courses', { method: 'POST', body: { code: `AUDIT-LOCK-${suffix}`, name: 'Audit lock course' } })).data;
     return (await api('/api/classes', { method: 'POST', body: { course_id: course.id, code: `AUDIT-LOCK-CLASS-${suffix}`, teacher_id: id, branch_id: branchId, status: 'OPEN' } })).data.id;

@@ -3886,14 +3886,18 @@ class CenterEduService:
         permissions = payload.get("permissions", [])
         if not isinstance(permissions, list):
             raise AppError(400, "VALIDATION_ERROR", "permissions must be a list")
+        active_raw = str(payload.get("active", "1")).strip().upper()
+        if active_raw not in {"1", "0", "TRUE", "FALSE", "ACTIVE", "INACTIVE"}:
+            raise AppError(400, "VALIDATION_ERROR", "teacher status is invalid")
+        active = 1 if active_raw in {"1", "TRUE", "ACTIVE"} else 0
         avatar_data = validated_avatar_data(payload.get("avatar_data", ""))
         selected_branch = self.resolve_branch_id(actor, payload.get("branch_id"))
         if selected_branch is None:
             raise AppError(409, "BRANCH_REQUIRED", "create a branch before creating a teacher")
         try:
             cur = self.db.execute(
-                "INSERT INTO users(username,email,full_name,password_hash,role,phone,date_of_birth,gender,nationality,account_code,permissions_json,avatar_data,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)",
-                (username, email, full_name, password_hash(payload.get("password") or secrets.token_urlsafe(18)), "TEACHER", clean_text(payload.get("phone"), 40), dob, clean_text(payload.get("gender"), 32), clean_text(payload.get("nationality"), 80), clean_text(payload.get("account_code"), 64), json.dumps(permissions, ensure_ascii=False), avatar_data),
+                "INSERT INTO users(username,email,full_name,password_hash,role,phone,date_of_birth,gender,nationality,account_code,permissions_json,avatar_data,department,position,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (username, email, full_name, password_hash(payload.get("password") or secrets.token_urlsafe(18)), "TEACHER", clean_text(payload.get("phone"), 40), dob, clean_text(payload.get("gender"), 32), clean_text(payload.get("nationality"), 80), clean_text(payload.get("account_code"), 64), json.dumps(permissions, ensure_ascii=False), avatar_data, clean_text(payload.get("department"), 120), clean_text(payload.get("position"), 120), active),
             )
         except sqlite3.IntegrityError as exc:
             self.db.rollback()

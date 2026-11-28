@@ -63,6 +63,23 @@ class TeacherAdminActionsTests(unittest.TestCase):
         })[0], 200)
         self.assertEqual(teacher_client.request("GET", f"/api/teachers/{teacher['id']}")[0], 403)
 
+    def test_create_teacher_persists_demo_catalog_fields_and_inactive_status(self) -> None:
+        branch = self.admin.request("POST", "/api/branch-manager/branches", {
+            "code": "TEACH-CATALOG", "name": "Catalog Center",
+        })[1]["data"]
+        body = {
+            "full_name": "Catalog Teacher", "username": "catalog_teacher", "email": "catalog-teacher@example.test",
+            "password": "catalog-teacher-password", "branch_id": branch["id"],
+            "nationality": "Vietnamese", "permissions": ["Teacher"],
+            "department": "Teacher", "position": "Quản lý đào tạo", "active": "0",
+        }
+        status, response = self.admin.request("POST", "/api/teachers", body)
+        self.assertEqual(status, 201, response)
+        teacher = response["data"]
+        self.assertEqual((teacher["nationality"], teacher["permissions"], teacher["department"], teacher["position"], teacher["active"]),
+                         ("Vietnamese", ["Teacher"], "Teacher", "Quản lý đào tạo", 0))
+        self.assertEqual(self.admin.request("POST", "/api/teachers", {**body, "username": "catalog_bad", "email": "catalog-bad@example.test", "active": "unknown"})[0], 400)
+
     def test_move_and_password_reset_require_admin_and_invalidate_old_sessions(self) -> None:
         branch_a = self.admin.request("POST", "/api/branch-manager/branches", {"code": "TEACH-A", "name": "Center A"})[1]["data"]
         branch_b = self.admin.request("POST", "/api/branch-manager/branches", {"code": "TEACH-B", "name": "Center B"})[1]["data"]
