@@ -21,6 +21,7 @@ body { margin: 0; padding: 40px 16px; }
 h1 { font-size: 27px; margin: 0; }
 h2 { font-size: 20px; margin: 26px 0 20px; color: #1e70b4; }
 .description { white-space: pre-wrap; line-height: 1.5; }
+.center-name { color: #1e70b4; font-weight: 600; }
 form { display: grid; gap: 17px; }
 form[hidden] { display: none; }
 form > label { display: grid; gap: 7px; font-weight: 600; }

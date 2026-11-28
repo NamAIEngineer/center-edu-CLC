@@ -2947,6 +2947,11 @@ class CenterEduService:
         courses = rows_dict(self.db.execute(
             "SELECT id,name FROM courses WHERE active=1 ORDER BY name"
         ).fetchall())
+        branch = self.db.execute(
+            "SELECT name FROM bm_branches WHERE id=? AND status='active'", (data.get("branch_id"),)
+        ).fetchone()
+        if branch is None and not closed_reason:
+            closed_reason = "Form chưa có chi nhánh nhận đăng ký"
         return {
             "id": parsed_id,
             "title": str(data.get("fullname") or data.get("title") or "Form đăng ký"),
@@ -2956,6 +2961,7 @@ class CenterEduService:
             "active": self._registration_form_active(data),
             "full": bool(limit and count >= limit),
             "closed_reason": closed_reason,
+            "center_name": str(branch["name"]) if branch else "",
             "courses": courses,
         }
 
@@ -2984,12 +2990,19 @@ class CenterEduService:
         course = self.db.execute("SELECT id,name FROM courses WHERE id=? AND active=1", (course_id,)).fetchone()
         if course is None:
             raise AppError(400, "VALIDATION_ERROR", "Khóa học không còn nhận đăng ký")
+        form_row = self.db.execute("SELECT data_json FROM generated_screen_records WHERE id=?", (form["id"],)).fetchone()
+        form_data = json.loads(form_row["data_json"])
+        branch_id = form_data.get("branch_id")
+        branch = self.db.execute("SELECT id,tenant_id,name FROM bm_branches WHERE id=? AND status='active'", (branch_id,)).fetchone()
+        if branch is None:
+            raise AppError(409, "BRANCH_REQUIRED", "Form chưa có chi nhánh nhận đăng ký")
         try:
             customer = self.db.execute(
-                "INSERT INTO potential_customers(customer_code,full_name,phone,email,source,status,interest,interested_course,note) "
-                "VALUES(?,?,?,?,?,'NEW',?,?,?)",
-                ("WEB-" + secrets.token_hex(8).upper(), name, phone, email, "Form đăng ký", course["name"], course["name"], address),
+                "INSERT INTO potential_customers(customer_code,full_name,phone,email,source,status,interest,interested_course,note,branch,branch_id) "
+                "VALUES(?,?,?,?,?,'NEW',?,?,?,?,?)",
+                ("WEB-" + secrets.token_hex(8).upper(), name, phone, email, "Form đăng ký", course["name"], course["name"], address, branch["name"], branch["id"]),
             )
+            self.branch_store.map_entity(entity="potential_customer", entity_id=int(customer.lastrowid), tenant_id=int(branch["tenant_id"]), branch_id=int(branch["id"]), commit=False)
             submission = self.db.execute(
                 "INSERT INTO registration_form_submissions(form_id,full_name,phone,email,course_id,schedule,address,potential_customer_id) "
                 "VALUES(?,?,?,?,?,?,?,?)",
@@ -3133,6 +3146,10 @@ class CenterEduService:
         if missing:
             raise AppError(400, "VALIDATION_ERROR", "required fields missing: " + ", ".join(missing))
         if route == "/crm/event2/index":
+            branch_id = self.resolve_branch_id(actor, raw.get("branch_id"))
+            if branch_id is None:
+                raise AppError(409, "BRANCH_REQUIRED", "Chọn chi nhánh trước khi tạo form đăng ký")
+            data["branch_id"] = branch_id
             self._validate_registration_form_data(data)
         cur = self.db.execute(
             "INSERT INTO generated_screen_records(route,data_json,created_by) VALUES(?,?,?)",
@@ -3217,6 +3234,10 @@ class CenterEduService:
         if missing:
             raise AppError(400, "VALIDATION_ERROR", "required fields missing: " + ", ".join(missing))
         if route == "/crm/event2/index":
+            branch_id = self.resolve_branch_id(actor, existing.get("branch_id"))
+            if branch_id is None:
+                raise AppError(409, "BRANCH_REQUIRED", "Form đăng ký chưa có chi nhánh")
+            existing["branch_id"] = branch_id
             self._validate_registration_form_data(existing)
         params: List[Any] = [json.dumps(existing, ensure_ascii=False, sort_keys=True), parsed_id, route]
         predicate = "id=? AND route=?"
@@ -3249,6 +3270,8 @@ class CenterEduService:
         if str(spec.get("route")) in {"/training/announcement", "/training/event"}:
             allowed.add("branch_id")
             allowed.add("branch")
+        if str(spec.get("route")) == "/crm/event2/index":
+            allowed.add("branch_id")
         return {item for item in allowed if item and item != "field"}
 
     @staticmethod

@@ -23,6 +23,9 @@ class RegistrationFormTests(unittest.TestCase):
         self.admin = ApiClient(self.server)
         self.public = ApiClient(self.server)
         self.assertEqual(self.admin.request("POST", "/api/auth/login", {"login": "admin", "password": "test-form-admin-password"})[0], 200)
+        branch = self.admin.request("POST", "/api/branch-manager/branches", {"code": "FORM-CENTER", "name": "Form Center"})
+        self.assertEqual(branch[0], 201, branch)
+        self.branch_id = branch[1]["data"]["id"]
         self.server.service.db.execute("INSERT INTO courses(code,name,level,active) VALUES('FORM-COURSE','English Basics','A1',1)")
         self.server.service.db.commit()
         self.course_id = self.server.service.db.execute("SELECT id FROM courses WHERE code='FORM-COURSE'").fetchone()[0]
@@ -51,11 +54,13 @@ class RegistrationFormTests(unittest.TestCase):
         view = self.public.request("GET", f"/api/public/registration-forms/{form_id}")
         self.assertEqual(view[0], 200, view)
         self.assertEqual(view[1]["data"]["courses"][0]["id"], self.course_id)
+        self.assertEqual(view[1]["data"]["center_name"], "Form Center")
         accepted = self.public.request("POST", f"/api/public/registration-forms/{form_id}/submissions", self.registration())
         self.assertEqual(accepted[0], 201, accepted)
         self.assertEqual(self.public.request("POST", f"/api/public/registration-forms/{form_id}/submissions", self.registration())[0], 409)
-        lead = self.server.service.db.execute("SELECT full_name,source,interested_course FROM potential_customers WHERE source='Form đăng ký'").fetchone()
-        self.assertEqual(tuple(lead), ("Nguyễn An", "Form đăng ký", "English Basics"))
+        lead = self.server.service.db.execute("SELECT id,full_name,source,interested_course,branch_id FROM potential_customers WHERE source='Form đăng ký'").fetchone()
+        self.assertEqual(tuple(lead)[1:], ("Nguyễn An", "Form đăng ký", "English Basics", self.branch_id))
+        self.assertEqual(self.server.service.db.execute("SELECT branch_id FROM bm_entity_scopes WHERE entity='potential_customer' AND entity_id=?", (lead["id"],)).fetchone()[0], self.branch_id)
         listing = self.admin.request("GET", "/api/generated/screens?route=%2Fcrm%2Fevent2%2Findex")
         self.assertEqual(listing[0], 200, listing)
         display = listing[1]["data"]["records"][0]["display_data"]
@@ -84,6 +89,15 @@ class RegistrationFormTests(unittest.TestCase):
         self.assertEqual(self.public.request("POST", f"/api/public/registration-forms/{closed_id}/submissions", self.registration())[0], 409)
         future_id = self.create_form(register_open_at="2099-01-01")
         self.assertEqual(self.public.request("POST", f"/api/public/registration-forms/{future_id}/submissions", self.registration())[0], 409)
+        second = self.admin.request("POST", "/api/branch-manager/branches", {"code": "OTHER-CENTER", "name": "Other Center"})
+        self.assertEqual(second[0], 201, second)
+        no_scope = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/crm/event2/index",
+            "data": {"fullname": "Missing branch", "description": "x", "start_at": "2026-11-01", "status": "1"},
+        })
+        self.assertEqual(no_scope[0], 400, no_scope)
+        scoped_id = self.create_form(branch_id=second[1]["data"]["id"])
+        self.assertEqual(self.public.request("GET", f"/api/public/registration-forms/{scoped_id}")[1]["data"]["center_name"], "Other Center")
 
 
 if __name__ == "__main__":

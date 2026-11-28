@@ -17,6 +17,7 @@ try {
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
   const suffix = Date.now();
+  await page.evaluate(async suffix => api('/api/branch-manager/branches', {method:'POST', body:{code:`FORM-BR-${suffix}`,name:'Form Test Center'}}), suffix);
   const courseId = await page.evaluate(async suffix => (await api('/api/courses', {method:'POST', body:{code:`FORM-${suffix}`,name:`English Form ${suffix}`}})).data.id, suffix);
   await page.evaluate(() => navigate('/crm/event2/index'));
   await page.getByRole('button', {name:'Tạo Form'}).first().click();
@@ -41,6 +42,7 @@ try {
   const publicPage = await browser.newPage();
   await publicPage.goto(base+href);
   await publicPage.getByRole('heading', {name:`Form test ${suffix}`}).waitFor();
+  await publicPage.getByText('Trung tâm: Form Test Center').waitFor();
   await publicPage.locator('#form-image').waitFor({state:'visible'});
   await publicPage.locator('[name=fullname]').fill('Nguyễn An');
   await publicPage.locator('[name=phone]').fill('0901234567');

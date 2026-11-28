@@ -1139,6 +1139,7 @@ function genericRecordModal(spec, record=null, onSaved){
   wrap.querySelector('form').onsubmit=async e=>{e.preventDefault(); if(!e.currentTarget.reportValidity()) return; const fd=new FormData(e.currentTarget); const clean={}; fields.forEach(f=>{if(f.type==='select-multiple'||f.multiple===true) clean[f.name]=fd.getAll(f.name); else if(f.type==='checkbox') clean[f.name]=fd.has(f.name)?'1':'0'; else if(f.type==='file') { /* File upload needs a domain endpoint; never serialize a File as {}. */ } else if(fd.has(f.name)) clean[f.name]=(f.dateInput===true||f.type==='date')?parseDisplayDate(fd.get(f.name)):fd.get(f.name);});
     try{
       if(spec.route==='/crm/event2/index'){
+        if(!record && currentBranchId()) clean.branch_id=Number(currentBranchId());
         const file=fd.get('image');
         if(file instanceof File && file.size){
           if(!/^image\/(?:png|jpeg|gif|webp)$/.test(file.type)||file.size>512*1024) throw new Error('Ảnh phải là PNG, JPEG, GIF hoặc WebP, tối đa 512 KB');

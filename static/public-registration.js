@@ -18,6 +18,11 @@
     document.title = data.title;
     description.textContent = data.description;
     content.textContent = data.content;
+    if (data.center_name) {
+      const center = document.getElementById('center-name');
+      center.textContent = `Trung tâm: ${data.center_name}`;
+      center.hidden = false;
+    }
     if (data.image) {
       const image = document.getElementById('form-image');
       image.src = data.image;
