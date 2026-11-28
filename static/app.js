@@ -1322,7 +1322,7 @@ async function students(el){
     {label:'Ghi chú',render:x=>esc(x.note||'')},
     {label:'',render:x=>canEdit?`<button class="small-action student-more" data-id="${x.id}" aria-label="Thao tác">...</button><button class="small-action student-edit" data-id="${x.id}" aria-label="Sửa" title="Sửa">✎</button>`:'—'}
   ];
-  const actions=canEdit?'<button class="ghost" id="export-students">Excel</button><button class="ghost" id="import-students">Upload</button><button class="primary" id="add-student">Thêm mới</button><input id="student-upload" type="file" accept=".csv,text/csv" hidden>':'';
+  const actions=canEdit?'<button class="ghost" id="export-students">Excel</button><a class="ghost student-template-link" href="/api/students/template" download="students-template.csv">Tải mẫu CSV</a><button class="ghost" id="import-students">Upload</button><button class="primary" id="add-student">Thêm mới</button><input id="student-upload" type="file" accept=".csv,text/csv" hidden>':'';
   const statusOptions=['ACTIVE','PAUSED','TRANSFERRED','GRADUATED','INACTIVE','PLANNED','NO_CLASS'];
   const filterMarkup=`<div class="filter-strip center-student-observed-filters">
     <label><input id="student-query" type="text" placeholder="Tìm kiếm..." aria-label="Tìm kiếm..."></label>

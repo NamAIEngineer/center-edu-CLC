@@ -63,6 +63,7 @@ class W3CRMVerticalTests(unittest.TestCase):
     def test_manifest_matches_coordinator_route_order(self) -> None:
         expected = [
             "/crm/potential/index", "/crm/potential/appointment", "/crm/sale_team/index", "/crm/target/index",
+            "/crm/customer/raw", "/crm/opportunity_history",
             "/crm/class_enroll_trail_wait", "/crm/event2/index", "/crm/customer_test", "/crm/pending_enrollment/index",
             "/sale/potential/index", "/sale/contract", "/sale/bill/index", "/sale/class_enroll_trail_wait",
             "/sale/customer_test", "/sale/potential/appointment", "/sale/appointment_date", "/sale/pending_enrollment/index",
@@ -97,6 +98,7 @@ class W3CRMVerticalTests(unittest.TestCase):
         payloads = {
             "/crm/sale_team/index": {"full_name": "Nguyễn Thu Hà", "phone": "0901112233", "center_name": "Trung tâm Cầu Giấy", "team_name": "Nhóm Sale Hà Nội"},
             "/crm/target/index": {"year": 2026, "scope": "Toàn trung tâm", "scope_name": "Trung tâm Cầu Giấy", "revenue_target": 100000000, "contract_target": 40, "renewal_target": 12},
+            "/crm/customer/raw": {"full_name": "Khách hàng thử trong kho thô"},
             "/crm/class_enroll_trail_wait": {"customer_name": "Trần Minh Đức", "status": "Chưa phê duyệt", "class_name": "IELTS Foundation"},
             "/crm/event2/index": {"title": "Ngày hội tư vấn IELTS", "description": "Tư vấn lộ trình học tập", "start_at": "2026-11-20", "status": "Đang kích hoạt"},
             "/crm/customer_test": {"customer_name": "Lê Ngọc Anh", "test_date": "2026-11-21"},

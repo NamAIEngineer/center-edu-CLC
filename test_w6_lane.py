@@ -38,7 +38,7 @@ class W6LaneContractTests(unittest.TestCase):
                         self.assertTrue(contract.entity)
                         self.assertEqual(center_lane.seed(self.db, route), 1)
                         rows = center_lane.list_records(self.db, route)
-                        expected_rows = len(center_lane.SEED_ROWS.get(route, ())) or 1
+                        expected_rows = 1 if route in center_lane.VIEW_FIELDS else (len(center_lane.SEED_ROWS.get(route, ())) or 1)
                         self.assertEqual(len(rows), expected_rows)
                         searchable = next((str(value) for value in rows[0]["data"].values() if isinstance(value, str) and len(value) > 2), "")
                         filtered_rows = center_lane.list_records(self.db, route, {"q": searchable[: max(1, min(8, len(searchable)))]})
@@ -49,7 +49,7 @@ class W6LaneContractTests(unittest.TestCase):
                             if field["name"] in created_data:
                                 continue
                             field_type = str(field.get("type", "")).lower()
-                            if field_type in {"date", "datetime", "date-text"}:
+                            if field_type in {"date", "datetime", "datetime-local", "date-text"}:
                                 value = "15/11/2026"
                             elif field_type in {"number", "integer"}:
                                 value = 12

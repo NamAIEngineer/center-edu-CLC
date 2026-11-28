@@ -17,7 +17,7 @@ from typing import Any, Mapping
 
 READ_ROLES = frozenset({"ADMIN", "STAFF"})
 WRITE_ROLES = frozenset({"ADMIN", "STAFF"})
-READ_ONLY_ROUTES = frozenset({"/dashboard/crm", "/dashboard/sale"})
+READ_ONLY_ROUTES = frozenset({"/dashboard/crm", "/dashboard/sale", "/crm/opportunity_history"})
 # These screens already use a dedicated host renderer with a captured
 # structure contract.  Keep that renderer authoritative while the lane store
 # remains available for the remaining route surfaces; this avoids a module

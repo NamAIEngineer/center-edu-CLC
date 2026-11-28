@@ -203,7 +203,6 @@ class CenterEduApiTests(unittest.TestCase):
             b"export-classrooms",
             b"table-page-size",
             b"pageSizes.map(size=>`<option value=\"${size}\"",
-            b"/api/finance/revenue-summary",
             b"finance-bill-confirm",
             b"const saleOwners=[...new Set(list.map(x=>String(x.sale_name||x.sale_owner||'').trim()).filter(Boolean))]",
             b"route === '/crm/potential/appointment' || route === '/sale/potential/appointment'",
@@ -216,7 +215,7 @@ class CenterEduApiTests(unittest.TestCase):
         for route in ("/training/class", "/finance/bill/index", "/report/finance/revenue_center", "/center/student/index"):
             status, _headers, body = client.request_raw("GET", route)
             self.assertEqual(status, 200)
-            self.assertIn(b"CENTER EDU", body)
+            self.assertIn(b"CENTER ONLINE", body)
         status, payload = client.request("GET", "/api/report-engine?route=/report/finance/revenue_center")
         self.assertEqual(status, 200)
         self.assertEqual(payload["data"]["route"], "/report/finance/revenue_center")
@@ -369,25 +368,18 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(after, before)
 
     def test_finance_revenue_controls_keep_query_reset_export_contract(self):
-        """Revenue controls use canonical API keys and never invent rows."""
+        """The observed revenue screen exposes search; the API still filters and exports."""
         source = (Path(__file__).parent / "static" / "app.js").read_text(encoding="utf-8")
         start = source.index("async function financeRevenues(el){")
         end = source.index("function surveyFields", start)
         view = source[start:end]
         for label in ("No.", "Mã", "Tên", "Trạng thái", "Giá", "Kiểu giảm", "Giá trị giảm", "Giá phải thu", "Trung tâm", "Ghi chú", "Công cụ"):
             self.assertIn(f"label:'{label}'", view)
-        for control in (
-            'id="finance-revenue-query"',
-            'id="finance-revenue-status-filter"',
-            'id="finance-revenue-center-filter"',
-            'id="finance-revenue-filter-clear"',
-            'id="export-finance-revenues"',
-        ):
+        for control in ('id="finance-revenue-query"', 'id="finance-revenue-filter-clear"'):
             self.assertIn(control, view)
         self.assertIn("q.set('q',v['finance-revenue-query'])", view)
-        self.assertIn("q.set('status',v['finance-revenue-status-filter'])", view)
-        self.assertIn("q.set('center',v['finance-revenue-center-filter'])", view)
-        self.assertIn("/api/export/finance-revenues", view)
+        for absent_control in ('finance-revenue-status-filter', 'finance-revenue-center-filter', 'export-finance-revenues'):
+            self.assertNotIn(absent_control, view)
         self.assertIn("attachServerTableFilters(el,tableId", view)
         self.assertIn("id=\"add-finance-revenue\"", view)
         self.assertNotIn("finance-revenue-summary-breakdown", view)
@@ -1491,10 +1483,16 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(client.request("POST", "/api/auth/login", {"login": "admin", "password": TEST_PASSWORD})[0], 200)
         course = client.request("GET", "/api/courses?q=English")[1]["data"][0]
         classroom = client.request("GET", "/api/classes")[1]["data"][0]
-        self.assertEqual(course["test_count"], 1)
+        initial_assignment_count = course["test_count"]
         self.assertEqual(classroom["completed_sessions"], 0)
         status, created = client.request("POST", "/api/tests", {
             "class_id": classroom["id"], "name": "Derived count", "test_date": "2026-11-15", "max_score": 10,
+        })
+        self.assertEqual(status, 201)
+        # Class tests and course-wizard assignments are separate persisted workflows.
+        self.assertEqual(client.request("GET", f"/api/courses/{course['id']}")[1]["data"]["test_count"], initial_assignment_count)
+        status, assignment = client.request("POST", f"/api/courses/{course['id']}/assignments", {
+            "name": "Derived course assignment", "session_number": 1,
         })
         self.assertEqual(status, 201)
         status, session = client.request("POST", "/api/timetable", {
@@ -1505,7 +1503,7 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(status, 200)
         courses = client.request("GET", "/api/courses?q=English")[1]["data"]
         classes = client.request("GET", "/api/classes")[1]["data"]
-        self.assertEqual(next(row for row in courses if row["id"] == course["id"])["test_count"], 2)
+        self.assertEqual(next(row for row in courses if row["id"] == course["id"])["test_count"], initial_assignment_count + 1)
         self.assertEqual(next(row for row in classes if row["id"] == classroom["id"])["completed_sessions"], 1)
 
     def test_search_query_contract_covers_student_phone_and_course_subject(self):

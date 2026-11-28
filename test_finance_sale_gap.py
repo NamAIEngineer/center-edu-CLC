@@ -66,7 +66,7 @@ class FinanceSaleGapTests(unittest.TestCase):
         self.assertIn("Lê Khánh Linh", exported)
         with self.assertRaises(PermissionError):
             sale.create(route, role="TEACHER", created_by="Giáo viên", data=data)
-        sale.delete(route, row["id"], role="ADMIN")
+        sale.delete(route, row["id"], role="ADMIN", expected_updated_at=updated["updated_at"])
         self.assertEqual(sale.list(route, role="ADMIN"), [])
 
 

@@ -562,3 +562,4 @@ textarea {
 .course-wizard-panel .table-wrap{overflow:auto}
 .course-wizard-panel .small-action{margin-right:7px}
 @media(max-width:640px){.course-wizard-panel{padding:16px}.course-wizard-toolbar{align-items:flex-start;flex-direction:column}.course-wizard-modal .form-grid{grid-template-columns:1fr}}
+.student-template-link{display:inline-flex;align-items:center;text-decoration:none}
