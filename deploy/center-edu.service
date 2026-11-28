@@ -1,0 +1,24 @@
+[Unit]
+Description=Center EDU production application
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=centeredu
+Group=centeredu
+WorkingDirectory=/srv/center-edu/current
+Environment=PYTHONDONTWRITEBYTECODE=1
+EnvironmentFile=/etc/center-edu/center-edu.env
+ExecStart=/usr/bin/python3 /srv/center-edu/current/app.py --host 127.0.0.1 --port 8000 --db /var/lib/center-edu/center-edu.sqlite3
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/center-edu
+
+[Install]
+WantedBy=multi-user.target

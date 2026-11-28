@@ -7,10 +7,13 @@ Mốc so sánh: `origin/main` tại `ed4ecac`. Bản kiểm tra chạy từ work
 - Database production mới tạo một tài khoản `admin`, một tenant và ánh xạ vai trò. Các bảng nghiệp vụ kiểm tra (học viên, khóa học, lớp, phòng, hóa đơn, bản ghi màn hình) đều bắt đầu rỗng. Mật khẩu quản trị được truyền qua biến môi trường; không đưa vào Git.
 - 134 route trong `static/nav-config.js` được mở trên trình duyệt tự động với tài khoản admin và database rỗng. 102 route có thông báo chưa có dữ liệu; cả 102 có nút nhập thử, nút mở form hoặc hướng tới màn hình nguồn. Lượt quét cuối: 0 nút không phản hồi, 0 lỗi JavaScript. Phép quét này kiểm tra trạng thái đầu và hành động đầu tiên, không chứng minh toàn bộ CRUD của 134 route.
 - 59/59 API báo cáo trả HTTP 200 khi đăng nhập. Route `/report/training/register_learning` trả dữ liệu khi có bản ghi nguồn; khi máy chủ ngừng, UI báo rõ không kết nối được và có nút **Thử lại**. Ảnh `Failed to fetch` ban đầu được chụp sau khi máy chủ QA ở cổng 19989 đã dừng, nên chưa chứng minh lỗi riêng của API báo cáo.
-- Popup thêm khóa học đã tạo bản ghi và hiển thị lại; thao tác nhân bản khóa học tạo bản sao. Popup hóa đơn mở từ trạng thái rỗng. Popup đăng ký chờ lớp lưu và hiển thị bản ghi mới. Popup xin nghỉ lưu bằng học viên và lớp có thật trong database tạm. Popup bài viết lưu nội dung và hiển thị lại.
+- Lượt so sánh live mở 134 route, chọn một bảng chính trên mỗi màn hình để tránh đếm bản sao tiêu đề do giao diện demo tạo khi cuộn. Demo trả 200 ở 133 route và 500 ở `/callcenter/extension`; local trả 200 ở 134 route. Sau khi kiểm tra lại các màn hình tải chậm trên code mới: **96 route khớp tiêu đề, 15 route khác, 22 route không đủ bảng để kết luận, 1 route lỗi tham chiếu**. Chi tiết không chứa dữ liệu demo ở `docs/qa/2026-11-28-route-parity.csv`. Một số nhãn demo chứa ký tự đệm từ bản tham chiếu, nên kết quả khác nhãn cần kiểm tra thủ công trước khi coi là lỗi sản phẩm. HTTP 200 không chứng minh tính năng hoạt động.
+- Trình tạo khóa học 3 bước đã tạo bản ghi và hiển thị lại; thao tác nhân bản khóa học tạo bản sao. Đã kiểm tra thêm/sửa/xóa kỹ năng và bài kiểm tra theo khóa, tải lại vẫn giữ dữ liệu; xóa khóa học thử dọn các bản ghi con. Popup hóa đơn mở từ trạng thái rỗng. Popup đăng ký chờ lớp lưu và hiển thị bản ghi mới. Popup xin nghỉ lưu bằng học viên và lớp có thật trong database tạm. Popup bài viết lưu nội dung và hiển thị lại.
 - Trên demo, đã tạo khóa học thử `AUDIT-COURSE-1128`: bước đầu lưu bản ghi thật, bước 2 mở danh sách bộ kỹ năng và popup thêm kỹ năng, bước 3 mở danh sách bài kiểm tra và popup thêm bài kiểm tra. Sau khi quan sát, đã xóa đúng khóa học thử này và tìm lại thấy 0 bản ghi.
 - Phản hồi tải/lưu/sửa/xóa dùng lớp hiển thị chung cho lời gọi API cùng nguồn, có trạng thái đang chạy, thành công, lỗi và hỗ trợ giảm chuyển động.
-- Bộ kiểm thử JavaScript: 35 đạt, 1 bỏ qua. Bộ kiểm thử Python: 158 đạt. Kiểm thử mới bao gồm database production rỗng, đăng ký chờ lớp không chọn khóa, nội dung bài viết và trạng thái khóa học.
+- Khi một yêu cầu đọc kết thúc sau thao tác ghi, phản hồi **Đã lưu/Đã xóa** vẫn xuất hiện. Kiểm thử trình duyệt chặn chậm GET và thực hiện POST/DELETE song song đã đạt trên database tạm.
+- Kiểm thử CSS tại 390, 1280, 1440 và 1920 px: 24 ảnh chụp, 556/556 điều kiện bố cục đạt. Ảnh 390 px cho thấy nút nhập thử của bảng học viên bị khuất trong vùng cuộn ngang; đã chuyển lời nhắc lên trên bảng và kiểm thử lại vị trí/nút mở form đạt.
+- Bộ kiểm thử JavaScript: 36 đạt, 1 bỏ qua. Bộ kiểm thử Python: 166 đạt ở lượt toàn bộ cuối. Kiểm thử mới bao gồm database production rỗng, đăng ký chờ lớp không chọn khóa, nội dung bài viết, trạng thái khóa học, CRUD kỹ năng/bài kiểm tra, liên kết kỹ năng đúng khóa và từ chối giáo viên ghi nội dung khóa học.
 
 Phép quét trạng thái rỗng có thể chạy lại bằng `tests/browser/empty-state-coverage.mjs`. Khởi động server với `CENTER_EDU_PRODUCTION=1`, một mật khẩu admin tạm và một đường dẫn database mới trong `/tmp`; đặt `CENTER_EDU_TEST_BASE` và `CENTER_EDU_TEST_PASSWORD` tương ứng khi chạy script. Script chỉ mở route và popup, không ghi bản ghi.
 
@@ -21,14 +24,26 @@ Phép quét trạng thái rỗng có thể chạy lại bằng `tests/browser/em
 - `course_id` rỗng của đăng ký chờ lớp được lưu thành `NULL`; lỗi SQLite khi ghi được rollback để không giữ khóa database.
 - Các bộ sửa giao diện chạy trễ không còn xóa bộ lọc của màn hình kế tiếp khi chuyển route nhanh.
 - Bộ lọc vật phẩm tài chính không còn gây lỗi `insertBefore` khi nút nằm trong phần tử con.
-- Trạng thái **Tạm khóa** của khóa học được lưu thật; quản trị viên vẫn xem và bật lại được khóa học. Popup tạo khóa học dùng danh sách chọn thay vì input văn bản cho trạng thái và phương thức thu tiền. Hai kiểm thử API mới đạt.
+- Trạng thái **Tạm khóa** của khóa học được lưu thật; quản trị viên vẫn xem và bật lại được khóa học. Form tạo khóa học dùng danh sách chọn thay vì input văn bản cho trạng thái và phương thức thu tiền.
+- Trang tạo khóa học theo 3 bước **Khóa học → Kỹ năng → Bài kiểm tra** có API SQLite riêng, thao tác thêm/sửa/xóa, kiểm tra kỹ năng thuộc cùng khóa, từ chối xóa khóa đã có lớp. Các bước tiếp tục được qua tải lại trang. Kiểm thử `tests/browser/course-wizard-ui.mjs` đạt trên database tạm; form kỹ năng dạng ký tự nhận cặp ký tự/điểm như `A:10`.
 - Kiểm thử trình duyệt riêng tạo khóa học ở trạng thái **Tạm khóa**, thấy bản ghi trong danh sách, mở popup chi tiết, sửa thành **Hoạt động** và thấy trạng thái mới. Có thể chạy lại trên database production tạm bằng `tests/browser/course-status-ui.mjs` với cùng biến môi trường như phép quét trạng thái rỗng.
+- Hai báo cáo đăng ký học và học sinh tạm dừng cuối cùng hiển thị 12 và 10 cột sau khi script của demo hoàn tất; các bảng 14 và 13 cột lúc mới tải chỉ là trạng thái chuyển tiếp. Đã sửa nhãn cột theo trạng thái ổn định và bổ sung dữ liệu ngày bắt đầu học, tỷ lệ số buổi vốn bị trống. Kiểm thử UI và CSV đều đạt đúng 12/10 cột.
+- Báo cáo lịch học không còn cố định tuần 26/10/2026; cột ngày và dữ liệu theo tuần hiện tại tại Việt Nam. Báo cáo giờ dạy giáo viên mặc định từ đầu tháng đến ngày hiện tại, thay cho mốc 01–10/11/2026. Kiểm thử mốc 28/11/2026 và xuất CSV đạt.
+- Nhãn **Khóa học Chăm sóc**, **Ghi chú(Sau bảo lưu)** và tiêu đề nhóm **Thực thu(Theo hóa đơn)** đã được đối chiếu lại với demo; cả ba tuyến tương ứng nay khớp trong phép quét mục tiêu.
 
 ## Chưa đạt điều kiện đẩy `main`
 
-- Demo tạo khóa học theo 3 bước: **Khóa học → Bộ kỹ năng → Bài kiểm tra**. Bản local vẫn chỉ lưu khóa học ở popup; chưa có bảng/API riêng cho kỹ năng và bài kiểm tra gắn trực tiếp với khóa. Form hóa đơn chưa có đầy đủ bố cục/trường như demo. Form khách hàng tiềm năng và học viên cũng còn chênh lệch.
+- Luồng khóa học đã có 3 bước tương ứng nhưng chi tiết UI của popup kỹ năng và bài kiểm tra vẫn cần so sánh trực quan từng trường với demo. Form hóa đơn chưa có đầy đủ bố cục/trường như demo. Form khách hàng tiềm năng và học viên cũng còn chênh lệch.
+- Lượt so sánh live còn các route lệch cột và nhiều route chưa kết luận; cần đi sâu từng form, tab, popup và quyền. Demo `/callcenter/extension` hiện tự trả 500, phải đánh dấu là lỗi ở bản tham chiếu thay vì coi bản local sai.
+- Phân loại 15 tuyến lệch và các ca cần kiểm tra tiếp: `docs/qa/2026-11-28-mismatch-review.md`.
 - Một số chức năng còn là bản mô phỏng hoặc chưa nối dữ liệu thật, gồm thông báo mẫu trên header, nút thời khóa biểu giáo viên, một số báo cáo tài chính và công cụ phụ.
 - Chưa kiểm tra mọi tab, popup, thông báo, phân quyền, thiết bị di động, sửa/xóa và dữ liệu sau tải lại trên toàn bộ 134 route. API route trả 200 và nút đầu tiên hoạt động không đủ chứng minh tương đương demo.
 - Nhánh local `center-edu-rebuild-verified` và `main` phân kỳ; gộp nguyên nhánh gây xung đột ở lõi giao diện và phân quyền. Worktree gốc có thay đổi chưa commit của phiên khác, cần giữ nguyên.
 
 Theo yêu cầu, chỉ database của **bản cài mới** mới được khởi tạo rỗng với tài khoản admin. Push Git không xóa database đang chạy. Chỉ đẩy `main` sau khi các chênh lệch và kiểm thử còn lại đạt yêu cầu phát hành.
+
+## Chuẩn bị hạ tầng khách hàng
+
+- `easyupenglish.edu.vn` hiện có A record trỏ IP khác máy chủ mới. `www.easyupenglish.edu.vn` trỏ LadiPage và sẽ được giữ nguyên theo lựa chọn của chủ dự án.
+- Máy chủ mới là Ubuntu 24.04, ban đầu chỉ mở SSH. Đã cài Git, Nginx, Certbot, SQLite CLI; tạo tài khoản dịch vụ `centeredu`, thư mục dữ liệu và release, cấu hình Nginx cho tên miền gốc và unit systemd nhưng chưa kích hoạt ứng dụng. `nginx -t` đạt; DNS chưa đổi, HTTPS chưa cấp, không có database production.
+- Đăng nhập tự động vào ZoneDNS trả lỗi “Vui lòng tải lại trang và thử lại. #3”; chưa thay đổi bản ghi DNS. Khi release đạt điều kiện, cần hoàn tất đăng nhập ZoneDNS bằng giao diện thông thường và xác minh bản ghi trước khi cấp chứng chỉ.

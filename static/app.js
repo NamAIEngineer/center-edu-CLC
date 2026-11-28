@@ -88,7 +88,7 @@ function installRequestFeedback() {
   const panel = document.getElementById('request-feedback');
   if (!panel) return;
   const label = panel.querySelector('.request-feedback-label');
-  let pending = 0, showTimer = 0, hideTimer = 0;
+  let pending = 0, showTimer = 0, hideTimer = 0, mutationOutcome = null;
   const caption = method => method === 'DELETE' ? 'Đang xóa dữ liệu' : method === 'GET' ? 'Đang tải dữ liệu' : ['PUT','PATCH'].includes(method) ? 'Đang cập nhật dữ liệu' : 'Đang lưu dữ liệu';
   window.fetch = async (input, init) => {
     const rawUrl = typeof input === 'string' ? input : input?.url;
@@ -96,6 +96,7 @@ function installRequestFeedback() {
     try { url = new URL(rawUrl, window.location.href); } catch { return nativeFetch(input, init); }
     if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/')) return nativeFetch(input, init);
     const method = String(init?.method || input?.method || 'GET').toUpperCase();
+    if (!pending) mutationOutcome = null;
     pending++;
     clearTimeout(hideTimer);
     label.textContent = caption(method);
@@ -112,13 +113,14 @@ function installRequestFeedback() {
       }
       return response;
     } finally {
+      if (method !== 'GET') mutationOutcome = { method, success };
       pending = Math.max(0, pending - 1);
       if (!pending) {
         clearTimeout(showTimer);
-        if (method !== 'GET') {
+        if (mutationOutcome) {
           panel.hidden = false;
-          panel.dataset.state = success ? 'done' : 'error';
-          label.textContent = success ? (method === 'DELETE' ? 'Đã xóa dữ liệu' : ['PUT','PATCH'].includes(method) ? 'Đã cập nhật dữ liệu' : 'Đã lưu thay đổi') : 'Không thể hoàn tất thao tác';
+          panel.dataset.state = mutationOutcome.success ? 'done' : 'error';
+          label.textContent = mutationOutcome.success ? (mutationOutcome.method === 'DELETE' ? 'Đã xóa dữ liệu' : ['PUT','PATCH'].includes(mutationOutcome.method) ? 'Đã cập nhật dữ liệu' : 'Đã lưu thay đổi') : 'Không thể hoàn tất thao tác';
           hideTimer = setTimeout(() => { panel.hidden = true; }, 950);
         } else {
           hideTimer = setTimeout(() => { panel.hidden = true; }, 180);
@@ -2624,7 +2626,7 @@ async function potentialCustomers(el){
     {label:state.route==='/sale/potential/index'?'Sales rep':'Nhân viên sale',render:x=>`<span class="class-multiline"><b>${esc(x.sale_owner||'—')}</b><small>${esc(x.branch||'—')}</small></span>`},
     {label:'Sale phụ',render:x=>esc(x.sale_assistant||'—')},
     {label:'Tag',render:x=>`<span class="potential-tag">${esc(x.tag||'')}</span>`},
-    {label:'Khóa học chăm sóc',render:x=>esc(x.care_course||'0 Khóa học')},
+    {label:state.route==='/sale/potential/index'?'Khóa học Chăm sóc':'Khóa học chăm sóc',render:x=>esc(x.care_course||'0 Khóa học')},
     {label:'Khóa học quan tâm',render:x=>esc(x.interested_course||x.interest||'0 Khóa học')},
     {label:'Trạng thái',render:x=>potentialStatusBadge(x.status,x.status==='CONVERTED'?'green':x.status==='LOST'?'red':x.status==='CONTACTED'?'orange':'')},
     {label:'Hẹn test',render:x=>x.test_appointment?esc(formatDisplayDate(x.test_appointment)):'Chưa test'},
@@ -2824,6 +2826,9 @@ function openEmptyDataGuide(route) {
 function enhanceEmptyScreens() {
   const screen = document.querySelector('#screen');
   if (!screen || !state.user || !canAction('create')) return;
+  screen.querySelectorAll('.empty-data-prompt').forEach(prompt => {
+    if (!prompt.parentElement?.querySelector('td.empty,[data-report-table-body] .empty')) prompt.remove();
+  });
   const creator = emptyDataCreateButton(screen);
   if (!creator && !emptyDataSources(state.route).length) return;
   screen.querySelectorAll('td.empty,[data-report-table-body] .empty,div.empty,[role="status"]').forEach(marker => {
@@ -2835,7 +2840,13 @@ function enhanceEmptyScreens() {
       if (current) current.click();
       else openEmptyDataGuide(state.route);
     });
-    marker.append(document.createElement('br'), button);
+    const tableWrap = marker.closest('.table-wrap');
+    if (tableWrap) {
+      const prompt = document.createElement('div');
+      prompt.className = 'empty-data-prompt'; prompt.setAttribute('role', 'status');
+      prompt.append(document.createTextNode('Chưa có dữ liệu để hiển thị. '), button);
+      tableWrap.before(prompt);
+    } else marker.append(document.createElement('br'), button);
   });
 }
 bootstrap();

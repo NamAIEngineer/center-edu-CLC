@@ -1,0 +1,33 @@
+"""Stable report headers and populated values observed after demo scripts finish."""
+import tempfile
+import unittest
+from pathlib import Path
+
+from app import CenterEduService
+
+
+class ReportLiveColumnsTests(unittest.TestCase):
+    def test_registration_and_pause_reports_use_stable_demo_columns(self):
+        with tempfile.TemporaryDirectory(prefix="center-edu-report-columns-") as root:
+            service = CenterEduService(Path(root) / "center.sqlite3")
+            try:
+                db = service.db
+                enrollment = db.execute("SELECT class_id FROM enrollments LIMIT 1").fetchone()
+                self.assertIsNotNone(enrollment)
+                db.execute("UPDATE classes SET start_date='2026-11-01' WHERE id=?", (enrollment["class_id"],))
+                db.commit()
+                register = service.report_engine_v2.run("/report/training/register_learning", limit=10000)
+                self.assertEqual([column["label"] for column in register["columns"]], [
+                    "No.", "Tên học viên", "Trường học", "Đã học/Số buổi ghi danh",
+                    "Số buổi đăng ký", "Ngày đăng ký học", "Lớp đăng ký", "Mã lớp",
+                    "Khóa học đăng ký", "Trạng thái", "Ngày bắt đầu học", "Ngày kết thúc",
+                ])
+                self.assertIn("2026-11-01", [row["ngay_bat_au_hoc"] for row in register["rows"]])
+                pause = service.report_engine_v2.run("/report/training/student_pause")
+                self.assertEqual([column["label"] for column in pause["columns"]], [
+                    "No.", "Tên học viên", "Số buổi đã học/Số buổi ghi danh",
+                    "Số buổi đăng ký", "Ngày đăng ký học", "Lớp đăng ký", "Mã lớp",
+                    "Khóa học đăng ký", "Ngày bắt đầu học", "Ngày kết thúc",
+                ])
+            finally:
+                service.close()

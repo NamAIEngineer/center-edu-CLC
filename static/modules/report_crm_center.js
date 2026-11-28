@@ -674,7 +674,7 @@ function crmBillTableMarkup(columns, rows, helpers, pageSizes, pagination = null
   let head;
   if (groupIndex >= 0 && hasContiguousInvoiceChildren && childStart > groupIndex && childEnd <= columns.length) {
     const cell = (index, rowspan = 2) => `<th scope="col" rowspan="${rowspan}">${escapeHtml(labels[index])}</th>`;
-    head = `<tr>${columns.map((_, index) => index === groupIndex ? '<th scope="col" colspan="4">Thực thu (Theo hóa đơn)</th>' : childIndexes.includes(index) ? '' : cell(index)).join('')}</tr><tr>${columns.slice(childStart, childEnd).map((_, i) => `<th scope="col">${escapeHtml(labels[childStart + i])}</th>`).join('')}</tr>`;
+    head = `<tr>${columns.map((_, index) => index === groupIndex ? `<th scope="col" colspan="4">${escapeHtml(labels[index])}</th>` : childIndexes.includes(index) ? '' : cell(index)).join('')}</tr><tr>${columns.slice(childStart, childEnd).map((_, i) => `<th scope="col">${escapeHtml(labels[childStart + i])}</th>`).join('')}</tr>`;
   } else {
     head = `<tr>${columns.map((col, i) => `<th scope="col">${escapeHtml(labels[i])}</th>`).join('')}</tr>`;
   }

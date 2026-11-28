@@ -12,9 +12,11 @@ import csv
 import io
 import json
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Protocol
+from zoneinfo import ZoneInfo
 
 DEFAULT_SPEC_PATH = Path(__file__).resolve().parents[1] / "screen_specs" / "reference-screen-specs.json"
 
@@ -26,6 +28,14 @@ ROUTE_ALIASES = {
     "/report/finance/revenue": "/report/finance/revenue_center",
     "/report/attendance": "/report/training/attendance",
 }
+
+
+def schedule_week_dates() -> tuple[tuple[str, str, str], ...]:
+    """Current Monday–Sunday in the center's local time, for report headers and rows."""
+    today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    monday = today - timedelta(days=today.weekday())
+    return tuple((day.strftime("%d_%m_%Y"), day.strftime("%d-%m-%Y"), day.isoformat())
+                 for day in (monday + timedelta(days=offset) for offset in range(7)))
 
 
 class DataProvider(Protocol):
@@ -83,12 +93,18 @@ class ReportEngine:
     def definition(self, route: str) -> ReportDefinition:
         route = ROUTE_ALIASES.get(route, route)
         try:
-            return self.definitions[route]
+            definition = self.definitions[route]
         except KeyError as exc:
             raise KeyError(f"unknown report route: {route}") from exc
+        if route == "/report/training/schedule/index":
+            columns = list(definition.columns)
+            for index, (key, label, _) in enumerate(schedule_week_dates(), start=10):
+                columns[index] = {**columns[index], "key": key, "label": label, "observed_label": label}
+            return replace(definition, columns=tuple(columns))
+        return definition
 
     def catalog(self) -> list[dict[str, Any]]:
-        return [{"route": d.route, "slug": d.slug, "title": d.title, "entity": d.entity, "columns": [c.get("label", c.get("key")) for c in d.columns], "filters": [f.get("name") for f in d.filters], "tabs": list(d.tabs), "buttons": list(d.buttons)} for route, d in self.definitions.items() if route in self.observed_routes]
+        return [{"route": d.route, "slug": d.slug, "title": d.title, "entity": d.entity, "columns": [c.get("label", c.get("key")) for c in d.columns], "filters": [f.get("name") for f in d.filters], "tabs": list(d.tabs), "buttons": list(d.buttons)} for route in self.definitions if route in self.observed_routes for d in (self.definition(route),)]
 
     @staticmethod
     def _project(row: Mapping[str, Any], definition: ReportDefinition, index: int) -> dict[str, Any]:

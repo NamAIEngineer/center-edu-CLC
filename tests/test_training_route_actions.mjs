@@ -21,7 +21,9 @@ const documentShim = { body: new Node('body'), createElement: (tag) => new Node(
 
 test('course actions use loaded row IDs and detail values stay text', async () => {
   const previousDocument = globalThis.document;
+  const previousCenterEdu = globalThis.CenterEdu;
   globalThis.document = documentShim;
+  globalThis.CenterEdu = { state: { policy: { allowed_actions: ['read', 'create', 'update', 'delete', 'export'] }, user: { role: 'ADMIN' } } };
   const calls = [];
   const rows = [{ id: 17, name: 'Safe course', code: 'SAFE' }, { id: 23, name: 'Second', code: 'SECOND' }];
   const api = async (endpoint, options) => {
@@ -64,5 +66,6 @@ test('course actions use loaded row IDs and detail values stay text', async () =
     // Keep the owned document alive until that scheduled callback completes.
     await new Promise((resolve) => setTimeout(resolve, 250));
     globalThis.document = previousDocument; documentShim.body.replaceChildren();
+    globalThis.CenterEdu = previousCenterEdu;
   }
 });

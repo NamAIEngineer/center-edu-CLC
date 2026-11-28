@@ -7,7 +7,7 @@ let playwright;
 try {
   playwright = require('playwright');
 } catch {
-  playwright = require('/Users/nam/claude-center-audit/node_modules/playwright');
+  playwright = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 }
 const { chromium } = playwright;
 

@@ -19,12 +19,15 @@ try {
   await page.locator('#main-view:not([hidden])').waitFor();
   await page.evaluate(() => navigate('/training/course'));
   await page.locator('#screen .training-observed-actions button').filter({ hasText: 'Thêm mới' }).click();
-  const modal = page.locator('.modal-backdrop');
+  const form = page.locator('.course-wizard-panel');
   const code = `TEST-UI-STATUS-${Date.now()}`;
-  await modal.locator('[name=code]').fill(code);
-  await modal.locator('[name=name]').fill(code);
-  await modal.locator('[name=status]').selectOption('Tạm khóa');
-  await modal.getByRole('button', { name: 'Lưu' }).click();
+  await form.locator('[name=code]').fill(code);
+  await form.locator('[name=name]').fill(code);
+  await form.locator('[name=status]').selectOption('Tạm khóa');
+  await form.getByRole('button', { name: 'Lưu và tiếp tục' }).click();
+  await page.waitForURL(/step=1/);
+  await page.getByRole('button', { name: 'Tiếp tục' }).click();
+  await page.getByRole('button', { name: 'Hoàn thành' }).click();
   const row = page.locator('tr').filter({ hasText: code });
   await row.waitFor();
   assert.match(await row.innerText(), /Tạm khóa/);
@@ -34,6 +37,8 @@ try {
   await page.locator('.modal-backdrop').getByRole('button', { name: 'Lưu' }).click();
   await page.waitForTimeout(250);
   assert.match(await page.locator('tr').filter({ hasText: code }).innerText(), /Hoạt động/);
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('tr').filter({ hasText: code }).locator('.course-delete').click();
   console.log('PASS create inactive, list, edit active via UI');
 } finally {
   await browser.close();

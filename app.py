@@ -327,6 +327,37 @@ CREATE TABLE IF NOT EXISTS courses (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS course_skills (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    assessment_type TEXT NOT NULL CHECK (assessment_type IN ('NUMBER','PERCENT','CHAR','TEXT')),
+    max_grade REAL,
+    symbols_json TEXT NOT NULL DEFAULT '[]',
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(course_id,name)
+);
+
+CREATE TABLE IF NOT EXISTS course_assignments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    schedule_type TEXT NOT NULL CHECK (schedule_type IN ('CURRICULUM','STUDENT_PROGRESS')),
+    session_number INTEGER NOT NULL CHECK (session_number >= 1),
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(course_id,name)
+);
+
+CREATE TABLE IF NOT EXISTS course_assignment_skills (
+    assignment_id INTEGER NOT NULL REFERENCES course_assignments(id) ON DELETE CASCADE,
+    skill_id INTEGER NOT NULL REFERENCES course_skills(id) ON DELETE CASCADE,
+    PRIMARY KEY(assignment_id,skill_id)
+);
+
 CREATE TABLE IF NOT EXISTS classes (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id),
@@ -4303,10 +4334,8 @@ class CenterEduService:
         params: List[Any] = []
         sql = """
             SELECT courses.*,
-                   (SELECT COUNT(*)
-                      FROM tests t
-                      JOIN classes tc ON tc.id=t.class_id
-                     WHERE tc.course_id=courses.id) AS test_count
+                   (SELECT COUNT(*) FROM course_assignments a
+                     WHERE a.course_id=courses.id) AS test_count
               FROM courses
              WHERE 1=1
         """
@@ -4332,10 +4361,8 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "course id must be numeric") from exc
         sql = """
             SELECT courses.*,
-                   (SELECT COUNT(*)
-                      FROM tests t
-                      JOIN classes tc ON tc.id=t.class_id
-                     WHERE tc.course_id=courses.id) AS test_count
+                   (SELECT COUNT(*) FROM course_assignments a
+                     WHERE a.course_id=courses.id) AS test_count
               FROM courses
              WHERE courses.id=?
         """
@@ -4386,6 +4413,190 @@ class CenterEduService:
         sql += " WHERE " + " AND ".join(filters) + " ORDER BY t.test_date DESC,t.id DESC"
         return rows_dict(self.db.execute(sql, params).fetchall())
 
+    def course_skills(self, actor: sqlite3.Row, course_id: Any) -> List[Dict[str, Any]]:
+        course = self.course(course_id, actor)
+        active_only = " AND active=1" if actor["role"] not in {"ADMIN", "STAFF"} else ""
+        rows = rows_dict(self.db.execute(
+            "SELECT * FROM course_skills WHERE course_id=?" + active_only + " ORDER BY id", (course["id"],)
+        ).fetchall())
+        for row in rows:
+            row["symbols"] = json.loads(row.pop("symbols_json"))
+        return rows
+
+    def _course_skill_payload(self, payload: Dict[str, Any], current: Optional[sqlite3.Row] = None) -> Dict[str, Any]:
+        name = clean_text(payload.get("name", current["name"] if current else ""), 160)
+        assessment_type = clean_text(payload.get("assessment_type", current["assessment_type"] if current else "NUMBER"), 16).upper()
+        max_grade = self._number(payload.get("max_grade", current["max_grade"] if current else None), "max_grade", minimum=0)
+        symbols = payload.get("symbols", json.loads(current["symbols_json"]) if current and assessment_type == "CHAR" else [])
+        if not isinstance(symbols, list) or len(symbols) > 20:
+            raise AppError(400, "VALIDATION_ERROR", "symbols must be a list of at most 20 entries")
+        normalized_symbols = []
+        for item in symbols:
+            if not isinstance(item, dict):
+                raise AppError(400, "VALIDATION_ERROR", "invalid symbol entry")
+            symbol = clean_text(item.get("symbol"), 30)
+            grade = self._number(item.get("grade"), "grade", minimum=0)
+            if not symbol or grade is None:
+                raise AppError(400, "VALIDATION_ERROR", "symbol and grade are required")
+            normalized_symbols.append({"symbol": symbol, "grade": grade})
+        if not name or assessment_type not in {"NUMBER", "PERCENT", "CHAR", "TEXT"}:
+            raise AppError(400, "VALIDATION_ERROR", "name and valid assessment type are required")
+        if assessment_type != "CHAR" and normalized_symbols:
+            raise AppError(400, "VALIDATION_ERROR", "symbols require character assessment")
+        return {"name": name, "assessment_type": assessment_type, "max_grade": max_grade,
+                "symbols_json": json.dumps(normalized_symbols, ensure_ascii=False),
+                "active": self._course_active(payload, current["active"] if current else 1)}
+
+    def add_course_skill(self, actor: sqlite3.Row, course_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        course = self.course(course_id)
+        value = self._course_skill_payload(payload)
+        try:
+            cursor = self.db.execute(
+                "INSERT INTO course_skills(course_id,name,assessment_type,max_grade,symbols_json,active) VALUES(?,?,?,?,?,?)",
+                (course["id"], value["name"], value["assessment_type"], value["max_grade"], value["symbols_json"], value["active"]),
+            )
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.rollback()
+            raise AppError(409, "DUPLICATE_SKILL", "skill name must be unique in this course") from exc
+        self.audit(actor["id"], "CREATE", "course_skill", cursor.lastrowid, {"course_id": course["id"]})
+        return next(row for row in self.course_skills(actor, course["id"]) if row["id"] == cursor.lastrowid)
+
+    def update_course_skill(self, actor: sqlite3.Row, skill_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            parsed_id = int(skill_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "invalid skill id") from exc
+        current = self.db.execute("SELECT * FROM course_skills WHERE id=?", (parsed_id,)).fetchone()
+        if current is None:
+            raise AppError(404, "SKILL_NOT_FOUND", "skill not found")
+        value = self._course_skill_payload(payload, current)
+        try:
+            self.db.execute("UPDATE course_skills SET name=?,assessment_type=?,max_grade=?,symbols_json=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                            (value["name"], value["assessment_type"], value["max_grade"], value["symbols_json"], value["active"], parsed_id))
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.rollback()
+            raise AppError(409, "DUPLICATE_SKILL", "skill name must be unique in this course") from exc
+        self.audit(actor["id"], "UPDATE", "course_skill", parsed_id, {})
+        return next(row for row in self.course_skills(actor, current["course_id"]) if row["id"] == parsed_id)
+
+    def delete_course_skill(self, actor: sqlite3.Row, skill_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            parsed_id = int(skill_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "invalid skill id") from exc
+        row = self.db.execute("SELECT course_id FROM course_skills WHERE id=?", (parsed_id,)).fetchone()
+        if row is None:
+            raise AppError(404, "SKILL_NOT_FOUND", "skill not found")
+        self.db.execute("DELETE FROM course_skills WHERE id=?", (parsed_id,))
+        self.db.commit()
+        self.audit(actor["id"], "DELETE", "course_skill", parsed_id, {"course_id": row["course_id"]})
+        return {"id": parsed_id, "deleted": True}
+
+    def course_assignments(self, actor: sqlite3.Row, course_id: Any) -> List[Dict[str, Any]]:
+        course = self.course(course_id, actor)
+        active_only = " AND active=1" if actor["role"] not in {"ADMIN", "STAFF"} else ""
+        rows = rows_dict(self.db.execute(
+            "SELECT * FROM course_assignments WHERE course_id=?" + active_only + " ORDER BY id", (course["id"],)
+        ).fetchall())
+        for row in rows:
+            skills = rows_dict(self.db.execute(
+                "SELECT s.id,s.name FROM course_assignment_skills link JOIN course_skills s ON s.id=link.skill_id WHERE link.assignment_id=? ORDER BY s.id",
+                (row["id"],),
+            ).fetchall())
+            row["skill_ids"] = [skill["id"] for skill in skills]
+            row["skill_names"] = [skill["name"] for skill in skills]
+        return rows
+
+    def _course_assignment_payload(self, course_id: int, payload: Dict[str, Any], current: Optional[sqlite3.Row] = None) -> Dict[str, Any]:
+        name = clean_text(payload.get("name", current["name"] if current else ""), 160)
+        schedule_type = clean_text(payload.get("schedule_type", current["schedule_type"] if current else "CURRICULUM"), 32).upper()
+        session_number = self._integer(payload.get("session_number", current["session_number"] if current else None), "session_number", minimum=1)
+        if not name or schedule_type not in {"CURRICULUM", "STUDENT_PROGRESS"} or session_number is None:
+            raise AppError(400, "VALIDATION_ERROR", "name, schedule and session are required")
+        raw_ids = payload.get("skill_ids", None)
+        if raw_ids is None and current is not None:
+            raw_ids = [row[0] for row in self.db.execute("SELECT skill_id FROM course_assignment_skills WHERE assignment_id=?", (current["id"],)).fetchall()]
+        if raw_ids is None:
+            raw_ids = []
+        if not isinstance(raw_ids, list) or len(raw_ids) > 100:
+            raise AppError(400, "VALIDATION_ERROR", "skill_ids must be a list")
+        try:
+            skill_ids = list(dict.fromkeys(int(item) for item in raw_ids))
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "invalid skill id") from exc
+        if any(item < 1 for item in skill_ids):
+            raise AppError(400, "VALIDATION_ERROR", "invalid skill id")
+        if skill_ids:
+            placeholders = ",".join("?" for _ in skill_ids)
+            count = self.db.execute(
+                f"SELECT COUNT(*) FROM course_skills WHERE course_id=? AND id IN ({placeholders})",
+                [course_id, *skill_ids],
+            ).fetchone()[0]
+            if count != len(skill_ids):
+                raise AppError(400, "VALIDATION_ERROR", "all skills must belong to the course")
+        return {"name": name, "schedule_type": schedule_type, "session_number": session_number,
+                "skill_ids": skill_ids, "active": self._course_active(payload, current["active"] if current else 1)}
+
+    def add_course_assignment(self, actor: sqlite3.Row, course_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        course = self.course(course_id)
+        value = self._course_assignment_payload(course["id"], payload)
+        try:
+            cursor = self.db.execute(
+                "INSERT INTO course_assignments(course_id,name,schedule_type,session_number,active) VALUES(?,?,?,?,?)",
+                (course["id"], value["name"], value["schedule_type"], value["session_number"], value["active"]),
+            )
+            self.db.executemany("INSERT INTO course_assignment_skills(assignment_id,skill_id) VALUES(?,?)",
+                                [(cursor.lastrowid, skill_id) for skill_id in value["skill_ids"]])
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.rollback()
+            raise AppError(409, "DUPLICATE_ASSIGNMENT", "test name must be unique in this course") from exc
+        self.audit(actor["id"], "CREATE", "course_assignment", cursor.lastrowid, {"course_id": course["id"]})
+        return next(row for row in self.course_assignments(actor, course["id"]) if row["id"] == cursor.lastrowid)
+
+    def update_course_assignment(self, actor: sqlite3.Row, assignment_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            parsed_id = int(assignment_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "invalid test id") from exc
+        current = self.db.execute("SELECT * FROM course_assignments WHERE id=?", (parsed_id,)).fetchone()
+        if current is None:
+            raise AppError(404, "ASSIGNMENT_NOT_FOUND", "test not found")
+        value = self._course_assignment_payload(current["course_id"], payload, current)
+        try:
+            self.db.execute("UPDATE course_assignments SET name=?,schedule_type=?,session_number=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                            (value["name"], value["schedule_type"], value["session_number"], value["active"], parsed_id))
+            self.db.execute("DELETE FROM course_assignment_skills WHERE assignment_id=?", (parsed_id,))
+            self.db.executemany("INSERT INTO course_assignment_skills(assignment_id,skill_id) VALUES(?,?)",
+                                [(parsed_id, skill_id) for skill_id in value["skill_ids"]])
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.rollback()
+            raise AppError(409, "DUPLICATE_ASSIGNMENT", "test name must be unique in this course") from exc
+        self.audit(actor["id"], "UPDATE", "course_assignment", parsed_id, {})
+        return next(row for row in self.course_assignments(actor, current["course_id"]) if row["id"] == parsed_id)
+
+    def delete_course_assignment(self, actor: sqlite3.Row, assignment_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            parsed_id = int(assignment_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "invalid test id") from exc
+        row = self.db.execute("SELECT course_id FROM course_assignments WHERE id=?", (parsed_id,)).fetchone()
+        if row is None:
+            raise AppError(404, "ASSIGNMENT_NOT_FOUND", "test not found")
+        self.db.execute("DELETE FROM course_assignments WHERE id=?", (parsed_id,))
+        self.db.commit()
+        self.audit(actor["id"], "DELETE", "course_assignment", parsed_id, {"course_id": row["course_id"]})
+        return {"id": parsed_id, "deleted": True}
+
     def update_course(self, actor: sqlite3.Row, course_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
         current = self.course(course_id)
@@ -4422,10 +4633,42 @@ class CenterEduService:
             code = (source["code"][:32 - len(tail)] + tail).upper()
             suffix += 1
         name = clean_text(payload.get("name", f"{source['name']} (Copy)"), 160)
-        cur = self.db.execute("INSERT INTO courses(code,name,level,description,sessions_count,hours,fee_method,fee,daily_evaluation,unit,subject,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (code, name, source["level"], source["description"], source["sessions_count"], source["hours"], source["fee_method"], source["fee"], source["daily_evaluation"], source["unit"], source["subject"], source["active"]))
-        self.db.commit()
+        try:
+            cur = self.db.execute("INSERT INTO courses(code,name,level,description,sessions_count,hours,fee_method,fee,daily_evaluation,unit,subject,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (code, name, source["level"], source["description"], source["sessions_count"], source["hours"], source["fee_method"], source["fee"], source["daily_evaluation"], source["unit"], source["subject"], source["active"]))
+            skill_ids: Dict[int, int] = {}
+            for skill in self.db.execute("SELECT * FROM course_skills WHERE course_id=? ORDER BY id", (source["id"],)).fetchall():
+                copy = self.db.execute(
+                    "INSERT INTO course_skills(course_id,name,assessment_type,max_grade,symbols_json,active) VALUES(?,?,?,?,?,?)",
+                    (cur.lastrowid, skill["name"], skill["assessment_type"], skill["max_grade"], skill["symbols_json"], skill["active"]),
+                )
+                skill_ids[skill["id"]] = copy.lastrowid
+            for assignment in self.db.execute("SELECT * FROM course_assignments WHERE course_id=? ORDER BY id", (source["id"],)).fetchall():
+                copy = self.db.execute(
+                    "INSERT INTO course_assignments(course_id,name,schedule_type,session_number,active) VALUES(?,?,?,?,?)",
+                    (cur.lastrowid, assignment["name"], assignment["schedule_type"], assignment["session_number"], assignment["active"]),
+                )
+                for link in self.db.execute("SELECT skill_id FROM course_assignment_skills WHERE assignment_id=?", (assignment["id"],)).fetchall():
+                    self.db.execute("INSERT INTO course_assignment_skills(assignment_id,skill_id) VALUES(?,?)", (copy.lastrowid, skill_ids[link["skill_id"]]))
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.rollback()
+            raise AppError(409, "DUPLICATE_COURSE", "course could not be duplicated") from exc
         self.audit(actor["id"], "DUPLICATE", "course", cur.lastrowid, {"source_id": source["id"], "code": code})
         return self.course(cur.lastrowid)
+
+    def delete_course(self, actor: sqlite3.Row, course_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        course = self.course(course_id)
+        if self.db.execute("SELECT 1 FROM classes WHERE course_id=? LIMIT 1", (course["id"],)).fetchone():
+            raise AppError(409, "COURSE_IN_USE", "course has classes and cannot be deleted")
+        try:
+            self.db.execute("DELETE FROM courses WHERE id=?", (course["id"],))
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.rollback()
+            raise AppError(409, "COURSE_IN_USE", "course is in use and cannot be deleted") from exc
+        self.audit(actor["id"], "DELETE", "course", course["id"], {"code": course["code"]})
+        return {"id": course["id"], "deleted": True}
 
     def classes(
         self,
@@ -8500,6 +8743,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path.startswith("/api/courses/") and path.endswith("/tests"):
                 course_id = path.split("/")[-2]
                 self.send_json(200, {"ok": True, "data": self.service.course_tests(user, course_id)})
+            elif re.fullmatch(r"/api/courses/[^/]+/skills", path):
+                self.send_json(200, {"ok": True, "data": self.service.course_skills(user, path.split("/")[-2])})
+            elif re.fullmatch(r"/api/courses/[^/]+/assignments", path):
+                self.send_json(200, {"ok": True, "data": self.service.course_assignments(user, path.split("/")[-2])})
             elif path.startswith("/api/courses/"):
                 self.send_json(200, {"ok": True, "data": self.service.course(path.rsplit("/", 1)[1], user)})
             elif path == "/api/classes":
@@ -9221,6 +9468,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path.startswith("/api/courses/") and path.endswith("/duplicate"):
                 course_id = path.split("/")[-2]
                 self.send_json(201, {"ok": True, "data": self.service.duplicate_course(user, course_id, payload)})
+            elif re.fullmatch(r"/api/courses/[^/]+/skills", path):
+                self.send_json(201, {"ok": True, "data": self.service.add_course_skill(user, path.split("/")[-2], payload)})
+            elif re.fullmatch(r"/api/courses/[^/]+/assignments", path):
+                self.send_json(201, {"ok": True, "data": self.service.add_course_assignment(user, path.split("/")[-2], payload)})
+            elif re.fullmatch(r"/api/course-skills/[^/]+", path):
+                self.send_json(200, {"ok": True, "data": self.service.update_course_skill(user, path.rsplit("/", 1)[1], payload)})
+            elif re.fullmatch(r"/api/course-assignments/[^/]+", path):
+                self.send_json(200, {"ok": True, "data": self.service.update_course_assignment(user, path.rsplit("/", 1)[1], payload)})
             elif path.startswith("/api/courses/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_course(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/classes":
@@ -9438,6 +9693,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                     if len(parts) != 4 or not parts[-1]:
                         raise AppError(404, "NOT_FOUND", "classroom not found")
                     self.send_json(200, {"ok": True, "data": self.service.delete_classroom(user, parts[-1])})
+                    return
+                if re.fullmatch(r"/api/course-skills/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_course_skill(user, path.rsplit("/", 1)[1])})
+                    return
+                if re.fullmatch(r"/api/course-assignments/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_course_assignment(user, path.rsplit("/", 1)[1])})
+                    return
+                if re.fullmatch(r"/api/courses/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_course(user, path.rsplit("/", 1)[1])})
                     return
                 if path.startswith("/api/branch-manager/records/"):
                     parts = path.split("/")

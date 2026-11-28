@@ -11,6 +11,7 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timedelta
 from typing import Any, Mapping
+from zoneinfo import ZoneInfo
 
 
 # The reference capture includes one date column in the teacher-hours grid.
@@ -38,7 +39,8 @@ def normalize_teacher_hours_filters(filters: Mapping[str, Any] | None = None) ->
     start = _parse_report_date(_date_filter(normalized, "from_date", "date_from"), "Từ ngày")
     end = _parse_report_date(_date_filter(normalized, "to_date", "date_to"), "Đến ngày")
     if not start and not end:
-        start, end = "2026-11-01", "2026-11-10"
+        today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+        start, end = today.replace(day=1).isoformat(), today.isoformat()
     elif start and not end:
         end = start
     elif end and not start:

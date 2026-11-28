@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from typing import Any, Iterable, Mapping
+from .report_engine import schedule_week_dates
 
 
 STATUS_LABELS = {
@@ -474,6 +475,8 @@ def _enrollment_rows(db: Any, filters: Mapping[str, Any], *, paused: bool = Fals
         contract_total = row["contract_total"]
         per_session = round(float(contract_total) / registered_count, 2) if contract_total is not None and registered_count else None
         base = {"ten_hoc_vien": row["full_name"], "ma_hoc_vien": row["student_code"], "truong_hoc": row["school"], "ngay_sinh": row["date_of_birth"], "gioi_tinh": _gender_vi(row["gender"]), "ngay_ang_ky_hoc": row["enrolled_at"], "ngay_bat_au": row["start_date"], "ngay_ket_thuc": row["end_date"], "lop_ang_ky": row["class_name"], "ma_lop": row["class_code"], "lop_hoc": row["class_name"], "khoa_hoc_ang_ky": row["course_name"], "khoa_hoc": row["course_name"], "trang_thai": status_vi, "trang_thai_hoc_vien": _vi_status(row["student_status"]), "phu_huynh_1": row["parent1_name"], "ma_phu_huynh_1": row["parent1_code"], "sdt_phu_huynh_1": row["parent1_phone"], "phu_huynh_2": row["parent2_name"], "ma_phu_huynh_2": row["parent2_code"], "sdt_phu_huynh_2": row["parent2_phone"], "giao_vien": row["teacher_name"], "tro_giang": None, "ma_ghi_danh": None, "hop_ong": row["contract_code"], "hoa_on": row["invoice_code"], "chi_nhanh": "Trung tâm CenterOnline - Demo", "ten_chi_nhanh": "Trung tâm CenterOnline - Demo", "ma_hop_ong": row["contract_code"], "ma_hoa_on": row["invoice_code"], "tong_tien_hop_ong": contract_total, "so_tien_giam_gia_h": row["contract_discount"], "so_tien_thuc_thu_h": row["contract_paid"], "trang_thai_hop_ong": _vi_status(row["contract_status"]), "ghi_chu_hop_ong": row["contract_note"], "nhan_vien_tao_hop_ong": row["contract_creator"], "so_tien_hoa_on": row["invoice_amount"], "thoi_gian_hoa_on": row["invoice_date"], "thoi_gian_hop_ong": row["enrolled_at"], "so_buoi_hoc_theo_ghi_danh": registered_count, "so_gio_hoc_theo_ghi_danh": row["class_hours"], "so_gio_ghi_danh": row["class_hours"], "so_tien_buoi": per_session, "a_hoc_so_buoi_ghi_danh": f"{attended_count} / {registered_count}", "so_buoi_ang_ky": registered_count, "so_buoi_ghi_danh": registered_count, "so_buoi_hoc": registered_count, "so_buoi_i_hoc": attended_count, "ti_le_i_hoc": round(attended_count * 100 / registered_count, 2) if registered_count else None, "so_buoi_nghi": absent_count, "so_buoi_nghi_co_phep": excused_count, "so_buoi_nghi_khong_phep": unexcused_count, "so_buoi_nghi_co_phep_2": excused_count, "so_buoi_nghi_khong_phep_2": unexcused_count, "so_tien_dung": None, "so_tien_dung_2": None, "so_tien_dung_3": None, "so_tien_dung_4": None, "so_tien_dung_5": None, "so_tien_dung_6": None, "so_tien_dung_7": None, "so_tien_dung_8": None, "so_tien_dung_9": None, "so_tien_dung_10": None, "so_tien_dung_11": None, "so_tien_dung_12": None, "ngay_bat_au_ngay_ket_thuc": f"{row['start_date'] or ''} - {row['end_date'] or ''}", "so_buoi_chua_hoc_theo_ghi_danh": max(0, registered_count - attended_count), "so_buoi_chua_hoc_theo_hop_ong": None, "so_buoi_a_hoc": attended_count, "so_buoi_a_hoc_bu": None, "trang_thai_gia_han": None, "ghi_chu": row["contract_note"], "cong_cu_ghi_danh_them": ""}
+        base["ngay_bat_au_hoc"] = row["start_date"]
+        base["so_buoi_a_hoc_so_buoi_ghi_danh"] = f"{attended_count} / {registered_count}"
         for month, count in month_present.items():
             base[f"thang_{month}"] = count
             base[f"so_buoi_hoc_{month}"] = count
@@ -597,7 +600,7 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
           u.full_name AS teacher,c.start_date,c.end_date,COUNT(e.id) AS enrolled FROM timetable_sessions t
           JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id LEFT JOIN users u ON u.id=t.teacher_id
           LEFT JOIN enrollments e ON e.class_id=c.id AND e.status='ENROLLED' GROUP BY t.id ORDER BY t.session_date,t.start_time""")
-        date_keys = (("26_10_2026", "2026-10-26"), ("27_10_2026", "2026-10-27"), ("28_10_2026", "2026-10-28"), ("29_10_2026", "2026-10-29"), ("30_10_2026", "2026-10-30"), ("31_10_2026", "2026-10-31"), ("01_11_2026", "2026-11-01"))
+        date_keys = tuple((key, date_value) for key, _, date_value in schedule_week_dates())
         weekdays = (("thu_2", 0), ("thu_3", 1), ("thu_4", 2), ("thu_5", 3), ("thu_6", 4), ("thu_7", 5), ("chu_nhat", 6))
         out = []
         for r in rows:

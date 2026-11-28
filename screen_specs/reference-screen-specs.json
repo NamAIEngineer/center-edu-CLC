@@ -16544,9 +16544,9 @@
           "source_index": 9
         },
         {
-          "label": "Ghi chú (Sau bảo lưu)",
+          "label": "Ghi chú(Sau bảo lưu)",
           "key": "ghi_chu_sau_bao_luu",
-          "observed_label": "Ghi chú (Sau bảo lưu)",
+          "observed_label": "Ghi chú(Sau bảo lưu)",
           "source_index": 10
         },
         {
@@ -18679,9 +18679,9 @@
           "source_index": 3
         },
         {
-          "label": "Đã học/ Số buổi ghi danh",
+          "label": "Đã học/Số buổi ghi danh",
           "key": "a_hoc_so_buoi_ghi_danh",
-          "observed_label": "Đã học/ Số buổi ghi danh",
+          "observed_label": "Đã học/Số buổi ghi danh",
           "source_index": 4
         },
         {
@@ -18845,14 +18845,16 @@
         "http_status": 200,
         "screenshot": "screens/067_report_training_register_learning.png",
         "form_screenshot": "",
-        "observed": true
+        "observed": true,
+        "columns_recaptured_at": "2026-11-28T10:49:51.614749+00:00"
       },
       "unknowns": [
         "reference private API, role matrix and mutation semantics"
       ],
       "source_refs": [
         "/Users/nam/claude-center-audit/ref/reference-inventory.json",
-        "/Users/nam/claude-center-audit/ref/forms/forms-inventory.json"
+        "/Users/nam/claude-center-audit/ref/forms/forms-inventory.json",
+        "docs/qa/2026-11-28-route-parity.csv"
       ]
     },
     {
@@ -18877,9 +18879,9 @@
           "source_index": 2
         },
         {
-          "label": "Số buổi đã học/ Số buổi ghi danh",
+          "label": "Số buổi đã học/Số buổi ghi danh",
           "key": "so_buoi_a_hoc_so_buoi_ghi_danh",
-          "observed_label": "Số buổi đã học/ Số buổi ghi danh",
+          "observed_label": "Số buổi đã học/Số buổi ghi danh",
           "source_index": 3
         },
         {
@@ -19014,14 +19016,16 @@
         "http_status": 200,
         "screenshot": "screens/068_report_training_student_pause.png",
         "form_screenshot": "",
-        "observed": true
+        "observed": true,
+        "columns_recaptured_at": "2026-11-28T10:49:51.614925+00:00"
       },
       "unknowns": [
         "reference private API, role matrix and mutation semantics"
       ],
       "source_refs": [
         "/Users/nam/claude-center-audit/ref/reference-inventory.json",
-        "/Users/nam/claude-center-audit/ref/forms/forms-inventory.json"
+        "/Users/nam/claude-center-audit/ref/forms/forms-inventory.json",
+        "docs/qa/2026-11-28-route-parity.csv"
       ]
     },
     {
@@ -27672,9 +27676,9 @@
           "source_index": 12
         },
         {
-          "label": "Thực thu (Theo hóa đơn)",
+          "label": "Thực thu(Theo hóa đơn)",
           "key": "thuc_thu_theo_hoa_on",
-          "observed_label": "Thực thu (Theo hóa đơn)",
+          "observed_label": "Thực thu(Theo hóa đơn)",
           "source_index": 13
         },
         {
