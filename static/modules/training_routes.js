@@ -114,8 +114,9 @@ export const COURSE_FIELDS = Object.freeze([
   { name: 'fee_method', label: 'Phương thức thu tiền', type: 'select', options: ['Theo khóa', 'Theo buổi', 'Theo tháng'] },
   { name: 'fee', label: 'Học phí', type: 'number' },
   { name: 'daily_evaluation', label: 'Bài đánh giá hàng ngày' },
+  { name: 'unit', label: 'Đơn vị' },
   { name: 'subject', label: 'Môn học' },
-  { name: 'status', label: 'Trạng thái', type: 'select', options: ['Hoạt động', 'Ngừng hoạt động'] },
+  { name: 'status', label: 'Trạng thái', type: 'select', options: ['Hoạt động', 'Tạm khóa'] },
   { name: 'description', label: 'Mô tả' },
 ]);
 
@@ -1056,7 +1057,7 @@ function observedActions(route, api, rerender, rows = [], filters = {}) {
     if (route === '/training/course' && label === 'Thêm mới') button.addEventListener('click', () => {
       const form = document.createElement('form');
       form.className = 'modal-backdrop';
-      form.innerHTML = `<div class="modal"><h2>Thêm khóa học</h2><div class="form-grid">${COURSE_FIELDS.map((field) => `<label>${field.label}<input name="${field.name}" type="${field.type === 'number' ? 'number' : 'text'}"${field.required ? ' required' : ''}></label>`).join('')}</div><div class="form-actions"><button type="button" class="ghost course-modal-close">Hủy</button><button class="primary">Lưu</button></div><p class="error course-modal-error" role="alert" hidden></p></div>`;
+      form.innerHTML = `<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="course-create-title"><h2 id="course-create-title">Thêm khóa học</h2><div class="form-grid">${COURSE_FIELDS.map((field) => `<label>${field.label}${field.options ? `<select name="${field.name}">${field.options.map((option) => `<option>${option}</option>`).join('')}</select>` : `<input name="${field.name}" type="${field.type === 'number' ? 'number' : 'text'}"${field.type === 'number' ? ' min="0"' : ''}${field.required ? ' required' : ''}>`}</label>`).join('')}</div><div class="form-actions"><button type="button" class="ghost course-modal-close">Hủy</button><button class="primary">Lưu</button></div><p class="error course-modal-error" role="alert" hidden></p></div>`;
       document.body.append(form);
       form.querySelector('.course-modal-close').addEventListener('click', () => form.remove());
       form.addEventListener('submit', async (event) => {
@@ -1113,7 +1114,7 @@ export function courseDetailModal(api, id) {
     const panel = document.createElement('div'); panel.className = 'modal';
     const heading = document.createElement('h2'); heading.textContent = String(data.name || 'Chi tiết khóa học'); panel.append(heading);
     const grid = document.createElement('div'); grid.className = 'detail-grid';
-    [['Mã khóa', data.code], ['Số buổi / giờ', `${data.sessions_count ?? ''} / ${data.hours ?? ''}`], ['Học phí', data.fee == null ? '' : `${Number(data.fee).toLocaleString('vi-VN')} VND`], ['Môn học', data.subject], ['Trạng thái', data.status || (data.active ? 'Hoạt động' : 'Ngừng hoạt động')]].forEach(([label, value]) => {
+    [['Mã khóa', data.code], ['Số buổi / giờ', `${data.sessions_count ?? ''} / ${data.hours ?? ''}`], ['Học phí', data.fee == null ? '' : `${Number(data.fee).toLocaleString('vi-VN')} VND`], ['Môn học', data.subject], ['Trạng thái', data.status || (data.active ? 'Hoạt động' : 'Tạm khóa')]].forEach(([label, value]) => {
       const labelNode = document.createElement('span'); labelNode.textContent = label;
       const valueNode = document.createElement('b'); valueNode.textContent = String(value ?? '');
       grid.append(labelNode, valueNode);
@@ -1182,7 +1183,7 @@ function observedValue(route, key, row, index) {
   if (route === '/training/course') {
     if (key === 'sessions_hours') return `${row.sessions_count ?? ''} / ${row.hours ?? ''}`;
     if (key === 'fee_display') return [row.fee_method, row.fee == null ? '' : `${Number(row.fee).toLocaleString('vi-VN')} VND`].filter(Boolean).join(' ');
-    if (key === 'status') return row.status || (row.active ? 'Hoạt động' : 'Ngừng hoạt động');
+    if (key === 'status') return row.status || (row.active ? 'Hoạt động' : 'Tạm khóa');
   }
   if (route === '/training/timetable') {
     if (key === 'room_session') return [row.room, row.session_slot_name || row.session_name].filter(Boolean).join(' · ');

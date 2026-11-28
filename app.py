@@ -4288,6 +4288,17 @@ class CenterEduService:
         self.db.commit()
         return {"id": current["id"], "code": current["code"], "deleted": True}
 
+    @staticmethod
+    def _course_active(payload: Dict[str, Any], default: int = 1) -> int:
+        raw = payload.get("status", payload.get("active"))
+        if raw is None or raw == "":
+            return default
+        if raw in (True, 1, "1", "Hoạt động", "ACTIVE"):
+            return 1
+        if raw in (False, 0, "0", "Tạm khóa", "Ngừng hoạt động", "INACTIVE"):
+            return 0
+        raise AppError(400, "VALIDATION_ERROR", "invalid course status")
+
     def courses(self, query: str = "", user: Optional[sqlite3.Row] = None) -> List[Dict[str, Any]]:
         params: List[Any] = []
         sql = """
@@ -4297,8 +4308,10 @@ class CenterEduService:
                       JOIN classes tc ON tc.id=t.class_id
                      WHERE tc.course_id=courses.id) AS test_count
               FROM courses
-             WHERE courses.active=1
+             WHERE 1=1
         """
+        if user is None or user["role"] not in {"ADMIN", "STAFF"}:
+            sql += " AND courses.active=1"
         if user is not None and user["role"] == "TEACHER":
             sql += " AND EXISTS (SELECT 1 FROM classes c WHERE c.course_id=courses.id AND c.teacher_id=?)"
             params.append(user["id"])
@@ -4324,9 +4337,11 @@ class CenterEduService:
                       JOIN classes tc ON tc.id=t.class_id
                      WHERE tc.course_id=courses.id) AS test_count
               FROM courses
-             WHERE courses.id=? AND courses.active=1
+             WHERE courses.id=?
         """
         params: List[Any] = [parsed_id]
+        if user is not None and user["role"] not in {"ADMIN", "STAFF"}:
+            sql += " AND courses.active=1"
         if user is not None and user["role"] == "TEACHER":
             sql += " AND EXISTS (SELECT 1 FROM classes c WHERE c.course_id=courses.id AND c.teacher_id=?)"
             params.append(user["id"])
@@ -4385,10 +4400,11 @@ class CenterEduService:
         daily_evaluation = clean_text(payload.get("daily_evaluation", current["daily_evaluation"]), 160)
         unit = clean_text(payload.get("unit", current["unit"]), 80)
         subject = clean_text(payload.get("subject", current["subject"]), 120)
+        active = self._course_active(payload, current["active"])
         if not code or not name:
             raise AppError(400, "VALIDATION_ERROR", "code and name are required")
         try:
-            self.db.execute("UPDATE courses SET code=?,name=?,level=?,description=?,sessions_count=?,hours=?,fee_method=?,fee=?,daily_evaluation=?,unit=?,subject=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (code, name, level, description, sessions_count, hours, fee_method, fee, daily_evaluation, unit, subject, current["id"]))
+            self.db.execute("UPDATE courses SET code=?,name=?,level=?,description=?,sessions_count=?,hours=?,fee_method=?,fee=?,daily_evaluation=?,unit=?,subject=?,active=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (code, name, level, description, sessions_count, hours, fee_method, fee, daily_evaluation, unit, subject, active, current["id"]))
             self.db.commit()
         except sqlite3.IntegrityError as exc:
             raise AppError(409, "DUPLICATE_COURSE", "course code must be unique") from exc
@@ -4406,7 +4422,7 @@ class CenterEduService:
             code = (source["code"][:32 - len(tail)] + tail).upper()
             suffix += 1
         name = clean_text(payload.get("name", f"{source['name']} (Copy)"), 160)
-        cur = self.db.execute("INSERT INTO courses(code,name,level,description,sessions_count,hours,fee_method,fee,daily_evaluation,unit,subject) VALUES(?,?,?,?,?,?,?,?,?,?,?)", (code, name, source["level"], source["description"], source["sessions_count"], source["hours"], source["fee_method"], source["fee"], source["daily_evaluation"], source["unit"], source["subject"]))
+        cur = self.db.execute("INSERT INTO courses(code,name,level,description,sessions_count,hours,fee_method,fee,daily_evaluation,unit,subject,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", (code, name, source["level"], source["description"], source["sessions_count"], source["hours"], source["fee_method"], source["fee"], source["daily_evaluation"], source["unit"], source["subject"], source["active"]))
         self.db.commit()
         self.audit(actor["id"], "DUPLICATE", "course", cur.lastrowid, {"source_id": source["id"], "code": code})
         return self.course(cur.lastrowid)
@@ -8000,13 +8016,14 @@ class CenterEduService:
         daily_evaluation = clean_text(payload.get("daily_evaluation", ""), 160)
         unit = clean_text(payload.get("unit", ""), 80)
         subject = clean_text(payload.get("subject", ""), 120)
+        active = self._course_active(payload)
         if not code or not name:
             raise AppError(400, "VALIDATION_ERROR", "code and name are required")
         try:
             cur = self.db.execute(
-                "INSERT INTO courses(code,name,level,description,sessions_count,hours,fee_method,fee,daily_evaluation,unit,subject) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-                (code, name, level, description, sessions_count, hours, fee_method, fee, daily_evaluation, unit, subject),
+                "INSERT INTO courses(code,name,level,description,sessions_count,hours,fee_method,fee,daily_evaluation,unit,subject,active) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                (code, name, level, description, sessions_count, hours, fee_method, fee, daily_evaluation, unit, subject, active),
             )
             self.db.commit()
         except sqlite3.IntegrityError as exc:
