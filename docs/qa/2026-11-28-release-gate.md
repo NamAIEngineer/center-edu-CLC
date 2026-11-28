@@ -11,6 +11,8 @@ Mốc so sánh: `origin/main` tại `ed4ecac`. Bản kiểm tra chạy từ work
 - Phản hồi tải/lưu/sửa/xóa dùng lớp hiển thị chung cho lời gọi API cùng nguồn, có trạng thái đang chạy, thành công, lỗi và hỗ trợ giảm chuyển động.
 - Bộ kiểm thử JavaScript: 35 đạt, 1 bỏ qua. Bộ kiểm thử Python: 156 đạt. Kiểm thử mới bao gồm database production rỗng, đăng ký chờ lớp không chọn khóa và nội dung bài viết.
 
+Phép quét trạng thái rỗng có thể chạy lại bằng `tests/browser/empty-state-coverage.mjs`. Khởi động server với `CENTER_EDU_PRODUCTION=1`, một mật khẩu admin tạm và một đường dẫn database mới trong `/tmp`; đặt `CENTER_EDU_TEST_BASE` và `CENTER_EDU_TEST_PASSWORD` tương ứng khi chạy script. Script chỉ mở route và popup, không ghi bản ghi.
+
 ## Lỗi đã sửa trong nhánh phát hành
 
 - Nút tạo có dấu `+` và các màn hình dẫn xuất không còn bị bỏ qua ở trạng thái rỗng.
