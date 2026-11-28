@@ -81,7 +81,67 @@ function filterErrorMessage(message) {
   if(format) return `${labels[format[1]]} không hợp lệ. Nhập theo định dạng dd/mm/yyyy.`;
   return text;
 }
-async function api(path, options={}) { const opts={...options, headers:{'Content-Type':'application/json',...(options.headers||{})}}; if(opts.body && typeof opts.body !== 'string'){ const body={...opts.body}; Object.keys(body).forEach(k=>{if(/date|_at$/i.test(k)) body[k]=parseDisplayDate(body[k]);}); opts.body=JSON.stringify(body); } if(opts.method && opts.method!=='GET' && state.csrf) opts.headers['X-CSRF-Token']=state.csrf; const r=await fetch(path,opts); const j=await r.json().catch(()=>({ok:false,error:{message:'Invalid server response'}})); if(!r.ok || j.ok===false){ const err=new Error(j.error?.message || 'Request failed'); err.status=r.status; err.code=j.error?.code || ''; err.details=j.error?.details || {}; throw err; } return j; }
+function installRequestFeedback() {
+  if (window.__centerEduFetchFeedbackInstalled) return;
+  window.__centerEduFetchFeedbackInstalled = true;
+  const nativeFetch = window.fetch.bind(window);
+  const panel = document.getElementById('request-feedback');
+  if (!panel) return;
+  const label = panel.querySelector('.request-feedback-label');
+  let pending = 0, showTimer = 0, hideTimer = 0;
+  const caption = method => method === 'DELETE' ? 'Đang xóa dữ liệu' : method === 'GET' ? 'Đang tải dữ liệu' : ['PUT','PATCH'].includes(method) ? 'Đang cập nhật dữ liệu' : 'Đang lưu dữ liệu';
+  window.fetch = async (input, init) => {
+    const rawUrl = typeof input === 'string' ? input : input?.url;
+    let url;
+    try { url = new URL(rawUrl, window.location.href); } catch { return nativeFetch(input, init); }
+    if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/')) return nativeFetch(input, init);
+    const method = String(init?.method || input?.method || 'GET').toUpperCase();
+    pending++;
+    clearTimeout(hideTimer);
+    label.textContent = caption(method);
+    panel.dataset.state = 'loading';
+    clearTimeout(showTimer);
+    showTimer = setTimeout(() => { if (pending) panel.hidden = false; }, method === 'GET' ? 140 : 60);
+    let success = false;
+    try {
+      const response = await nativeFetch(input, init);
+      success = response.ok;
+      if (success && method !== 'GET') {
+        const payload = await response.clone().json().catch(() => null);
+        if (payload?.ok === false) success = false;
+      }
+      return response;
+    } finally {
+      pending = Math.max(0, pending - 1);
+      if (!pending) {
+        clearTimeout(showTimer);
+        if (method !== 'GET') {
+          panel.hidden = false;
+          panel.dataset.state = success ? 'done' : 'error';
+          label.textContent = success ? (method === 'DELETE' ? 'Đã xóa dữ liệu' : ['PUT','PATCH'].includes(method) ? 'Đã cập nhật dữ liệu' : 'Đã lưu thay đổi') : 'Không thể hoàn tất thao tác';
+          hideTimer = setTimeout(() => { panel.hidden = true; }, 950);
+        } else {
+          hideTimer = setTimeout(() => { panel.hidden = true; }, 180);
+        }
+      }
+    }
+  };
+}
+installRequestFeedback();
+async function api(path, options={}) {
+  const opts={...options, headers:{'Content-Type':'application/json',...(options.headers||{})}};
+  if(opts.body && typeof opts.body !== 'string'){ const body={...opts.body}; Object.keys(body).forEach(k=>{if(/date|_at$/i.test(k)) body[k]=parseDisplayDate(body[k]);}); opts.body=JSON.stringify(body); }
+  if(opts.method && opts.method!=='GET' && state.csrf) opts.headers['X-CSRF-Token']=state.csrf;
+  let r;
+  try { r=await fetch(path,opts); }
+  catch(error) {
+    if (error instanceof TypeError) { const networkError=new Error('Không kết nối được máy chủ. Kiểm tra ứng dụng đang chạy rồi thử lại.'); networkError.code='NETWORK_ERROR'; throw networkError; }
+    throw error;
+  }
+  const j=await r.json().catch(()=>({ok:false,error:{message:'Phản hồi máy chủ không hợp lệ.'}}));
+  if(!r.ok || j.ok===false){ const err=new Error(j.error?.message || 'Yêu cầu không thành công.'); err.status=r.status; err.code=j.error?.code || ''; err.details=j.error?.details || {}; throw err; }
+  return j;
+}
 window.CenterEdu.api = api;
 window.CenterEdu.state = state;
 window.CenterEdu.helpers = { esc, statusLabel, displayValue, formatDateValue };
@@ -348,7 +408,7 @@ function navigate(route, screen = screenForRoute(route), replace = false) {
   const normalized = referenceNavPath(route); state.route = normalized; state.screen = screen || screenForRoute(normalized);
   const url = normalized === '/' ? '/' : normalized;
   if (replace) window.history.replaceState({}, '', url); else window.history.pushState({}, '', url);
-  buildReferenceNav(); render();
+  buildReferenceNav(); return render();
 }
 window.addEventListener('popstate', () => { state.route = routePath(); state.screen = screenForRoute(state.route); buildReferenceNav(); render(); });
 $('#sidebar-toggle')?.addEventListener('click', () => {
@@ -2698,12 +2758,71 @@ async function audit(el){
   const columns=[{label:'Thời gian',render:x=>fmt(x.created_at)},{label:'Actor',render:x=>esc(x.actor_id||'system')},{label:'Action',key:'action'},{label:'Entity',key:'entity'},{label:'ID',render:x=>esc(x.entity_id||'—')}];
   el.innerHTML=head('Nhật ký hệ thống','Các thay đổi được ghi nhận để truy vết.')+dataTable('nhật ký',columns,list);
 }
+function emptyDataCreateButton(screen) {
+  return [...screen.querySelectorAll('button')]
+    .find(button => !button.closest('.modal') && !button.classList.contains('empty-data-trigger') && !button.disabled && /^(thêm|tạo|ghi điểm danh|nhập dữ liệu)/i.test(String(button.textContent || '').trim()));
+}
+function emptyReportSources(route) {
+  if (route === '/report/training/register_learning') return [
+    ['/training/course','1. Tạo khóa học'],
+    ['/training/class','2. Tạo lớp học'],
+    ['/center/student/index','3. Tạo học viên'],
+  ];
+  const section = route.split('/')[2];
+  const sources = {
+    training: [['/training/course','Tạo khóa học'],['/training/class','Tạo lớp học'],['/center/student/index','Tạo học viên']],
+    teacher: [['/center/teacher','Tạo giáo viên'],['/training/class','Tạo lớp học']],
+    center: [['/center/student/index','Tạo học viên'],['/center/staff','Tạo nhân viên']],
+    crm: [['/crm/potential/index','Tạo khách hàng tiềm năng']],
+    finance: [['/finance/contract','Tạo hợp đồng'],['/finance/bill/index','Tạo hóa đơn']],
+  };
+  return (sources[section] || []).filter(([source]) => canReadRoute(source));
+}
+function openEmptyReportGuide(route) {
+  const sources = emptyReportSources(route);
+  if (!sources.length) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-backdrop';
+  wrap.innerHTML = `<section class="modal empty-data-guide" role="dialog" aria-modal="true" aria-labelledby="empty-data-title"><h2 id="empty-data-title">Nhập dữ liệu để thử báo cáo</h2><p>Báo cáo được tính từ dữ liệu nghiệp vụ. Hãy tạo bản ghi ở màn hình nguồn; dữ liệu sẽ xuất hiện trong báo cáo sau khi ghi danh hoặc hoàn tất thao tác liên quan.</p>${route === '/report/training/register_learning' ? '<p>Sau khi tạo khóa học, lớp và học viên, mở lớp để ghi danh học viên.</p>' : ''}<div class="empty-data-steps">${sources.map(([source,label],index) => `<button type="button" data-empty-source="${index}">${esc(label)}</button>`).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div></section>`;
+  const close = () => { document.removeEventListener('keydown', onKey); wrap.remove(); };
+  const onKey = event => { if (event.key === 'Escape') close(); };
+  wrap.querySelector('.close-modal').addEventListener('click',close);
+  wrap.addEventListener('click',event => { if (event.target === wrap) close(); });
+  wrap.querySelectorAll('[data-empty-source]').forEach(button => button.addEventListener('click',async () => {
+    const source = sources[Number(button.dataset.emptySource)]?.[0];
+    if (!source) return;
+    close();
+    await navigate(source);
+    emptyDataCreateButton(document.querySelector('#screen'))?.click();
+  }));
+  document.body.append(wrap);
+  document.addEventListener('keydown',onKey);
+  wrap.querySelector('[data-empty-source]')?.focus();
+}
+function enhanceEmptyScreens() {
+  const screen = document.querySelector('#screen');
+  if (!screen || !state.user || !canAction('create')) return;
+  const creator = emptyDataCreateButton(screen);
+  if (!creator && !state.route.startsWith('/report/')) return;
+  screen.querySelectorAll('td.empty,[data-report-table-body] .empty,div.empty,[role="status"]').forEach(marker => {
+    if (screen.querySelector('.empty-data-trigger') || marker.parentElement?.closest('.empty') || !/^(chưa có dữ liệu|không có dữ liệu)/i.test(String(marker.textContent || '').trim())) return;
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'empty-data-trigger'; button.textContent = 'Nhập dữ liệu để thử';
+    button.addEventListener('click', () => {
+      const current = emptyDataCreateButton(screen);
+      if (current) current.click();
+      else if (state.route.startsWith('/report/')) openEmptyReportGuide(state.route);
+    });
+    marker.append(document.createElement('br'), button);
+  });
+}
 bootstrap();
 
 (function hideNonReferenceClearButtons() {
   let queued = false;
   const run = () => {
     queued = false;
+    enhanceEmptyScreens();
     if (REFERENCE_CLEAR_ROUTES.has(location.pathname)) return;
     document.querySelectorAll('button:not([data-ref-hidden])').forEach(button => {
       if (!/Xóa lọc\s*$/.test(button.textContent.trim())) return;

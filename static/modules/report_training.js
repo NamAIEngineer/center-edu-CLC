@@ -213,6 +213,10 @@ export function createTrainingReportRenderer() {
     } catch (error) {
       loading.className = 'report-route-status error'; loading.setAttribute('role', 'alert');
       loading.textContent = error?.message || 'Không thể tải dữ liệu báo cáo.';
+      const retry = document.createElement('button');
+      retry.type = 'button'; retry.className = 'ghost'; retry.textContent = 'Thử lại';
+      retry.addEventListener('click', () => window.location.reload());
+      loading.append(document.createElement('br'), retry);
       return true;
     }
     const payload = response?.data || response || {};
