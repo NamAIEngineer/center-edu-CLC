@@ -29,6 +29,7 @@ import secrets
 import sqlite3
 import threading
 import time
+from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -627,11 +628,42 @@ CREATE TABLE IF NOT EXISTS finance_bills (
     employee TEXT NOT NULL DEFAULT '',
     confirmation_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (confirmation_status IN ('PENDING','CONFIRMED','REJECTED')),
     payment_method TEXT NOT NULL DEFAULT '',
+    customer_type TEXT CHECK (customer_type IN ('STUDENT','LEAD')),
+    customer_id INTEGER,
+    total_amount INTEGER,
     note TEXT NOT NULL DEFAULT '',
     invoice_date TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     version INTEGER NOT NULL DEFAULT 1
+);
+CREATE TABLE IF NOT EXISTS finance_bill_lines (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bill_id INTEGER NOT NULL REFERENCES finance_bills(id) ON DELETE CASCADE,
+    catalog_item_id INTEGER REFERENCES finance_catalog_items(id) ON DELETE SET NULL,
+    description TEXT NOT NULL,
+    quantity INTEGER NOT NULL CHECK (quantity > 0),
+    unit_price INTEGER NOT NULL CHECK (unit_price >= 0),
+    discount INTEGER NOT NULL DEFAULT 0 CHECK (discount >= 0),
+    amount INTEGER NOT NULL CHECK (amount >= 0),
+    position INTEGER NOT NULL,
+    UNIQUE(bill_id,position)
+);
+CREATE TABLE IF NOT EXISTS finance_bill_due_dates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bill_id INTEGER NOT NULL REFERENCES finance_bills(id) ON DELETE CASCADE,
+    due_date TEXT NOT NULL,
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    note TEXT NOT NULL DEFAULT '',
+    position INTEGER NOT NULL,
+    UNIQUE(bill_id,position)
+);
+CREATE TABLE IF NOT EXISTS finance_bill_payments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    bill_id INTEGER NOT NULL REFERENCES finance_bills(id) ON DELETE CASCADE,
+    method TEXT NOT NULL CHECK (method IN ('wallet','cash','bank_transfer','vnpay','card','installment')),
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    UNIQUE(bill_id,method)
 );
 
 -- Finance contract is a first-class local domain entity.  It joins the
@@ -1192,7 +1224,12 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "deleted_at": "TEXT",
             "version": "INTEGER NOT NULL DEFAULT 1",
         },
-        "finance_bills": {"version": "INTEGER NOT NULL DEFAULT 1"},
+        "finance_bills": {
+            "version": "INTEGER NOT NULL DEFAULT 1",
+            "customer_type": "TEXT CHECK (customer_type IN ('STUDENT','LEAD'))",
+            "customer_id": "INTEGER",
+            "total_amount": "INTEGER",
+        },
         "customer_tests": {"confirmation_status": "TEXT NOT NULL DEFAULT '' CHECK (confirmation_status IN ('','CONFIRMED'))"},
     }
     for table, columns in migrations.items():
@@ -6073,34 +6110,158 @@ class CenterEduService:
             raise AppError(404, "FINANCE_BILL_NOT_FOUND", "finance bill not found")
         return row
 
+    def finance_bill_detail(self, actor: sqlite3.Row, bill_id: Any) -> Dict[str, Any]:
+        bill = dict(self._finance_bill(actor, bill_id))
+        bill["lines"] = rows_dict(self.db.execute(
+            "SELECT catalog_item_id,description,quantity,unit_price,discount,amount "
+            "FROM finance_bill_lines WHERE bill_id=? ORDER BY position", (bill["id"],)
+        ).fetchall())
+        bill["due_dates"] = rows_dict(self.db.execute(
+            "SELECT due_date,amount,note FROM finance_bill_due_dates WHERE bill_id=? ORDER BY position", (bill["id"],)
+        ).fetchall())
+        bill["payments"] = rows_dict(self.db.execute(
+            "SELECT method,amount FROM finance_bill_payments WHERE bill_id=? ORDER BY id", (bill["id"],)
+        ).fetchall())
+        return bill
+
+    @staticmethod
+    def _bill_vnd(value: Any, field: str, *, positive: bool = False) -> int:
+        try:
+            amount = Decimal(str(value))
+        except (InvalidOperation, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", f"{field} must be an integer VND amount") from exc
+        if not amount.is_finite() or amount != amount.to_integral_value() or amount < (1 if positive else 0) or amount > 10**12:
+            raise AppError(400, "VALIDATION_ERROR", f"{field} must be an integer VND amount")
+        return int(amount)
+
+    def _finance_bill_sections(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        customer_type = clean_text(payload.get("customer_type"), 16).upper()
+        try:
+            customer_id = int(payload.get("customer_id"))
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "customer_id is required") from exc
+        if customer_id < 1 or customer_type not in {"STUDENT", "LEAD"}:
+            raise AppError(400, "VALIDATION_ERROR", "customer_type and customer_id are required")
+        if customer_type == "STUDENT":
+            customer = self.student_detail(actor, customer_id)
+        else:
+            customer = dict(self._potential_customer(actor, customer_id))
+        raw_lines = payload.get("lines")
+        raw_payments = payload.get("payments")
+        raw_due_dates = payload.get("due_dates", [])
+        if not isinstance(raw_lines, list) or not 1 <= len(raw_lines) <= 100:
+            raise AppError(400, "VALIDATION_ERROR", "invoice requires 1 to 100 lines")
+        if not isinstance(raw_payments, list) or len(raw_payments) > 6 or not isinstance(raw_due_dates, list) or len(raw_due_dates) > 100:
+            raise AppError(400, "VALIDATION_ERROR", "invalid invoice payments or due dates")
+        lines: List[Tuple[Any, ...]] = []
+        for position, line in enumerate(raw_lines):
+            if not isinstance(line, dict):
+                raise AppError(400, "VALIDATION_ERROR", "invalid invoice line")
+            description = clean_text(line.get("description"), 240)
+            quantity = self._bill_vnd(line.get("quantity"), "quantity", positive=True)
+            unit_price = self._bill_vnd(line.get("unit_price"), "unit_price")
+            discount = self._bill_vnd(line.get("discount", 0), "discount")
+            amount = quantity * unit_price - discount
+            if not description or amount < 0 or amount > 10**12:
+                raise AppError(400, "VALIDATION_ERROR", "invalid invoice line amount or description")
+            item_id = line.get("catalog_item_id") or None
+            if item_id is not None:
+                try:
+                    item_id = int(item_id)
+                except (TypeError, ValueError) as exc:
+                    raise AppError(400, "VALIDATION_ERROR", "catalog_item_id must be numeric") from exc
+                if self.db.execute("SELECT 1 FROM finance_catalog_items WHERE id=? AND status='ACTIVE'", (item_id,)).fetchone() is None:
+                    raise AppError(404, "CATALOG_ITEM_NOT_FOUND", "catalog item not found")
+            lines.append((item_id, description, quantity, unit_price, discount, amount, position))
+        total = sum(line[5] for line in lines)
+        if total > 10**12:
+            raise AppError(400, "VALIDATION_ERROR", "invoice total exceeds the allowed amount")
+        payments: List[Tuple[str, int]] = []
+        allowed_methods = {"wallet", "cash", "bank_transfer", "vnpay", "card", "installment"}
+        for payment in raw_payments:
+            if not isinstance(payment, dict):
+                raise AppError(400, "VALIDATION_ERROR", "invalid invoice payment")
+            method = clean_text(payment.get("method"), 32)
+            amount = self._bill_vnd(payment.get("amount"), "payment amount", positive=True)
+            if method not in allowed_methods or any(existing[0] == method for existing in payments):
+                raise AppError(400, "VALIDATION_ERROR", "payment method is invalid or duplicated")
+            payments.append((method, amount))
+        paid = sum(amount for _, amount in payments)
+        if paid > total:
+            raise AppError(400, "VALIDATION_ERROR", "payments exceed invoice total")
+        due_dates: List[Tuple[str, int, str, int]] = []
+        for position, due in enumerate(raw_due_dates):
+            if not isinstance(due, dict):
+                raise AppError(400, "VALIDATION_ERROR", "invalid due date")
+            due_date = self._date(due.get("due_date"), "due_date")
+            amount = self._bill_vnd(due.get("amount"), "due amount", positive=True)
+            due_dates.append((due_date, amount, clean_text(due.get("note", ""), 500), position))
+        if sum(due[1] for due in due_dates) > total - paid:
+            raise AppError(400, "VALIDATION_ERROR", "due dates exceed remaining debt")
+        return {
+            "customer_type": customer_type, "customer_id": customer_id, "customer_name": customer["full_name"],
+            "lines": lines, "payments": payments, "due_dates": due_dates,
+            "total_amount": total, "payment_amount": paid,
+            "payment_method": payments[0][0] if len(payments) == 1 else ("MIXED" if payments else ""),
+        }
+
+    def _replace_finance_bill_sections(self, bill_id: int, sections: Dict[str, Any]) -> None:
+        for table in ("finance_bill_lines", "finance_bill_due_dates", "finance_bill_payments"):
+            self.db.execute(f"DELETE FROM {table} WHERE bill_id=?", (bill_id,))
+        self.db.executemany(
+            "INSERT INTO finance_bill_lines(bill_id,catalog_item_id,description,quantity,unit_price,discount,amount,position) VALUES(?,?,?,?,?,?,?,?)",
+            [(bill_id, *line) for line in sections["lines"]],
+        )
+        self.db.executemany(
+            "INSERT INTO finance_bill_due_dates(bill_id,due_date,amount,note,position) VALUES(?,?,?,?,?)",
+            [(bill_id, *due) for due in sections["due_dates"]],
+        )
+        self.db.executemany(
+            "INSERT INTO finance_bill_payments(bill_id,method,amount) VALUES(?,?,?)",
+            [(bill_id, *payment) for payment in sections["payments"]],
+        )
+
     def add_finance_bill(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        if "lines" not in payload and any(key in payload for key in ("payments", "due_dates", "customer_type", "customer_id")):
+            raise AppError(400, "VALIDATION_ERROR", "invoice sections require lines")
         invoice_code = clean_text(payload.get("invoice_code"), 64).upper()
         if not invoice_code:
             raise AppError(400, "VALIDATION_ERROR", "invoice_code is required")
         status = clean_text(payload.get("confirmation_status") or "PENDING", 16).upper()
         if status not in {"PENDING", "CONFIRMED", "REJECTED"}:
             raise AppError(400, "VALIDATION_ERROR", "confirmation_status is invalid")
-        amount = self._number(payload.get("payment_amount"), "payment_amount", minimum=0)
+        sections = self._finance_bill_sections(actor, payload) if "lines" in payload else None
+        amount = sections["payment_amount"] if sections else self._number(payload.get("payment_amount"), "payment_amount", minimum=0)
         invoice_date = self._optional_date(payload.get("invoice_date"), "invoice_date")
         try:
             cur = self.db.execute(
-                "INSERT INTO finance_bills(invoice_code,contract_code,class_code,subject,customer_name,payment_amount,sales_owner,created_by,center,branch,employee,confirmation_status,payment_method,note,invoice_date) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO finance_bills(invoice_code,contract_code,class_code,subject,customer_name,payment_amount,sales_owner,created_by,center,branch,employee,confirmation_status,payment_method,note,invoice_date,customer_type,customer_id,total_amount) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (invoice_code, clean_text(payload.get("contract_code", ""), 64), clean_text(payload.get("class_code", ""), 64),
-                 clean_text(payload.get("subject", ""), 240), clean_text(payload.get("customer_name", ""), 160), amount,
+                 clean_text(payload.get("subject", ""), 240), sections["customer_name"] if sections else clean_text(payload.get("customer_name", ""), 160), amount,
                  clean_text(payload.get("sales_owner", ""), 120), actor["id"], clean_text(payload.get("center", ""), 120),
                  clean_text(payload.get("branch", ""), 120), clean_text(payload.get("employee", ""), 120), status,
-                 clean_text(payload.get("payment_method", ""), 80), clean_text(payload.get("note", ""), 1000), invoice_date),
+                 sections["payment_method"] if sections else clean_text(payload.get("payment_method", ""), 80),
+                 clean_text(payload.get("note", ""), 1000), invoice_date,
+                 sections["customer_type"] if sections else None, sections["customer_id"] if sections else None,
+                 sections["total_amount"] if sections else None),
             )
+            if sections:
+                self._replace_finance_bill_sections(cur.lastrowid, sections)
             self.db.commit()
         except sqlite3.IntegrityError as exc:
             self.db.rollback()
             raise AppError(409, "DUPLICATE_FINANCE_BILL", "invoice_code must be unique") from exc
+        except Exception:
+            self.db.rollback()
+            raise
         self.audit(actor["id"], "CREATE", "finance_bill", cur.lastrowid, {"invoice_code": invoice_code, "confirmation_status": status})
-        return row_dict(self.db.execute("SELECT * FROM finance_bills WHERE id=?", (cur.lastrowid,)).fetchone()) or {}
+        return self.finance_bill_detail(actor, cur.lastrowid)
 
     def update_finance_bill(self, actor: sqlite3.Row, bill_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         current = self._finance_bill(actor, bill_id)
+        if "lines" not in payload and any(key in payload for key in ("payments", "due_dates")):
+            raise AppError(400, "VALIDATION_ERROR", "invoice sections require lines")
         version_token, updated_token = check_optimistic_conflict(
             current, payload, required_fields=("invoice_code", "confirmation_status")
         )
@@ -6108,29 +6269,42 @@ class CenterEduService:
         status = clean_text(payload.get("confirmation_status", current["confirmation_status"]), 16).upper()
         if not invoice_code or status not in {"PENDING", "CONFIRMED", "REJECTED"}:
             raise AppError(400, "VALIDATION_ERROR", "invoice_code and a valid confirmation_status are required")
-        amount = self._number(payload.get("payment_amount", current["payment_amount"]), "payment_amount", minimum=0)
+        sections = self._finance_bill_sections(actor, payload) if "lines" in payload else None
+        if sections is None and self.db.execute("SELECT 1 FROM finance_bill_lines WHERE bill_id=? LIMIT 1", (current["id"],)).fetchone() is not None:
+            if any(key in payload for key in ("payment_amount", "payment_method", "customer_name", "customer_type", "customer_id", "total_amount")):
+                raise AppError(400, "VALIDATION_ERROR", "structured invoice requires lines and payments when financial fields change")
+        amount = sections["payment_amount"] if sections else self._number(payload.get("payment_amount", current["payment_amount"]), "payment_amount", minimum=0)
         invoice_date = self._optional_date(payload.get("invoice_date", current["invoice_date"]), "invoice_date")
         try:
             params: List[Any] = [invoice_code, clean_text(payload.get("contract_code", current["contract_code"]), 64), clean_text(payload.get("class_code", current["class_code"]), 64),
-                 clean_text(payload.get("subject", current["subject"]), 240), clean_text(payload.get("customer_name", current["customer_name"]), 160), amount,
+                 clean_text(payload.get("subject", current["subject"]), 240), sections["customer_name"] if sections else clean_text(payload.get("customer_name", current["customer_name"]), 160), amount,
                  clean_text(payload.get("sales_owner", current["sales_owner"]), 120), clean_text(payload.get("center", current["center"]), 120),
                  clean_text(payload.get("branch", current["branch"]), 120), clean_text(payload.get("employee", current["employee"]), 120), status,
-                 clean_text(payload.get("payment_method", current["payment_method"]), 80), clean_text(payload.get("note", current["note"]), 1000), invoice_date, current["id"]]
+                 sections["payment_method"] if sections else clean_text(payload.get("payment_method", current["payment_method"]), 80),
+                 clean_text(payload.get("note", current["note"]), 1000), invoice_date,
+                 sections["customer_type"] if sections else current["customer_type"],
+                 sections["customer_id"] if sections else current["customer_id"],
+                 sections["total_amount"] if sections else current["total_amount"], current["id"]]
             predicate = "id=?"
             if version_token is not None:
                 predicate += " AND version=?"; params.append(version_token)
             elif updated_token is not None:
                 predicate += " AND updated_at=?"; params.append(updated_token)
-            cursor = self.db.execute("UPDATE finance_bills SET invoice_code=?,contract_code=?,class_code=?,subject=?,customer_name=?,payment_amount=?,sales_owner=?,center=?,branch=?,employee=?,confirmation_status=?,payment_method=?,note=?,invoice_date=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
+            cursor = self.db.execute("UPDATE finance_bills SET invoice_code=?,contract_code=?,class_code=?,subject=?,customer_name=?,payment_amount=?,sales_owner=?,center=?,branch=?,employee=?,confirmation_status=?,payment_method=?,note=?,invoice_date=?,customer_type=?,customer_id=?,total_amount=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
             if version_token is not None or updated_token is not None:
                 if cursor.rowcount != 1:
                     raise concurrency_conflict(self._finance_bill(actor, current["id"]))
+            if sections:
+                self._replace_finance_bill_sections(current["id"], sections)
             self.db.commit()
         except sqlite3.IntegrityError as exc:
             self.db.rollback()
             raise AppError(409, "DUPLICATE_FINANCE_BILL", "invoice_code must be unique") from exc
+        except Exception:
+            self.db.rollback()
+            raise
         self.audit(actor["id"], "UPDATE", "finance_bill", current["id"], {"invoice_code": invoice_code, "confirmation_status": status})
-        return row_dict(self.db.execute("SELECT * FROM finance_bills WHERE id=?", (current["id"],)).fetchone()) or {}
+        return self.finance_bill_detail(actor, current["id"])
 
     def confirm_finance_bill(self, actor: sqlite3.Row, bill_id: Any) -> Dict[str, Any]:
         """Confirm a bill through the explicit reference-style action.
@@ -9188,7 +9362,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("date_from", [""])[0], params.get("date_to", [""])[0], params.get("creator", [""])[0],
                 )})
             elif path.startswith("/api/finance/bills/"):
-                self.send_json(200, {"ok": True, "data": row_dict(self.service._finance_bill(user, path.rsplit("/", 1)[1])) or {}})
+                self.send_json(200, {"ok": True, "data": self.service.finance_bill_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/finance/revenues":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.finance_revenues(
