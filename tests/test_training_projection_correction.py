@@ -42,7 +42,8 @@ class TrainingProjectionCorrectionTests(unittest.TestCase):
             "Ngày kết thúc: từ ngày", "Ngày kết thúc: đến ngày",
             "textContent = 'Tìm kiếm'", "textContent = 'Excel'",
             "textContent = 'TKB GV'",
-            "teacherView.disabled = true",
+            "globalThis.navigate('/training/timetable-teacher')",
+            "route === '/training/timetable-teacher' ? renderTeacherTimetableRoute",
         ):
             self.assertIn(marker, source)
         # Export is owned by the shell renderer and HTTP handler, not this

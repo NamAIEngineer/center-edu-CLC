@@ -36,7 +36,8 @@ try {
     if (!state.empty) continue;
     empty++;
     if (!state.cta) { missing.push(route); continue; }
-    await page.locator('#screen .empty-data-trigger').first().click();
+    try { await page.locator('#screen .empty-data-trigger').first().click(); }
+    catch (error) { throw new Error(`Empty-state entry failed on ${route}: ${error.message}`, { cause: error }); }
     await page.waitForTimeout(70);
     const opened = await page.evaluate(before => ({
       dialog: !!document.querySelector('.modal-backdrop .modal,.modal-backdrop [role="dialog"],[role="dialog"]'),

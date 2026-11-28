@@ -121,6 +121,21 @@ select[multiple] option:checked{background:linear-gradient(0deg,#e8f6fc,#e8f6fc)
   #screen[data-training-observed-route="/training/homework"] .training-observed-filters{grid-template-columns:110px 182px 251px 182px}
 }
 
+.training-teacher-timetable-screen{background:#fff;padding:20px 24px}
+.training-teacher-timetable-screen h1{margin:0 0 18px;font-size:20px}
+.training-teacher-timetable-screen .training-observed-filters{display:grid;grid-template-columns:repeat(2,minmax(180px,1fr));gap:16px;margin-bottom:16px}
+.training-teacher-timetable-screen .training-observed-filters label{display:grid;gap:6px}
+.training-teacher-timetable-screen .training-observed-filters select{width:100%;min-width:0;height:36px}
+.training-teacher-timetable-screen .training-route-status{margin:0 0 10px}
+.training-teacher-timetable-screen .table-card{margin-top:16px}
+.training-teacher-timetable-screen .timetable-grid{min-width:980px;width:100%;border-collapse:collapse}
+.training-teacher-timetable-screen .timetable-grid thead th{background:#4a9ed6;color:#fff;text-align:center;min-width:125px;white-space:pre-line}
+.training-teacher-timetable-screen .timetable-grid tbody th{background:#c7cada;white-space:nowrap}
+.training-teacher-timetable-screen .timetable-grid tbody tr{height:88px}
+.training-teacher-timetable-screen .timetable-grid td{vertical-align:top;padding:12px;font-size:12px}
+.training-teacher-timetable-screen .timetable-matrix-session{display:grid;gap:4px;border:1px solid #dce1ef;border-radius:4px;padding:8px;margin:2px 0}
+@media(max-width:900px){.training-teacher-timetable-screen{padding:14px}.training-teacher-timetable-screen .training-observed-filters{grid-template-columns:1fr}}
+
 /* Keep narrow viewports bounded by the shell. Wide data tables retain their
    horizontal scroll inside `.table-wrap`, while filters and cards stay within
    the viewport instead of widening the document. */

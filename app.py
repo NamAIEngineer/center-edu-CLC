@@ -589,6 +589,7 @@ CREATE TABLE IF NOT EXISTS customer_tests (
     sales_owner TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'BOOKED' CHECK (status IN ('BOOKED','SCORED','CANCELLED')),
+    confirmation_status TEXT NOT NULL DEFAULT '' CHECK (confirmation_status IN ('','CONFIRMED')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
@@ -1192,6 +1193,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "version": "INTEGER NOT NULL DEFAULT 1",
         },
         "finance_bills": {"version": "INTEGER NOT NULL DEFAULT 1"},
+        "customer_tests": {"confirmation_status": "TEXT NOT NULL DEFAULT '' CHECK (confirmation_status IN ('','CONFIRMED'))"},
     }
     for table, columns in migrations.items():
         existing = {row[1] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
@@ -5597,7 +5599,7 @@ class CenterEduService:
         time_query: str = "",
         status: str = "",
     ) -> List[Dict[str, Any]]:
-        sql = "SELECT t.id,t.session_slot_id,t.session_date,t.start_time,t.end_time,t.room,t.status,c.code AS class_code,co.name AS course_name,u.full_name AS teacher,ss.code AS session_slot_code,ss.name AS session_slot_name FROM timetable_sessions t JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id LEFT JOIN users u ON u.id=t.teacher_id LEFT JOIN session_slots ss ON ss.id=t.session_slot_id"
+        sql = "SELECT t.id,t.teacher_id,t.session_slot_id,t.session_date,t.start_time,t.end_time,t.room,t.status,c.code AS class_code,co.name AS course_name,u.full_name AS teacher,ss.code AS session_slot_code,ss.name AS session_slot_name FROM timetable_sessions t JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id LEFT JOIN users u ON u.id=t.teacher_id LEFT JOIN session_slots ss ON ss.id=t.session_slot_id"
         params: List[Any] = []
         filters: List[str] = []
         if session_date:
@@ -7268,18 +7270,28 @@ class CenterEduService:
         test_date = self._date(payload.get("test_date", current["test_date"]), "test_date")
         score = self._number(payload.get("score", current["score"]), "score", minimum=0, maximum=10)
         status = clean_text(payload.get("status") or ("SCORED" if score is not None else current["status"]), 16).upper()
+        confirmation_status = clean_text(payload.get("confirmation_status", current["confirmation_status"]), 16).upper()
         if not customer_name or status not in {"BOOKED", "SCORED", "CANCELLED"}:
             raise AppError(400, "VALIDATION_ERROR", "customer_name and a valid status are required")
+        if confirmation_status not in {"", "CONFIRMED"}:
+            raise AppError(400, "VALIDATION_ERROR", "confirmation_status is invalid")
         if status == "SCORED" and score is None:
             raise AppError(400, "VALIDATION_ERROR", "score is required when status is SCORED")
         self.db.execute(
-            "UPDATE customer_tests SET customer_name=?,parent_name=?,test_date=?,score=?,sales_owner=?,note=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "UPDATE customer_tests SET customer_name=?,parent_name=?,test_date=?,score=?,sales_owner=?,note=?,status=?,confirmation_status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
             (customer_name, clean_text(payload.get("parent_name", current["parent_name"]), 120), test_date, score,
-             clean_text(payload.get("sales_owner", current["sales_owner"]), 120), clean_text(payload.get("note", current["note"]), 1000), status, current["id"]),
+             clean_text(payload.get("sales_owner", current["sales_owner"]), 120), clean_text(payload.get("note", current["note"]), 1000), status, confirmation_status, current["id"]),
         )
         self.db.commit()
-        self.audit(actor["id"], "UPDATE", "customer_test", current["id"], {"status": status, "score": score})
+        self.audit(actor["id"], "UPDATE", "customer_test", current["id"], {"status": status, "score": score, "confirmation_status": confirmation_status})
         return row_dict(self.db.execute("SELECT * FROM customer_tests WHERE id=?", (current["id"],)).fetchone()) or {}
+
+    def delete_customer_test(self, actor: sqlite3.Row, test_id: Any) -> Dict[str, Any]:
+        current = self._customer_test(actor, test_id)
+        self.db.execute("DELETE FROM customer_tests WHERE id=?", (current["id"],))
+        self.db.commit()
+        self.audit(actor["id"], "DELETE", "customer_test", current["id"], {})
+        return {"id": current["id"], "deleted": True}
 
     def _pending_enrollment(self, actor: sqlite3.Row, enrollment_id: Any) -> sqlite3.Row:
         require_role(actor, "ADMIN", "STAFF")
@@ -9762,6 +9774,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                     return
                 if re.fullmatch(r"/api/courses/[^/]+", path):
                     self.send_json(200, {"ok": True, "data": self.service.delete_course(user, path.rsplit("/", 1)[1])})
+                    return
+                if re.fullmatch(r"/api/customer-tests/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_customer_test(user, path.rsplit("/", 1)[1])})
                     return
                 if path.startswith("/api/branch-manager/records/"):
                     parts = path.split("/")

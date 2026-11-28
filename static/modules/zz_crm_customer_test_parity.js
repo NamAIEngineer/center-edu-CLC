@@ -6,7 +6,8 @@ const ROUTE = '/crm/customer_test';
 const COLUMNS = [
   ['No.', null], ['Khách hàng', 'customer_name'], ['Phụ huynh', 'parent_name'],
   ['Ngày hẹn test', 'test_date'], ['Điểm test', 'score'],
-  ['Nhân viên sale', 'sales_owner'], ['Thời gian', 'appointment_time'], ['Công cụ', null],
+  ['Nhân viên sale', 'sales_owner'], ['Thời gian', 'appointment_time'],
+  ['Xác nhận', 'confirmation_status'], ['Công cụ', null],
 ];
 
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]);
@@ -21,8 +22,8 @@ const isoDate = value => {
 
 function renderTable(screen, rows, canEdit) {
   const body = rows.length
-    ? rows.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.customer_name)}</td><td>${escapeHtml(row.parent_name)}</td><td>${dateText(row.test_date)}</td><td>${canEdit ? `<button type="button" class="link-button customer-test-score" data-id="${escapeHtml(row.id)}">${row.score == null ? 'Nhập điểm' : 'Cập nhật điểm'}</button>` : row.score == null ? '—' : escapeHtml(row.score)}</td><td>${escapeHtml(row.sales_owner)}</td><td></td><td>${canEdit ? '<button type="button" class="small-action customer-test-edit" data-id="' + escapeHtml(row.id) + '">Sửa</button>' : '—'}</td></tr>`).join('')
-    : '<tr class="empty-row"><td colspan="8" class="empty">Chưa có dữ liệu.</td></tr>';
+    ? rows.map((row, index) => `<tr><td>${index + 1}</td><td>${escapeHtml(row.customer_name)}</td><td>${escapeHtml(row.parent_name)}</td><td>${dateText(row.test_date)}</td><td>${canEdit ? `<button type="button" class="link-button customer-test-score" data-id="${escapeHtml(row.id)}">${row.score == null ? 'Nhập điểm' : 'Cập nhật điểm'}</button>` : row.score == null ? '—' : escapeHtml(row.score)}</td><td>${escapeHtml(row.sales_owner)}</td><td></td><td>${row.confirmation_status === 'CONFIRMED' ? '<span class="badge green">Đã xác nhận</span>' : ''}</td><td>${canEdit ? `<button type="button" class="small-action customer-test-edit" data-id="${escapeHtml(row.id)}">Sửa</button><button type="button" class="small-action customer-test-delete" data-id="${escapeHtml(row.id)}">Xóa</button>` : '—'}</td></tr>`).join('')
+    : `<tr class="empty-row"><td colspan="${COLUMNS.length}" class="empty">Chưa có dữ liệu.</td></tr>`;
   const table = screen.querySelector('tbody');
   if (table) table.innerHTML = body;
   const count = screen.querySelector('[data-customer-test-count]');
@@ -37,7 +38,7 @@ async function render(screen, context) {
   let page = 1;
   screen.dataset.crmCustomerTestParity = '1';
   const owners = [...new Set(source.map(row => row.sales_owner).filter(Boolean))];
-  screen.innerHTML = `<div class="screen-head"><div class="screen-title"><h1>Danh sách test / hẹn test</h1></div><div class="screen-actions"><button class="ghost" type="button" data-customer-test-export>Excel</button></div></div><div class="ref-tabs" role="tablist"><button type="button" class="ref-tab active" role="tab" aria-selected="true">Danh sách test / hẹn test</button></div><div class="filter-strip"><label><input data-customer-test-query placeholder="Tìm trong bảng..."></label><label><input data-customer-test-from type="text" data-date-input data-date-text="1" inputmode="numeric" placeholder="Từ ngày"></label><label><input data-customer-test-to type="text" data-date-input data-date-text="1" inputmode="numeric" placeholder="Đếm ngày"></label><label><select data-customer-test-owner><option value="">Tất cả</option>${owners.map(owner => `<option>${escapeHtml(owner)}</option>`).join('')}</select></label><label>Hiển thị <select data-customer-test-size><option>10</option><option>25</option><option>50</option><option>All</option></select> bản ghi</label></div><div class="table-card"><div class="table-toolbar"><h2 data-customer-test-count>${source.length} mục</h2></div><div class="table-wrap"><table><thead><tr>${COLUMNS.map(([label]) => `<th>${label}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div>`;
+  screen.innerHTML = `<div class="screen-head"><div class="screen-title"><h1>Danh sách test / hẹn test</h1></div><div class="screen-actions">${canEdit && !source.length ? '<button class="primary" type="button" id="add-customer-test">Tạo lịch hẹn</button>' : ''}<button class="ghost" type="button" data-customer-test-export>Excel</button></div></div><div class="ref-tabs" role="tablist"><button type="button" class="ref-tab active" role="tab" aria-selected="true">Danh sách test / hẹn test</button></div><div class="filter-strip"><label><input data-customer-test-query placeholder="Tìm trong bảng..."></label><label><input data-customer-test-from type="text" data-date-input data-date-text="1" inputmode="numeric" placeholder="Từ ngày"></label><label><input data-customer-test-to type="text" data-date-input data-date-text="1" inputmode="numeric" placeholder="Đếm ngày"></label><label><select data-customer-test-owner><option value="">Tất cả</option>${owners.map(owner => `<option>${escapeHtml(owner)}</option>`).join('')}</select></label><label>Hiển thị <select data-customer-test-size><option>10</option><option>25</option><option>50</option><option>All</option></select> bản ghi</label></div><div class="table-card"><div class="table-toolbar"><h2 data-customer-test-count>${source.length} mục</h2></div><div class="table-wrap"><table><thead><tr>${COLUMNS.map(([label]) => `<th>${label}</th>`).join('')}</tr></thead><tbody></tbody></table></div></div>`;
   const apply = (resetPage = false) => {
     if (resetPage) page = 1;
     const q = String(screen.querySelector('[data-customer-test-query]')?.value || '').toLocaleLowerCase();
@@ -70,12 +71,23 @@ async function render(screen, context) {
   screen.querySelector('[data-customer-test-size]')?.addEventListener('change', () => apply(true));
   screen.querySelector('[data-customer-test-export]')?.addEventListener('click', () => { window.location.href = '/api/export/customer-tests'; });
   screen.onclick = event => {
+    if (event.target.closest('#add-customer-test')) { globalThis.customerTestModal?.(); return; }
     const pageButton = event.target.closest('[data-customer-test-page]');
     if (pageButton && !pageButton.disabled) { page += Number(pageButton.dataset.customerTestPage); apply(); return; }
     const scoreButton = event.target.closest('.customer-test-score');
     if (scoreButton) { globalThis.customerTestEditModal?.(scoreButton.dataset.id); return; }
     const editButton = event.target.closest('.customer-test-edit');
-    if (editButton) globalThis.customerTestEditModal?.(editButton.dataset.id);
+    if (editButton) { globalThis.customerTestEditModal?.(editButton.dataset.id); return; }
+    const deleteButton = event.target.closest('.customer-test-delete');
+    if (deleteButton) globalThis.confirmDeleteModal?.({
+      title: 'Xác nhận xóa lịch hẹn',
+      message: 'Bạn có chắc chắn muốn xóa lịch hẹn này không ?',
+      onConfirm: async () => {
+        await api(`/api/customer-tests/${deleteButton.dataset.id}`, { method: 'DELETE' });
+        await render(screen, context);
+        globalThis.toast?.('Đã xóa lịch hẹn');
+      },
+    });
   };
   apply();
   return true;

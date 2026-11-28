@@ -15,12 +15,12 @@ window.CENTER_EDU_CRM_ROUTE_CONTRACTS = {
   '/crm/target/index': {title:'Chỉ tiêu kinh doanh', resource:'targets', columns:['','Thời gian','Doanh thu','Hợp đồng','Tái tục','Hành động'], filters:['Năm','Phạm vi'], actions:[]},
   '/crm/class_enroll_trail_wait': {title:'Danh sách khách hàng đăng ký học thử', resource:'trials', columns:['No.','Khách hàng','Phụ huynh','Sales rep','Lớp học','Thời gian','Trạng thái','Công cụ'], filters:['Tất cả lớp','Tất cả trạng thái','Từ ngày','Đến ngày','Tìm...','10 20 50 100'], actions:[]},
   '/crm/event2/index': {title:'Form Đăng Ký', resource:'events', columns:['No.','Lượt đăng ký','Nội dung','Trạng thái','Đăng ký tối đa','Link đăng ký','Công cụ'], filters:['Tìm kiếm...','Số bản ghi'], actions:['Tạo Form']},
-  '/crm/customer_test': {title:'Danh sách test / hẹn test', resource:'customer_tests', columns:['No.','Khách hàng','Phụ huynh','Ngày hẹn test','Điểm test','Nhân viên sale','Thời gian','Công cụ'], filters:['Tìm trong bảng...','Từ ngày','Đến ngày','Nhân viên sale','Số bản ghi'], actions:['Excel']},
+  '/crm/customer_test': {title:'Danh sách test / hẹn test', resource:'customer_tests', columns:['No.','Khách hàng','Phụ huynh','Ngày hẹn test','Điểm test','Nhân viên sale','Thời gian','Xác nhận','Công cụ'], filters:['Tìm trong bảng...','Từ ngày','Đến ngày','Nhân viên sale','Số bản ghi'], actions:['Excel']},
   '/crm/pending_enrollment/index': {title:'Đăng ký chờ lớp', resource:'pending_enrollments', columns:['No.','Khách hàng','Trung tâm','Ca học','Số buổi','Ngày bắt đầu','Khóa học','Ghi chú','Trạng thái','Tạo bởi','Hành động'], filters:['Trạng thái','Ca học','Khóa học','Tìm kiếm ...'], actions:['Tạo mới','Excel']},
   '/sale/contract': {title:'Hợp đồng khóa học', resource:'contracts', authority: CRM_ROUTE_AUTHORITY['/sale/contract'], columns:['No.','Mã hợp đồng','Khách hàng','Ngày tạo/Hết hạn','Khóa học đăng kí','Thanh toán/Còn nợ','Nhân viên sale','Người tạo','Trạng thái đóng tiền','Trạng thái hợp đồng','Ghi chú','Công cụ'], filters:['Tìm trong bảng...','Từ ngày tạo','Đến ngày tạo','Từ ngày hết hạn','Đến ngày hết hạn','Trạng thái đóng tiền','Trạng thái hợp đồng','Chọn ưu đãi','Số bản ghi'], actions:['Lọc','Tạo mới']},
   '/sale/bill/index': {title:'Hóa đơn', resource:'bills', columns:['No.','Mã hóa đơn','Mã hợp đồng','Lớp học','Loại hóa đơn','Khách hàng','Thanh toán','Nhân viên sale','Người tạo','Trạng thái xác nhận','Ghi chú','Công cụ'], filters:['Tìm trong bảng...','Chi nhánh','Từ ngày','Đến ngày','Trạng thái xác nhận','Số bản ghi'], actions:['Lọc','Tạo hóa đơn']},
   '/sale/class_enroll_trail_wait': {title:'Danh sách khách hàng đăng ký học thử', resource:'trials', columns:['No.','Khách hàng','Phụ huynh','Sales rep','Lớp học','Thời gian','Trạng thái','Công cụ'], filters:['Tất cả','Tất cả','Từ ngày','Đến ngày','Tìm kiếm...','Hiển thị 10 25 50 100 bản ghi'], actions:[]},
-  '/sale/customer_test': {title:'Danh sách test / hẹn test', resource:'customer_tests', columns:['No.','Khách hàng','Phụ huynh','Ngày hẹn test','Điểm test','Nhân viên sale','Ghi chú','Hoạt động'], filters:['  Tìm trong bảng...','  Từ ngày','  Đếm ngày','Show 10 25 50 All entries'], actions:['Excel']},
+  '/sale/customer_test': {title:'Danh sách test / hẹn test', resource:'customer_tests', columns:['No.','Khách hàng','Phụ huynh','Ngày hẹn test','Điểm test','Nhân viên sale','Ghi chú','Xác nhận','Hoạt động'], filters:['  Tìm trong bảng...','  Từ ngày','  Đếm ngày','Show 10 25 50 All entries'], actions:['Excel']},
   '/sale/appointment_date': {title:'Hẹn đóng tiền', resource:'payment_appointments', columns:['Trạng thái','Học viên','Phụ huynh','Ngày hẹn','Số tiền','Ghi chú','Kiểu/Mã','Hợp đồng liên quan','Công cụ'], filters:['Tìm trong bảng...','Từ ngày','Đến ngày','Kiểu','Số bản ghi'], actions:[]},
   '/sale/pending_enrollment/index': {title:'Đăng ký chờ lớp', resource:'pending_enrollments', columns:['No.','Khách hàng','Trung tâm','Ca học','Số buổi','Ngày bắt đầu','Khóa học','Ghi chú','Trạng thái','Tạo bởi','Hành động'], filters:['Trạng thái','Ca học','Khóa học','Tìm kiếm ...'], actions:['Tạo mới']},
   '/crm/discount': {title:'Ưu đãi - Khuyến mãi', resource:'discounts', columns:['Mã ưu đãi','Tên ưu đãi','Bắt đầu - kết thúc','Nội dung ưu đãi','Áp dụng','Trạng thái','Công cụ'], filters:['Tìm trong bảng...','Số bản ghi'], actions:['Excel','Tạo ưu đãi']},
@@ -43,9 +43,9 @@ window.CENTER_EDU_CRM_ROUTE_CONTRACTS['/sale/potential/appointment'] = {
 };
 
 const W3_ROUTES = [
-  '/crm/sale_team/index', '/crm/class_enroll_trail_wait', '/crm/customer_test',
+  '/crm/sale_team/index', '/crm/class_enroll_trail_wait',
   '/crm/pending_enrollment/index', '/crm/target/index', '/sale/contract', '/sale/bill/index',
-  '/sale/class_enroll_trail_wait', '/sale/customer_test',
+  '/sale/class_enroll_trail_wait',
   '/sale/pending_enrollment/index', '/dashboard/crm', '/dashboard/sale'
 ];
 

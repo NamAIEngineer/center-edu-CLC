@@ -8,7 +8,7 @@ export const TRAINING_ROUTES = Object.freeze([
   '/', '/dashboard/training', '/training/announcement', '/training/absent-v2',
   '/training/event', '/training/post', '/training/course', '/training/course/create', '/training/class',
   '/training/class/create',
-  '/training/timetable', '/training/attendance', '/training/daily-evaluation-v2',
+  '/training/timetable', '/training/timetable-teacher', '/training/attendance', '/training/daily-evaluation-v2',
   '/training/test', '/training/homework', '/training/elearn/topic',
   '/training/elearn/exam_first_test', '/training/class_enroll_trail_wait',
   '/training/confirm', '/training/customer_test', '/training/pending_enrollment/index',
@@ -1683,7 +1683,7 @@ async function renderTimetableRoute(target, { api } = {}) {
     const url = URL.createObjectURL(new Blob([timetableCsv(currentRows)], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a'); link.href = url; link.download = 'timetable.csv'; link.click(); URL.revokeObjectURL(url);
   }); actions.append(excel);
-  const teacherView = document.createElement('button'); teacherView.type = 'button'; teacherView.className = 'ghost'; teacherView.textContent = 'TKB GV'; teacherView.disabled = true; teacherView.title = 'Chưa có dữ liệu TKB giáo viên trong hệ thống cục bộ'; actions.append(teacherView);
+  const teacherView = document.createElement('button'); teacherView.type = 'button'; teacherView.className = 'ghost'; teacherView.textContent = 'TKB GV'; teacherView.addEventListener('click', () => globalThis.navigate('/training/timetable-teacher')); actions.append(teacherView);
   target.append(controls, actions, status);
   if (target.dataset.timetableActionsBound !== 'true') {
     target.dataset.timetableActionsBound = 'true';
@@ -1769,6 +1769,75 @@ async function renderTimetableRoute(target, { api } = {}) {
     ['Chọn thứ', 'Số thứ tự buổi học', 'Giờ ca học từ', 'Giờ ca học đến', 'Chọn phòng học'].forEach((label, index) => { if (fields[index]) { fields[index].placeholder = label; fields[index].setAttribute('aria-label', label); } });
   }, 850);
   await load(true); return true;
+}
+
+async function renderTeacherTimetableRoute(target, { api } = {}) {
+  target.replaceChildren();
+  target.classList.add('training-teacher-timetable-screen');
+  const title = document.createElement('h1'); title.textContent = 'Thời khóa biểu giáo viên';
+  const controls = document.createElement('div'); controls.className = 'training-observed-filters';
+  const weekLabel = document.createElement('label'); weekLabel.textContent = 'Tuần';
+  const weekSelect = document.createElement('select'); weekSelect.setAttribute('aria-label', 'Tuần'); weekLabel.append(weekSelect);
+  const teacherLabel = document.createElement('label'); teacherLabel.textContent = 'Giáo viên';
+  const teacherSelect = document.createElement('select'); teacherSelect.setAttribute('aria-label', 'Giáo viên'); teacherLabel.append(teacherSelect);
+  controls.append(weekLabel, teacherLabel);
+  const summary = document.createElement('p'); summary.className = 'training-route-status'; summary.setAttribute('role', 'status');
+  const excel = document.createElement('button'); excel.type = 'button'; excel.className = 'ghost'; excel.textContent = 'Excel';
+  const card = document.createElement('div'); card.className = 'table-card';
+  target.append(title, controls, summary, excel, card);
+  let rows;
+  try { rows = observedRows(await api('/api/timetable')); }
+  catch (_error) { summary.textContent = 'Không thể tải dữ liệu thời khóa biểu.'; excel.disabled = true; return true; }
+  const teachersById = new Map(rows.filter(row => row.teacher_id != null).map(row => [String(row.teacher_id), String(row.teacher || row.teacher_name || '').trim()]));
+  try {
+    const teachers = observedRows(await api('/api/teachers'));
+    teachers.forEach(row => { if (row.id != null) teachersById.set(String(row.id), String(row.full_name || row.name || '').trim()); });
+  } catch (_error) { /* Timetable rows remain usable when the teacher catalog is unavailable. */ }
+  teacherSelect.append(new Option('Chọn giáo viên', ''));
+  [...teachersById].filter(([, name]) => name).sort((a, b) => a[1].localeCompare(b[1], 'vi')).forEach(([id, name]) => teacherSelect.append(new Option(name, id)));
+  const weekOptions = timetableWeekOptions(rows, new Date());
+  weekOptions.forEach(option => weekSelect.append(new Option(option.value, option.value)));
+  const currentWeek = mondayDate(new Date());
+  const currentHasRows = rows.some(row => String(row.session_date || '').slice(0, 10) >= currentWeek && String(row.session_date || '').slice(0, 10) <= addDaysIso(currentWeek, 6));
+  weekSelect.value = ((currentHasRows && weekOptions.find(option => option.start === currentWeek)) || weekOptions[weekOptions.length - 1])?.value || '';
+  const selectedRows = () => {
+    const week = timetableDate(weekSelect.value);
+    return rows.filter(row => String(row.teacher_id ?? '') === teacherSelect.value
+      && week && String(row.session_date || '').slice(0, 10) >= week.start && String(row.session_date || '').slice(0, 10) <= week.end);
+  };
+  const update = () => {
+    const selected = selectedRows();
+    summary.textContent = `Tổng số buổi: ${selected.length}`;
+    card.replaceChildren();
+    if (!teacherSelect.value) return;
+    const week = timetableDate(weekSelect.value);
+    const days = timetableWeekGrid(selected, week?.start || '');
+    const times = [...new Set(selected.map(row => [row.start_time, row.end_time].filter(Boolean).join(' - ')).filter(Boolean))].sort();
+    const wrap = document.createElement('div'); wrap.className = 'table-wrap';
+    const table = document.createElement('table'); table.className = 'timetable-grid';
+    const head = document.createElement('thead'); const headRow = document.createElement('tr');
+    ['', ...days.map(day => `${day.day}\n${displayDate(day.date)}`)].forEach(label => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; headRow.append(th); });
+    head.append(headRow); table.append(head);
+    const body = document.createElement('tbody');
+    (times.length ? times : ['']).forEach(time => {
+      const tr = document.createElement('tr'); const th = document.createElement('th'); th.scope = 'row'; th.textContent = time; tr.append(th);
+      days.forEach(day => { const td = document.createElement('td'); td.className = 'timetable-session-cell';
+        selected.filter(row => String(row.session_date).slice(0, 10) === day.date && [row.start_time, row.end_time].filter(Boolean).join(' - ') === time).forEach(row => {
+          const item = document.createElement('article'); item.className = 'timetable-matrix-session';
+          const name = document.createElement('strong'); name.textContent = String(row.class_name || row.class_code || ''); item.append(name);
+          const room = document.createElement('span'); room.textContent = String(row.room || 'Chưa xếp phòng'); item.append(room);
+          td.append(item);
+        }); tr.append(td); }); body.append(tr);
+    });
+    table.append(body); wrap.append(table); card.append(wrap);
+  };
+  weekSelect.addEventListener('change', update); teacherSelect.addEventListener('change', update);
+  excel.addEventListener('click', () => {
+    const url = URL.createObjectURL(new Blob([timetableCsv(selectedRows())], { type: 'text/csv;charset=utf-8' }));
+    const link = document.createElement('a'); link.href = url; link.download = 'timetable-teacher.csv'; link.click(); URL.revokeObjectURL(url);
+  });
+  update();
+  return true;
 }
 
 const ATTENDANCE_STATUS_OPTIONS = Object.freeze([
@@ -3233,6 +3302,7 @@ export function register(centerEdu = globalThis.CenterEdu) {
   TRAINING_ROUTES.forEach((route) => {
     const renderer = route === CLASS_CREATE_ROUTE ? renderClassCreate
       : route === COURSE_CREATE_ROUTE ? renderCourseCreate
+      : route === '/training/timetable-teacher' ? renderTeacherTimetableRoute
       : (OBSERVED_FILTERS[route] || OBSERVED_NO_TABLE_ROUTES.has(route))
       ? renderObservedTrainingRoute
       : renderTrainingRoute;

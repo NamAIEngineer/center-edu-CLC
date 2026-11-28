@@ -115,13 +115,13 @@ ROUTE_CONTRACTS: dict[str, dict[str, Any]] = {
     },
     "/crm/customer_test": {
         "title": "Danh sách test / hẹn test", "resource": "customer_tests",
-        "columns": ["No.", "Khách hàng", "Phụ huynh", "Ngày hẹn test", "Điểm test", "Nhân viên sale", "Thời gian", "Công cụ"],
+        "columns": ["No.", "Khách hàng", "Phụ huynh", "Ngày hẹn test", "Điểm test", "Nhân viên sale", "Thời gian", "Xác nhận", "Công cụ"],
         "filters": [_field("query", "Tìm trong bảng..."), _field("date_from", "Từ ngày", kind="date"), _field("date_to", "Đếm ngày", kind="date"), _field("sale_owner", "Nhân viên sale", kind="select", options=("Tất cả", "Center Administrator", "Synthetic Sales Owner", "Synthetic Sales Assistant", "Synthetic CRM Staff", "Synthetic Partner", "Synthetic Branch")), _field("page_size", "Hiển thị 10 25 50 All bản ghi", kind="select", options=("10", "25", "50", "All"))],
         "actions": ["Excel"], "fields": [_field("customer_name", "Khách hàng", required=True), _field("parent_name", "Phụ huynh"), _field("test_date", "Ngày hẹn test", required=True, kind="date"), _field("score", "Điểm test", kind="number"), _field("sale_owner", "Nhân viên sale"), _field("note", "Ghi chú"), _field("activity", "Hoạt động")],
     },
     "/sale/customer_test": {
         "title": "Danh sách test / hẹn test", "resource": "customer_tests",
-        "columns": ["No.", "Khách hàng", "Phụ huynh", "Ngày hẹn test", "Điểm test", "Nhân viên sale", "Ghi chú", "Hoạt động"],
+        "columns": ["No.", "Khách hàng", "Phụ huynh", "Ngày hẹn test", "Điểm test", "Nhân viên sale", "Ghi chú", "Xác nhận", "Hoạt động"],
         "filters": [_field("query", "  Tìm trong bảng..."), _field("date_from", "  Từ ngày", kind="date"), _field("date_to", "  Đếm ngày", kind="date"), _field("page_size", "Show 10 25 50 All entries", kind="select", options=("10", "25", "50", "All"))],
         "actions": ["Excel"], "fields": [_field("customer_name", "Khách hàng", required=True), _field("parent_name", "Phụ huynh"), _field("test_date", "Ngày hẹn test", required=True, kind="date"), _field("score", "Điểm test", kind="number"), _field("sale_owner", "Nhân viên sale"), _field("note", "Ghi chú"), _field("activity", "Hoạt động")],
     },
