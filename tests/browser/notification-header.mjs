@@ -35,7 +35,8 @@ try {
   await panel.getByRole('tab', {name:'Ghi danh mới 1'}).click();
   await panel.getByText('AUDIT-HEADER-NOTIFICATION').waitFor();
   assert.equal(await panel.getByRole('tabpanel').locator('button').count(), 1);
-  assert.equal(await bell.locator('sup').innerText(), '2');
+  assert.equal(await panel.getByRole('tab', {name:'Ghi danh 0'}).count(), 1);
+  assert.equal(await bell.locator('sup').innerText(), '1');
   await page.reload();
   await page.locator('#main-view:not([hidden])').waitFor();
   await bell.click();

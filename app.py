@@ -9160,10 +9160,19 @@ class RequestHandler(BaseHTTPRequestHandler):
                 items = []
                 total = 0
                 try:
-                    if tab in ("Ghi danh mới", "Ghi danh"):
+                    if tab == "Ghi danh mới":
                         rows = db.execute("SELECT customer_name,phone,created_at FROM pending_enrollments ORDER BY id DESC LIMIT 20").fetchall()
                         items = [{"title": dict(r).get("customer_name", ""), "sub": dict(r).get("phone", ""), "time": str(dict(r).get("created_at") or "")} for r in rows]
                         total = db.execute("SELECT COUNT(*) FROM pending_enrollments").fetchone()[0]
+                    elif tab == "Ghi danh":
+                        rows = db.execute(
+                            "SELECT s.full_name AS student_name,c.name AS class_name,e.enrolled_at "
+                            "FROM enrollments e JOIN students s ON s.id=e.student_id "
+                            "JOIN classes c ON c.id=e.class_id WHERE e.status='ENROLLED' "
+                            "ORDER BY e.id DESC LIMIT 20"
+                        ).fetchall()
+                        items = [{"title": r["student_name"], "sub": r["class_name"], "time": r["enrolled_at"]} for r in rows]
+                        total = db.execute("SELECT COUNT(*) FROM enrollments WHERE status='ENROLLED'").fetchone()[0]
                     elif tab == "Lịch hẹn trễ":
                         rows = db.execute("SELECT student_name,appointment_date,amount FROM finance_appointments WHERE status=? AND appointment_date<date('now','+7 hours') ORDER BY appointment_date LIMIT 20", ("Chưa xử lý",)).fetchall() if db.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='finance_appointments'").fetchone() else []
                         items = [{"title": dict(r).get("student_name", ""), "sub": dict(r).get("appointment_date", ""), "time": str(dict(r).get("amount") or "")} for r in rows]

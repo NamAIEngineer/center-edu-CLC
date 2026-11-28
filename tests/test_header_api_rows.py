@@ -7,7 +7,7 @@ import json
 from pathlib import Path
 from urllib.parse import quote
 
-from app import create_server
+from app import create_server, sanitize_customer_payload
 from test_app import ApiClient, TEST_PASSWORD
 
 
@@ -50,6 +50,18 @@ class HeaderApiRowsTests(unittest.TestCase):
             status, payload = self.client.request("GET", "/api/notifications?tab=" + quote(tab))
             self.assertEqual(status, 200, (tab, payload))
             self.assertEqual(payload["data"]["tab"], tab)
+
+        status, enrolled = self.client.request("GET", "/api/notifications?tab=" + quote("Ghi danh"))
+        self.assertEqual(status, 200, enrolled)
+        expected_enrollment = self.server.service.db.execute(
+            "SELECT s.full_name FROM enrollments e JOIN students s ON s.id=e.student_id "
+            "JOIN classes c ON c.id=e.class_id "
+            "WHERE e.status='ENROLLED' ORDER BY e.id DESC LIMIT 1"
+        ).fetchone()
+        self.assertEqual(enrolled["data"]["items"][0]["title"], sanitize_customer_payload({"title": expected_enrollment[0]})["title"])
+        self.assertEqual(enrolled["data"]["total"], self.server.service.db.execute(
+            "SELECT COUNT(*) FROM enrollments WHERE status='ENROLLED'"
+        ).fetchone()[0])
 
         status, payload = self.client.request("GET", "/api/notifications?tab=" + quote("Lịch hẹn trễ"))
         self.assertEqual(status, 200, payload)
