@@ -1,0 +1,56 @@
+(() => {
+  const id = location.pathname.split('/').filter(Boolean).at(-1);
+  const form = document.getElementById('registration-form');
+  const state = document.getElementById('form-state');
+  const message = document.getElementById('form-message');
+  const title = document.getElementById('form-title');
+  const description = document.getElementById('form-description');
+  const content = document.getElementById('form-content');
+  const endpoint = `/api/public/registration-forms/${encodeURIComponent(id)}`;
+  const request = async (url, options) => {
+    const response = await fetch(url, options);
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload?.error?.message || payload?.message || 'Không thể xử lý yêu cầu');
+    return payload.data;
+  };
+  request(endpoint).then(data => {
+    title.textContent = data.title;
+    document.title = data.title;
+    description.textContent = data.description;
+    content.textContent = data.content;
+    if (data.image) {
+      const image = document.getElementById('form-image');
+      image.src = data.image;
+      image.hidden = false;
+    }
+    const select = form.elements.course_id;
+    data.courses.forEach(course => {
+      const option = document.createElement('option');
+      option.value = course.id;
+      option.textContent = course.name;
+      select.append(option);
+    });
+    state.textContent = !data.active ? 'Form đăng ký đã đóng.' : data.full ? 'Form đăng ký đã đủ số lượng.' : data.closed_reason || (!data.courses.length ? 'Hiện chưa có khóa học để đăng ký.' : '');
+    if (data.active && !data.full && !data.closed_reason && data.courses.length) form.hidden = false;
+  }).catch(error => { state.textContent = error.message; });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!form.reportValidity()) return;
+    const button = form.querySelector('button[type="submit"]');
+    const fields = new FormData(form);
+    button.disabled = true;
+    button.textContent = 'Đang gửi…';
+    message.textContent = '';
+    try {
+      await request(`${endpoint}/submissions`, {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(Object.fromEntries(fields)),
+      });
+      form.reset();
+      form.hidden = true;
+      message.className = 'success';
+      state.textContent = 'Đăng ký thành công. Trung tâm sẽ liên hệ với bạn.';
+    } catch (error) { message.className = ''; message.textContent = error.message; }
+    finally { button.disabled = false; button.textContent = 'Gửi'; }
+  });
+})();

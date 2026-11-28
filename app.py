@@ -929,6 +929,21 @@ CREATE TABLE IF NOT EXISTS generated_screen_records (
 );
 CREATE INDEX IF NOT EXISTS idx_generated_screen_records_route
     ON generated_screen_records(route, id);
+
+CREATE TABLE IF NOT EXISTS registration_form_submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    form_id INTEGER NOT NULL REFERENCES generated_screen_records(id),
+    full_name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    email TEXT NOT NULL,
+    course_id INTEGER NOT NULL REFERENCES courses(id),
+    schedule TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL,
+    potential_customer_id INTEGER REFERENCES potential_customers(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_registration_form_submissions_form
+    ON registration_form_submissions(form_id, id);
 """
 
 
@@ -2811,6 +2826,20 @@ class CenterEduService:
             ]}} if item.get("route") == "/training/post" else item
             for item in specs
         ]
+        # The public link and registration count are server-owned values. The
+        # observed admin popup edits the form definition, not those columns.
+        specs = [
+            {**item, "form": {**item.get("form", {}), "fields": [
+                {**field, "label": {
+                    "image": "Ảnh", "code": "Mã form", "fullname": "Tiêu đề",
+                    "description": "Mô tả", "number_of_people": "Đăng ký tối đa",
+                    "cost": "Chi phí", "status": "Kích hoạt",
+                }.get(field.get("name"), field.get("label"))}
+                for field in item.get("form", {}).get("fields", [])
+            ] + [{"name": "content", "label": "Nội dung", "type": "textarea", "required": False, "source_status": "LOCAL_EXTENSION"}]}}
+            if item.get("route") == "/crm/event2/index" else item
+            for item in specs
+        ]
         return specs
 
     def _screen_spec(self, actor: sqlite3.Row, route: str) -> Dict[str, Any]:
@@ -2844,6 +2873,17 @@ class CenterEduService:
             if query_text and query_text not in json.dumps(data, ensure_ascii=False).lower():
                 continue
             display_data = self._generated_display_data(spec, data)
+            if route == "/crm/event2/index":
+                count = self.db.execute(
+                    "SELECT COUNT(*) FROM registration_form_submissions WHERE form_id=?", (row["id"],)
+                ).fetchone()[0]
+                display_data.update({
+                    "luot_ang_ky": count,
+                    "noi_dung": data.get("fullname") or data.get("title") or "",
+                    "trang_thai": "Đang kích hoạt" if self._registration_form_active(data) else "Đã dừng",
+                    "ang_ky_toi_a": data.get("number_of_people") or "",
+                    "link_ang_ky": f"/get_form_register/{row['id']}",
+                })
             if query_text and query_text not in json.dumps(display_data, ensure_ascii=False).lower():
                 continue
             # Keep the persisted form payload in ``data`` for CRUD/edit
@@ -2855,6 +2895,112 @@ class CenterEduService:
                            "version": row["version"] if "version" in row.keys() else 1})
         return {"spec": spec, "records": output, "total": len(output),
                 "contract_status": spec.get("api_status", "INFERRED_LOCAL_CONTRACT")}
+
+    @staticmethod
+    def _registration_form_active(data: Mapping[str, Any]) -> bool:
+        return str(data.get("status", "")).strip().lower() in {"1", "on", "true", "đang kích hoạt", "active"}
+
+    def public_registration_form(self, form_id: Any) -> Dict[str, Any]:
+        try:
+            parsed_id = int(form_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(404, "NOT_FOUND", "Không tìm thấy form đăng ký") from exc
+        row = self.db.execute(
+            "SELECT data_json FROM generated_screen_records WHERE id=? AND route='/crm/event2/index' AND deleted_at IS NULL",
+            (parsed_id,),
+        ).fetchone()
+        if row is None:
+            raise AppError(404, "NOT_FOUND", "Không tìm thấy form đăng ký")
+        try:
+            data = json.loads(row["data_json"])
+        except (ValueError, TypeError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        count = self.db.execute(
+            "SELECT COUNT(*) FROM registration_form_submissions WHERE form_id=?", (parsed_id,)
+        ).fetchone()[0]
+        try:
+            limit = int(data.get("number_of_people") or 0)
+        except (TypeError, ValueError):
+            limit = 0
+        closed_reason = ""
+        today = dt.date.today()
+        for key, before, reason in (
+            ("register_open_at", True, "Chưa đến thời gian đăng ký"),
+            ("register_closed_at", False, "Đã hết thời gian đăng ký"),
+        ):
+            raw_date = str(data.get(key) or "").strip()
+            if not raw_date:
+                continue
+            try:
+                bound = dt.date.fromisoformat(raw_date[:10])
+            except ValueError:
+                try:
+                    bound = dt.datetime.strptime(raw_date[:10], "%d/%m/%Y").date()
+                except ValueError:
+                    closed_reason = "Thời gian đăng ký chưa hợp lệ"
+                    break
+            if (before and today < bound) or (not before and today > bound):
+                closed_reason = reason
+                break
+        courses = rows_dict(self.db.execute(
+            "SELECT id,name FROM courses WHERE active=1 ORDER BY name"
+        ).fetchall())
+        return {
+            "id": parsed_id,
+            "title": str(data.get("fullname") or data.get("title") or "Form đăng ký"),
+            "description": str(data.get("description") or ""),
+            "content": str(data.get("content") or ""),
+            "image": str(data.get("image") or ""),
+            "active": self._registration_form_active(data),
+            "full": bool(limit and count >= limit),
+            "closed_reason": closed_reason,
+            "courses": courses,
+        }
+
+    def submit_registration_form(self, form_id: Any, payload: Mapping[str, Any]) -> Dict[str, Any]:
+        form = self.public_registration_form(form_id)
+        if not form["active"]:
+            raise AppError(409, "FORM_CLOSED", "Form đăng ký đã đóng")
+        if form["full"]:
+            raise AppError(409, "FORM_FULL", "Form đăng ký đã đủ số lượng")
+        if form["closed_reason"]:
+            raise AppError(409, "FORM_CLOSED", form["closed_reason"])
+        name = clean_text(payload.get("fullname"), 160)
+        phone = clean_text(payload.get("phone"), 30)
+        email = clean_text(payload.get("email"), 254)
+        address = clean_text(payload.get("address"), 300)
+        schedule = clean_text(payload.get("schedule"), 40)
+        digits = re.sub(r"\D", "", phone)
+        if not name or not address or not re.fullmatch(r"\+?[0-9 .()-]{9,30}", phone) or not 9 <= len(digits) <= 15 or not re.fullmatch(r"[^\s@]+@[^\s@]+\.[^\s@]+", email):
+            raise AppError(400, "VALIDATION_ERROR", "Vui lòng nhập đủ họ tên, điện thoại, email và địa chỉ hợp lệ")
+        if schedule not in {"", "Thứ 2 đến Thứ 6", "Thứ 7", "Chủ nhật"}:
+            raise AppError(400, "VALIDATION_ERROR", "Lịch học quan tâm không hợp lệ")
+        try:
+            course_id = int(payload.get("course_id"))
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "Vui lòng chọn khóa học") from exc
+        course = self.db.execute("SELECT id,name FROM courses WHERE id=? AND active=1", (course_id,)).fetchone()
+        if course is None:
+            raise AppError(400, "VALIDATION_ERROR", "Khóa học không còn nhận đăng ký")
+        try:
+            customer = self.db.execute(
+                "INSERT INTO potential_customers(customer_code,full_name,phone,email,source,status,interest,interested_course,note) "
+                "VALUES(?,?,?,?,?,'NEW',?,?,?)",
+                ("WEB-" + secrets.token_hex(8).upper(), name, phone, email, "Form đăng ký", course["name"], course["name"], address),
+            )
+            submission = self.db.execute(
+                "INSERT INTO registration_form_submissions(form_id,full_name,phone,email,course_id,schedule,address,potential_customer_id) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (form["id"], name, phone, email, course_id, schedule, address, customer.lastrowid),
+            )
+            self.audit(None, "CREATE", "registration_form_submission", submission.lastrowid, {"form_id": form["id"]}, commit=False)
+            self.db.commit()
+        except sqlite3.Error:
+            self.db.rollback()
+            raise
+        return {"id": submission.lastrowid, "message": "Đăng ký thành công"}
 
     @staticmethod
     def _generated_display_data(spec: Mapping[str, Any], data: Mapping[str, Any]) -> Dict[str, Any]:
@@ -2921,6 +3067,37 @@ class CenterEduService:
             options["class_name"] = tuple(str(row.get("name") or row.get("code") or "").strip() for row in self.classes(actor))
         return options
 
+    @staticmethod
+    def _validate_registration_form_data(data: Dict[str, Any]) -> None:
+        for key in ("number_of_people", "cost"):
+            raw = str(data.get(key) if data.get(key) is not None else "").strip()
+            if raw:
+                try:
+                    amount = int(raw)
+                except ValueError as exc:
+                    raise AppError(400, "VALIDATION_ERROR", f"{key} phải là số nguyên") from exc
+                if amount < 0 or (key == "number_of_people" and amount == 0):
+                    raise AppError(400, "VALIDATION_ERROR", f"{key} phải lớn hơn 0")
+                data[key] = amount
+        for key in ("start_at", "end_at", "register_open_at", "register_closed_at"):
+            raw = str(data.get(key) or "").strip()
+            if not raw:
+                continue
+            try:
+                parsed = dt.date.fromisoformat(raw[:10])
+            except ValueError:
+                try:
+                    parsed = dt.datetime.strptime(raw[:10], "%d/%m/%Y").date()
+                except ValueError as exc:
+                    raise AppError(400, "VALIDATION_ERROR", f"{key} không đúng định dạng ngày") from exc
+            data[key] = parsed.isoformat()
+        for first, second in (("start_at", "end_at"), ("register_open_at", "register_closed_at")):
+            if data.get(first) and data.get(second) and data[first] > data[second]:
+                raise AppError(400, "VALIDATION_ERROR", "Ngày kết thúc phải sau ngày bắt đầu")
+        if data.get("image"):
+            data["image"] = validated_avatar_data(data["image"])
+        data["status"] = "1" if CenterEduService._registration_form_active(data) else "0"
+
     def add_generated_record(self, actor: sqlite3.Row, route: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         if route in GENERIC_SCREEN_WRITE_BLOCKED_ROUTES:
             raise AppError(409, "AUTHORITY_BOUNDARY", "use /api/finance/contracts for /sale/contract writes")
@@ -2955,6 +3132,8 @@ class CenterEduService:
         missing = self._screen_missing_required(spec, data)
         if missing:
             raise AppError(400, "VALIDATION_ERROR", "required fields missing: " + ", ".join(missing))
+        if route == "/crm/event2/index":
+            self._validate_registration_form_data(data)
         cur = self.db.execute(
             "INSERT INTO generated_screen_records(route,data_json,created_by) VALUES(?,?,?)",
             (route, json.dumps(data, ensure_ascii=False, sort_keys=True), actor["id"]),
@@ -3037,6 +3216,8 @@ class CenterEduService:
         missing = self._screen_missing_required(spec, existing)
         if missing:
             raise AppError(400, "VALIDATION_ERROR", "required fields missing: " + ", ".join(missing))
+        if route == "/crm/event2/index":
+            self._validate_registration_form_data(existing)
         params: List[Any] = [json.dumps(existing, ensure_ascii=False, sort_keys=True), parsed_id, route]
         predicate = "id=? AND route=?"
         if version_token is not None:
@@ -8814,6 +8995,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                 else:
                     self.send_json(200, {"ok": True, "authenticated": True, "user": public_user(user), "policy": sanitized_policy(user["role"]), "csrf_token": session["csrf_token"], "expires_at": session["expires_at"]})
                 return
+            if re.fullmatch(r"/get_form_register/[0-9]+", path):
+                self.service.public_registration_form(path.rsplit("/", 1)[1])
+                self.serve_static("public-registration.html")
+                return
+            if re.fullmatch(r"/api/public/registration-forms/[0-9]+", path):
+                self.send_json(200, {"ok": True, "data": self.service.public_registration_form(path.rsplit("/", 1)[1])})
+                return
             if not path.startswith("/api/"):
                 # Every reference menu item is a history API route.  Serve the
                 # authenticated SPA shell for extensionless deep links so a
@@ -9701,6 +9889,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 secure = "; Secure" if cookie_secure_enabled() else ""
                 cookie = "center_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}".format(token, SESSION_TTL, secure)
                 self.send_json(200, {"ok": True, "user": public_user(user), "policy": sanitized_policy(user["role"]), "csrf_token": csrf, "expires_at": expiry}, headers={"Set-Cookie": cookie})
+                return
+            if re.fullmatch(r"/api/public/registration-forms/[0-9]+/submissions", path):
+                form_id = path.split("/")[-2]
+                self.send_json(201, {"ok": True, "data": self.service.submit_registration_form(form_id, payload)})
                 return
             user, session = self.current_user()
             self.check_csrf(session)

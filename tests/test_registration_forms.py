@@ -1,0 +1,90 @@
+"""Public form submissions create real leads and respect admin form limits."""
+from __future__ import annotations
+
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app import create_server
+from test_app import ApiClient
+
+
+class RegistrationFormTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="center-edu-form-")
+        self.env = patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-form-admin-password"})
+        self.env.start()
+        self.server = create_server(Path(self.tmp.name) / "production.sqlite3", "127.0.0.1", 0, production=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.admin = ApiClient(self.server)
+        self.public = ApiClient(self.server)
+        self.assertEqual(self.admin.request("POST", "/api/auth/login", {"login": "admin", "password": "test-form-admin-password"})[0], 200)
+        self.server.service.db.execute("INSERT INTO courses(code,name,level,active) VALUES('FORM-COURSE','English Basics','A1',1)")
+        self.server.service.db.commit()
+        self.course_id = self.server.service.db.execute("SELECT id FROM courses WHERE code='FORM-COURSE'").fetchone()[0]
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.server.service.close()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def create_form(self, **changes):
+        data = {"fullname": "Đăng ký học tiếng Anh", "description": "Tư vấn khóa học", "start_at": "2026-11-01", "number_of_people": 1, "status": "1"}
+        data.update(changes)
+        result = self.admin.request("POST", "/api/generated/screens", {"route": "/crm/event2/index", "data": data})
+        self.assertEqual(result[0], 201, result)
+        return result[1]["data"]["id"]
+
+    def registration(self, **changes):
+        data = {"fullname": "Nguyễn An", "phone": "0901234567", "email": "an@example.test", "course_id": self.course_id, "schedule": "Thứ 7", "address": "Hà Nội"}
+        data.update(changes)
+        return data
+
+    def test_public_form_accepts_once_creates_lead_and_server_count(self):
+        form_id = self.create_form()
+        view = self.public.request("GET", f"/api/public/registration-forms/{form_id}")
+        self.assertEqual(view[0], 200, view)
+        self.assertEqual(view[1]["data"]["courses"][0]["id"], self.course_id)
+        accepted = self.public.request("POST", f"/api/public/registration-forms/{form_id}/submissions", self.registration())
+        self.assertEqual(accepted[0], 201, accepted)
+        self.assertEqual(self.public.request("POST", f"/api/public/registration-forms/{form_id}/submissions", self.registration())[0], 409)
+        lead = self.server.service.db.execute("SELECT full_name,source,interested_course FROM potential_customers WHERE source='Form đăng ký'").fetchone()
+        self.assertEqual(tuple(lead), ("Nguyễn An", "Form đăng ký", "English Basics"))
+        listing = self.admin.request("GET", "/api/generated/screens?route=%2Fcrm%2Fevent2%2Findex")
+        self.assertEqual(listing[0], 200, listing)
+        display = listing[1]["data"]["records"][0]["display_data"]
+        self.assertEqual(display["luot_ang_ky"], 1)
+        self.assertEqual(display["link_ang_ky"], f"/get_form_register/{form_id}")
+
+    def test_validation_closed_form_and_no_partial_write(self):
+        bad_image = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/crm/event2/index",
+            "data": {"fullname": "Bad image", "description": "x", "start_at": "2026-11-01", "image": "data:text/html;base64,PGgxPg==", "status": "1"},
+        })
+        self.assertEqual(bad_image[0], 400, bad_image)
+        bad_limit = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/crm/event2/index",
+            "data": {"fullname": "Bad limit", "description": "x", "start_at": "2026-11-01", "number_of_people": 0, "status": "1"},
+        })
+        self.assertEqual(bad_limit[0], 400, bad_limit)
+        form_id = self.create_form(number_of_people=2)
+        path = f"/api/public/registration-forms/{form_id}/submissions"
+        self.assertEqual(self.public.request("POST", path, self.registration(email="bad"))[0], 400)
+        self.assertEqual(self.public.request("POST", path, self.registration(phone="........."))[0], 400)
+        self.assertEqual(self.public.request("POST", path, self.registration(course_id=99999))[0], 400)
+        self.assertEqual(self.server.service.db.execute("SELECT COUNT(*) FROM registration_form_submissions").fetchone()[0], 0)
+        self.assertEqual(self.server.service.db.execute("SELECT COUNT(*) FROM potential_customers").fetchone()[0], 0)
+        closed_id = self.create_form(status="0")
+        self.assertEqual(self.public.request("POST", f"/api/public/registration-forms/{closed_id}/submissions", self.registration())[0], 409)
+        future_id = self.create_form(register_open_at="2099-01-01")
+        self.assertEqual(self.public.request("POST", f"/api/public/registration-forms/{future_id}/submissions", self.registration())[0], 409)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Form đăng ký</title>
+  <link rel="stylesheet" href="/public-registration.css">
+  <script src="/public-registration.js" defer></script>
+</head>
+<body>
+  <main class="registration-card">
+    <img id="form-image" class="form-image" alt="Ảnh form đăng ký" hidden>
+    <header class="registration-header"><span class="brand">CENTER<br>ONLINE</span><h1 id="form-title">Form đăng ký</h1></header>
+    <p id="form-description" class="description"></p>
+    <div id="form-content" class="description"></div>
+    <h2>Thông tin đăng ký</h2>
+    <form id="registration-form" hidden>
+      <label>Họ và tên <span>*</span><input name="fullname" autocomplete="name" maxlength="160" required></label>
+      <label>Điện thoại <span>*</span><input name="phone" type="tel" autocomplete="tel" maxlength="30" required></label>
+      <label>Email <span>*</span><input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+      <label>Khóa học quan tâm <span>*</span><select name="course_id" required><option value="">Chọn khóa học</option></select></label>
+      <fieldset><legend>Lịch học quan tâm</legend><label><input type="radio" name="schedule" value="Thứ 2 đến Thứ 6"> Thứ 2 đến Thứ 6</label><label><input type="radio" name="schedule" value="Thứ 7"> Thứ 7</label><label><input type="radio" name="schedule" value="Chủ nhật"> Chủ nhật</label></fieldset>
+      <label>Địa chỉ <span>*</span><input name="address" autocomplete="street-address" maxlength="300" required></label>
+      <p id="form-message" role="alert" aria-live="polite"></p>
+      <button type="submit">Gửi</button>
+    </form>
+    <p id="form-state" role="status" aria-live="polite">Đang tải form…</p>
+  </main>
+</body>
+</html>

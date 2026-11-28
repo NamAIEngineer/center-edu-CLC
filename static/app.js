@@ -1113,8 +1113,9 @@ function genericFieldHtml(field, value=''){
     return `<label>${esc(label)}<select name="${esc(name)}"${multi?' multiple':''}${required}>${options.map(x=>`<option value="${esc(x)}"${selected.has(x)?' selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
   }
   if(type==='textarea') return `<label class="wide">${esc(label)}<textarea name="${esc(name)}"${required}${placeholder}>${esc(value)}</textarea></label>`;
+  if(type==='checkbox') return `<label class="generic-checkbox"><input name="${esc(name)}" type="checkbox" value="1"${['1','on','true','Đang kích hoạt'].includes(String(value))?' checked':''}> ${esc(label)}</label>`;
   const date=field.dateInput===true||type==='date';
-  const inputType=date?'date':(['number','email','url','time','checkbox','file'].includes(type)?type:'text');
+  const inputType=date?'date':(['number','email','url','time','file'].includes(type)?type:'text');
   const dateAttrs=date?' data-date-input':'';
   const display=date?parseDisplayDate(value):value;
   return `<label>${esc(label)}<input name="${esc(name)}" type="${inputType}" value="${inputType==='file'?'':esc(display)}"${required}${placeholder}${dateAttrs}></label>`;
@@ -1131,12 +1132,21 @@ function conflictMessage(err, wrap, reload){
 }
 function genericRecordModal(spec, record=null, onSaved){
   const wrap=document.createElement('div'); wrap.className='modal-backdrop'; const data=record?.data||{};
-  const fields=genericScreenFields(spec,data); const title=record?'Sửa thông tin':'Thêm mới';
+  const fields=genericScreenFields(spec,data); const title=spec.route==='/crm/event2/index'?(record?'Sửa Form':'Tạo Form'):(record?'Sửa thông tin':'Thêm mới');
   wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??'')).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;
   document.body.append(wrap); wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
   wireDateInputs(wrap);
-  wrap.querySelector('form').onsubmit=async e=>{e.preventDefault(); if(!e.currentTarget.reportValidity()) return; const fd=new FormData(e.currentTarget); const clean={}; fields.forEach(f=>{if(f.type==='select-multiple'||f.multiple===true) clean[f.name]=fd.getAll(f.name); else if(fd.has(f.name)) clean[f.name]=(f.dateInput===true||f.type==='date')?parseDisplayDate(fd.get(f.name)):fd.get(f.name);});
-    try{const url=record?`/api/generated/screens/${encodeURIComponent(record.id)}`:'/api/generated/screens';const body=record?{route:spec.route,data:clean,version:record.version,updated_at:record.updated_at,full_body:true}:{route:spec.route,data:clean};await api(url,{method:'POST',body});wrap.remove();toast('Đã lưu thông tin');if(onSaved)onSaved();else render();}catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved))) wrap.querySelector('.modal-error').textContent=err.message;}
+  wrap.querySelector('form').onsubmit=async e=>{e.preventDefault(); if(!e.currentTarget.reportValidity()) return; const fd=new FormData(e.currentTarget); const clean={}; fields.forEach(f=>{if(f.type==='select-multiple'||f.multiple===true) clean[f.name]=fd.getAll(f.name); else if(f.type==='checkbox') clean[f.name]=fd.has(f.name)?'1':'0'; else if(f.type==='file') { /* File upload needs a domain endpoint; never serialize a File as {}. */ } else if(fd.has(f.name)) clean[f.name]=(f.dateInput===true||f.type==='date')?parseDisplayDate(fd.get(f.name)):fd.get(f.name);});
+    try{
+      if(spec.route==='/crm/event2/index'){
+        const file=fd.get('image');
+        if(file instanceof File && file.size){
+          if(!/^image\/(?:png|jpeg|gif|webp)$/.test(file.type)||file.size>512*1024) throw new Error('Ảnh phải là PNG, JPEG, GIF hoặc WebP, tối đa 512 KB');
+          clean.image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Không thể đọc ảnh'));reader.readAsDataURL(file);});
+        }
+      }
+      const url=record?`/api/generated/screens/${encodeURIComponent(record.id)}`:'/api/generated/screens';const body=record?{route:spec.route,data:clean,version:record.version,updated_at:record.updated_at,full_body:true}:{route:spec.route,data:clean};await api(url,{method:'POST',body});wrap.remove();toast('Đã lưu thông tin');if(onSaved)onSaved();else render();
+    }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved))) wrap.querySelector('.modal-error').textContent=err.message;}
   };
 }
 function confirmDeleteModal({title='Xác nhận xóa', message='Bạn có chắc muốn xóa bản ghi này không?', onConfirm}) {
@@ -1187,6 +1197,10 @@ async function referenceScreen(el) {
         canAction('delete') ? `<button type="button" class="small-action generated-delete" data-id="${esc(row.id)}">Xóa</button>` : '',
       ].filter(Boolean);
       return actions.join(' ') || '—';
+    }
+    if(route==='/crm/event2/index' && x.key==='link_ang_ky') {
+      const href=String(row.display_data?.[x.key]||'');
+      return href.startsWith('/get_form_register/')?`<a href="${esc(href)}" target="_blank" rel="noopener">${esc(window.location.origin+href)}</a>`:'—';
     }
     const key=columnAliases[x.key] || x.key;
     return esc(displayValue(row.display_data?.[x.key] ?? row.data?.[key] ?? row.data?.[x.key]));
