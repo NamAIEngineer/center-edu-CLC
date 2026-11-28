@@ -30,6 +30,39 @@ class TeacherAdminActionsTests(unittest.TestCase):
         self.env.stop()
         self.tmp.cleanup()
 
+    def test_teacher_avatar_upload_and_detail_scope(self) -> None:
+        branch = self.admin.request("POST", "/api/branch-manager/branches", {
+            "code": "TEACH-AVATAR", "name": "Avatar Center",
+        })[1]["data"]
+        png = ("data:image/png;base64,"
+               "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/6S8AAAAASUVORK5CYII=")
+        status, created = self.admin.request("POST", "/api/teachers", {
+            "full_name": "Avatar Teacher", "username": "avatar_teacher", "email": "avatar-teacher@example.test",
+            "password": "avatar-teacher-password", "branch_id": branch["id"], "avatar_data": png,
+        })
+        self.assertEqual(status, 201, created)
+        teacher = created["data"]
+        status, detail = self.admin.request("GET", f"/api/teachers/{teacher['id']}")
+        self.assertEqual(status, 200, detail)
+        self.assertEqual(detail["data"]["avatar_data"], png)
+        self.assertNotIn("password_hash", detail["data"])
+        status, updated = self.admin.request("POST", f"/api/teachers/{teacher['id']}", {
+            "full_name": "Avatar Teacher", "email": "avatar-teacher@example.test",
+            "avatar_data": "", "version": detail["data"]["version"], "full_body": True,
+        })
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(self.admin.request("GET", f"/api/teachers/{teacher['id']}")[1]["data"]["avatar_data"], "")
+        status, error = self.admin.request("POST", f"/api/teachers/{teacher['id']}", {
+            "avatar_data": png.replace("image/png", "image/jpeg"), "version": updated["data"]["version"],
+        })
+        self.assertEqual(status, 400, error)
+        self.assertEqual(error["error"]["code"], "VALIDATION_ERROR")
+        teacher_client = ApiClient(self.server)
+        self.assertEqual(teacher_client.request("POST", "/api/auth/login", {
+            "login": "avatar_teacher", "password": "avatar-teacher-password",
+        })[0], 200)
+        self.assertEqual(teacher_client.request("GET", f"/api/teachers/{teacher['id']}")[0], 403)
+
     def test_move_and_password_reset_require_admin_and_invalidate_old_sessions(self) -> None:
         branch_a = self.admin.request("POST", "/api/branch-manager/branches", {"code": "TEACH-A", "name": "Center A"})[1]["data"]
         branch_b = self.admin.request("POST", "/api/branch-manager/branches", {"code": "TEACH-B", "name": "Center B"})[1]["data"]

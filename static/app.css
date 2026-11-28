@@ -615,3 +615,7 @@ textarea {
 #finance-bill-print{display:none}
 @media(max-width:700px){.finance-bill-payments{grid-template-columns:1fr 1fr}.finance-bill-dialog{width:100vw;max-height:100vh}}
 @media print{body>*:not(#finance-bill-print){display:none!important}#finance-bill-print{display:block;padding:20px;color:#111;background:#fff}#finance-bill-print table{width:100%;border-collapse:collapse}#finance-bill-print th,#finance-bill-print td{border:1px solid #aaa;padding:8px;text-align:left}}
+.teacher-avatar-field{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;padding:12px;margin-bottom:14px;border:1px solid var(--line);border-radius:8px}
+.teacher-avatar-field label{display:grid;gap:5px}
+.teacher-avatar-field small{color:var(--muted)}
+.teacher-avatar-preview{width:72px;height:72px;object-fit:cover;border-radius:50%;border:1px solid var(--line)}

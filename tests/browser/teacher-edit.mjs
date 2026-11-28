@@ -28,20 +28,30 @@ try {
   await row.waitFor();
   assert.equal((await page.locator('#screen table thead th').last().textContent()).trim(), '');
   await row.locator('.teacher-edit[title="Sửa"]').click();
+  await page.locator('.modal-backdrop form').waitFor();
   assert.equal(await page.locator('.modal-backdrop').count(), 1);
   const form = page.locator('.modal-backdrop form');
   assert.equal(await form.locator('[name=account_code]').isDisabled(), true);
   assert.equal(await form.locator('[name=username]').isDisabled(), true);
   await form.locator('[name=full_name]').fill(`AUDIT Teacher Updated ${suffix}`);
   await form.locator('[name=date_of_birth]').fill('1990-01-01');
+  await form.locator('.teacher-avatar-input').setInputFiles({
+    name: 'avatar.png', mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/6S8AAAAASUVORK5CYII=', 'base64'),
+  });
+  await form.locator('.teacher-avatar-preview').waitFor({ state: 'visible' });
   await form.locator('button.primary').click();
   await page.locator(`#screen table tbody tr:has(.teacher-edit[data-id="${teacherId}"])`, { hasText: 'AUDIT Teacher Updated' }).waitFor();
   const updated = await page.evaluate(async id => (await api('/api/teachers')).data.find(x => x.id === id), teacherId);
   assert.equal(updated.date_of_birth, '1990-01-01');
+  const detail = await page.evaluate(async id => (await api(`/api/teachers/${id}`)).data, teacherId);
+  assert.match(detail.avatar_data, /^data:image\/png;base64,/);
   await page.reload();
   await page.locator(`#screen table tbody tr:has(.teacher-edit[data-id="${teacherId}"])`, { hasText: 'AUDIT Teacher Updated' }).waitFor();
   await page.locator(`#screen table tbody tr:has(.teacher-edit[data-id="${teacherId}"]) .teacher-edit[title="Sửa"]`).click();
+  await page.locator('.modal-backdrop form').waitFor();
   assert.equal(await page.locator('.modal-backdrop').count(), 1);
+  await page.locator('.teacher-avatar-preview').waitFor({ state: 'visible' });
   console.log('PASS teacher edit: one popup, versioned save, date conversion, reload');
 } finally {
   await browser.close();

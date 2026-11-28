@@ -3682,13 +3682,14 @@ class CenterEduService:
         permissions = payload.get("permissions", [])
         if not isinstance(permissions, list):
             raise AppError(400, "VALIDATION_ERROR", "permissions must be a list")
+        avatar_data = validated_avatar_data(payload.get("avatar_data", ""))
         selected_branch = self.resolve_branch_id(actor, payload.get("branch_id"))
         if selected_branch is None:
             raise AppError(409, "BRANCH_REQUIRED", "create a branch before creating a teacher")
         try:
             cur = self.db.execute(
-                "INSERT INTO users(username,email,full_name,password_hash,role,phone,date_of_birth,gender,nationality,account_code,permissions_json,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,1)",
-                (username, email, full_name, password_hash(payload.get("password") or secrets.token_urlsafe(18)), "TEACHER", clean_text(payload.get("phone"), 40), dob, clean_text(payload.get("gender"), 32), clean_text(payload.get("nationality"), 80), clean_text(payload.get("account_code"), 64), json.dumps(permissions, ensure_ascii=False)),
+                "INSERT INTO users(username,email,full_name,password_hash,role,phone,date_of_birth,gender,nationality,account_code,permissions_json,avatar_data,active) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,1)",
+                (username, email, full_name, password_hash(payload.get("password") or secrets.token_urlsafe(18)), "TEACHER", clean_text(payload.get("phone"), 40), dob, clean_text(payload.get("gender"), 32), clean_text(payload.get("nationality"), 80), clean_text(payload.get("account_code"), 64), json.dumps(permissions, ensure_ascii=False), avatar_data),
             )
         except sqlite3.IntegrityError as exc:
             self.db.rollback()
@@ -3702,6 +3703,27 @@ class CenterEduService:
         self.db.commit()
         self.audit(actor["id"], "CREATE", "teacher", cur.lastrowid, {"username": username})
         return next(row for row in self.teachers(actor) if row["id"] == cur.lastrowid)
+
+    def teacher_detail(self, actor: sqlite3.Row, teacher_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            parsed_id = int(teacher_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "teacher id must be numeric") from exc
+        if not self.branch_store.scope_entity(self.branch_actor(actor), "teacher", parsed_id):
+            raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
+        row = self.db.execute(
+            "SELECT id,username,full_name,email,phone,date_of_birth,gender,nationality,account_code,permissions_json,"
+            "department,position,avatar_data,active,version,updated_at,"
+            "(SELECT branch_id FROM bm_entity_scopes WHERE entity='teacher' AND entity_id=users.id) AS branch_id "
+            "FROM users WHERE id=? AND role='TEACHER'", (parsed_id,),
+        ).fetchone()
+        if row is None:
+            raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
+        data = dict(row)
+        data["permissions"] = json.loads(data.pop("permissions_json") or "[]")
+        data["status"] = "ACTIVE" if data["active"] else "INACTIVE"
+        return data
 
     def update_teacher(self, actor: sqlite3.Row, teacher_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
@@ -3727,13 +3749,13 @@ class CenterEduService:
             branch_id = self.resolve_branch_id(actor, payload["branch_id"])
             if branch_id is None:
                 raise AppError(409, "BRANCH_REQUIRED", "select a branch before moving a teacher")
-        params = [clean_text(payload.get("full_name", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), dob, clean_text(payload.get("gender", current["gender"]), 32), clean_text(payload.get("nationality", current["nationality"]), 80), clean_text(payload.get("account_code", current["account_code"]), 64), json.dumps(permissions, ensure_ascii=False), clean_text(payload.get("department", current["department"]), 120), clean_text(payload.get("position", current["position"]), 120), active, parsed_id]
+        params = [clean_text(payload.get("full_name", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), dob, clean_text(payload.get("gender", current["gender"]), 32), clean_text(payload.get("nationality", current["nationality"]), 80), clean_text(payload.get("account_code", current["account_code"]), 64), json.dumps(permissions, ensure_ascii=False), clean_text(payload.get("department", current["department"]), 120), clean_text(payload.get("position", current["position"]), 120), validated_avatar_data(payload.get("avatar_data", current["avatar_data"])), active, parsed_id]
         predicate = "id=?"
         if version_token is not None:
             predicate += " AND version=?"; params.append(version_token)
         elif updated_token is not None:
             predicate += " AND updated_at=?"; params.append(updated_token)
-        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,nationality=?,account_code=?,permissions_json=?,department=?,position=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
+        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,nationality=?,account_code=?,permissions_json=?,department=?,position=?,avatar_data=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
         if (version_token is not None or updated_token is not None) and cur.rowcount != 1:
             self.db.rollback()
             raise concurrency_conflict(self.db.execute("SELECT * FROM users WHERE id=?", (parsed_id,)).fetchone())
@@ -4107,30 +4129,7 @@ class CenterEduService:
         phone = clean_text(payload.get("phone", actor["phone"]), 40)
         if phone and not re.fullmatch(r"[0-9+() .-]{3,40}", phone):
             raise AppError(400, "VALIDATION_ERROR", "Số điện thoại không hợp lệ")
-        avatar_data = payload.get("avatar_data", actor["avatar_data"])
-        if avatar_data in (None, ""):
-            avatar_data = ""
-        if not isinstance(avatar_data, str):
-            raise AppError(400, "VALIDATION_ERROR", "Ảnh đại diện không hợp lệ")
-        if avatar_data:
-            match = re.fullmatch(r"data:(image/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)", avatar_data)
-            if not match:
-                raise AppError(400, "VALIDATION_ERROR", "Ảnh đại diện phải là PNG, JPEG, GIF hoặc WebP")
-            try:
-                decoded = base64.b64decode(match.group(2), validate=True)
-            except (ValueError, binascii.Error) as exc:
-                raise AppError(400, "VALIDATION_ERROR", "Ảnh đại diện không hợp lệ") from exc
-            if not decoded or len(decoded) > 512 * 1024:
-                raise AppError(413, "PAYLOAD_TOO_LARGE", "Ảnh đại diện tối đa 512 KB")
-            mime = match.group(1)
-            signatures = {
-                "image/png": (decoded.startswith(b"\x89PNG\r\n\x1a\n"),),
-                "image/jpeg": (decoded.startswith(b"\xff\xd8\xff"),),
-                "image/gif": (decoded.startswith((b"GIF87a", b"GIF89a")),),
-                "image/webp": (decoded.startswith(b"RIFF") and decoded[8:12] == b"WEBP",),
-            }
-            if not signatures.get(mime, (False,))[0]:
-                raise AppError(400, "VALIDATION_ERROR", "Ảnh đại diện không khớp định dạng MIME")
+        avatar_data = validated_avatar_data(payload.get("avatar_data", actor["avatar_data"]))
         values = (
             fullname,
             clean_text(payload.get("nickname", actor["english_name"]), 120),
@@ -8601,6 +8600,32 @@ def clean_text(value: Any, max_len: int) -> str:
     return " ".join(value.strip().split())[:max_len]
 
 
+def validated_avatar_data(value: Any) -> str:
+    if value in (None, ""):
+        return ""
+    if not isinstance(value, str):
+        raise AppError(400, "VALIDATION_ERROR", "Ảnh đại diện không hợp lệ")
+    match = re.fullmatch(r"data:(image/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/=]+)", value)
+    if not match:
+        raise AppError(400, "VALIDATION_ERROR", "Ảnh đại diện phải là PNG, JPEG, GIF hoặc WebP")
+    try:
+        decoded = base64.b64decode(match.group(2), validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise AppError(400, "VALIDATION_ERROR", "Ảnh đại diện không hợp lệ") from exc
+    if not decoded or len(decoded) > 512 * 1024:
+        raise AppError(413, "PAYLOAD_TOO_LARGE", "Ảnh đại diện tối đa 512 KB")
+    mime = match.group(1)
+    valid_signature = {
+        "image/png": decoded.startswith(b"\x89PNG\r\n\x1a\n"),
+        "image/jpeg": decoded.startswith(b"\xff\xd8\xff"),
+        "image/gif": decoded.startswith((b"GIF87a", b"GIF89a")),
+        "image/webp": decoded.startswith(b"RIFF") and decoded[8:12] == b"WEBP",
+    }
+    if not valid_signature[mime]:
+        raise AppError(400, "VALIDATION_ERROR", "Ảnh đại diện không khớp định dạng MIME")
+    return value
+
+
 def strict_class_name(value: Any, *, required: bool = False) -> str:
     """Normalize a class name without coercing or silently truncating input.
 
@@ -8992,6 +9017,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/teachers":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.teachers(user, params.get("q", [""])[0], params.get("nationality", [""])[0], params.get("status", [""])[0], params.get("branch_id", [None])[0])})
+            elif path.startswith("/api/teachers/"):
+                self.send_json(200, {"ok": True, "data": self.service.teacher_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/parents":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.parents(user, params.get("q", [""])[0], params.get("status", [""])[0], params.get("branch_id", [None])[0])})
