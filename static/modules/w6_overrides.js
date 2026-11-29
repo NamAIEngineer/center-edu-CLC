@@ -200,8 +200,14 @@ const CONFIGS = {
     columns: [
       ['no', 'No.'], ['student_name', 'Học viên'], ['class_name', 'Lớp'], ['staff_name', 'Nhân viên'],
       ['care_round', 'Lần chăm sóc'], ['content', 'Nội dung'], ['status', 'Trạng thái'],
-      ['action_1', ''], ['action_2', ''], ['action_3', ''], ['action_4', ''], ['action_5', ''], ['action_6', ''],
-    ].map(([key, label]) => ({ key, label })),
+    ].map(([key, label]) => ({ key, label })).concat([{
+      key: 'action', label: '', action: 'menu', icons: ['edit', 'delete'],
+      items: [
+        { action: 'comment', label: 'Bình luận/Trao đổi' },
+        { action: 'care_history', label: 'Lịch sử chăm sóc' },
+        { action: 'status_history', label: 'Lịch sử trạng thái' },
+      ],
+    }]),
     filters: [
       { name: 'status', options: ['Tất cả', 'Chưa xử lý', 'Đang xử lý', 'Đã xong', 'Quá hạn'] }, { name: 'date_from', placeholder: 'Từ ngày' },
       { name: 'date_to', placeholder: 'Đến ngày' }, { name: 'q', placeholder: 'Tìm...' },
@@ -216,7 +222,6 @@ const CONFIGS = {
       { name: 'purpose', options: ['Khảo sát', 'Bán thêm', 'Xử lý góp ý/khiếu nại'], multiple: true, type: 'select-multiple', compact_input: true, placeholder: 'Chọn mục đích' },
       { name: 'page_size', label: 'Hiển thị 5 10 25 50 bản ghi', options: ['5', '10', '25', '50'] },
     ],
-    rowActionColumns: 6,
     tabs: [], buttons: ['Excel', 'Tạo mới', 'Chưa xử lý', 'Đã xong'],
     fields: [
       { name: 'student_name', label: 'Học viên', required: true }, { name: 'class_name', label: 'Lớp', options: CLASSES },
