@@ -112,12 +112,13 @@ def generated_route_seed_value(route_name: str, key: str, row_number: int) -> An
         if k.startswith("field_"): return "Tài liệu học tập"
         if k in {"hanh_ong", "cong_cu", "actions"}: return "Xem chi tiết"
     elif route_name == "/crm/event2/index":
+        if k in {"image", "file_paths"}: return ""
         if "luot" in k or "count" in k: return n * 3
         if "noi_dung" in k or "description" in k or "title" in k or "fullname" in k: return ("Đăng ký tư vấn IELTS tháng 11", "Đăng ký lớp tiếng Anh nền tảng")[n % 2]
         if "trang_thai" in k or k == "status": return "Đang kích hoạt"
         if "toi" in k or "max" in k or "number" in k: return 30 + n * 5
         if "link" in k or "url" in k: return f"/dang-ky/tu-van-{n:02d}"
-        if "ma" in k or k == "code": return f"FORM-2026-{n:03d}"
+        if k == "code": return f"FORM-2026-{n:03d}"
     elif route_name == "/crm/discount":
         if "ma_uu" in k or k in {"code", "discount_code"}: return f"KM-2026-{n:03d}"
         if "ten_uu" in k or "name" in k or "discount_name" in k: return ("Ưu đãi tháng 11", "Ưu đãi học viên mới")[n % 2]
@@ -2922,7 +2923,7 @@ class CenterEduService:
                     "cost": "Chi phí", "status": "Kích hoạt",
                 }.get(field.get("name"), field.get("label"))}
                 for field in item.get("form", {}).get("fields", [])
-            ] + [{"name": "content", "label": "Nội dung", "type": "textarea", "required": False, "source_status": "LOCAL_EXTENSION"}]}}
+            ] + [{"name": "content", "label": "Nội dung", "type": "richtext", "required": False, "source_status": "LOCAL_EXTENSION"}]}}
             if item.get("route") == "/crm/event2/index" else item
             for item in specs
         ]

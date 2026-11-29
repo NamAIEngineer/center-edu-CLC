@@ -1159,6 +1159,7 @@ function genericFieldHtml(field, value=''){
     return `<label>${esc(label)}<select name="${esc(name)}"${multi?' multiple':''}${required}>${options.map(x=>`<option value="${esc(x)}"${selected.has(x)?' selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
   }
   if(type==='textarea') return `<label class="wide">${esc(label)}<textarea name="${esc(name)}"${required}${placeholder}>${esc(value)}</textarea></label>`;
+  if(type==='richtext') return `<label class="wide richtext-field"><span class="richtext-field-label">${esc(label)}</span><div class="richtext-toolbar" role="toolbar" aria-label="Định dạng văn bản"><button type="button" data-cmd="bold" title="Đậm"><b>B</b></button><button type="button" data-cmd="italic" title="Nghiêng"><i>I</i></button><button type="button" data-cmd="underline" title="Gạch chân"><u>U</u></button><button type="button" data-cmd="insertUnorderedList" title="Danh sách">•</button><button type="button" data-cmd="insertOrderedList" title="Danh sách số">1.</button><button type="button" data-cmd="createLink" title="Chèn liên kết">🔗</button></div><div class="richtext-editor" contenteditable="true">${value||''}</div><input type="hidden" name="${esc(name)}" value="${esc(value||'')}"></label>`;
   if(type==='checkbox') return `<label class="generic-checkbox"><input name="${esc(name)}" type="checkbox" value="1"${['1','on','true','Đang kích hoạt'].includes(String(value))?' checked':''}> ${esc(label)}</label>`;
   const date=field.dateInput===true||type==='date';
   const inputType=date?'date':(['number','email','url','time','file'].includes(type)?type:'text');
@@ -1183,6 +1184,17 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
   wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??'')).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">${esc(submitLabel)}</button></div><p class="error modal-error"></p></form></div>`;
   document.body.append(wrap); wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
   wireDateInputs(wrap);
+  wrap.querySelectorAll('.richtext-field').forEach(field=>{
+    const editor=field.querySelector('.richtext-editor'), hidden=field.querySelector('input[type="hidden"]');
+    const sync=()=>{hidden.value=editor.innerHTML;};
+    editor.addEventListener('input',sync);
+    field.querySelectorAll('[data-cmd]').forEach(button=>button.addEventListener('click',()=>{
+      editor.focus();
+      if(button.dataset.cmd==='createLink'){const url=prompt('Nhập URL liên kết:'); if(!url)return; document.execCommand('createLink',false,url);}
+      else document.execCommand(button.dataset.cmd,false,null);
+      sync();
+    }));
+  });
   wrap.querySelector('form').onsubmit=async e=>{e.preventDefault(); if(!e.currentTarget.reportValidity()) return; const fd=new FormData(e.currentTarget); const clean={}; fields.forEach(f=>{if(f.type==='select-multiple'||f.multiple===true) clean[f.name]=fd.getAll(f.name); else if(f.type==='checkbox') clean[f.name]=fd.has(f.name)?'1':'0'; else if(f.type==='file') { /* File upload needs a domain endpoint; never serialize a File as {}. */ } else if(fd.has(f.name)) clean[f.name]=(f.dateInput===true||f.type==='date')?parseDisplayDate(fd.get(f.name)):fd.get(f.name);});
     try{
       if(spec.route==='/crm/event2/index'){

@@ -1,4 +1,30 @@
 (() => {
+  const ALLOWED_TAGS = new Set(['B','STRONG','I','EM','U','UL','OL','LI','BR','P','DIV','SPAN','A','H1','H2','H3','H4']);
+  const ALLOWED_ATTRS = { A: new Set(['href', 'target', 'rel']) };
+  const sanitizeHtml = (html) => {
+    const parsed = new DOMParser().parseFromString(String(html || ''), 'text/html');
+    const walk = (node) => {
+      [...node.childNodes].forEach(child => {
+        if (child.nodeType === Node.ELEMENT_NODE) {
+          if (!ALLOWED_TAGS.has(child.tagName)) {
+            while (child.firstChild) child.parentNode.insertBefore(child.firstChild, child);
+            child.remove();
+            return;
+          }
+          [...child.attributes].forEach(attr => {
+            const allowed = ALLOWED_ATTRS[child.tagName];
+            if (!allowed || !allowed.has(attr.name) || /^javascript:/i.test(attr.value)) child.removeAttribute(attr.name);
+          });
+          if (child.tagName === 'A') child.setAttribute('rel', 'noopener noreferrer');
+          walk(child);
+        } else if (child.nodeType !== Node.TEXT_NODE) {
+          child.remove();
+        }
+      });
+    };
+    walk(parsed.body);
+    return parsed.body.innerHTML;
+  };
   const id = location.pathname.split('/').filter(Boolean).at(-1);
   const form = document.getElementById('registration-form');
   const state = document.getElementById('form-state');
@@ -17,7 +43,7 @@
     title.textContent = data.title;
     document.title = data.title;
     description.textContent = data.description;
-    content.textContent = data.content;
+    content.innerHTML = sanitizeHtml(data.content);
     if (data.center_name) {
       const center = document.getElementById('center-name');
       center.textContent = `Trung tâm: ${data.center_name}`;
