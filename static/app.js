@@ -1416,7 +1416,7 @@ async function students(el){
   $('#import-students')?.addEventListener('click',()=>$('#student-upload').click());
   $('#student-upload')?.addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;try{await studentImportPreview(await file.text());}catch(err){toast(err.message);}e.target.value='';});
   $('#export-students')?.addEventListener('click',()=>{const values={q:$('#student-query')?.value||'',parent:$('#student-parent-filter')?.value||'',status:$('#student-status-filter')?.multiple?[...$('#student-status-filter').selectedOptions].map(option=>option.value).join(','):$('#student-status-filter')?.value||'',class_code:$('#student-class-filter')?.multiple?[...$('#student-class-filter').selectedOptions].map(option=>option.value).join(','):$('#student-class-filter')?.value||'',referral_source:$('#student-referral-filter')?.value||'',year:$('#student-year-filter')?.value||'',school:$('#student-school-filter')?.value||''};const q=branchQuery(new URLSearchParams(Object.entries(values).filter(([,v])=>v)));downloadCsv('/api/export/students'+(q.toString()?'?'+q.toString():''),'students.csv');});
-  el.onclick=e=>{const detail=e.target.closest('.student-detail'),edit=e.target.closest('.student-edit');if(detail)studentDetailModal(detail.dataset.id);else if(edit)studentEditModal(edit.dataset.id);};
+  el.onclick=e=>{const detail=e.target.closest('.student-detail'),edit=e.target.closest('.student-edit'),more=e.target.closest('.student-more');if(detail)studentDetailModal(detail.dataset.id);else if(edit||more)studentEditModal((edit||more).dataset.id);};
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   attachServerTableFilters(el,tableId,['student-query','student-parent-filter','student-status-filter','student-class-filter','student-referral-filter','student-year-filter','student-school-filter'],'/api/students',v=>{
     const q=new URLSearchParams();
@@ -2590,7 +2590,7 @@ async function financeWallets(el){
     {label:'Đã dùng',render:x=>`${Number(x.used_amount||0).toLocaleString('vi-VN')} VND`},
     {label:'Chưa dùng',render:x=>`${Number(x.unused_amount||0).toLocaleString('vi-VN')} VND`},
     {label:'Trạng thái',render:x=>statusBadge(x.status,x.status==='Kích hoạt'?'green':'')},
-    {label:'Công cụ',render:()=>'<span class="small-action" aria-label="Xem">⋯</span>'}
+    {label:'Công cụ',render:()=>'—'}
   ];
   el.innerHTML=head('Ví CO','Quản lý số dư ví của học viên.','<button class="ghost" id="export-finance-wallets">Excel</button>')+referenceTabs([{label:'Ví CO'}])+`<div class="filter-strip"><label><input id="finance-wallet-query" placeholder="Tìm trong bảng..."></label><label><select id="finance-wallet-status"><option value="">Tất cả</option><option>Kích hoạt</option><option>Tạm khóa</option></select></label><button class="ghost" id="finance-wallet-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('ví CO',cols,list);
   const build=v=>{const q=new URLSearchParams();if(v['finance-wallet-query'])q.set('q',v['finance-wallet-query']);if(v['finance-wallet-status'])q.set('status',v['finance-wallet-status']);return q;};
