@@ -1176,9 +1176,9 @@ function conflictMessage(err, wrap, reload){
   const box=wrap.querySelector('.modal-error'); box.textContent=err.message||'Bản ghi đã được thay đổi.';
   const reloadButton=document.createElement('button'); reloadButton.type='button'; reloadButton.className='ghost conflict-reload'; reloadButton.textContent='Tải lại'; reloadButton.onclick=()=>{wrap.remove();reload?.();}; box.append(' ',reloadButton); return true;
 }
-function genericRecordModal(spec, record=null, onSaved){
+function genericRecordModal(spec, record=null, onSaved, createLabel=''){
   const wrap=document.createElement('div'); wrap.className='modal-backdrop'; const data=record?.data||{};
-  const fields=genericScreenFields(spec,data); const title=spec.route==='/crm/event2/index'?(record?'Sửa Form':'Tạo Form'):(record?'Sửa thông tin':'Thêm mới');
+  const fields=genericScreenFields(spec,data); const title=spec.route==='/crm/event2/index'?(record?'Sửa Form':'Tạo Form'):(record?'Sửa thông tin':(createLabel||'Thêm mới'));
   wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??'')).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;
   document.body.append(wrap); wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
   wireDateInputs(wrap);
@@ -1193,7 +1193,7 @@ function genericRecordModal(spec, record=null, onSaved){
         }
       }
       const url=record?`/api/generated/screens/${encodeURIComponent(record.id)}`:'/api/generated/screens';const body=record?{route:spec.route,data:clean,version:record.version,updated_at:record.updated_at,full_body:true}:{route:spec.route,data:clean};await api(url,{method:'POST',body});wrap.remove();toast('Đã lưu thông tin');if(onSaved)onSaved();else render();
-    }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved))) wrap.querySelector('.modal-error').textContent=err.message;}
+    }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved,createLabel))) wrap.querySelector('.modal-error').textContent=err.message;}
   };
 }
 function confirmDeleteModal({title='Xác nhận xóa', name='', message='Bạn có chắc muốn xóa bản ghi này không?', warning='', onConfirm}) {
@@ -1284,8 +1284,8 @@ async function referenceScreen(el) {
     if(hasObservedTableSearch) card?.querySelector('.table-toolbar .table-search')?.setAttribute('placeholder','Tìm trong bảng…');
     if(!hasObservedPageSize) card?.querySelector('.table-page-size')?.remove();
   });
-  $('#generated-add')?.addEventListener('click',()=>genericRecordModal(spec,null,render));
-  el.querySelectorAll('[id^="generated-add-"]').forEach(button=>button.addEventListener('click',()=>genericRecordModal(spec,null,render)));
+  $('#generated-add')?.addEventListener('click',e=>genericRecordModal(spec,null,render,e.currentTarget.textContent));
+  el.querySelectorAll('[id^="generated-add-"]').forEach(button=>button.addEventListener('click',e=>genericRecordModal(spec,null,render,e.currentTarget.textContent)));
   el.querySelectorAll('.generated-export').forEach(button=>button.addEventListener('click',()=>downloadCsv(`/api/export/generated-screen?route=${encodeURIComponent(route)}`,'generated-screen.csv')));
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   if(tableId){const card=el.querySelector(`[data-table-card="${tableId}"]`);const registry=state.tableRegistry[tableId];const apply=()=>{const values=[...el.querySelectorAll('[data-generated-filter]')].map(x=>String(x.value||'').toLowerCase());registry.rows=records.filter(row=>!values.some((v,i)=>v&&JSON.stringify(row.data||{}).toLowerCase().indexOf(v)<0));card.dataset.page='0';bindDataTable(tableId);};
