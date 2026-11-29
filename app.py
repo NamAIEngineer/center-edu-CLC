@@ -4269,6 +4269,34 @@ class CenterEduService:
         self.db.commit()
         return self._staff_row(self.db.execute("SELECT * FROM users WHERE id=?", (staff_id,)).fetchone())
 
+    def reset_staff_password(self, actor: sqlite3.Row, staff_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN")
+        try:
+            parsed_id = int(staff_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "staff id must be numeric") from exc
+        current = self.db.execute("SELECT * FROM users WHERE id=? AND role IN ('STAFF','BRANCH_MANAGER')", (parsed_id,)).fetchone()
+        if current is None:
+            raise AppError(404, "STAFF_NOT_FOUND", "staff not found")
+        new_password = payload.get("new_password")
+        if not isinstance(new_password, str) or not new_password.strip() or not 6 <= len(new_password) <= 512:
+            raise AppError(400, "VALIDATION_ERROR", "Mật khẩu mới phải từ 6 ký tự")
+        version_token, updated_token = check_optimistic_conflict(current, payload)
+        predicate = "id=? AND role IN ('STAFF','BRANCH_MANAGER')"
+        params: List[Any] = [password_hash(new_password), parsed_id]
+        if version_token is not None:
+            predicate += " AND version=?"; params.append(version_token)
+        elif updated_token is not None:
+            predicate += " AND updated_at=?"; params.append(updated_token)
+        cur = self.db.execute("UPDATE users SET password_hash=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
+        if cur.rowcount != 1:
+            self.db.rollback()
+            raise concurrency_conflict(self.db.execute("SELECT * FROM users WHERE id=?", (parsed_id,)).fetchone())
+        self.db.execute("DELETE FROM sessions WHERE user_id=?", (parsed_id,))
+        self.db.commit()
+        self.audit(actor["id"], "CHANGE_PASSWORD", "staff", parsed_id, {})
+        return {"id": parsed_id, "updated": True}
+
     def update_staff(self, actor: sqlite3.Row, staff_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN")
         try:
@@ -9697,6 +9725,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_csv("teachers.csv", self.service.teachers(
                     user, params.get("q", [""])[0], params.get("nationality", [""])[0], params.get("status", [""])[0], params.get("branch_id", [None])[0]
                 ))
+            elif path == "/api/export/staff":
+                params = parse_qs(parsed.query)
+                self.send_csv("staff.csv", self.service.staff(
+                    user, params.get("q", [""])[0], params.get("status", [""])[0]
+                ))
             elif path == "/api/export/classes":
                 params = parse_qs(parsed.query)
                 raw_course = params.get("course_id", [None])[0]
@@ -10006,6 +10039,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.update_parent(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/staff":
                 self.send_json(201, {"ok": True, "data": self.service.add_staff(user, payload)})
+            elif re.fullmatch(r"/api/staff/[^/]+/password", path):
+                self.send_json(200, {"ok": True, "data": self.service.reset_staff_password(user, path.split("/")[-2], payload)})
             elif path.startswith("/api/staff/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_staff(user, path.rsplit("/", 1)[1], payload)})
             elif path.startswith("/api/students/"):
