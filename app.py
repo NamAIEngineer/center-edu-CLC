@@ -735,6 +735,33 @@ CREATE TABLE IF NOT EXISTS finance_transfers (
 CREATE INDEX IF NOT EXISTS idx_finance_transfers_date ON finance_transfers(transfer_date, id);
 CREATE INDEX IF NOT EXISTS idx_finance_transfers_status ON finance_transfers(status, id);
 
+-- Item export receipts (phiếu xuất kho vật phẩm). Soft-deleted rows feed the
+-- observed "Thống kê danh sách phiếu xuất kho vật phẩm bị xóa" report; the
+-- receipt keeps its original export status after deletion.
+CREATE TABLE IF NOT EXISTS finance_item_exports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    export_code TEXT NOT NULL UNIQUE,
+    branch TEXT NOT NULL DEFAULT '',
+    export_date TEXT NOT NULL,
+    staff_name TEXT NOT NULL DEFAULT '',
+    customer_name TEXT NOT NULL DEFAULT '',
+    invoice_code TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    item_id INTEGER REFERENCES finance_items(id) ON DELETE SET NULL,
+    item_name TEXT NOT NULL DEFAULT '',
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    total_quantity INTEGER NOT NULL DEFAULT 1,
+    unit_price REAL NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
+    discount REAL NOT NULL DEFAULT 0 CHECK (discount >= 0),
+    total_amount REAL NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+    status TEXT NOT NULL DEFAULT 'Đã xuất kho',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TEXT,
+    deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_finance_item_exports_deleted ON finance_item_exports(deleted_at, export_date);
+
 CREATE TABLE IF NOT EXISTS finance_revenues (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT NOT NULL UNIQUE,
@@ -2587,6 +2614,28 @@ class CenterEduService:
                 self.db.execute(
                     "INSERT OR IGNORE INTO finance_transfers(transfer_code,transfer_date,from_student_id,to_student_id,contract_id,course_id,amount_received,note,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     (f"CN-DEMO-{index:03d}", f"2026-10-{((index - 1) % 20) + 1:02d}", from_student, to_student, contract["id"], contract["course_id"], float(contract["total_amount"] or 0), "Dữ liệu demo tổng hợp", ["PENDING", "PROCESSED", "CANCELLED"][index % 3], admin_id),
+                )
+        if self.db.execute("SELECT COUNT(*) FROM finance_item_exports").fetchone()[0] == 0:
+            item_rows = self.db.execute("SELECT id,fullname,sale_price FROM finance_items ORDER BY id LIMIT 10").fetchall()
+            export_student_rows = self.db.execute("SELECT full_name FROM students ORDER BY id LIMIT 10").fetchall()
+            staff_rows = self.db.execute("SELECT full_name FROM users WHERE role='STAFF' ORDER BY id LIMIT 10").fetchall()
+            export_reasons = ["Bán ra ngoài", "Quà tặng", "Hỏng/mất"]
+            for index, item in enumerate(item_rows, start=1):
+                if not export_student_rows or not staff_rows:
+                    break
+                staff_name = staff_rows[(index - 1) % len(staff_rows)]["full_name"]
+                customer_name = export_student_rows[(index - 1) % len(export_student_rows)]["full_name"]
+                unit_price = float(item["sale_price"] or 0)
+                discount = 0.0
+                self.db.execute(
+                    "INSERT OR IGNORE INTO finance_item_exports(export_code,branch,export_date,staff_name,customer_name,invoice_code,reason,item_id,item_name,quantity,total_quantity,unit_price,discount,total_amount,status,created_by,deleted_at,deleted_by) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        f"PXK-DEMO-{index:03d}", "Trung tâm CenterOnline - Demo", f"2026-10-{((index - 1) % 20) + 1:02d}T10:00:00",
+                        staff_name, customer_name, f"DEMO-CS4-HD-{index:02d}", export_reasons[index % len(export_reasons)],
+                        item["id"], item["fullname"], 1, 1, unit_price, discount, unit_price - discount, "Đã xuất kho",
+                        admin_id, f"2026-10-{((index - 1) % 20) + 1:02d}T10:05:00", admin_id,
+                    ),
                 )
         # Converge rich-demo CRM prospects to the observed customer-facing
         # contract. Existing synthetic placeholders are replaced with natural
