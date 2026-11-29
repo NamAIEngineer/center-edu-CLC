@@ -84,9 +84,10 @@ function tableHtml(config, records) {
   const body = records.length ? records.map((record, index) => {
     const data = record.data || {};
     const cells = config.columns.map((column) => {
-      if (column.action === 'edit-delete') {
+      if (column.action === 'edit-delete' || column.action === 'edit') {
         const writable = config.rowActionsWritable !== false;
-        return `<td class="w6-row-actions-inline">${writable ? `<button type="button" class="small-action w6-row-edit" data-w6-row-action="edit" aria-label="Sửa">Sửa</button> <button type="button" class="small-action danger w6-row-delete" data-w6-row-action="delete" aria-label="Xóa">Xóa</button>` : '—'}</td>`;
+        const deleteButton = column.action === 'edit-delete' ? ' <button type="button" class="small-action danger w6-row-delete" data-w6-row-action="delete" aria-label="Xóa">Xóa</button>' : '';
+        return `<td class="w6-row-actions-inline">${writable ? `<button type="button" class="small-action w6-row-edit" data-w6-row-action="edit" aria-label="Sửa">Sửa</button>${deleteButton}` : '—'}</td>`;
       }
       if (column.action || (config.rowActionColumns && /^action_\d+$/.test(String(column.key || '')))) {
         if (config.rowActionsWritable === false) return '<td>—</td>';

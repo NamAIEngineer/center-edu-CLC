@@ -1178,8 +1178,9 @@ function conflictMessage(err, wrap, reload){
 }
 function genericRecordModal(spec, record=null, onSaved, createLabel=''){
   const wrap=document.createElement('div'); wrap.className='modal-backdrop'; const data=record?.data||{};
-  const fields=genericScreenFields(spec,data); const title=spec.route==='/crm/event2/index'?(record?'Sửa Form':'Tạo Form'):(record?'Sửa thông tin':(createLabel||'Thêm mới'));
-  wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??'')).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;
+  const fields=genericScreenFields(spec,data); const title=spec.route==='/crm/event2/index'?(record?'Sửa Form':'Tạo Form'):spec.route==='/crm/discount'&&record?'Cập nhật ưu đãi':(record?'Sửa thông tin':(createLabel||'Thêm mới'));
+  const submitLabel=spec.route==='/crm/discount'&&record?'Cập nhật':'Lưu';
+  wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??'')).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">${esc(submitLabel)}</button></div><p class="error modal-error"></p></form></div>`;
   document.body.append(wrap); wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
   wireDateInputs(wrap);
   wrap.querySelector('form').onsubmit=async e=>{e.preventDefault(); if(!e.currentTarget.reportValidity()) return; const fd=new FormData(e.currentTarget); const clean={}; fields.forEach(f=>{if(f.type==='select-multiple'||f.multiple===true) clean[f.name]=fd.getAll(f.name); else if(f.type==='checkbox') clean[f.name]=fd.has(f.name)?'1':'0'; else if(f.type==='file') { /* File upload needs a domain endpoint; never serialize a File as {}. */ } else if(fd.has(f.name)) clean[f.name]=(f.dateInput===true||f.type==='date')?parseDisplayDate(fd.get(f.name)):fd.get(f.name);});
@@ -1241,7 +1242,9 @@ async function referenceScreen(el) {
     if(['/setup/criteria','/crm/event2/index','/crm/discount','/crm/packet'].includes(route) && actionColumn(x)) {
       const actions = [
         canAction('update') ? `<button type="button" class="small-action generated-edit" data-id="${esc(row.id)}">Sửa</button>` : '',
-        canAction('delete') ? `<button type="button" class="small-action generated-delete" data-id="${esc(row.id)}">Xóa</button>` : '',
+        // The demo never hard-deletes ưu đãi; it toggles Dừng/Kích hoạt (a status
+        // field the backend doesn't expose yet). Omit "Xóa" here until that lands.
+        (route!=='/crm/discount' && canAction('delete')) ? `<button type="button" class="small-action generated-delete" data-id="${esc(row.id)}">Xóa</button>` : '',
       ].filter(Boolean);
       return actions.join(' ') || '—';
     }
@@ -1871,7 +1874,7 @@ async function sessionSlots(el){
   el.classList.add('session-schedule-screen');
   el.innerHTML=`<div class="session-schedule-toolbar">${canEdit?'<button class="primary" id="add-session-slot">Thêm mới</button>':''}</div><div class="session-schedule-grid">${dayMarkup}</div>`;
   $('#add-session-slot')?.addEventListener('click',()=>sessionSlotModal());
-  el.onclick=event=>{const edit=event.target.closest('.session-slot-edit'),remove=event.target.closest('.session-slot-delete');if(edit)sessionSlotEditModal(edit.dataset.id);if(remove)confirmDeleteModal({title:'Xóa ca học',message:'Chỉ xóa ca học này nếu chưa được dùng trong lịch học.',onConfirm:async()=>{await api(`/api/session-slots/${remove.dataset.id}`,{method:'DELETE'});toast('Đã xóa ca học');render();}});};
+  el.onclick=event=>{const edit=event.target.closest('.session-slot-edit'),remove=event.target.closest('.session-slot-delete');if(edit)sessionSlotEditModal(edit.dataset.id);if(remove){const item=remove.closest('.session-schedule-item'),dayLabel=remove.closest('.session-schedule-day')?.querySelector('.session-day-head')?.textContent||'',time=item?.querySelector('span')?.textContent||'';confirmDeleteModal({title:'Xóa ca học',message:`Thứ trong tuần: ${dayLabel}\nThời gian: ${time}`,onConfirm:async()=>{await api(`/api/session-slots/${remove.dataset.id}`,{method:'DELETE'});toast('Xóa ca học thành công');render();}});}};
 }
 async function classroomDetailModal(id){try{const x=(await api(`/api/classrooms/${id}`)).data;const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>${esc(x.name)}</h2><div class="detail-grid"><span>Mã phòng học</span><b>${esc(x.code)}</b><span>Tên phòng học</span><b>${esc(x.name)}</b><span>Số ghế</span><b>${esc(x.capacity)}</b><span>Mô tả</span><b>${esc(x.description||'—')}</b><span>Trạng thái</span><b>${esc(statusLabel(x.status))}</b></div><div class="form-actions"><button class="ghost close-modal">Đóng</button>${['ADMIN','STAFF'].includes(state.user.role)?'<button class="primary classroom-detail-edit">Sửa</button>':''}</div></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('.classroom-detail-edit')?.addEventListener('click',()=>{wrap.remove();classroomEditModal(id);});}catch(err){toast(err.message);}}
 async function classroomEditModal(id){try{const x=(await api(`/api/classrooms/${id}`)).data;const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>Chỉnh sửa phòng học</h2><form><div class="form-grid">${classroomFields(x).map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Cập nhật</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api(`/api/classrooms/${id}`,{method:'POST',body:Object.fromEntries(new FormData(e.currentTarget))});wrap.remove();toast('Cập nhật phòng học thành công');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};}catch(err){toast(err.message);}}
