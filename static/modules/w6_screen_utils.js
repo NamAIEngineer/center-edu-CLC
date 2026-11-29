@@ -84,6 +84,10 @@ function tableHtml(config, records) {
   const body = records.length ? records.map((record, index) => {
     const data = record.data || {};
     const cells = config.columns.map((column) => {
+      if (column.action === 'menu') {
+        const items = Array.isArray(column.items) ? column.items : [];
+        return `<td class="w6-row-actions-inline"><details class="teacher-row-menu"><summary aria-label="${esc(column.actionLabel || 'Hành động')}">⋯</summary><div class="teacher-row-menu-list">${items.map((item) => `<button type="button" data-w6-row-action="${esc(item.action)}">${esc(item.label)}</button>`).join('')}</div></details></td>`;
+      }
       if (column.action === 'edit-delete' || column.action === 'edit') {
         const writable = config.rowActionsWritable !== false;
         const deleteButton = column.action === 'edit-delete' ? ' <button type="button" class="small-action danger w6-row-delete" data-w6-row-action="delete" aria-label="Xóa">Xóa</button>' : '';
@@ -1050,6 +1054,28 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
       const card = holder.firstElementChild;
       screen.append(card);
       attachForm(centerEdu, route, renderConfig, screen, records, card, record);
+      card.scrollIntoView({ block: 'nearest' });
+    }));
+  }
+  if (route === '/cso/support') {
+    const openSupportRecord = (record, title) => {
+      const dl = `<dl class="w6-care-detail">${Object.entries(record.data || {}).map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(Array.isArray(value) ? value.join(', ') : value || '—')}</dd>`).join('')}</dl>`;
+      customerCareModal(title, dl, { closeOnly: true });
+    };
+    screen.querySelectorAll('[data-w6-row-action="status_history"]').forEach(button => button.addEventListener('click', () => {
+      const row = button.closest('tr[data-record-id]');
+      const record = records.find(item => String(item.id) === String(row?.dataset.recordId));
+      if (record) openSupportRecord(record, 'Lịch sử trạng thái');
+    }));
+    screen.querySelectorAll('[data-w6-row-action="update_info"]').forEach(button => button.addEventListener('click', () => {
+      const row = button.closest('tr[data-record-id]');
+      const record = records.find(item => String(item.id) === String(row?.dataset.recordId));
+      if (!record) return;
+      const holder = document.createElement('div');
+      holder.innerHTML = formHtml(config, record);
+      const card = holder.firstElementChild;
+      screen.append(card);
+      attachForm(centerEdu, route, config, screen, records, card, record);
       card.scrollIntoView({ block: 'nearest' });
     }));
   }

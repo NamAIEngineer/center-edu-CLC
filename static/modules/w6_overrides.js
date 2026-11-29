@@ -174,7 +174,10 @@ const CONFIGS = {
     columns: [
       ['no', 'No.'], ['deadline', 'Thời gian'], ['type', 'Loại'], ['content', 'Nội dung'],
       ['sender', 'Người gửi'], ['class_name', 'Lớp của học viên'], ['staff_name', 'Nhân viên'], ['status', 'Trạng thái'],
-    ].map(([key, label]) => ({ key, label })),
+    ].map(([key, label]) => ({ key, label })).concat([{
+      key: 'action', label: '', action: 'menu',
+      items: [{ action: 'update_info', label: 'Cập nhật thông tin' }, { action: 'status_history', label: 'Lịch sử trạng thái' }],
+    }]),
     filters: [
       { options: ['Tất cả trạng thái', 'Mới tiếp nhận', 'Đang xử lý', 'Đã xử lý', 'Đã đóng'] },
       { options: ['Tất cả loại', 'Phản hồi/Hỗ trợ', 'Khiếu nại'] },
