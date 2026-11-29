@@ -1912,7 +1912,93 @@ async function renderAttendanceRoute(target, { api } = {}) {
   }
   controls.querySelectorAll('select').forEach((control) => control.addEventListener('change', () => load(false)));
   await load(true);
+  target.append(await attendanceRosterCard(api));
   return true;
+}
+
+/**
+ * The reference attendance table above is read-only (filters an existing log).
+ * Marking attendance for a class needs a roster: pick Lớp -> Buổi học (ngày),
+ * then bulk-edit one status per enrolled student against the single
+ * `attendance.status` field the backend already has.
+ */
+async function attendanceRosterCard(api) {
+  const card = document.createElement('div'); card.className = 'table-card attendance-roster-card';
+  const toolbar = document.createElement('div'); toolbar.className = 'table-toolbar';
+  const title = document.createElement('h2'); title.textContent = 'Ghi điểm danh theo lớp'; toolbar.append(title);
+  const body = document.createElement('div'); body.className = 'attendance-roster-body';
+  const controls = document.createElement('div'); controls.className = 'training-observed-filters';
+  const classLabel = document.createElement('label'); classLabel.textContent = 'Lớp';
+  const classSelect = document.createElement('select'); classSelect.setAttribute('aria-label', 'Lớp'); classSelect.append(new Option('Chọn lớp học', ''));
+  classLabel.append(classSelect);
+  const dateLabel = document.createElement('label'); dateLabel.textContent = 'Ngày';
+  const dateInput = document.createElement('input'); dateInput.type = 'date'; dateInput.setAttribute('aria-label', 'Ngày');
+  dateInput.value = new Date().toISOString().slice(0, 10);
+  dateLabel.append(dateInput);
+  controls.append(classLabel, dateLabel);
+  const rosterStatus = document.createElement('p'); rosterStatus.className = 'training-route-status'; rosterStatus.setAttribute('role', 'status');
+  rosterStatus.textContent = 'Chọn lớp và ngày để hiển thị danh sách học viên.';
+  const rosterTable = document.createElement('div');
+  const saveButton = document.createElement('button'); saveButton.type = 'button'; saveButton.className = 'primary'; saveButton.textContent = 'Lưu điểm danh'; saveButton.disabled = true;
+  body.append(controls, rosterStatus, rosterTable, saveButton);
+  card.append(toolbar, body);
+  try {
+    observedRows(await api('/api/classes')).forEach((row) => classSelect.append(new Option(row.name ? `${row.code} — ${row.name}` : row.code, row.id)));
+  } catch (_error) { rosterStatus.textContent = 'Không thể tải danh sách lớp.'; rosterStatus.className = 'training-route-status error'; }
+  let roster = [];
+  const loadRoster = async () => {
+    saveButton.disabled = true; rosterTable.replaceChildren();
+    if (!classSelect.value || !dateInput.value) { rosterStatus.textContent = 'Chọn lớp và ngày để hiển thị danh sách học viên.'; rosterStatus.className = 'training-route-status'; return; }
+    rosterStatus.textContent = 'Đang tải danh sách học viên…'; rosterStatus.className = 'training-route-status';
+    try {
+      const [studentsPayload, marksPayload] = await Promise.all([
+        api(`/api/classes/${classSelect.value}/students?status=ENROLLED`),
+        api(`/api/attendance?class_id=${classSelect.value}&date_from=${dateInput.value}&date_to=${dateInput.value}`),
+      ]);
+      const marks = new Map(observedRows(marksPayload).map((row) => [String(row.student_id), row]));
+      roster = observedRows(studentsPayload).map((row) => ({
+        student_id: row.student_id, student_code: row.student_code, full_name: row.full_name,
+        status: marks.get(String(row.student_id))?.status || 'PRESENT', note: marks.get(String(row.student_id))?.note || '',
+      }));
+      if (!roster.length) { rosterStatus.textContent = 'Lớp chưa có học viên đang học.'; return; }
+      rosterStatus.textContent = '';
+      const table = document.createElement('table');
+      const thead = document.createElement('thead'); const headRow = document.createElement('tr');
+      ['Mã', 'Học viên', 'Trạng thái', 'Ghi chú'].forEach((label) => { const th = document.createElement('th'); th.textContent = label; headRow.append(th); });
+      thead.append(headRow); table.append(thead);
+      const tbody = document.createElement('tbody');
+      roster.forEach((row, index) => {
+        const tr = document.createElement('tr');
+        const codeTd = document.createElement('td'); codeTd.textContent = row.student_code; tr.append(codeTd);
+        const nameTd = document.createElement('td'); nameTd.textContent = row.full_name; tr.append(nameTd);
+        const statusTd = document.createElement('td'); const statusSelect = document.createElement('select'); statusSelect.dataset.rosterIndex = String(index);
+        ATTENDANCE_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.status; statusSelect.append(option); });
+        statusTd.append(statusSelect); tr.append(statusTd);
+        const noteTd = document.createElement('td'); const noteInput = document.createElement('input'); noteInput.value = row.note; noteInput.dataset.rosterIndex = String(index);
+        noteTd.append(noteInput); tr.append(noteTd);
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table);
+      rosterTable.append(wrap);
+      saveButton.disabled = false;
+    } catch (error) { rosterStatus.textContent = error?.message || 'Không thể tải danh sách học viên.'; rosterStatus.className = 'training-route-status error'; }
+  };
+  classSelect.addEventListener('change', loadRoster);
+  dateInput.addEventListener('change', loadRoster);
+  saveButton.addEventListener('click', async () => {
+    saveButton.disabled = true;
+    try {
+      await Promise.all(roster.map((row, index) => api('/api/attendance', { method: 'POST', body: {
+        class_id: classSelect.value, student_id: row.student_id, session_date: dateInput.value,
+        status: rosterTable.querySelector(`select[data-roster-index="${index}"]`).value,
+        note: rosterTable.querySelector(`input[data-roster-index="${index}"]`).value,
+      } })));
+      rosterStatus.textContent = 'Đã lưu điểm danh.'; rosterStatus.className = 'training-route-status';
+    } catch (error) { rosterStatus.textContent = error?.message || 'Không thể lưu điểm danh.'; rosterStatus.className = 'training-route-status error'; }
+    finally { saveButton.disabled = false; }
+  });
+  return card;
 }
 
 function observedTable(route, columns, rows, state = {}) {
