@@ -1,5 +1,7 @@
 # Center EDU — kiểm tra trước phát hành, 28/11/2026
 
+> Cập nhật 29/11/2026: theo yêu cầu chủ dự án, bản kiểm thử này đã được phát hành lên `main` và triển khai tại `https://easyupenglish.edu.vn/` để khách hàng clone và thử. Đây là bản dùng thử; các tồn đọng bên dưới vẫn còn, đặc biệt không nên dùng luồng hóa đơn cho giao dịch thực tế trước khi kiểm chứng tính tiền. Database trên VPS được tạo mới, chỉ có tài khoản `admin`; database workspace và demo được giữ nguyên. Tên miền `www` vẫn trỏ LadiPage.
+
 Mốc so sánh: `origin/main` tại `ed4ecac`. Bản kiểm tra chạy từ worktree riêng trên database SQLite tạm ở `/tmp`; database của workspace và dữ liệu tại `demo.center.edu.vn` không bị dọn.
 
 ## Đã kiểm tra trên bản phát hành mới
@@ -50,7 +52,7 @@ Phép quét trạng thái rỗng có thể chạy lại bằng `tests/browser/em
 - Sau thay đổi thông báo, chạy lại bộ Python `tests/` đạt **183/183**. Lượt quét browser database production rỗng đạt **134 route, 102 màn hình rỗng có lối nhập hoạt động, 0 lỗi JavaScript**. Database thử chỉ có một user admin; các bảng học viên, khóa, lớp, hóa đơn, đăng ký chờ và lượt gửi form đều 0. Database workspace giữ nguyên kích thước và thời gian sửa.
 - Tám tuyến báo cáo từng bị gắn `MISMATCH` theo chuỗi tiêu đề đã được kiểm tra lại bằng `innerText` hiển thị trên demo và local. Cả tám có cùng số/thứ tự cột; bảy khớp nguyên chuỗi, tuyến thống kê khách hàng chỉ khác biểu diễn Unicode của chữ “hẹn” nhưng hiển thị như nhau. Các chuỗi đệm nằm trong `span` ẩn của demo tạo ra chênh lệch ban đầu khi quét bằng `textContent`; không sao chép chúng vào sản phẩm. Số liệu có dữ liệu và CSV vẫn cần kiểm tra riêng.
 
-## Chưa đạt điều kiện đẩy `main`
+## Tồn đọng sau phát hành bản dùng thử
 
 - Luồng khóa học đã có 3 bước tương ứng nhưng chi tiết UI của popup kỹ năng và bài kiểm tra vẫn cần so sánh trực quan từng trường với demo. Hóa đơn local đã có phần lõi nhiều dòng và thanh toán chia phương thức, nhưng demo còn các cột tính tiền theo lớp/buổi, áp dụng hóa đơn cũ, số dư ví CO và tồn kho vật phẩm; cần nối dữ liệu và kiểm tra từng phép tính trước khi dùng cho giao dịch khách hàng. Form khách hàng tiềm năng và học viên cũng còn chênh lệch.
 - Lượt so sánh live còn các route lệch cột và nhiều route chưa kết luận; cần đi sâu từng form, tab, popup và quyền. Demo `/callcenter/extension` hiện tự trả 500, phải đánh dấu là lỗi ở bản tham chiếu thay vì coi bản local sai.
@@ -60,10 +62,10 @@ Phép quét trạng thái rỗng có thể chạy lại bằng `tests/browser/em
 - Chưa kiểm tra mọi tab, popup, thông báo, phân quyền, thiết bị di động, sửa/xóa và dữ liệu sau tải lại trên toàn bộ 134 route. API route trả 200 và nút đầu tiên hoạt động không đủ chứng minh tương đương demo.
 - Nhánh local `center-edu-rebuild-verified` và `main` phân kỳ; gộp nguyên nhánh gây xung đột ở lõi giao diện và phân quyền. Worktree gốc có thay đổi chưa commit của phiên khác, cần giữ nguyên.
 
-Theo yêu cầu, chỉ database của **bản cài mới** mới được khởi tạo rỗng với tài khoản admin. Push Git không xóa database đang chạy. Chỉ đẩy `main` sau khi các chênh lệch và kiểm thử còn lại đạt yêu cầu phát hành.
+Theo yêu cầu, chỉ database của **bản cài mới** được khởi tạo rỗng với tài khoản admin. Push Git không xóa database đang chạy. Chủ dự án đã yêu cầu phát hành bản hiện tại để khách hàng clone và thử trước khi các chênh lệch trên được xử lý.
 
-## Chuẩn bị hạ tầng khách hàng
+## Hạ tầng khách hàng
 
-- `easyupenglish.edu.vn` hiện có A record trỏ IP khác máy chủ mới. `www.easyupenglish.edu.vn` trỏ LadiPage và sẽ được giữ nguyên theo lựa chọn của chủ dự án.
-- Máy chủ mới là Ubuntu 24.04, ban đầu chỉ mở SSH. Đã cài Git, Nginx, Certbot, SQLite CLI; tạo tài khoản dịch vụ `centeredu`, thư mục dữ liệu và release, cấu hình Nginx cho tên miền gốc và unit systemd nhưng chưa kích hoạt ứng dụng. `nginx -t` đạt; DNS chưa đổi, HTTPS chưa cấp, không có database production.
-- Đăng nhập tự động vào ZoneDNS trả lỗi “Vui lòng tải lại trang và thử lại. #3”; chưa thay đổi bản ghi DNS. Khi release đạt điều kiện, cần hoàn tất đăng nhập ZoneDNS bằng giao diện thông thường và xác minh bản ghi trước khi cấp chứng chỉ.
+- `easyupenglish.edu.vn` đã trỏ đến VPS `14.225.254.233`; `www.easyupenglish.edu.vn` vẫn trỏ LadiPage theo lựa chọn của chủ dự án.
+- VPS Ubuntu 24.04 chạy ứng dụng bằng systemd dưới tài khoản `centeredu`, Nginx phục vụ HTTPS với chứng chỉ Let's Encrypt và tự động chuyển HTTP sang HTTPS. Kiểm tra cấp lại chứng chỉ giả lập đã đạt.
+- Database production SQLite nằm ngoài Git tại `/var/lib/center-edu/center-edu.sqlite3`. Kiểm tra sau triển khai: đăng nhập `admin` và `/api/auth/me` qua HTTPS đạt 200, cookie phiên có `Secure`, báo cáo `/report/training/register_learning`, danh mục báo cáo và thông báo đều đạt 200; các bảng nghiệp vụ được kiểm tra đều rỗng.
