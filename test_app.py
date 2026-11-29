@@ -2341,8 +2341,8 @@ class CenterEduApiTests(unittest.TestCase):
             status, catalog = admin.request("GET", "/api/reports/catalog")
             self.assertEqual(status, 200)
             routes = [row["route"] for row in catalog["data"]]
-            self.assertEqual(len(routes), 60)
-            self.assertEqual(len(set(routes)), 60)
+            self.assertEqual(len(routes), 61)
+            self.assertEqual(len(set(routes)), 61)
 
             # Legacy deep links must resolve through the canonical observed
             # report contract instead of escaping as a server-side KeyError.

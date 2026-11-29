@@ -27048,6 +27048,170 @@
       ]
     },
     {
+      "slug": "report_finance_contract_bill_deleted_index",
+      "route": "/report/finance/contract_bill_deleted/index",
+      "title": "Thống kê danh sách hợp đồng/hóa đơn bị xóa",
+      "menu_labels": [
+        "Thống kê danh sách hợp đồng/hóa đơn bị xóa"
+      ],
+      "entity": "report_finance_contract_bill_deleted_index",
+      "columns": [
+        {
+          "label": "No.",
+          "key": "no",
+          "observed_label": "No.",
+          "source_index": 1
+        },
+        {
+          "label": "Mã hợp đồng",
+          "key": "ma_hop_ong",
+          "observed_label": "Mã hợp đồng",
+          "source_index": 2
+        },
+        {
+          "label": "Trung tâm",
+          "key": "trung_tam",
+          "observed_label": "Trung tâm",
+          "source_index": 3
+        },
+        {
+          "label": "Tên khách hàng",
+          "key": "ten_khach_hang",
+          "observed_label": "Tên khách hàng",
+          "source_index": 4
+        },
+        {
+          "label": "Thanh toán/ Còn nợ",
+          "key": "thanh_toan_con_no",
+          "observed_label": "Thanh toán/ Còn nợ",
+          "source_index": 5
+        },
+        {
+          "label": "Trạng thái thanh toán",
+          "key": "trang_thai_thanh_toan",
+          "observed_label": "Trạng thái thanh toán",
+          "source_index": 6
+        },
+        {
+          "label": "Trạng thái hợp đồng",
+          "key": "trang_thai_hop_ong",
+          "observed_label": "Trạng thái hợp đồng",
+          "source_index": 7
+        },
+        {
+          "label": "Ghi chú xóa hợp đồng",
+          "key": "ghi_chu_xoa_hop_ong",
+          "observed_label": "Ghi chú xóa hợp đồng",
+          "source_index": 8
+        },
+        {
+          "label": "Người xóa",
+          "key": "nguoi_xoa",
+          "observed_label": "Người xóa",
+          "source_index": 9
+        },
+        {
+          "label": "Ngày xóa",
+          "key": "ngay_xoa",
+          "observed_label": "Ngày xóa",
+          "source_index": 10
+        }
+      ],
+      "filters": [
+        {
+          "label": "Tìm trong bảng...",
+          "placeholder": "Tìm trong bảng...",
+          "type": "text",
+          "name": "tim_trong_bang",
+          "observed_name": "generalSearch",
+          "observed_label": "",
+          "observed_placeholder": "Tìm trong bảng...",
+          "options": [],
+          "source_status": "OBSERVED",
+          "source_index": 1
+        },
+        {
+          "label": "Trung tâm",
+          "placeholder": "Trung tâm",
+          "type": "select",
+          "name": "trung_tam",
+          "observed_name": "center",
+          "observed_label": "",
+          "observed_placeholder": "Trung tâm",
+          "options": [],
+          "source_status": "OBSERVED",
+          "source_index": 2
+        },
+        {
+          "label": "Nhân viên",
+          "placeholder": "Nhân viên",
+          "type": "select",
+          "name": "nhan_vien",
+          "observed_name": "deleted_by",
+          "observed_label": "",
+          "observed_placeholder": "Nhân viên",
+          "options": [],
+          "source_status": "OBSERVED",
+          "source_index": 3
+        },
+        {
+          "label": "Chọn ngày bắt đầu",
+          "placeholder": "Chọn ngày bắt đầu",
+          "type": "text",
+          "name": "from_date",
+          "observed_name": "from_date",
+          "observed_label": "",
+          "observed_placeholder": "Chọn ngày bắt đầu",
+          "options": [],
+          "source_status": "OBSERVED",
+          "source_index": 4
+        },
+        {
+          "label": "Chọn ngày kết thúc",
+          "placeholder": "Chọn ngày kết thúc",
+          "type": "text",
+          "name": "to_date",
+          "observed_name": "to_date",
+          "observed_label": "",
+          "observed_placeholder": "Chọn ngày kết thúc",
+          "options": [],
+          "source_status": "OBSERVED",
+          "source_index": 5
+        }
+      ],
+      "buttons": [
+        "Excel"
+      ],
+      "tabs": [
+        "Thống kê danh sách hợp đồng/hóa đơn bị xóa"
+      ],
+      "form": {
+        "observed": false,
+        "url": null,
+        "fields": []
+      },
+      "contract_status": "OBSERVED",
+      "api_status": "INFERRED_LOCAL_CONTRACT",
+      "runtime_status": "SOURCE_PRESENT",
+      "observation": {
+        "inventory_captured_at": "2026-11-30T00:00:00.000Z",
+        "forms_captured_at": "2026-11-30T00:00:00.000Z",
+        "href": "https://demo.center.edu.vn/report/finance/contract_bill_deleted/index",
+        "final_url": "https://demo.center.edu.vn/report/finance/contract_bill_deleted/index",
+        "http_status": 200,
+        "screenshot": "",
+        "form_screenshot": "",
+        "observed": true
+      },
+      "unknowns": [
+        "reference private API, role matrix and mutation semantics"
+      ],
+      "source_refs": [
+        "/Users/nam/claude-center-audit/ref/reference-inventory.json",
+        "/Users/nam/claude-center-audit/ref/forms/forms-inventory.json"
+      ]
+    },
+    {
       "slug": "report_finance_inventory_item_index",
       "route": "/report/finance/inventory_item/index",
       "title": "Báo cáo tồn kho vật phẩm",

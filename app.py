@@ -762,6 +762,26 @@ CREATE TABLE IF NOT EXISTS finance_item_exports (
 );
 CREATE INDEX IF NOT EXISTS idx_finance_item_exports_deleted ON finance_item_exports(deleted_at, export_date);
 
+-- Contract/bill deletion audit trail (feeds the observed "Thống kê danh
+-- sách hợp đồng/hóa đơn bị xóa" report). Every row here is itself a deletion
+-- event, unlike finance_item_exports which keeps undeleted receipts too.
+CREATE TABLE IF NOT EXISTS finance_contract_bill_deletions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_code TEXT NOT NULL DEFAULT '',
+    branch TEXT NOT NULL DEFAULT '',
+    customer_name TEXT NOT NULL DEFAULT '',
+    customer_code TEXT NOT NULL DEFAULT '',
+    customer_date TEXT NOT NULL DEFAULT '',
+    paid_amount REAL NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+    due_amount REAL NOT NULL DEFAULT 0 CHECK (due_amount >= 0),
+    payment_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (payment_status IN ('PENDING','PARTIAL','PAID','OVERDUE')),
+    contract_status TEXT NOT NULL DEFAULT 'CANCELLED' CHECK (contract_status IN ('ACTIVE','EXPIRED','CANCELLED','COMPLETED')),
+    delete_note TEXT NOT NULL DEFAULT '',
+    deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_finance_contract_bill_deletions_date ON finance_contract_bill_deletions(deleted_at, id);
+
 CREATE TABLE IF NOT EXISTS finance_revenues (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     code TEXT NOT NULL UNIQUE,
@@ -2635,6 +2655,23 @@ class CenterEduService:
                         staff_name, customer_name, f"DEMO-CS4-HD-{index:02d}", export_reasons[index % len(export_reasons)],
                         item["id"], item["fullname"], 1, 1, unit_price, discount, unit_price - discount, "Đã xuất kho",
                         admin_id, f"2026-10-{((index - 1) % 20) + 1:02d}T10:05:00", admin_id,
+                    ),
+                )
+        if self.db.execute("SELECT COUNT(*) FROM finance_contract_bill_deletions").fetchone()[0] == 0:
+            deletion_source_rows = self.db.execute(
+                "SELECT c.contract_code,c.total_amount,c.paid_amount,c.debt_amount,c.payment_status,c.contract_status,s.full_name AS student_name,s.student_code,c.created_date "
+                "FROM finance_contracts c LEFT JOIN students s ON s.id=c.student_id ORDER BY c.id LIMIT 10"
+            ).fetchall()
+            delete_reasons = ["Khách hàng huỷ hợp đồng", "Nhập sai thông tin hợp đồng", "Trùng hợp đồng"]
+            for index, row in enumerate(deletion_source_rows, start=1):
+                self.db.execute(
+                    "INSERT OR IGNORE INTO finance_contract_bill_deletions(contract_code,branch,customer_name,customer_code,customer_date,paid_amount,due_amount,payment_status,contract_status,delete_note,deleted_by,deleted_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        row["contract_code"], "Trung tâm CenterOnline - Demo", row["student_name"] or "", row["student_code"] or "",
+                        row["created_date"] or "", float(row["paid_amount"] or 0), float(row["debt_amount"] or 0),
+                        row["payment_status"] or "PENDING", "CANCELLED", delete_reasons[index % len(delete_reasons)],
+                        admin_id, f"2026-10-{((index - 1) % 20) + 1:02d}T11:00:00",
                     ),
                 )
         # Converge rich-demo CRM prospects to the observed customer-facing
