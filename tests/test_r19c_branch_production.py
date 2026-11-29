@@ -69,6 +69,40 @@ class R19cProductionBranchTests(unittest.TestCase):
         self.assertEqual(status, 201, payload)
         return payload["data"]["id"]
 
+    def test_branch_manager_screen_specs_match_route_policy(self) -> None:
+        branch = self._branch("TEST-ROLE", "TEST Role branch")
+        status, created = self.admin.request("POST", "/api/staff", {
+            "username": "TEST_ROLE_MANAGER", "email": "role-manager@example.test",
+            "fullname": "TEST Role Manager", "password": self.password,
+            "role": "BRANCH_MANAGER", "branch_ids": [branch["id"]],
+        })
+        self.assertEqual(status, 201, created)
+        manager = ApiClient(self.server)
+        status, login = manager.request("POST", "/api/auth/login", {"login": "TEST_ROLE_MANAGER", "password": self.password})
+        self.assertEqual(status, 200, login)
+        for route in ("/", "/dashboard/training", "/center/student/index", "/training/class"):
+            status, payload = manager.request("GET", f"/api/screen-specs?route={route}")
+            self.assertEqual(status, 200, (route, payload))
+        for route in ("/finance/bill/index", "/center/teacher/index"):
+            status, payload = manager.request("GET", f"/api/screen-specs?route={route}")
+            self.assertEqual(status, 403, (route, payload))
+
+    def test_staff_cannot_open_admin_only_branch_screen(self) -> None:
+        branch = self._branch("TEST-STAFF-ROLE", "TEST Staff branch")
+        status, created = self.admin.request("POST", "/api/staff", {
+            "username": "TEST_STAFF_ROLE", "email": "staff-role@example.test",
+            "fullname": "TEST Staff Role", "password": self.password,
+            "branch_ids": [branch["id"]],
+        })
+        self.assertEqual(status, 201, created)
+        staff = ApiClient(self.server)
+        self.assertEqual(staff.request("POST", "/api/auth/login", {"login": "TEST_STAFF_ROLE", "password": self.password})[0], 200)
+        status, me = staff.request("GET", "/api/auth/me")
+        self.assertEqual(status, 200, me)
+        self.assertIn("/center/manager/index", me["policy"]["denied_routes"])
+        self.assertEqual(staff.request("GET", "/api/screen-specs?route=/center/manager/index")[0], 403)
+        self.assertEqual(staff.request("GET", "/api/screen-specs?route=/training/class")[0], 200)
+
     def test_empty_bootstrap_is_admin_only_and_branch_required(self) -> None:
         db = self.server.service.db
         self.assertEqual(db.execute("SELECT COUNT(*) FROM users").fetchone()[0], 1)

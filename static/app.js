@@ -264,7 +264,9 @@ function canReadRoute(route = state.route) {
   if (path === '/change_password') path = '/change_profile';
   if (path === '/training/timetable-teacher') path = '/training/timetable';
   if (/^\/training\/class\/(student\/list|detail)\/\d+$/.test(path)) path = '/training/class';
-  return patterns.some(pattern => { const p=String(pattern||''); if (p==='*') return true; if (p.endsWith('*')) return path.startsWith(p.slice(0,-1)); return path===p; });
+  const matches = pattern => { const p=String(pattern||''); if (p==='*') return true; if (p.endsWith('*')) return path.startsWith(p.slice(0,-1)); return path===p; };
+  if (Array.isArray(state.policy?.denied_routes) && state.policy.denied_routes.some(matches)) return false;
+  return patterns.some(matches);
 }
 function canAction(action='read') { return Array.isArray(state.policy?.allowed_actions) && state.policy.allowed_actions.includes(String(action).toLowerCase()); }
 function resetSessionState() { state.user=null; state.csrf=''; state.policy=null; state.data={}; state.tableRegistry={}; state.tableSeq=0; document.querySelectorAll('.topbar-panel,.notif-panel,.modal-backdrop').forEach(node=>node.remove()); }

@@ -2810,7 +2810,7 @@ class CenterEduService:
             return {}
 
     def screen_specs(self, actor: sqlite3.Row, route: str = "") -> List[Dict[str, Any]]:
-        require_role(actor, "ADMIN", "STAFF", "TEACHER", "STUDENT")
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "STUDENT", "BRANCH_MANAGER")
         if route and route in self.w6_routes:
             return [self._w6_spec(route)]
         specs = list(self._screen_specs().values())

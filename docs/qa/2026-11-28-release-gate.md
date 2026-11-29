@@ -60,6 +60,7 @@ Phép quét trạng thái rỗng có thể chạy lại bằng `tests/browser/em
 - Một số danh mục thông báo chưa có nguồn nghiệp vụ; một số báo cáo tài chính và công cụ phụ chưa nối dữ liệu thật. Cây gán trung tâm trong popup tạo giáo viên và ngữ nghĩa từng phân quyền demo vẫn cần kiểm chứng.
 - Form đăng ký công khai đã hoạt động và gắn lead đúng chi nhánh, nhưng còn thiếu địa chỉ/điện thoại/email của trung tâm và trình soạn nội dung phong phú như demo; cần kiểm tra tiếp danh sách đăng ký theo form.
 - Chưa kiểm tra mọi tab, popup, thông báo, phân quyền, thiết bị di động, sửa/xóa và dữ liệu sau tải lại trên toàn bộ 134 route. API route trả 200 và nút đầu tiên hoạt động không đủ chứng minh tương đương demo.
+- Đối chiếu năm role kỹ thuật của code và tài khoản Sale thử trên demo ngày 29/11: `docs/qa/2026-11-29-role-audit.md`. Quyền chi tiết của `STAFF` chưa tương đương demo.
 - Nhánh local `center-edu-rebuild-verified` và `main` phân kỳ; gộp nguyên nhánh gây xung đột ở lõi giao diện và phân quyền. Worktree gốc có thay đổi chưa commit của phiên khác, cần giữ nguyên.
 
 Theo yêu cầu, chỉ database của **bản cài mới** được khởi tạo rỗng với tài khoản admin. Push Git không xóa database đang chạy. Chủ dự án đã yêu cầu phát hành bản hiện tại để khách hàng clone và thử trước khi các chênh lệch trên được xử lý.

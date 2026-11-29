@@ -17,6 +17,7 @@ from typing import Any
 class RolePolicy:
     routes: tuple[str, ...]
     actions: tuple[str, ...]
+    denied_routes: tuple[str, ...] = ()
 
 
 _READ_COMMON = (
@@ -26,7 +27,8 @@ _READ_COMMON = (
 
 _POLICIES = {
     "ADMIN": RolePolicy(("*",), ("read", "create", "update", "delete", "import", "export")),
-    "STAFF": RolePolicy(("*",), ("read", "create", "update", "delete", "import", "export")),
+    "STAFF": RolePolicy(("*",), ("read", "create", "update", "delete", "import", "export"),
+                        ("/center/manager/index",)),
     "TEACHER": RolePolicy(_READ_COMMON, ("read",)),
     "STUDENT": RolePolicy(("/", "/dashboard/training", "/change_profile", "/training/*"), ("read",)),
     # Branch managers receive only the screens whose backend scope is proven.
@@ -42,13 +44,17 @@ _POLICIES = {
 def policy_for_role(role: str | None) -> dict[str, list[str]]:
     normalized = str(role or "").upper()
     policy = _POLICIES.get(normalized, RolePolicy((), ()))
-    return {"allowed_routes": list(policy.routes), "allowed_actions": list(policy.actions)}
+    return {"allowed_routes": list(policy.routes), "allowed_actions": list(policy.actions),
+            "denied_routes": list(policy.denied_routes)}
 
 
 def route_allowed(role: str | None, route: str) -> bool:
     normalized = str(role or "").upper()
     route = str(route or "/").split("?", 1)[0] or "/"
-    for pattern in _POLICIES.get(normalized, RolePolicy((), ())).routes:
+    policy = _POLICIES.get(normalized, RolePolicy((), ()))
+    if any(pattern == "*" or fnmatch(route, pattern) for pattern in policy.denied_routes):
+        return False
+    for pattern in policy.routes:
         if pattern == "*" or fnmatch(route, pattern):
             return True
     return False
