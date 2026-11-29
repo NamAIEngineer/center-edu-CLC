@@ -22,7 +22,13 @@ async function renderHistoryMove(screen, context = {}) {
       const tbody = screen.querySelector('tbody');
       if (tbody) tbody.innerHTML = rows.map(row => {
         const view = row.view || row.tab || row.transfer_type || row.type || '';
-        return `<tr${view ? ` data-view="${escapeCell(view)}"` : ''}>${[row.student_name,row.original_course_name,row.destination_course_name,row.original_class_name,row.destination_class_name,row.remaining_amount,row.remaining_sessions,row.price_vnd,row.additional_amount,row.status,''].map(value => `<td>${escapeCell(value)}</td>`).join('')}</tr>`;
+        const action = row.status === 'Chưa thực hiện-Đã xếp lớp'
+          ? `<button type="button" class="small-action history-move-process" data-id="${escapeCell(row.id)}">Xử lý</button>`
+          : row.status === 'Đã xử lý'
+            ? `<button type="button" class="small-action history-move-unprocess" data-id="${escapeCell(row.id)}">Hủy xử lý</button>`
+            : '—';
+        const cells = [row.student_name,row.original_course_name,row.destination_course_name,row.original_class_name,row.destination_class_name,row.remaining_amount,row.remaining_sessions,row.price_vnd,row.additional_amount,row.status].map(value => `<td>${escapeCell(value)}</td>`).join('');
+        return `<tr${view ? ` data-view="${escapeCell(view)}"` : ''}>${cells}<td>${action}</td></tr>`;
       }).join('') || `<tr><td colspan="${financeHistoryMove.columns.length}">Chưa có dữ liệu</td></tr>`;
       const count = screen.querySelector('[data-history-move-count]');
       if (count) count.textContent = String(payload.total ?? rows.length);
@@ -37,6 +43,16 @@ async function renderHistoryMove(screen, context = {}) {
     screen.querySelector('#history-move-next')?.addEventListener('click', () => { page += 1; render({ q: screen.querySelector('#history-move-query')?.value || '', status: screen.querySelector('#history-move-status')?.value || '', page, page_size: screen.querySelector('#history-move-page-size')?.value || '10' }).catch(() => {}); });
     screen.querySelector('#history-move-export')?.addEventListener('click', () => { const q = historyMoveQuery({ q: screen.querySelector('#history-move-query')?.value || '', status: screen.querySelector('#history-move-status')?.value || '' }); window.location.href = `/api/export/finance-history-move-student?${q}`; });
     screen.querySelector('#history-move-filter-clear')?.addEventListener('click', () => { const q = screen.querySelector('#history-move-query'); const status = screen.querySelector('#history-move-status'); if (q) q.value = ''; if (status) status.value = ''; apply(); });
+    screen.querySelector('tbody')?.addEventListener('click', e => {
+      const process = e.target.closest('.history-move-process');
+      const unprocess = e.target.closest('.history-move-unprocess');
+      const id = process?.dataset.id || unprocess?.dataset.id;
+      if (!id) return;
+      const status = process ? 'Đã xử lý' : 'Chưa thực hiện-Đã xếp lớp';
+      context.api(`/api/finance/history-move-student/${id}`, { method: 'POST', body: { status } })
+        .then(() => render({ q: screen.querySelector('#history-move-query')?.value || '', status: screen.querySelector('#history-move-status')?.value || '', page, page_size: screen.querySelector('#history-move-page-size')?.value || '10' }))
+        .catch(err => context.toast ? context.toast(err.message) : null);
+    });
     await render();
     bindFinanceTabState(screen);
     return true;

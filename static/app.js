@@ -2361,7 +2361,7 @@ async function financeTransfers(el){
     {label:'Số tiền nhận',render:x=>Number(x.amount_received||0).toLocaleString('vi-VN')+' VND'},
     {label:'Ghi chú',key:'note'},
     {label:'Trạng thái',render:x=>statusBadge(x.status,x.status==='PROCESSED'?'green':x.status==='CANCELLED'?'red':'')},
-    {label:'Action',render:()=>canEdit?'—':'—'}
+    {label:'Action',render:()=>'—'}
   ];
   const actions=canEdit?'<button class="primary" id="add-finance-transfer">Tạo mới</button><button class="ghost" id="export-finance-transfers">Xuất Excel</button>':'<button class="ghost" id="export-finance-transfers">Xuất Excel</button>';
   el.innerHTML=head('Chuyển nhượng hợp đồng','Theo dõi chuyển nhượng hợp đồng giữa học viên.',actions)+referenceTabs([{label:'Chuyển nhượng hợp đồng'},{label:'Chuyển nhượng khoản thu vật phẩm'},{label:'Danh sách hợp đồng chênh lệch phí khi chuyển lớp'}])+`<div class="filter-strip"><label><input id="finance-transfer-query" placeholder="Tìm trong bảng…"></label><label>Trạng thái<select id="finance-transfer-status"><option value="">Tất cả</option><option value="PENDING">Chưa xử lý</option><option value="PROCESSED">Đã xử lý</option><option value="CANCELLED">Đã hủy</option></select></label><button class="ghost" id="finance-transfer-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('chuyển nhượng',cols,list);
