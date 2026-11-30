@@ -2833,6 +2833,14 @@ async function financeItems(el){
   const canEdit=['ADMIN','STAFF'].includes(state.user.role);
   const contract=window.CenterEdu?.financeItem||{}, tabs=contract.tabs||['Danh mục vật phẩm','Vật phẩm','Phiếu nhập kho','Phiếu xuất kho'];
   const activeTab=state.financeItemTab||0;
+  if(activeTab===0){
+    const list=await load('/api/finance/items','finance-items');
+    const categories=[...new Set(list.map(x=>String(x.category||'').trim()).filter(Boolean))];
+    const cols=[{label:'No.',render:(_x,i)=>esc(i+1)},{label:'Danh mục vật phẩm',render:x=>esc(x)}];
+    el.innerHTML=head('Vật phẩm','Danh mục vật phẩm và tồn kho.','')+referenceTabs(tabs.map(label=>({label})),activeTab)+dataTable('danh mục vật phẩm',cols,categories);
+    bindFinanceItemTabs(el);
+    return;
+  }
   if(activeTab===2||activeTab===3){
     const isInbound=activeTab===2;
     const list=(await api(isInbound?'/api/finance/item-inbounds':'/api/finance/item-exports')).data||[];
