@@ -92,7 +92,7 @@ class R19cProductionBranchTests(unittest.TestCase):
         status, created = self.admin.request("POST", "/api/staff", {
             "username": "TEST_STAFF_ROLE", "email": "staff-role@example.test",
             "fullname": "TEST Staff Role", "password": self.password,
-            "branch_ids": [branch["id"]],
+            "branch_ids": [branch["id"]], "roles": ["Quản lý đào tạo"],
         })
         self.assertEqual(status, 201, created)
         staff = ApiClient(self.server)

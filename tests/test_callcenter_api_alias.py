@@ -5,6 +5,7 @@ from __future__ import annotations
 import tempfile
 import threading
 import unittest
+import json
 from pathlib import Path
 
 from app import create_server
@@ -46,6 +47,11 @@ class CallcenterHistoryAliasTests(unittest.TestCase):
             self.assertEqual(payload["error"]["code"], "FORBIDDEN")
 
     def test_alias_returns_same_filtered_contract_as_canonical_endpoint(self) -> None:
+        self.server.service.db.execute(
+            "UPDATE users SET permissions_json=? WHERE username='staff'",
+            (json.dumps(["Nhân viên sale"], ensure_ascii=False),),
+        )
+        self.server.service.db.commit()
         staff = self.login("staff")
         status, created = staff.request(
             "POST", "/api/call-history",
