@@ -89,6 +89,14 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertTrue(all(set(item) == {"id", "full_name"} for item in options["data"]))
         self.assertEqual(sale.request("GET", "/api/report-engine?route=/report/training/attendance")[0], 403)
         self.assertEqual(sale.request("GET", "/api/reports/run?route=/report/finance/revenue_center")[0], 403)
+        self.assertEqual(sale.request("POST", "/api/generated/screens", {
+            "route": "/center/options", "data": {"name": "forbidden"},
+        })[0], 403)
+        self.assertEqual(sale.request("POST", "/api/classes", {"code": "DENIED-CLASS"})[0], 403)
+        self.assertEqual(sale.request("POST", "/api/teachers", {"username": "denied_teacher"})[0], 403)
+        self.assertEqual(sale.request("POST", "/api/pending-enrollments", {
+            "customer_name": "Sale QA Pending",
+        })[0], 201)
         self.assertEqual(sale.request("POST", "/api/finance/spends", {
             "code": "DENIED-SPEND", "spend_date": "2026-11-30", "center_id": "test",
             "center_name": "Test", "content": "Should fail", "category": "Vận hành",

@@ -3087,7 +3087,7 @@ class CenterEduService:
     def _care_reference_options(self, actor: sqlite3.Row, route: str) -> Optional[Dict[str, tuple[str, ...]]]:
         if route not in {"/cso/customer-care", "/callcenter/extension"}:
             return None
-        staff = self.staff(actor)
+        staff = self.staff_options(actor)
         options = {
             "staff_name": tuple(str(row.get("full_name") or row.get("username") or "").strip() for row in staff),
         }
@@ -8989,6 +8989,42 @@ def require_staff_finance_api(user: sqlite3.Row, path: str) -> None:
         raise AppError(403, "FORBIDDEN", "finance permission group is required")
 
 
+_STAFF_WRITE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("/api/students", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/teachers", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/parents", ("Quản lý trung tâm",)),
+    ("/api/staff", ("Quản lý trung tâm",)),
+    ("/api/courses", ("Quản lý đào tạo",)),
+    ("/api/classrooms", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/session-slots", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/classes", ("Quản lý đào tạo",)),
+    ("/api/attendance", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/timetable", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/evaluations", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/tests", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/test-results", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/homework", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/enrollment-confirmations", ("Quản lý đào tạo",)),
+    ("/api/trial-registrations", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/customer-tests", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/pending-enrollments", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/surveys", ("Quản lý trung tâm", "Hỗ trợ khách hàng")),
+    ("/api/survey-pages", ("Quản lý trung tâm", "Hỗ trợ khách hàng")),
+    ("/api/survey-questions", ("Quản lý trung tâm", "Hỗ trợ khách hàng")),
+    ("/api/call-history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
+    ("/api/potential-customers", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
+)
+
+
+def require_staff_write_api(user: sqlite3.Row, path: str) -> None:
+    if user["role"] != "STAFF":
+        return
+    for prefix, groups in _STAFF_WRITE_GROUPS:
+        if path == prefix or path.startswith(prefix + "/"):
+            require_staff_group(user, *groups)
+            return
+
+
 def require_role(user: sqlite3.Row, *roles: str) -> None:
     if user["role"] not in roles:
         raise AppError(403, "FORBIDDEN", "role is not allowed for this action")
@@ -10081,6 +10117,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             user, session = self.current_user()
             self.check_csrf(session)
             require_staff_finance_api(user, path)
+            require_staff_write_api(user, path)
             if path == "/api/report-export-settings":
                 self.send_json(200, {"ok": True, "data": self.service.set_report_export(user, payload)})
                 return
@@ -10123,6 +10160,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = clean_text(payload.get("route"), 300)
                 if not route.startswith("/"):
                     raise AppError(400, "VALIDATION_ERROR", "route must start with /")
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(201, {"ok": True, "data": self.service.add_generated_record(user, route, payload)})
             elif path.startswith("/api/generated/screens/"):
                 parts = path.split("/")
@@ -10135,6 +10174,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = clean_text(payload.get("route"), 300)
                 if not route.startswith("/"):
                     raise AppError(400, "VALIDATION_ERROR", "route must start with /")
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.update_generated_record(user, route, record_id, payload)})
             elif path == "/api/students/preview":
                 self.send_json(200, {"ok": True, "data": self.service.preview_student_import(user, payload.get("csv"), payload.get("branch_id"))})
@@ -10380,6 +10421,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 user, session = self.current_user()
                 self.check_csrf(session)
                 require_staff_finance_api(user, path)
+                require_staff_write_api(user, path)
                 if path.startswith("/api/potential-customers/"):
                     parts = path.split("/")
                     if len(parts) != 4 or not parts[-1]:
@@ -10443,6 +10485,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = parse_qs(parsed.query).get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route query is required")
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
                 params = parse_qs(parsed.query)
                 expected_version = params.get("version", [None])[0]
                 expected_updated_at = params.get("updated_at", [None])[0]
