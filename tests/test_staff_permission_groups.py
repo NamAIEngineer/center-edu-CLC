@@ -104,6 +104,24 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "amount_vnd": 1, "payment_method": "cash",
         })[0], 403)
 
+    def test_training_without_enrollment_cannot_mutate_waitlist(self) -> None:
+        status, payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Training QA", "username": "training_limited_qa",
+            "email": "training-limited-qa@example.test", "password": "TrainingOnlyPassword123",
+            "branch_id": self.branch_id, "roles": ["Đào tạo không ghi danh"],
+        })
+        self.assertEqual(status, 201, payload)
+        training = ApiClient(self.server)
+        status, payload = training.request("POST", "/api/auth/login", {
+            "login": "training_limited_qa", "password": "TrainingOnlyPassword123",
+        })
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(training.request("GET", "/api/screen-specs?route=/training/class")[0], 200)
+        self.assertEqual(training.request("GET", "/api/screen-specs?route=/training/pending_enrollment/index")[0], 403)
+        self.assertEqual(training.request("POST", "/api/pending-enrollments", {
+            "customer_name": "Denied enrollment",
+        })[0], 403)
+
 
 if __name__ == "__main__":
     unittest.main()
