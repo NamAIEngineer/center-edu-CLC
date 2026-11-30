@@ -1,5 +1,3 @@
-import { bindFinanceViews } from './finance_tab_views.js';
-
 export function parseFinanceItemCsv(text) {
   const rows = []; let row = [], cell = '', quoted = false;
   for (let i = 0; i < text.length; i += 1) {
@@ -68,8 +66,6 @@ export function renderItemRows(tbody, rows, { canEdit = false } = {}) {
   });
 }
 
-function bindFinanceTabState(screen, context) { bindFinanceViews(screen, 'item', context); }
-
 export function register(global) {
   const host = global || {};
   host.financeItem = FINANCE_ITEM_CONTRACT;
@@ -78,7 +74,6 @@ export function register(global) {
     const fn = globalThis.financeItems;
     if (typeof fn !== 'function') return false;
     await fn(screen, context);
-    bindFinanceTabState(screen, context);
     return true;
   };
   if (typeof host.registerScreen === 'function') host.registerScreen(FINANCE_ITEM_CONTRACT.route, render);

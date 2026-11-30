@@ -1007,6 +1007,14 @@ class AppError(Exception):
         self.details = dict(details or {})
 
 
+def _validation_text(exc: BaseException) -> str:
+    """Render a ValueError's message, flattening a dict-of-field-errors payload."""
+    arg = exc.args[0] if exc.args else exc
+    if isinstance(arg, dict):
+        return "; ".join(str(v) for v in arg.values())
+    return str(exc)
+
+
 def optimistic_token(payload: Mapping[str, Any]) -> tuple[Any, Any]:
     """Return the client supplied optimistic concurrency token."""
     return payload.get("version"), payload.get("updated_at")
@@ -7409,7 +7417,7 @@ class CenterEduService:
         try:
             return list_finance_item_exports(self.db, params)
         except (TypeError, ValueError) as exc:
-            raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
 
     def add_finance_item_export(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
@@ -7423,7 +7431,7 @@ class CenterEduService:
         except sqlite3.IntegrityError as exc:
             raise AppError(409, "DUPLICATE_FINANCE_ITEM_EXPORT", "Mã phiếu xuất đã tồn tại") from exc
         except (TypeError, ValueError) as exc:
-            raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
         self.audit(actor["id"], "CREATE", "finance_item_export", export_id, {"code": row["export_code"], "item_id": row["item_id"], "quantity": row["quantity"]})
         return dict(row)
 
@@ -7432,7 +7440,7 @@ class CenterEduService:
         try:
             return list_finance_item_inbounds(self.db, params)
         except (TypeError, ValueError) as exc:
-            raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
 
     def add_finance_item_inbound(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
@@ -7446,7 +7454,7 @@ class CenterEduService:
         except sqlite3.IntegrityError as exc:
             raise AppError(409, "DUPLICATE_FINANCE_ITEM_INBOUND", "Mã phiếu nhập đã tồn tại") from exc
         except (TypeError, ValueError) as exc:
-            raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
         self.audit(actor["id"], "CREATE", "finance_item_inbound", inbound_id, {"code": row["code"], "item_id": row["item_id"], "quantity": row["quantity"]})
         return dict(row)
 
