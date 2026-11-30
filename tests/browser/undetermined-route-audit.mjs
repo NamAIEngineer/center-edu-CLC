@@ -1,0 +1,90 @@
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const base = process.env.CENTER_EDU_TEST_BASE;
+const password = process.env.CENTER_EDU_TEST_PASSWORD;
+if (!base || !password || !['localhost', '127.0.0.1'].includes(new URL(base).hostname)) {
+  throw new Error('Set CENTER_EDU_TEST_BASE and CENTER_EDU_TEST_PASSWORD for a disposable local server');
+}
+
+const routes = [
+  '/training/attendance', '/training/daily-evaluation-v2', '/training/test',
+  '/training/homework', '/training/elearn/topic', '/training/elearn/exam_first_test',
+  '/crm/event2/index', '/finance/transfer/index',
+  '/report/training/daily_evaluation/index', '/report/training/student_training_v2',
+  '/report/training/top_notebook', '/survey/create_survey', '/callcenter/staff',
+  '/callcenter/get-statistic', '/callcenter/history', '/center/manager/index',
+  '/center/tool/center/index', '/center/document-permission', '/setup/daily-evaluation',
+  '/dashboard/crm', '/dashboard/sale', '/dashboard/finance',
+  // Two routes were added after the 134-route CSV. The later release note
+  // reports one additional UNDETERMINED route but does not name it.
+  '/report/finance/contract_bill_deleted/index',
+  '/report/finance/export_item_deleted/index',
+];
+const selected = process.env.CENTER_EDU_AUDIT_ROUTES
+  ? routes.filter(route => process.env.CENTER_EDU_AUDIT_ROUTES.split(',').includes(route)) : routes;
+const browser = await chromium.launch({ headless: true });
+const results = [];
+
+try {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+    const page = await browser.newPage({ viewport });
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await page.locator('[name=login]').fill('admin');
+    await page.locator('[name=password]').fill(password);
+    await page.locator('button[type=submit]').click();
+    await page.locator('#main-view:not([hidden])').waitFor();
+    for (const route of selected) {
+      const errors = [];
+      const onPageError = error => errors.push(`page: ${error.message}`);
+      const onConsole = message => { if (message.type() === 'error') errors.push(`console: ${message.text()}`); };
+      const onResponse = response => { if (response.status() >= 400 && response.url().startsWith(base)) errors.push(`http ${response.status()}: ${new URL(response.url()).pathname}`); };
+      page.on('pageerror', onPageError);
+      page.on('console', onConsole);
+      page.on('response', onResponse);
+      let status = null;
+      try {
+        status = (await page.goto(new URL(route, base).href, { waitUntil: 'domcontentloaded', timeout: 15000 }))?.status() ?? null;
+        await page.waitForLoadState('networkidle', { timeout: 4000 }).catch(() => {});
+      } catch (error) { errors.push(`navigation: ${error.message}`); }
+      const visible = await page.evaluate(() => {
+        const root = document.querySelector('#screen') || document.body;
+        const isVisible = node => !!(node.offsetWidth || node.offsetHeight || node.getClientRects().length);
+        const controlText = node => (node.innerText || node.getAttribute('aria-label') || node.getAttribute('title') || '').trim().replace(/\s+/g, ' ');
+        return {
+          title: root.querySelector('h1,h2,h3')?.innerText?.trim() || '',
+          text: root.innerText.slice(0, 500).replace(/\s+/g, ' '),
+          buttons: [...root.querySelectorAll('button,[role=button]')].filter(isVisible).map(controlText).filter(Boolean).slice(0, 35),
+          inputs: [...root.querySelectorAll('input,select,textarea')].filter(isVisible).map(node => node.getAttribute('placeholder') || node.getAttribute('aria-label') || node.name || node.type).slice(0, 35),
+          tabs: [...root.querySelectorAll('[role=tab],.nav-link,.tab-link')].filter(isVisible).map(controlText).filter(Boolean).slice(0, 20),
+          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+        };
+      });
+      const addButton = page.locator('#screen button:visible').filter({ hasText: /^(Thêm|Tạo|Thêm mới|Tạo mới|Đăng ký)/i }).first();
+      let addAction = null;
+      if (await addButton.count()) {
+        try {
+          const label = (await addButton.innerText()).trim();
+          await addButton.click({ timeout: 2500 });
+          await page.waitForTimeout(150);
+          addAction = await page.evaluate(label => {
+            const dialogs = [...document.querySelectorAll('[role=dialog],.modal')].filter(node => node.offsetWidth || node.offsetHeight);
+            const root = dialogs.at(-1) || document.querySelector('#screen');
+            return { label, dialog: dialogs.length > 0, text: root?.innerText?.slice(0, 300).replace(/\s+/g, ' ') || '', inputs: [...(root?.querySelectorAll('input,select,textarea') || [])].filter(node => node.offsetWidth || node.offsetHeight).length };
+          }, label);
+        } catch (error) { errors.push(`add-click: ${error.message}`); }
+      }
+      results.push({ route, viewport: viewport.width, status, ...visible, addAction, errors });
+      page.off('pageerror', onPageError);
+      page.off('console', onConsole);
+      page.off('response', onResponse);
+    }
+    await page.close();
+  }
+} finally { await browser.close(); }
+
+const output = process.env.CENTER_EDU_AUDIT_OUTPUT || '/tmp/center-edu-undetermined-route-audit.json';
+fs.writeFileSync(output, JSON.stringify(results, null, 2) + '\n');
+console.log(JSON.stringify({ output, routes: selected.length, viewports: 2, errors: results.filter(row => row.status !== 200 || row.errors.length || row.overflow > 1).map(row => ({ route: row.route, viewport: row.viewport, status: row.status, overflow: row.overflow, errors: row.errors })) }, null, 2));
