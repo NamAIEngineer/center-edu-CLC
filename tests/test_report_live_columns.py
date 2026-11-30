@@ -18,14 +18,14 @@ class ReportLiveColumnsTests(unittest.TestCase):
                 db.commit()
                 register = service.report_engine_v2.run("/report/training/register_learning", limit=10000)
                 self.assertEqual([column["label"] for column in register["columns"]], [
-                    "No.", "Tên học viên", "Trường học", "Đã học/Số buổi ghi danh",
+                    "No.", "Tên học viên", "Trường học", "Đã học/ Số buổi ghi danh",
                     "Số buổi đăng ký", "Ngày đăng ký học", "Lớp đăng ký", "Mã lớp",
                     "Khóa học đăng ký", "Trạng thái", "Ngày bắt đầu học", "Ngày kết thúc",
                 ])
                 self.assertIn("2026-11-01", [row["ngay_bat_au_hoc"] for row in register["rows"]])
                 pause = service.report_engine_v2.run("/report/training/student_pause")
                 self.assertEqual([column["label"] for column in pause["columns"]], [
-                    "No.", "Tên học viên", "Số buổi đã học/Số buổi ghi danh",
+                    "No.", "Tên học viên", "Số buổi đã học/ Số buổi ghi danh",
                     "Số buổi đăng ký", "Ngày đăng ký học", "Lớp đăng ký", "Mã lớp",
                     "Khóa học đăng ký", "Ngày bắt đầu học", "Ngày kết thúc",
                 ])

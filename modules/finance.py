@@ -189,8 +189,26 @@ class FinanceSpend:
         current = self.db.execute("SELECT * FROM finance_spends WHERE id = ?", (int(spend_id),)).fetchone()
         if not current: raise KeyError("Khoản chi không tồn tại")
         data = _validated_payload(payload, existing=current)
-        self.db.execute("UPDATE finance_spends SET spend_date=?,center_id=?,center_name=?,content=?,note=?,category=?,amount_vnd=?,payment_method=?,updated_at=? WHERE id=?", (data["spend_date"], data["center_id"], data["center_name"], data["content"], data["note"], data["category"], data["amount_vnd"], data["payment_method"], datetime.utcnow().isoformat(timespec="seconds") + "Z", int(spend_id))); self.db.commit()
+        self.db.execute("UPDATE finance_spends SET spend_date=?,center_id=?,center_name=?,content=?,note=?,category=?,amount_vnd=?,payment_method=?,updated_at=? WHERE id=?", (data["spend_date"], data["center_id"], data["center_name"], data["content"], data["note"], data["category"], data["amount_vnd"], data["payment_method"], datetime.utcnow().isoformat(timespec="microseconds") + "Z", int(spend_id))); self.db.commit()
         return dict(self.db.execute("SELECT * FROM finance_spends WHERE id = ?", (int(spend_id),)).fetchone())
+
+    def delete(self, spend_id: int, *, role: str, expected_updated_at: str, commit: bool = True) -> dict[str, Any]:
+        if role not in ROLE_WRITE:
+            raise PermissionError("Khoản chi chỉ dành cho ADMIN hoặc STAFF")
+        current = self.db.execute("SELECT * FROM finance_spends WHERE id=?", (int(spend_id),)).fetchone()
+        if current is None:
+            raise KeyError("Khoản chi không tồn tại")
+        if not expected_updated_at or current["updated_at"] != expected_updated_at:
+            raise RuntimeError("CONFLICT")
+        deleted = self.db.execute(
+            "DELETE FROM finance_spends WHERE id=? AND updated_at=?",
+            (int(spend_id), expected_updated_at),
+        )
+        if deleted.rowcount != 1:
+            raise RuntimeError("CONFLICT")
+        if commit:
+            self.db.commit()
+        return dict(current)
 
     def export_csv(self, filters: Mapping[str, Any] | None = None) -> str:
         rows = self.list(filters, page=1, page_size=10000)["items"]; out = io.StringIO(); w = csv.writer(out); w.writerow(SPEND_COLUMNS)

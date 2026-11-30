@@ -114,7 +114,24 @@ class FinanceReserve:
     def update(self, reserve_id: int, payload: Mapping[str, Any], *, role: str, actor: str) -> dict[str, Any]:
         self._write(role); current=self.get(reserve_id,role=role); merged=dict(current); merged.update(payload); status=str(merged.get("status") or "Chờ xử lý").strip()
         if status not in STATUSES: raise ValueError("Trạng thái bảo lưu không hợp lệ")
-        self.db.execute("UPDATE finance_reserves SET student_name=?,reserve_date=?,amount_or_days=?,contract_code=?,course_name=?,status=?,note=?,updated_at=? WHERE id=?",(str(merged.get("student_name") or "").strip(),_day(merged.get("reserve_date")),_amount(merged.get("amount_or_days")),str(merged.get("contract_code") or "").strip(),str(merged.get("course_name") or "").strip(),status,str(merged.get("note") or ""),datetime.utcnow().isoformat(timespec="seconds")+"Z",int(reserve_id))); self.db.commit(); return self.get(reserve_id,role=role)
+        self.db.execute("UPDATE finance_reserves SET student_name=?,reserve_date=?,amount_or_days=?,contract_code=?,course_name=?,status=?,note=?,updated_at=? WHERE id=?",(str(merged.get("student_name") or "").strip(),_day(merged.get("reserve_date")),_amount(merged.get("amount_or_days")),str(merged.get("contract_code") or "").strip(),str(merged.get("course_name") or "").strip(),status,str(merged.get("note") or ""),datetime.utcnow().isoformat(timespec="microseconds")+"Z",int(reserve_id))); self.db.commit(); return self.get(reserve_id,role=role)
+
+    def delete(self, reserve_id: int, *, role: str, expected_updated_at: str, commit: bool = True) -> dict[str, Any]:
+        self._write(role)
+        current = self.db.execute("SELECT * FROM finance_reserves WHERE id=?", (int(reserve_id),)).fetchone()
+        if current is None:
+            raise KeyError("Bảo lưu không tồn tại")
+        if not expected_updated_at or current["updated_at"] != expected_updated_at:
+            raise RuntimeError("CONFLICT")
+        deleted = self.db.execute(
+            "DELETE FROM finance_reserves WHERE id=? AND updated_at=?",
+            (int(reserve_id), expected_updated_at),
+        )
+        if deleted.rowcount != 1:
+            raise RuntimeError("CONFLICT")
+        if commit:
+            self.db.commit()
+        return self._row(current)
 
     def export_csv(self, filters: Mapping[str, Any] | None = None, *, role: str = "ADMIN") -> str:
         rows=self.list(filters,role=role,page=1,page_size=10000)["items"]; out=io.StringIO(); w=csv.writer(out); w.writerow(TABLE_HEADERS)

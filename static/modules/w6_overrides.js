@@ -156,7 +156,7 @@ const CONFIGS = {
   },
   '/center/holiday/index': {
     title: 'Lịch nghỉ',
-    columns: [['no','No.'],['name','Tên lịch nghỉ'],['start_date','Từ ngày'],['end_date','Đến hết ngày'],['description','Mô tả'],['notice','Thông báo'],['status','Trạng thái'],['action','Hành động']].map(([key,label])=>key === 'action' ? ({key,label,action:'edit-delete'}) : ({key,label})),
+    columns: [['no','No.'],['name','Tên lịch nghỉ'],['start_date','Từ ngày'],['end_date','Đến hết ngày'],['description','Mô tả'],['notice','Thông báo'],['status','Trạng thái'],['action','Hành động']].map(([key,label])=>key === 'action' ? ({key,label,action:'edit'}) : ({key,label})),
     filters: [{name:'q', placeholder:'Tìm...', kind:'text'}, {name:'holiday_table_length', label:'Hiển thị 10 25 50 100 bản ghi', options:['10','25','50','100']}],
     buttons: ['Cập nhật TKB','Thêm mới'], fields: [],
   },
@@ -174,7 +174,10 @@ const CONFIGS = {
     columns: [
       ['no', 'No.'], ['deadline', 'Thời gian'], ['type', 'Loại'], ['content', 'Nội dung'],
       ['sender', 'Người gửi'], ['class_name', 'Lớp của học viên'], ['staff_name', 'Nhân viên'], ['status', 'Trạng thái'],
-    ].map(([key, label]) => ({ key, label })),
+    ].map(([key, label]) => ({ key, label })).concat([{
+      key: 'action', label: '', action: 'menu',
+      items: [{ action: 'update_info', label: 'Cập nhật thông tin' }, { action: 'status_history', label: 'Lịch sử trạng thái' }],
+    }]),
     filters: [
       { options: ['Tất cả trạng thái', 'Mới tiếp nhận', 'Đang xử lý', 'Đã xử lý', 'Đã đóng'] },
       { options: ['Tất cả loại', 'Phản hồi/Hỗ trợ', 'Khiếu nại'] },
@@ -197,8 +200,14 @@ const CONFIGS = {
     columns: [
       ['no', 'No.'], ['student_name', 'Học viên'], ['class_name', 'Lớp'], ['staff_name', 'Nhân viên'],
       ['care_round', 'Lần chăm sóc'], ['content', 'Nội dung'], ['status', 'Trạng thái'],
-      ['action_1', ''], ['action_2', ''], ['action_3', ''], ['action_4', ''], ['action_5', ''], ['action_6', ''],
-    ].map(([key, label]) => ({ key, label })),
+    ].map(([key, label]) => ({ key, label })).concat([{
+      key: 'action', label: '', action: 'menu', icons: ['edit', 'delete'],
+      items: [
+        { action: 'comment', label: 'Bình luận/Trao đổi' },
+        { action: 'care_history', label: 'Lịch sử chăm sóc' },
+        { action: 'status_history', label: 'Lịch sử trạng thái' },
+      ],
+    }]),
     filters: [
       { name: 'status', options: ['Tất cả', 'Chưa xử lý', 'Đang xử lý', 'Đã xong', 'Quá hạn'] }, { name: 'date_from', placeholder: 'Từ ngày' },
       { name: 'date_to', placeholder: 'Đến ngày' }, { name: 'q', placeholder: 'Tìm...' },
@@ -213,7 +222,6 @@ const CONFIGS = {
       { name: 'purpose', options: ['Khảo sát', 'Bán thêm', 'Xử lý góp ý/khiếu nại'], multiple: true, type: 'select-multiple', compact_input: true, placeholder: 'Chọn mục đích' },
       { name: 'page_size', label: 'Hiển thị 5 10 25 50 bản ghi', options: ['5', '10', '25', '50'] },
     ],
-    rowActionColumns: 6,
     tabs: [], buttons: ['Excel', 'Tạo mới', 'Chưa xử lý', 'Đã xong'],
     fields: [
       { name: 'student_name', label: 'Học viên', required: true }, { name: 'class_name', label: 'Lớp', options: CLASSES },
@@ -315,7 +323,7 @@ export function register(centerEdu = globalThis.CenterEdu) {
     // lane's metadata registration intact, but do not replace its renderer
     // with the generated-screen projection (which can expose a placeholder
     // row and routes create actions to the wrong entity).
-    if (route === '/setup/classroom' || route === '/center/teacher') continue;
+    if (route === '/setup/classroom' || route === '/center/teacher' || route === '/center/staff') continue;
     centerEdu.registerScreen?.(route, async (screen) => {
       if (route === '/center/options' || route === '/center/manager/index' || route === '/center/document-permission') return renderCenterSpecial(centerEdu, route, screen);
       // These forms persist through the route-owned domain contract. Keep
@@ -324,7 +332,7 @@ export function register(centerEdu = globalThis.CenterEdu) {
       let routeConfig = config;
       if (route === '/callcenter/extension') {
         const [staffResult, recordsResult] = await Promise.allSettled([
-          centerEdu.api('/api/staff'), centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`),
+          centerEdu.api('/api/staff-options'), centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`),
         ]);
         const people = staffResult.status === 'fulfilled' && Array.isArray(staffResult.value?.data) ? staffResult.value.data : [];
         const records = recordsResult.status === 'fulfilled' ? recordsResult.value?.data?.records || [] : [];
@@ -335,7 +343,7 @@ export function register(centerEdu = globalThis.CenterEdu) {
       }
       if (route === '/cso/customer-care') {
         const [classResult, staffResult, recordsResult] = await Promise.allSettled([
-          centerEdu.api('/api/classes'), centerEdu.api('/api/staff'),
+          centerEdu.api('/api/classes'), centerEdu.api('/api/staff-options'),
           centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`),
         ]);
         const names = (result, pick) => result.status === 'fulfilled' && Array.isArray(result.value?.data)

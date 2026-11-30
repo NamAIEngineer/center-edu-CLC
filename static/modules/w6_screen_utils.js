@@ -84,9 +84,16 @@ function tableHtml(config, records) {
   const body = records.length ? records.map((record, index) => {
     const data = record.data || {};
     const cells = config.columns.map((column) => {
-      if (column.action === 'edit-delete') {
+      if (column.action === 'menu') {
+        const items = Array.isArray(column.items) ? column.items : [];
+        const rowActionIcons = { edit: '✎', delete: careTrashIcon };
+        const iconButtons = (Array.isArray(column.icons) ? column.icons : []).map((action) => `<button type="button" class="row-action${action === 'delete' ? ' danger' : ''}" data-w6-row-action="${esc(action)}" aria-label="${action === 'delete' ? 'Xóa' : action === 'edit' ? 'Sửa' : esc(action)}">${rowActionIcons[action] || '⋯'}</button>`).join('');
+        return `<td class="w6-row-actions-inline"><details class="teacher-row-menu"><summary aria-label="${esc(column.actionLabel || 'Hành động')}">⋯</summary><div class="teacher-row-menu-list">${items.map((item) => `<button type="button" data-w6-row-action="${esc(item.action)}">${esc(item.label)}</button>`).join('')}</div></details>${iconButtons}</td>`;
+      }
+      if (column.action === 'edit-delete' || column.action === 'edit') {
         const writable = config.rowActionsWritable !== false;
-        return `<td class="w6-row-actions-inline">${writable ? `<button type="button" class="small-action w6-row-edit" data-w6-row-action="edit" aria-label="Sửa">Sửa</button> <button type="button" class="small-action danger w6-row-delete" data-w6-row-action="delete" aria-label="Xóa">Xóa</button>` : '—'}</td>`;
+        const deleteButton = column.action === 'edit-delete' ? ' <button type="button" class="small-action danger w6-row-delete" data-w6-row-action="delete" aria-label="Xóa">Xóa</button>' : '';
+        return `<td class="w6-row-actions-inline">${writable ? `<button type="button" class="small-action w6-row-edit" data-w6-row-action="edit" aria-label="Sửa">Sửa</button>${deleteButton}` : '—'}</td>`;
       }
       if (column.action || (config.rowActionColumns && /^action_\d+$/.test(String(column.key || '')))) {
         if (config.rowActionsWritable === false) return '<td>—</td>';
@@ -295,12 +302,17 @@ function bindCustomerCareRows(centerEdu, route, config, screen, records) {
       if (!record) return;
       const data = record.data || {};
       const action = button.dataset.w6RowAction;
-      if (action === 'detail' || action === 'survey') {
-        customerCareModal(action === 'survey' ? 'Khảo sát chăm sóc' : 'Chi tiết chăm sóc', `<dl class="w6-care-detail">${Object.entries(data).map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(Array.isArray(value) ? value.join(', ') : value || '—')}</dd>`).join('')}</dl>`, { closeOnly: true });
+      if (action === 'comment') {
+        customerCareModal('Bình luận/Trao đổi', '<p>Chưa có bình luận nào.</p>', { closeOnly: true });
         return;
       }
-      if (action === 'call' || action === 'message') {
-        customerCareModal(action === 'call' ? 'Gọi điện' : 'Nhắn tin', `<p>Hành động outbound bị chặn trong QA. Bản ghi vẫn giữ nguyên.</p><p><b>${esc(data.student_name || 'Học viên')}</b></p>`, { closeOnly: true });
+      if (action === 'care_history') {
+        const lines = [['Lần chăm sóc', data.care_round], ['Hành động', data.action], ['Mục đích', data.purpose], ['Kết quả', data.result], ['Ngày chăm sóc', data.care_date], ['Nội dung', data.content]].filter(([, value]) => value !== undefined && value !== null && String(value).trim() !== '');
+        customerCareModal('Lịch sử chăm sóc', lines.length ? `<dl class="w6-care-detail">${lines.map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(Array.isArray(value) ? value.join(', ') : value)}</dd>`).join('')}</dl>` : '<p>Chưa có lịch sử chăm sóc.</p>', { closeOnly: true });
+        return;
+      }
+      if (action === 'status_history') {
+        customerCareModal('Lịch sử trạng thái', `<dl class="w6-care-detail"><dt>Trạng thái hiện tại</dt><dd>${esc(data.status || '—')}</dd></dl>`, { closeOnly: true });
         return;
       }
       if (action === 'delete') {
@@ -1049,6 +1061,28 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
       const card = holder.firstElementChild;
       screen.append(card);
       attachForm(centerEdu, route, renderConfig, screen, records, card, record);
+      card.scrollIntoView({ block: 'nearest' });
+    }));
+  }
+  if (route === '/cso/support') {
+    const openSupportRecord = (record, title) => {
+      const dl = `<dl class="w6-care-detail">${Object.entries(record.data || {}).map(([key, value]) => `<dt>${esc(key)}</dt><dd>${esc(Array.isArray(value) ? value.join(', ') : value || '—')}</dd>`).join('')}</dl>`;
+      customerCareModal(title, dl, { closeOnly: true });
+    };
+    screen.querySelectorAll('[data-w6-row-action="status_history"]').forEach(button => button.addEventListener('click', () => {
+      const row = button.closest('tr[data-record-id]');
+      const record = records.find(item => String(item.id) === String(row?.dataset.recordId));
+      if (record) openSupportRecord(record, 'Lịch sử trạng thái');
+    }));
+    screen.querySelectorAll('[data-w6-row-action="update_info"]').forEach(button => button.addEventListener('click', () => {
+      const row = button.closest('tr[data-record-id]');
+      const record = records.find(item => String(item.id) === String(row?.dataset.recordId));
+      if (!record) return;
+      const holder = document.createElement('div');
+      holder.innerHTML = formHtml(config, record);
+      const card = holder.firstElementChild;
+      screen.append(card);
+      attachForm(centerEdu, route, config, screen, records, card, record);
       card.scrollIntoView({ block: 'nearest' });
     }));
   }

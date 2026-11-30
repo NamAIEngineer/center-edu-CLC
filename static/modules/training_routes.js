@@ -561,13 +561,50 @@ async function openTrainingMutationModal(route, api, rerender, row = null) {
 function openTrainingDeleteModal(route, api, rerender, row) {
   if (!row?.id || typeof api !== 'function') return;
   const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop training-delete-modal';
-  const panel = document.createElement('div'); panel.className = 'modal'; panel.setAttribute('role', 'dialog');
-  const title = document.createElement('h2'); title.textContent = route === '/training/event' ? 'Xóa sự kiện đào tạo?' : 'Xóa thông báo?';
-  const message = document.createElement('p'); message.textContent = 'Dữ liệu sẽ được ẩn khỏi danh sách sau khi xác nhận.';
+  const panel = document.createElement('div'); panel.className = 'modal'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
+  const title = document.createElement('h2'); title.id = 'training-delete-title'; title.textContent = route === '/training/pending_enrollment/index' ? 'Xóa đăng ký' : route === '/training/event' ? 'Xóa sự kiện đào tạo?' : 'Xóa thông báo?'; panel.setAttribute('aria-labelledby', title.id);
+  const message = document.createElement('p'); message.textContent = route === '/training/pending_enrollment/index' ? 'Bạn có chắc chắn muốn xóa đăng ký này ?' : 'Dữ liệu sẽ được ẩn khỏi danh sách sau khi xác nhận.';
   const error = document.createElement('p'); error.className = 'error'; error.setAttribute('role', 'alert'); error.hidden = true;
-  const actions = document.createElement('div'); actions.className = 'form-actions'; const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy'; const removeButton = document.createElement('button'); removeButton.type = 'button'; removeButton.className = 'primary'; removeButton.textContent = 'Xác nhận xóa'; actions.append(cancel, removeButton); panel.append(title, message, error, actions); backdrop.append(panel); document.body.append(backdrop);
+  const actions = document.createElement('div'); actions.className = 'form-actions'; const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy'; const removeButton = document.createElement('button'); removeButton.type = 'button'; removeButton.className = 'primary danger'; removeButton.textContent = route === '/training/pending_enrollment/index' ? 'Xóa' : 'Xác nhận xóa'; actions.append(cancel, removeButton); panel.append(title, message, error, actions); backdrop.append(panel); document.body.append(backdrop); cancel.focus();
   cancel.addEventListener('click', () => backdrop.remove());
-  removeButton.addEventListener('click', async () => { removeButton.disabled = true; try { const query = new URLSearchParams({ route, ...(row.version != null ? { version: row.version } : {}), ...(row.updated_at ? { updated_at: row.updated_at } : {}) }); await api(`/api/generated/screens/${encodeURIComponent(row.id)}?${query}`, { method: 'DELETE' }); backdrop.remove(); await rerender(); } catch (reason) { removeButton.disabled = false; error.textContent = reason?.code === 'CONFLICT' ? 'Bản ghi đã thay đổi. Hãy tải lại rồi thử lại.' : (reason?.message || 'Không thể xóa dữ liệu.'); error.hidden = false; } });
+  removeButton.addEventListener('click', async () => { removeButton.disabled = true; try { const pending = route === '/training/pending_enrollment/index'; const query = new URLSearchParams(pending ? { updated_at: row.updated_at || '' } : { route, ...(row.version != null ? { version: row.version } : {}), ...(row.updated_at ? { updated_at: row.updated_at } : {}) }); await api(`${pending ? '/api/pending-enrollments' : '/api/generated/screens'}/${encodeURIComponent(row.id)}?${query}`, { method: 'DELETE' }); backdrop.remove(); await rerender(); } catch (reason) { removeButton.disabled = false; error.textContent = reason?.code === 'CONFLICT' ? 'Bản ghi đã thay đổi. Hãy tải lại rồi thử lại.' : (reason?.message || 'Không thể xóa dữ liệu.'); error.hidden = false; } });
+}
+
+async function openPendingEnrollmentModal(api, rerender, record = null) {
+  try {
+    const [courses, current] = await Promise.all([
+      observedApiRows(api, '/api/courses'),
+      record ? api(`/api/pending-enrollments/${encodeURIComponent(record.id)}`).then(result => result.data) : Promise.resolve({}),
+    ]);
+    const form = document.createElement('form');
+    form.className = 'modal-backdrop';
+    form.innerHTML = `<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="pending-enrollment-title"><h2 id="pending-enrollment-title">${record ? 'Sửa đăng ký chờ lớp' : 'Tạo đăng ký chờ lớp'}</h2><div class="form-grid"><label>Khách hàng<input name="customer_name" required maxlength="120"></label><label>Số điện thoại<input name="phone" type="tel" maxlength="40"></label><label>Khóa học<select name="course_id"><option value="">Chọn khóa học</option></select></label><label>Ngày bắt đầu mong muốn<input name="preferred_day" type="text" maxlength="80"></label><label>Ca học mong muốn<input name="preferred_session" maxlength="80"></label>${record ? '<label>Trạng thái<select name="status"><option value="WAITING">Đang chờ</option><option value="ASSIGNED">Đã vào lớp</option><option value="CANCELLED">Hủy</option></select></label>' : ''}<label class="wide">Ghi chú<textarea name="notes" maxlength="1000"></textarea></label></div><div class="form-actions"><button type="button" class="ghost pending-enrollment-close">Hủy</button><button class="primary">Lưu</button></div><p class="error pending-enrollment-error" role="alert" hidden></p></div>`;
+    const courseSelect = form.querySelector('[name="course_id"]');
+    courses.forEach(course => courseSelect.add(new Option([course.code, course.name].filter(Boolean).join(' — '), String(course.id))));
+    if (current.course_id && !courses.some(course => String(course.id) === String(current.course_id))) courseSelect.add(new Option(String(current.course_name || current.course_id), String(current.course_id)));
+    for (const name of ['customer_name', 'phone', 'course_id', 'preferred_day', 'preferred_session', 'status', 'notes']) {
+      const field = form.elements.namedItem(name);
+      if (field && current[name] != null) field.value = String(current[name]);
+    }
+    document.body.append(form);
+    form.querySelector('.pending-enrollment-close').addEventListener('click', () => form.remove());
+    form.querySelector('[name="customer_name"]').focus();
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const save = form.querySelector('button.primary'); save.disabled = true;
+      try {
+        await api(record ? `/api/pending-enrollments/${encodeURIComponent(record.id)}` : '/api/pending-enrollments', { method: 'POST', body: Object.fromEntries(new FormData(form)) });
+        form.remove(); await rerender();
+      } catch (error) {
+        const message = form.querySelector('.pending-enrollment-error');
+        message.textContent = error?.message || 'Không thể lưu đăng ký chờ lớp'; message.hidden = false; save.disabled = false;
+      }
+    });
+  } catch (error) {
+    const message = document.createElement('p'); message.className = 'error'; message.setAttribute('role', 'alert');
+    message.textContent = error?.message || 'Không thể tải đăng ký chờ lớp';
+    document.querySelector('#screen')?.prepend(message);
+  }
 }
 
 function classCreateSessionRow() {
@@ -1262,36 +1299,7 @@ function observedActions(route, api, rerender, rows = [], filters = {}) {
     if (route === '/training/course' && label === 'Thêm mới') button.addEventListener('click', () => {
       courseWizardGo(null, 0);
     });
-    if (route === '/training/pending_enrollment/index' && label === 'Tạo mới') button.addEventListener('click', async () => {
-      try {
-        const courses = await observedApiRows(api, '/api/courses');
-        const form = document.createElement('form');
-        form.className = 'modal-backdrop';
-        form.innerHTML = '<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="pending-enrollment-title"><h2 id="pending-enrollment-title">Tạo đăng ký chờ lớp</h2><div class="form-grid"><label>Khách hàng<input name="customer_name" required maxlength="120"></label><label>Số điện thoại<input name="phone" type="tel" maxlength="40"></label><label>Khóa học<select name="course_id"><option value="">Chọn khóa học</option></select></label><label>Ngày bắt đầu mong muốn<input name="preferred_day" type="date"></label><label>Ca học mong muốn<input name="preferred_session" maxlength="80"></label><label class="wide">Ghi chú<textarea name="notes" maxlength="1000"></textarea></label></div><div class="form-actions"><button type="button" class="ghost pending-enrollment-close">Hủy</button><button class="primary">Lưu</button></div><p class="error pending-enrollment-error" role="alert" hidden></p></div>';
-        const courseSelect = form.querySelector('[name="course_id"]');
-        courses.forEach(course => courseSelect.add(new Option([course.code, course.name].filter(Boolean).join(' — '), String(course.id))));
-        document.body.append(form);
-        form.querySelector('.pending-enrollment-close').addEventListener('click', () => form.remove());
-        form.addEventListener('submit', async event => {
-          event.preventDefault();
-          try {
-            await api('/api/pending-enrollments', { method: 'POST', body: Object.fromEntries(new FormData(form)) });
-            form.remove();
-            await rerender();
-          } catch (error) {
-            const message = form.querySelector('.pending-enrollment-error');
-            message.textContent = error?.message || 'Không thể tạo đăng ký chờ lớp';
-            message.hidden = false;
-          }
-        });
-      } catch (error) {
-        const message = document.createElement('p');
-        message.className = 'error training-class-import-feedback';
-        message.setAttribute('role', 'alert');
-        message.textContent = error?.message || 'Không thể tải khóa học';
-        wrap.append(message);
-      }
-    });
+    if (route === '/training/pending_enrollment/index' && label === 'Tạo mới') button.addEventListener('click', () => openPendingEnrollmentModal(api, rerender));
     if (label === 'Nhân bản') button.addEventListener('click', async () => {
       const row = rows[0];
       if (!row?.id) return;
@@ -1912,7 +1920,93 @@ async function renderAttendanceRoute(target, { api } = {}) {
   }
   controls.querySelectorAll('select').forEach((control) => control.addEventListener('change', () => load(false)));
   await load(true);
+  target.append(await attendanceRosterCard(api));
   return true;
+}
+
+/**
+ * The reference attendance table above is read-only (filters an existing log).
+ * Marking attendance for a class needs a roster: pick Lớp -> Buổi học (ngày),
+ * then bulk-edit one status per enrolled student against the single
+ * `attendance.status` field the backend already has.
+ */
+async function attendanceRosterCard(api) {
+  const card = document.createElement('div'); card.className = 'table-card attendance-roster-card';
+  const toolbar = document.createElement('div'); toolbar.className = 'table-toolbar';
+  const title = document.createElement('h2'); title.textContent = 'Ghi điểm danh theo lớp'; toolbar.append(title);
+  const body = document.createElement('div'); body.className = 'attendance-roster-body';
+  const controls = document.createElement('div'); controls.className = 'training-observed-filters';
+  const classLabel = document.createElement('label'); classLabel.textContent = 'Lớp';
+  const classSelect = document.createElement('select'); classSelect.setAttribute('aria-label', 'Lớp'); classSelect.append(new Option('Chọn lớp học', ''));
+  classLabel.append(classSelect);
+  const dateLabel = document.createElement('label'); dateLabel.textContent = 'Ngày';
+  const dateInput = document.createElement('input'); dateInput.type = 'date'; dateInput.setAttribute('aria-label', 'Ngày');
+  dateInput.value = new Date().toISOString().slice(0, 10);
+  dateLabel.append(dateInput);
+  controls.append(classLabel, dateLabel);
+  const rosterStatus = document.createElement('p'); rosterStatus.className = 'training-route-status'; rosterStatus.setAttribute('role', 'status');
+  rosterStatus.textContent = 'Chọn lớp và ngày để hiển thị danh sách học viên.';
+  const rosterTable = document.createElement('div');
+  const saveButton = document.createElement('button'); saveButton.type = 'button'; saveButton.className = 'primary'; saveButton.textContent = 'Lưu điểm danh'; saveButton.disabled = true;
+  body.append(controls, rosterStatus, rosterTable, saveButton);
+  card.append(toolbar, body);
+  try {
+    observedRows(await api('/api/classes')).forEach((row) => classSelect.append(new Option(row.name ? `${row.code} — ${row.name}` : row.code, row.id)));
+  } catch (_error) { rosterStatus.textContent = 'Không thể tải danh sách lớp.'; rosterStatus.className = 'training-route-status error'; }
+  let roster = [];
+  const loadRoster = async () => {
+    saveButton.disabled = true; rosterTable.replaceChildren();
+    if (!classSelect.value || !dateInput.value) { rosterStatus.textContent = 'Chọn lớp và ngày để hiển thị danh sách học viên.'; rosterStatus.className = 'training-route-status'; return; }
+    rosterStatus.textContent = 'Đang tải danh sách học viên…'; rosterStatus.className = 'training-route-status';
+    try {
+      const [studentsPayload, marksPayload] = await Promise.all([
+        api(`/api/classes/${classSelect.value}/students?status=ENROLLED`),
+        api(`/api/attendance?class_id=${classSelect.value}&date_from=${dateInput.value}&date_to=${dateInput.value}`),
+      ]);
+      const marks = new Map(observedRows(marksPayload).map((row) => [String(row.student_id), row]));
+      roster = observedRows(studentsPayload).map((row) => ({
+        student_id: row.student_id, student_code: row.student_code, full_name: row.full_name,
+        status: marks.get(String(row.student_id))?.status || 'PRESENT', note: marks.get(String(row.student_id))?.note || '',
+      }));
+      if (!roster.length) { rosterStatus.textContent = 'Lớp chưa có học viên đang học.'; return; }
+      rosterStatus.textContent = '';
+      const table = document.createElement('table');
+      const thead = document.createElement('thead'); const headRow = document.createElement('tr');
+      ['Mã', 'Học viên', 'Trạng thái', 'Ghi chú'].forEach((label) => { const th = document.createElement('th'); th.textContent = label; headRow.append(th); });
+      thead.append(headRow); table.append(thead);
+      const tbody = document.createElement('tbody');
+      roster.forEach((row, index) => {
+        const tr = document.createElement('tr');
+        const codeTd = document.createElement('td'); codeTd.textContent = row.student_code; tr.append(codeTd);
+        const nameTd = document.createElement('td'); nameTd.textContent = row.full_name; tr.append(nameTd);
+        const statusTd = document.createElement('td'); const statusSelect = document.createElement('select'); statusSelect.dataset.rosterIndex = String(index);
+        ATTENDANCE_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.status; statusSelect.append(option); });
+        statusTd.append(statusSelect); tr.append(statusTd);
+        const noteTd = document.createElement('td'); const noteInput = document.createElement('input'); noteInput.value = row.note; noteInput.dataset.rosterIndex = String(index);
+        noteTd.append(noteInput); tr.append(noteTd);
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table);
+      rosterTable.append(wrap);
+      saveButton.disabled = false;
+    } catch (error) { rosterStatus.textContent = error?.message || 'Không thể tải danh sách học viên.'; rosterStatus.className = 'training-route-status error'; }
+  };
+  classSelect.addEventListener('change', loadRoster);
+  dateInput.addEventListener('change', loadRoster);
+  saveButton.addEventListener('click', async () => {
+    saveButton.disabled = true;
+    try {
+      await Promise.all(roster.map((row, index) => api('/api/attendance', { method: 'POST', body: {
+        class_id: classSelect.value, student_id: row.student_id, session_date: dateInput.value,
+        status: rosterTable.querySelector(`select[data-roster-index="${index}"]`).value,
+        note: rosterTable.querySelector(`input[data-roster-index="${index}"]`).value,
+      } })));
+      rosterStatus.textContent = 'Đã lưu điểm danh.'; rosterStatus.className = 'training-route-status';
+    } catch (error) { rosterStatus.textContent = error?.message || 'Không thể lưu điểm danh.'; rosterStatus.className = 'training-route-status error'; }
+    finally { saveButton.disabled = false; }
+  });
+  return card;
 }
 
 function observedTable(route, columns, rows, state = {}) {
@@ -1960,6 +2054,10 @@ function observedTable(route, columns, rows, state = {}) {
         copy.innerHTML = '<span aria-hidden="true">▣</span>';
         const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action'; remove.title = route === '/training/event' ? 'Xóa sự kiện' : 'Xóa thông báo'; remove.setAttribute('aria-label', remove.title); remove.dataset.action = 'delete';
         remove.innerHTML = '<span aria-hidden="true">♜</span>'; td.append(edit, copy, remove);
+      } else if (route === '/training/pending_enrollment/index' && key === 'actions' && row?.id) {
+        const allowed = globalThis.CenterEdu?.state?.policy?.allowed_actions || [];
+        if (allowed.includes('update')) { const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action pending-edit'; edit.dataset.action = 'edit'; edit.textContent = 'Sửa'; td.append(edit); }
+        if (allowed.includes('delete')) { const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action pending-delete'; remove.dataset.action = 'delete'; remove.dataset.id = String(row.id); remove.dataset.updatedAt = String(row.updated_at || ''); remove.textContent = 'Xóa'; td.append(remove); }
       } else if (route === '/training/course' && key === 'name' && row?.id) { const button = document.createElement('button'); button.type = 'button'; button.className = 'link-button course-detail'; button.dataset.id = String(row.id); button.textContent = value; td.append(button); } else if (route === '/training/course' && key === 'actions' && row?.id) { const detail = document.createElement('button'); detail.type = 'button'; detail.className = 'small-action course-detail'; detail.dataset.id = String(row.id); detail.textContent = 'Chi tiết'; td.append(detail); const actions = globalThis.CenterEdu?.state?.policy?.allowed_actions || []; if (actions.includes('create')) { const duplicate = document.createElement('button'); duplicate.type = 'button'; duplicate.className = 'small-action course-duplicate'; duplicate.dataset.id = String(row.id); duplicate.textContent = 'Nhân bản'; td.append(duplicate); } if (actions.includes('delete')) { const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action course-delete'; remove.dataset.id = String(row.id); remove.dataset.name = String(row.name || ''); remove.textContent = 'Xóa'; td.append(remove); } } else td.textContent = value;
       tr.append(td);
     });
@@ -3146,6 +3244,13 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
         const row = rows[index];
         tr.querySelector('[data-action="edit"]')?.addEventListener('click', () => openTrainingMutationModal(route, api, rerender, row));
         tr.querySelector('[data-action="copy"]')?.addEventListener('click', () => openTrainingMutationModal(route, api, rerender, { ...row, id: null, version: null, updated_at: null }));
+        tr.querySelector('[data-action="delete"]')?.addEventListener('click', () => openTrainingDeleteModal(route, api, rerender, row));
+      });
+    }
+    if (route === '/training/pending_enrollment/index') {
+      table.querySelectorAll('tbody tr').forEach((tr, index) => {
+        const row = rows[index];
+        tr.querySelector('[data-action="edit"]')?.addEventListener('click', () => openPendingEnrollmentModal(api, rerender, row));
         tr.querySelector('[data-action="delete"]')?.addEventListener('click', () => openTrainingDeleteModal(route, api, rerender, row));
       });
     }

@@ -35,7 +35,7 @@ assert.match(crmBillSummaryMarkup({}, [
 
 const columns = normalizeCrmBillColumns([
   { key: 'hinh_thuc_thanh_toan', label: 'Hình thức thanh toán' },
-  { key: 'thuc_thu_theo_hoa_on', label: 'Thực thu(Theo hóa đơn)' },
+  { key: 'thuc_thu_theo_hoa_on', label: 'Thực thu (Theo hóa đơn)' },
   { key: 'a_ong', label: 'Đã Đóng' },
   { key: 'thoi_gian_ong', label: 'Thời gian đóng' },
   { key: 'so_hoa_on', label: 'Số hóa đơn' },

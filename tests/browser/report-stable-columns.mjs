@@ -9,8 +9,8 @@ if (!base || !password) throw new Error('CENTER_EDU_TEST_BASE and CENTER_EDU_TES
 if (!['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw new Error('Use a disposable local database');
 
 const expected = {
-  '/report/training/register_learning': ['No.', 'Tên học viên', 'Trường học', 'Đã học/Số buổi ghi danh', 'Số buổi đăng ký', 'Ngày đăng ký học', 'Lớp đăng ký', 'Mã lớp', 'Khóa học đăng ký', 'Trạng thái', 'Ngày bắt đầu học', 'Ngày kết thúc'],
-  '/report/training/student_pause': ['No.', 'Tên học viên', 'Số buổi đã học/Số buổi ghi danh', 'Số buổi đăng ký', 'Ngày đăng ký học', 'Lớp đăng ký', 'Mã lớp', 'Khóa học đăng ký', 'Ngày bắt đầu học', 'Ngày kết thúc'],
+  '/report/training/register_learning': ['No.', 'Tên học viên', 'Trường học', 'Đã học/ Số buổi ghi danh', 'Số buổi đăng ký', 'Ngày đăng ký học', 'Lớp đăng ký', 'Mã lớp', 'Khóa học đăng ký', 'Trạng thái', 'Ngày bắt đầu học', 'Ngày kết thúc'],
+  '/report/training/student_pause': ['No.', 'Tên học viên', 'Số buổi đã học/ Số buổi ghi danh', 'Số buổi đăng ký', 'Ngày đăng ký học', 'Lớp đăng ký', 'Mã lớp', 'Khóa học đăng ký', 'Ngày bắt đầu học', 'Ngày kết thúc'],
 };
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();

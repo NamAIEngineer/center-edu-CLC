@@ -112,12 +112,13 @@ def generated_route_seed_value(route_name: str, key: str, row_number: int) -> An
         if k.startswith("field_"): return "Tài liệu học tập"
         if k in {"hanh_ong", "cong_cu", "actions"}: return "Xem chi tiết"
     elif route_name == "/crm/event2/index":
+        if k in {"image", "file_paths"}: return ""
         if "luot" in k or "count" in k: return n * 3
         if "noi_dung" in k or "description" in k or "title" in k or "fullname" in k: return ("Đăng ký tư vấn IELTS tháng 11", "Đăng ký lớp tiếng Anh nền tảng")[n % 2]
         if "trang_thai" in k or k == "status": return "Đang kích hoạt"
         if "toi" in k or "max" in k or "number" in k: return 30 + n * 5
         if "link" in k or "url" in k: return f"/dang-ky/tu-van-{n:02d}"
-        if "ma" in k or k == "code": return f"FORM-2026-{n:03d}"
+        if k == "code": return f"FORM-2026-{n:03d}"
     elif route_name == "/crm/discount":
         if "ma_uu" in k or k in {"code", "discount_code"}: return f"KM-2026-{n:03d}"
         if "ten_uu" in k or "name" in k or "discount_name" in k: return ("Ưu đãi tháng 11", "Ưu đãi học viên mới")[n % 2]
@@ -228,12 +229,13 @@ except ImportError:  # pragma: no cover - direct package invocation fallback
         pass
 
 try:
-    from modules.permissions import route_allowed, sanitized_policy
+    from modules.permissions import STAFF_PERMISSION_GROUPS, route_allowed, sanitized_policy
 except ImportError:  # pragma: no cover - packaging fallback
-    def route_allowed(role: str | None, route: str) -> bool:
+    STAFF_PERMISSION_GROUPS = frozenset()
+    def route_allowed(role: str | None, route: str, groups: Sequence[str] = ()) -> bool:
         return str(role or '').upper() in {'ADMIN', 'STAFF'}
 
-    def sanitized_policy(role: str | None) -> Dict[str, Any]:
+    def sanitized_policy(role: str | None, groups: Sequence[str] = ()) -> Dict[str, Any]:
         return {'allowed_routes': ['*'] if str(role or '').upper() in {'ADMIN', 'STAFF'} else [], 'allowed_actions': ['read']}
 
 
@@ -700,6 +702,8 @@ CREATE TABLE IF NOT EXISTS finance_contracts (
     payment_due_amount REAL CHECK (payment_due_amount IS NULL OR payment_due_amount >= 0),
     payment_note TEXT NOT NULL DEFAULT '',
     discount_code TEXT NOT NULL DEFAULT '',
+    discount_id INTEGER REFERENCES generated_screen_records(id) ON DELETE SET NULL,
+    status_learning INTEGER CHECK (status_learning IS NULL OR status_learning BETWEEN 0 AND 7),
     direct_discount REAL NOT NULL DEFAULT 0 CHECK (direct_discount >= 0),
     total_amount REAL NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
     paid_amount REAL NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
@@ -707,7 +711,7 @@ CREATE TABLE IF NOT EXISTS finance_contracts (
     sales_owner TEXT NOT NULL DEFAULT '',
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     payment_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (payment_status IN ('PENDING','PARTIAL','PAID','OVERDUE')),
-    contract_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (contract_status IN ('ACTIVE','EXPIRED','CANCELLED','COMPLETED')),
+    contract_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (contract_status IN ('ACTIVE','EXPIRED','CANCELLED','COMPLETED','REFUNDED','TRANSFERRED')),
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -734,6 +738,53 @@ CREATE TABLE IF NOT EXISTS finance_transfers (
 );
 CREATE INDEX IF NOT EXISTS idx_finance_transfers_date ON finance_transfers(transfer_date, id);
 CREATE INDEX IF NOT EXISTS idx_finance_transfers_status ON finance_transfers(status, id);
+
+-- Item export receipts (phiếu xuất kho vật phẩm). Soft-deleted rows feed the
+-- observed "Thống kê danh sách phiếu xuất kho vật phẩm bị xóa" report; the
+-- receipt keeps its original export status after deletion.
+CREATE TABLE IF NOT EXISTS finance_item_exports (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    export_code TEXT NOT NULL UNIQUE,
+    branch TEXT NOT NULL DEFAULT '',
+    export_date TEXT NOT NULL,
+    staff_name TEXT NOT NULL DEFAULT '',
+    customer_name TEXT NOT NULL DEFAULT '',
+    invoice_code TEXT NOT NULL DEFAULT '',
+    reason TEXT NOT NULL DEFAULT '',
+    item_id INTEGER REFERENCES finance_items(id) ON DELETE SET NULL,
+    item_name TEXT NOT NULL DEFAULT '',
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    total_quantity INTEGER NOT NULL DEFAULT 1,
+    unit_price REAL NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
+    discount REAL NOT NULL DEFAULT 0 CHECK (discount >= 0),
+    total_amount REAL NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
+    status TEXT NOT NULL DEFAULT 'Đã xuất kho',
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TEXT,
+    deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL
+);
+CREATE INDEX IF NOT EXISTS idx_finance_item_exports_deleted ON finance_item_exports(deleted_at, export_date);
+
+-- Contract/bill deletion audit trail (feeds the observed "Thống kê danh
+-- sách hợp đồng/hóa đơn bị xóa" report). Every row here is itself a deletion
+-- event, unlike finance_item_exports which keeps undeleted receipts too.
+CREATE TABLE IF NOT EXISTS finance_contract_bill_deletions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    contract_code TEXT NOT NULL DEFAULT '',
+    branch TEXT NOT NULL DEFAULT '',
+    customer_name TEXT NOT NULL DEFAULT '',
+    customer_code TEXT NOT NULL DEFAULT '',
+    customer_date TEXT NOT NULL DEFAULT '',
+    paid_amount REAL NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
+    due_amount REAL NOT NULL DEFAULT 0 CHECK (due_amount >= 0),
+    payment_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (payment_status IN ('PENDING','PARTIAL','PAID','OVERDUE')),
+    contract_status TEXT NOT NULL DEFAULT 'CANCELLED' CHECK (contract_status IN ('ACTIVE','EXPIRED','CANCELLED','COMPLETED')),
+    delete_note TEXT NOT NULL DEFAULT '',
+    deleted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    deleted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_finance_contract_bill_deletions_date ON finance_contract_bill_deletions(deleted_at, id);
 
 CREATE TABLE IF NOT EXISTS finance_revenues (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1025,6 +1076,20 @@ def concurrency_conflict(current: Mapping[str, Any]) -> AppError:
     )
 
 
+def require_delete_updated_at(current: Mapping[str, Any], expected_updated_at: Any) -> str:
+    """Require the row version shown to the user before a destructive action."""
+    token = str(expected_updated_at or "")
+    if not token:
+        raise AppError(
+            428, "CONCURRENCY_TOKEN_REQUIRED",
+            "Xóa bản ghi phải gửi updated_at. Hãy tải lại rồi thử lại.",
+            {"retry": "reload"},
+        )
+    if token != str(current["updated_at"]):
+        raise concurrency_conflict(current)
+    return token
+
+
 def now() -> int:
     return int(time.time())
 
@@ -1178,6 +1243,8 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "payment_due_amount": "REAL",
             "payment_note": "TEXT NOT NULL DEFAULT ''",
             "discount_code": "TEXT NOT NULL DEFAULT ''",
+            "discount_id": "INTEGER REFERENCES generated_screen_records(id) ON DELETE SET NULL",
+            "status_learning": "INTEGER CHECK (status_learning IS NULL OR status_learning BETWEEN 0 AND 7)",
             "direct_discount": "REAL NOT NULL DEFAULT 0",
         },
         "timetable_sessions": {
@@ -2588,6 +2655,45 @@ class CenterEduService:
                     "INSERT OR IGNORE INTO finance_transfers(transfer_code,transfer_date,from_student_id,to_student_id,contract_id,course_id,amount_received,note,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",
                     (f"CN-DEMO-{index:03d}", f"2026-10-{((index - 1) % 20) + 1:02d}", from_student, to_student, contract["id"], contract["course_id"], float(contract["total_amount"] or 0), "Dữ liệu demo tổng hợp", ["PENDING", "PROCESSED", "CANCELLED"][index % 3], admin_id),
                 )
+        if self.db.execute("SELECT COUNT(*) FROM finance_item_exports").fetchone()[0] == 0:
+            item_rows = self.db.execute("SELECT id,fullname,sale_price FROM finance_items ORDER BY id LIMIT 10").fetchall()
+            export_student_rows = self.db.execute("SELECT full_name FROM students ORDER BY id LIMIT 10").fetchall()
+            staff_rows = self.db.execute("SELECT full_name FROM users WHERE role='STAFF' ORDER BY id LIMIT 10").fetchall()
+            export_reasons = ["Bán ra ngoài", "Quà tặng", "Hỏng/mất"]
+            for index, item in enumerate(item_rows, start=1):
+                if not export_student_rows or not staff_rows:
+                    break
+                staff_name = staff_rows[(index - 1) % len(staff_rows)]["full_name"]
+                customer_name = export_student_rows[(index - 1) % len(export_student_rows)]["full_name"]
+                unit_price = float(item["sale_price"] or 0)
+                discount = 0.0
+                self.db.execute(
+                    "INSERT OR IGNORE INTO finance_item_exports(export_code,branch,export_date,staff_name,customer_name,invoice_code,reason,item_id,item_name,quantity,total_quantity,unit_price,discount,total_amount,status,created_by,deleted_at,deleted_by) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        f"PXK-DEMO-{index:03d}", "Trung tâm CenterOnline - Demo", f"2026-10-{((index - 1) % 20) + 1:02d}T10:00:00",
+                        staff_name, customer_name, f"DEMO-CS4-HD-{index:02d}", export_reasons[index % len(export_reasons)],
+                        item["id"], item["fullname"], 1, 1, unit_price, discount, unit_price - discount, "Đã xuất kho",
+                        admin_id, f"2026-10-{((index - 1) % 20) + 1:02d}T10:05:00", admin_id,
+                    ),
+                )
+        if self.db.execute("SELECT COUNT(*) FROM finance_contract_bill_deletions").fetchone()[0] == 0:
+            deletion_source_rows = self.db.execute(
+                "SELECT c.contract_code,c.total_amount,c.paid_amount,c.debt_amount,c.payment_status,c.contract_status,s.full_name AS student_name,s.student_code,c.created_date "
+                "FROM finance_contracts c LEFT JOIN students s ON s.id=c.student_id ORDER BY c.id LIMIT 10"
+            ).fetchall()
+            delete_reasons = ["Khách hàng huỷ hợp đồng", "Nhập sai thông tin hợp đồng", "Trùng hợp đồng"]
+            for index, row in enumerate(deletion_source_rows, start=1):
+                self.db.execute(
+                    "INSERT OR IGNORE INTO finance_contract_bill_deletions(contract_code,branch,customer_name,customer_code,customer_date,paid_amount,due_amount,payment_status,contract_status,delete_note,deleted_by,deleted_at) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        row["contract_code"], "Trung tâm CenterOnline - Demo", row["student_name"] or "", row["student_code"] or "",
+                        row["created_date"] or "", float(row["paid_amount"] or 0), float(row["debt_amount"] or 0),
+                        row["payment_status"] or "PENDING", "CANCELLED", delete_reasons[index % len(delete_reasons)],
+                        admin_id, f"2026-10-{((index - 1) % 20) + 1:02d}T11:00:00",
+                    ),
+                )
         # Converge rich-demo CRM prospects to the observed customer-facing
         # contract. Existing synthetic placeholders are replaced with natural
         # Vietnamese names and all newly observed fields; user-created rows
@@ -2836,7 +2942,7 @@ class CenterEduService:
                     "cost": "Chi phí", "status": "Kích hoạt",
                 }.get(field.get("name"), field.get("label"))}
                 for field in item.get("form", {}).get("fields", [])
-            ] + [{"name": "content", "label": "Nội dung", "type": "textarea", "required": False, "source_status": "LOCAL_EXTENSION"}]}}
+            ] + [{"name": "content", "label": "Nội dung", "type": "richtext", "required": False, "source_status": "LOCAL_EXTENSION"}]}}
             if item.get("route") == "/crm/event2/index" else item
             for item in specs
         ]
@@ -3072,7 +3178,7 @@ class CenterEduService:
     def _care_reference_options(self, actor: sqlite3.Row, route: str) -> Optional[Dict[str, tuple[str, ...]]]:
         if route not in {"/cso/customer-care", "/callcenter/extension"}:
             return None
-        staff = self.staff(actor)
+        staff = self.staff_options(actor)
         options = {
             "staff_name": tuple(str(row.get("full_name") or row.get("username") or "").strip() for row in staff),
         }
@@ -3776,6 +3882,18 @@ class CenterEduService:
         self.require_entity_scope(actor, "student", parsed_id)
         return row_dict(row) or {}
 
+    def student_enrolled_classes(self, actor: sqlite3.Row, student_id: Any) -> List[Dict[str, Any]]:
+        """Classes a student currently holds an ENROLLED seat in, used to link
+        (not create) a contract's class without inventing new enrollments."""
+        self.student_detail(actor, student_id)
+        rows = self.db.execute(
+            "SELECT c.id,c.code,c.name,c.course_id,co.code AS course_code,co.name AS course_name "
+            "FROM enrollments e JOIN classes c ON c.id=e.class_id JOIN courses co ON co.id=c.course_id "
+            "WHERE e.student_id=? AND e.status='ENROLLED' ORDER BY c.id DESC",
+            (int(student_id),),
+        ).fetchall()
+        return rows_dict(rows)
+
     def update_student(self, actor: sqlite3.Row, student_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
         current = self.student_detail(actor, student_id)
@@ -4214,6 +4332,7 @@ class CenterEduService:
 
     def staff(self, actor: sqlite3.Row, query: str = "", status: str = "") -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý trung tâm")
         clauses = ["role IN ('STAFF','BRANCH_MANAGER')"]
         params: List[Any] = []
         if query:
@@ -4229,6 +4348,14 @@ class CenterEduService:
         rows = self.db.execute("SELECT * FROM users WHERE " + " AND ".join(clauses) + " ORDER BY full_name,id", params).fetchall()
         return [self._staff_row(row) for row in rows]
 
+    def staff_options(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, *STAFF_PERMISSION_GROUPS)
+        rows = self.db.execute(
+            "SELECT id,full_name FROM users WHERE role IN ('STAFF','BRANCH_MANAGER') AND active=1 ORDER BY full_name,id"
+        ).fetchall()
+        return rows_dict(rows)
+
     def add_staff(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN")
         username = clean_text(payload.get("username"), 80)
@@ -4240,11 +4367,15 @@ class CenterEduService:
         if self.db.execute("SELECT 1 FROM users WHERE username=? OR email=?", (username, email)).fetchone():
             raise AppError(409, "DUPLICATE_STAFF", "username or email already exists")
         raw_roles = payload.get("roles", [])
-        if not isinstance(raw_roles, list):
-            raw_roles = [raw_roles] if raw_roles else []
+        if not isinstance(raw_roles, list) or any(not isinstance(item, str) for item in raw_roles):
+            raise AppError(400, "VALIDATION_ERROR", "roles must be a list of permission groups")
+        permissions = list(dict.fromkeys(item.strip() for item in raw_roles if item.strip()))
+        if any(item not in STAFF_PERMISSION_GROUPS for item in permissions):
+            raise AppError(400, "VALIDATION_ERROR", "unknown staff permission group")
         explicit_role = clean_text(payload.get("role"), 40).upper().replace("-", "_")
-        role = "BRANCH_MANAGER" if explicit_role == "BRANCH_MANAGER" or any(str(item).strip().upper() == "BRANCH_MANAGER" for item in raw_roles) else "STAFF"
-        permissions = [str(item) for item in raw_roles]
+        if explicit_role not in {"", "STAFF", "BRANCH_MANAGER"}:
+            raise AppError(400, "VALIDATION_ERROR", "staff role is invalid")
+        role = "BRANCH_MANAGER" if explicit_role == "BRANCH_MANAGER" else "STAFF"
         # Resolve and validate every manager branch before inserting the user.
         # Invalid assignments must leave no orphan account behind.
         branch_ids = self._write_branch_ids(actor, payload) if role == "BRANCH_MANAGER" else self._write_branch_ids(actor, payload)
@@ -4269,6 +4400,34 @@ class CenterEduService:
         self.db.commit()
         return self._staff_row(self.db.execute("SELECT * FROM users WHERE id=?", (staff_id,)).fetchone())
 
+    def reset_staff_password(self, actor: sqlite3.Row, staff_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN")
+        try:
+            parsed_id = int(staff_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "staff id must be numeric") from exc
+        current = self.db.execute("SELECT * FROM users WHERE id=? AND role IN ('STAFF','BRANCH_MANAGER')", (parsed_id,)).fetchone()
+        if current is None:
+            raise AppError(404, "STAFF_NOT_FOUND", "staff not found")
+        new_password = payload.get("new_password")
+        if not isinstance(new_password, str) or not new_password.strip() or not 6 <= len(new_password) <= 512:
+            raise AppError(400, "VALIDATION_ERROR", "Mật khẩu mới phải từ 6 ký tự")
+        version_token, updated_token = check_optimistic_conflict(current, payload)
+        predicate = "id=? AND role IN ('STAFF','BRANCH_MANAGER')"
+        params: List[Any] = [password_hash(new_password), parsed_id]
+        if version_token is not None:
+            predicate += " AND version=?"; params.append(version_token)
+        elif updated_token is not None:
+            predicate += " AND updated_at=?"; params.append(updated_token)
+        cur = self.db.execute("UPDATE users SET password_hash=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
+        if cur.rowcount != 1:
+            self.db.rollback()
+            raise concurrency_conflict(self.db.execute("SELECT * FROM users WHERE id=?", (parsed_id,)).fetchone())
+        self.db.execute("DELETE FROM sessions WHERE user_id=?", (parsed_id,))
+        self.db.commit()
+        self.audit(actor["id"], "CHANGE_PASSWORD", "staff", parsed_id, {})
+        return {"id": parsed_id, "updated": True}
+
     def update_staff(self, actor: sqlite3.Row, staff_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN")
         try:
@@ -4285,9 +4444,13 @@ class CenterEduService:
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "version must be numeric") from exc
         active = 0 if clean_text(payload.get("status", "Hoạt động"), 30) in {"Đang khóa", "INACTIVE"} else 1
-        permissions = payload.get("roles", json.loads(current["permissions_json"] or "[]"))
-        if not isinstance(permissions, list):
-            permissions = [permissions]
+        if "roles" in payload:
+            try:
+                current_permissions = json.loads(current["permissions_json"] or "[]")
+            except (TypeError, ValueError):
+                current_permissions = []
+            if payload["roles"] != current_permissions:
+                raise AppError(400, "PERMISSIONS_IMMUTABLE", "Nhóm quyền chỉ được chọn khi tạo nhân viên")
         if "branch_ids" in payload or "branch_id" in payload:
             branch_ids = self._write_branch_ids(actor, payload)
         else:
@@ -4300,7 +4463,7 @@ class CenterEduService:
                 branch_ids = [] if resolved is None else [resolved]
         if not branch_ids:
             raise AppError(409, "BRANCH_REQUIRED", "select a branch before saving")
-        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,account_code=?,permissions_json=?,department=?,position=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", (clean_text(payload.get("fullname", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), self._optional_date(payload.get("dob", current["date_of_birth"]), "dob"), clean_text(payload.get("gender", current["gender"]), 16), clean_text(payload.get("code", current["account_code"]), 64), json.dumps(permissions, ensure_ascii=False), clean_text(payload.get("department", current["department"]), 120), clean_text(payload.get("position", current["position"]), 120), active, parsed, version))
+        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,account_code=?,department=?,position=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", (clean_text(payload.get("fullname", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), self._optional_date(payload.get("dob", current["date_of_birth"]), "dob"), clean_text(payload.get("gender", current["gender"]), 16), clean_text(payload.get("code", current["account_code"]), 64), clean_text(payload.get("department", current["department"]), 120), clean_text(payload.get("position", current["position"]), 120), active, parsed, version))
         if cur.rowcount != 1:
             self.db.rollback()
             raise AppError(409, "CONFLICT", "Dữ liệu đã thay đổi. Hãy tải lại rồi lưu lại.")
@@ -6549,8 +6712,16 @@ class CenterEduService:
         creator: str = "",
         discount: str = "",
         expired_date_status: str = "",
+        status_learning: str = "",
+        discount_id: str = "",
     ) -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
+        def selected_values(raw: str, limit: int = 80) -> List[str]:
+            values = list(dict.fromkeys(clean_text(part, limit) for part in str(raw).split(",") if part.strip()))
+            if len(values) > 20:
+                raise AppError(400, "VALIDATION_ERROR", "too many filter values")
+            return values
+
         sql = (
             "SELECT f.*,s.student_code,s.full_name AS student_name,s.phone AS student_phone,c.code AS class_code,"
             "co.code AS course_code,co.name AS course_name,u.full_name AS created_by_name "
@@ -6564,16 +6735,22 @@ class CenterEduService:
             needle = "%" + clean_text(query, 160) + "%"
             filters.append("(f.contract_code LIKE ? OR s.student_code LIKE ? OR s.full_name LIKE ? OR f.package_name LIKE ? OR f.note LIKE ?)")
             params.extend([needle] * 5)
-        if payment_status:
-            value = clean_text(payment_status, 16).upper()
-            if value not in {"PENDING", "PARTIAL", "PAID", "OVERDUE"}:
+        payment_values = [value.upper() for value in selected_values(payment_status, 16)]
+        if payment_values:
+            if any(value not in {"PENDING", "PARTIAL", "PAID", "OVERDUE", "CANCELLED"} for value in payment_values):
                 raise AppError(400, "VALIDATION_ERROR", "payment_status is invalid")
-            filters.append("f.payment_status=?"); params.append(value)
-        if contract_status:
-            value = clean_text(contract_status, 16).upper()
-            if value not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED"}:
+            filters.append("f.payment_status IN (" + ",".join("?" for _ in payment_values) + ")"); params.extend(payment_values)
+        contract_values = [value.upper() for value in selected_values(contract_status, 32)]
+        if contract_values:
+            if any(value not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED", "REFUNDED", "TRANSFERRED", "WAITING", "ASSIGNED", "PAUSED", "PENDING_APPROVAL"} for value in contract_values):
                 raise AppError(400, "VALIDATION_ERROR", "contract_status is invalid")
-            filters.append("f.contract_status=?"); params.append(value)
+            filters.append("f.contract_status IN (" + ",".join("?" for _ in contract_values) + ")"); params.extend(contract_values)
+        learning_values = selected_values(status_learning, 2)
+        if learning_values:
+            if any(value not in {str(i) for i in range(8)} for value in learning_values):
+                raise AppError(400, "VALIDATION_ERROR", "status_learning is invalid")
+            filters.append("f.status_learning IN (" + ",".join("?" for _ in learning_values) + ")")
+            params.extend(int(value) for value in learning_values)
         if sales_owner:
             filters.append("f.sales_owner LIKE ?"); params.append("%" + clean_text(sales_owner, 120) + "%")
         start, end = self._date_range(date_from, date_to)
@@ -6586,12 +6763,13 @@ class CenterEduService:
             filters.append("f.expiry_date>=?"); params.append(expiry_start)
         if expiry_end:
             filters.append("f.expiry_date<=?"); params.append(expiry_end)
-        if course_id:
+        course_values = selected_values(course_id, 24)
+        if course_values:
             try:
-                parsed_course = int(course_id)
+                parsed_courses = [int(value) for value in course_values]
             except (TypeError, ValueError) as exc:
                 raise AppError(400, "VALIDATION_ERROR", "course_id must be numeric") from exc
-            filters.append("f.course_id=?"); params.append(parsed_course)
+            filters.append("f.course_id IN (" + ",".join("?" for _ in parsed_courses) + ")"); params.extend(parsed_courses)
         # Branch is a single local demo center until the private reference
         # branch dimension is observable.  The filter remains bounded and
         # truthful instead of pretending every contract has a hidden branch.
@@ -6599,9 +6777,18 @@ class CenterEduService:
             return []
         if creator:
             filters.append("u.full_name LIKE ?"); params.append("%" + clean_text(creator, 120) + "%")
-        if discount:
-            filters.append("(f.discount_code LIKE ? OR f.payment_note LIKE ?)")
-            value = "%" + clean_text(discount, 120) + "%"; params.extend([value, value])
+        discount_values = selected_values(discount, 120)
+        if discount_values:
+            filters.append("(" + " OR ".join("(f.discount_code LIKE ? OR f.payment_note LIKE ?)" for _ in discount_values) + ")")
+            for value in discount_values:
+                needle = "%" + value + "%"
+                params.extend([needle, needle])
+        discount_ids = selected_values(discount_id, 16)
+        if discount_ids:
+            if any(not value.isdecimal() or int(value) < 1 for value in discount_ids):
+                raise AppError(400, "VALIDATION_ERROR", "discount_id is invalid")
+            filters.append("f.discount_id IN (" + ",".join("?" for _ in discount_ids) + ")")
+            params.extend(int(value) for value in discount_ids)
         if expired_date_status:
             normalized = clean_text(expired_date_status, 32).lower()
             today = dt.date.today().isoformat()
@@ -6642,6 +6829,24 @@ class CenterEduService:
         return rows_dict(self.db.execute(
             "SELECT id,item_code,item_type,name,course_id,unit,unit_price,sessions,status FROM finance_catalog_items WHERE status='ACTIVE' ORDER BY item_type,name,id"
         ).fetchall())
+
+    def finance_contract_discounts(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
+        """Expose promotion IDs and labels to staff allowed to edit contracts."""
+        require_role(actor, "ADMIN", "STAFF")
+        rows = self.db.execute(
+            "SELECT id,data_json FROM generated_screen_records WHERE route='/crm/discount' AND deleted_at IS NULL ORDER BY id"
+        ).fetchall()
+        result: List[Dict[str, Any]] = []
+        for row in rows:
+            try:
+                data = json.loads(row["data_json"])
+            except (TypeError, ValueError):
+                data = {}
+            if not isinstance(data, dict):
+                data = {}
+            label = data.get("discount_name") or data.get("ten_uu_ai") or data.get("name") or data.get("code") or data.get("ma_uu_ai") or f"Ưu đãi #{row['id']}"
+            result.append({"value": str(row["id"]), "label": clean_text(label, 160)})
+        return result
 
     def finance_transfers(self, actor: sqlite3.Row, query: str = "", status: str = "") -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
@@ -6712,6 +6917,36 @@ class CenterEduService:
             raise AppError(404, "FINANCE_CONTRACT_NOT_FOUND", "finance contract not found")
         return row
 
+    def request_finance_contract_payment(self, actor: sqlite3.Row, contract_id: Any) -> Dict[str, Any]:
+        row = self._finance_contract(actor, contract_id)
+        self.audit(actor["id"], "REQUEST_PAYMENT", "finance_contract", row["id"], {"contract_code": row["contract_code"]})
+        return {"contract_code": row["contract_code"]}
+
+    def finance_contract_detail(self, actor: sqlite3.Row, contract_id: Any) -> Dict[str, Any]:
+        self._finance_contract(actor, contract_id)
+        row = self.db.execute(
+            "SELECT f.*,s.student_code,s.full_name AS student_name,s.phone AS student_phone,c.code AS class_code,"
+            "co.code AS course_code,co.name AS course_name,u.full_name AS created_by_name "
+            "FROM finance_contracts f LEFT JOIN students s ON s.id=f.student_id "
+            "LEFT JOIN classes c ON c.id=f.class_id LEFT JOIN courses co ON co.id=f.course_id "
+            "LEFT JOIN users u ON u.id=f.created_by WHERE f.id=?",
+            (int(contract_id),),
+        ).fetchone()
+        result = row_dict(row) or {}
+        if result.get("discount_id"):
+            promotion = self.db.execute(
+                "SELECT data_json FROM generated_screen_records WHERE id=? AND route='/crm/discount'",
+                (result["discount_id"],),
+            ).fetchone()
+            if promotion:
+                try:
+                    data = json.loads(promotion["data_json"])
+                except (TypeError, ValueError):
+                    data = {}
+                if isinstance(data, dict):
+                    result["discount_name"] = data.get("discount_name") or data.get("ten_uu_ai") or data.get("code") or data.get("ma_uu_ai") or ""
+        return result
+
     def _contract_values(self, payload: Dict[str, Any], current: Optional[sqlite3.Row] = None) -> Tuple[Any, ...]:
         def value(name: str, default: Any = "") -> Any:
             if name in payload:
@@ -6776,6 +7011,18 @@ class CenterEduService:
         payment_due_amount = self._number(value("payment_due_amount"), "payment_due_amount", minimum=0)
         payment_note = clean_text(value("payment_note"), 1000)
         discount_code = clean_text(value("discount_code"), 160)
+        discount_id = foreign_id("discount_id")
+        if discount_id is not None and self.db.execute(
+            "SELECT 1 FROM generated_screen_records WHERE id=? AND route='/crm/discount' AND deleted_at IS NULL",
+            (discount_id,),
+        ).fetchone() is None:
+            raise AppError(400, "VALIDATION_ERROR", "discount_id does not identify an active promotion")
+        learning_raw = value("status_learning", None)
+        status_learning = None
+        if learning_raw not in (None, ""):
+            if str(learning_raw) not in {str(i) for i in range(8)}:
+                raise AppError(400, "VALIDATION_ERROR", "status_learning is invalid")
+            status_learning = int(learning_raw)
         direct_discount = self._number(value("direct_discount", 0), "direct_discount", minimum=0) or 0
         total_input = value("total_amount", None)
         total = self._number(payment_due_amount if total_input in (None, "") and payment_due_amount is not None else (total_input if total_input not in (None, "") else 0), "total_amount", minimum=0)
@@ -6787,7 +7034,7 @@ class CenterEduService:
         contract_status = clean_text(value("contract_status") or "ACTIVE", 16).upper()
         if payment_status not in {"PENDING", "PARTIAL", "PAID", "OVERDUE"}:
             raise AppError(400, "VALIDATION_ERROR", "payment_status is invalid")
-        if contract_status not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED"}:
+        if contract_status not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED", "REFUNDED", "TRANSFERRED"}:
             raise AppError(400, "VALIDATION_ERROR", "contract_status is invalid")
         return (
             code, customer_type, account_id, student_id, foreign_id("class_id"), course_id, item_id,
@@ -6795,6 +7042,7 @@ class CenterEduService:
             payment_note, discount_code, direct_discount, total, paid, debt,
             clean_text(value("sales_owner"), 120), clean_text(value("payment_status") or payment_status, 16).upper(),
             clean_text(value("contract_status") or contract_status, 16).upper(), clean_text(value("note"), 1000),
+            discount_id, status_learning,
         )
 
     def add_finance_contract(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -6802,7 +7050,7 @@ class CenterEduService:
         values = self._contract_values(payload)
         try:
             cur = self.db.execute(
-                "INSERT INTO finance_contracts(contract_code,customer_type,account_id,student_id,class_id,course_id,item_id,package_name,created_date,expiry_date,payment_due_date,payment_due_amount,payment_note,discount_code,direct_discount,total_amount,paid_amount,debt_amount,sales_owner,created_by,payment_status,contract_status,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO finance_contracts(contract_code,customer_type,account_id,student_id,class_id,course_id,item_id,package_name,created_date,expiry_date,payment_due_date,payment_due_amount,payment_note,discount_code,direct_discount,total_amount,paid_amount,debt_amount,sales_owner,created_by,payment_status,contract_status,note,discount_id,status_learning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (*values[:19], actor["id"], *values[19:]),
             )
             self.db.commit()
@@ -6817,7 +7065,7 @@ class CenterEduService:
         values = self._contract_values(payload, current)
         try:
             self.db.execute(
-                "UPDATE finance_contracts SET contract_code=?,customer_type=?,account_id=?,student_id=?,class_id=?,course_id=?,item_id=?,package_name=?,created_date=?,expiry_date=?,payment_due_date=?,payment_due_amount=?,payment_note=?,discount_code=?,direct_discount=?,total_amount=?,paid_amount=?,debt_amount=?,sales_owner=?,payment_status=?,contract_status=?,note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                "UPDATE finance_contracts SET contract_code=?,customer_type=?,account_id=?,student_id=?,class_id=?,course_id=?,item_id=?,package_name=?,created_date=?,expiry_date=?,payment_due_date=?,payment_due_amount=?,payment_note=?,discount_code=?,direct_discount=?,total_amount=?,paid_amount=?,debt_amount=?,sales_owner=?,payment_status=?,contract_status=?,note=?,discount_id=?,status_learning=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
                 (*values, current["id"]),
             )
             self.db.commit()
@@ -6831,7 +7079,8 @@ class CenterEduService:
         self, actor: sqlite3.Row, filters: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """List persisted spend records through the isolated FinanceSpend contract."""
-        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             return self.finance_spend_store.list(filters or {})
         except (TypeError, ValueError) as exc:
@@ -6839,6 +7088,7 @@ class CenterEduService:
 
     def add_finance_spend(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         data = dict(payload)
         data.setdefault("center_id", "demo")
         data.setdefault("center_name", "Trung tâm CenterOnline - Demo")
@@ -6855,6 +7105,7 @@ class CenterEduService:
 
     def update_finance_spend(self, actor: sqlite3.Row, spend_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             row = self.finance_spend_store.update(
                 int(spend_id), dict(payload), role=actor["role"], actor=actor["full_name"],
@@ -6869,7 +7120,8 @@ class CenterEduService:
         return row
 
     def finance_spend_export(self, actor: sqlite3.Row, filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             rows = self.finance_spend_store.list(filters or {}, page=1, page_size=10000)["items"]
         except (TypeError, ValueError) as exc:
@@ -6889,7 +7141,8 @@ class CenterEduService:
         } for index, row in enumerate(rows, 1)]
 
     def finance_spend(self, actor: sqlite3.Row, spend_id: Any) -> Dict[str, Any]:
-        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             parsed_id = int(spend_id)
         except (TypeError, ValueError) as exc:
@@ -6898,6 +7151,23 @@ class CenterEduService:
         if row is None:
             raise AppError(404, "FINANCE_SPEND_NOT_FOUND", "finance spend not found")
         return dict(row)
+
+    def delete_finance_spend(self, actor: sqlite3.Row, spend_id: Any, expected_updated_at: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
+        current = self.finance_spend(actor, spend_id)
+        token = require_delete_updated_at(current, expected_updated_at)
+        try:
+            with self.db:
+                deleted = self.finance_spend_store.delete(
+                    int(spend_id), role=actor["role"], expected_updated_at=token, commit=False,
+                )
+                self.audit(actor["id"], "DELETE", "finance_spend", deleted["id"], {"code": deleted["code"]}, commit=False)
+        except RuntimeError as exc:
+            if str(exc) == "CONFLICT":
+                raise concurrency_conflict(current) from exc
+            raise
+        return {"id": deleted["id"], "deleted": True}
 
     def finance_assessments(self, actor: sqlite3.Row, params: Dict[str, Any]) -> Dict[str, Any]:
         try:
@@ -6952,6 +7222,8 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
 
     def finance_reserves(self, actor: sqlite3.Row, params: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             return self.finance_reserve_store.list(
                 {"q": params.get("q", ""), "mode": params.get("mode", "")}, role=actor["role"],
@@ -6961,24 +7233,53 @@ class CenterEduService:
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
 
     def finance_reserve(self, actor: sqlite3.Row, reserve_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try: return self.finance_reserve_store.get(int(reserve_id), role=actor["role"])
         except KeyError as exc: raise AppError(404, "FINANCE_RESERVE_NOT_FOUND", str(exc)) from exc
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
 
     def add_finance_reserve(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try: row=self.finance_reserve_store.create(payload, role=actor["role"], actor=actor["full_name"])
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
         self.audit(actor["id"], "CREATE", "finance_reserve", row["id"], {"reserve_code": row["reserve_code"]}); return row
 
     def update_finance_reserve(self, actor: sqlite3.Row, reserve_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try: row=self.finance_reserve_store.update(int(reserve_id), payload, role=actor["role"], actor=actor["full_name"])
         except KeyError as exc: raise AppError(404, "FINANCE_RESERVE_NOT_FOUND", str(exc)) from exc
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
         self.audit(actor["id"], "UPDATE", "finance_reserve", row["id"], {"reserve_code": row["reserve_code"]}); return row
 
+    def delete_finance_reserve(self, actor: sqlite3.Row, reserve_id: Any, expected_updated_at: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
+        try:
+            parsed_id = int(reserve_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "finance reserve id must be numeric") from exc
+        current = self.finance_reserve(actor, parsed_id)
+        token = require_delete_updated_at(current, expected_updated_at)
+        try:
+            with self.db:
+                deleted = self.finance_reserve_store.delete(
+                    parsed_id, role=actor["role"], expected_updated_at=token, commit=False,
+                )
+                self.audit(actor["id"], "DELETE", "finance_reserve", deleted["id"], {"reserve_code": deleted["reserve_code"]}, commit=False)
+        except RuntimeError as exc:
+            if str(exc) == "CONFLICT":
+                raise concurrency_conflict(current) from exc
+            raise
+        return {"id": deleted["id"], "deleted": True}
+
     def finance_reserve_export(self, actor: sqlite3.Row, params: Dict[str, Any]) -> str:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try: return self.finance_reserve_store.export_csv({"q": params.get("q", ""), "mode": params.get("mode", "")}, role=actor["role"])
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
@@ -7755,20 +8056,32 @@ class CenterEduService:
         if status not in {"WAITING", "ASSIGNED", "CANCELLED"}:
             raise AppError(400, "VALIDATION_ERROR", "status is invalid")
         self.db.execute(
-            "UPDATE pending_enrollments SET customer_name=?,phone=?,course_id=?,preferred_day=?,preferred_session=?,status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "UPDATE pending_enrollments SET customer_name=?,phone=?,course_id=?,preferred_day=?,preferred_session=?,status=?,notes=?,updated_at=? WHERE id=?",
             (customer_name, clean_text(payload.get("phone", current["phone"]), 40), course_id,
              clean_text(payload.get("preferred_day", current["preferred_day"]), 80), clean_text(payload.get("preferred_session", current["preferred_session"]), 80),
-             status, clean_text(payload.get("notes", current["notes"]), 1000), current["id"]),
+             status, clean_text(payload.get("notes", current["notes"]), 1000), dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds"), current["id"]),
         )
         self.db.commit()
         self.audit(actor["id"], "UPDATE", "pending_enrollment", current["id"], {"status": status})
         return row_dict(self.db.execute("SELECT * FROM pending_enrollments WHERE id=?", (current["id"],)).fetchone()) or {}
 
-    def delete_pending_enrollment(self, actor: sqlite3.Row, enrollment_id: Any) -> None:
+    def cancel_pending_enrollment(self, actor: sqlite3.Row, enrollment_id: Any) -> None:
         current = self._pending_enrollment(actor, enrollment_id)
-        self.db.execute("UPDATE pending_enrollments SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=?", (current["id"],))
+        self.db.execute("UPDATE pending_enrollments SET status='CANCELLED',updated_at=? WHERE id=?", (dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds"), current["id"]))
         self.db.commit()
         self.audit(actor["id"], "CANCEL", "pending_enrollment", current["id"], {})
+
+    def delete_pending_enrollment(self, actor: sqlite3.Row, enrollment_id: Any, expected_updated_at: Any) -> Dict[str, Any]:
+        current = self._pending_enrollment(actor, enrollment_id)
+        token = require_delete_updated_at(current, expected_updated_at)
+        with self.db:
+            deleted = self.db.execute(
+                "DELETE FROM pending_enrollments WHERE id=? AND updated_at=?", (current["id"], token),
+            )
+            if deleted.rowcount != 1:
+                raise concurrency_conflict(current)
+            self.audit(actor["id"], "DELETE", "pending_enrollment", current["id"], {}, commit=False)
+        return {"id": current["id"], "deleted": True}
 
     def potential_customers(
         self,
@@ -8855,6 +9168,82 @@ def public_user(user: sqlite3.Row) -> Dict[str, Any]:
     return {"id": user["id"], "username": user["username"], "email": user["email"], "full_name": user["full_name"], "role": user["role"], "phone": user["phone"], "date_of_birth": user["date_of_birth"], "gender": user["gender"], "nationality": user["nationality"], "english_name": user["english_name"], "address": user["address"], "skype": user["skype"], "facebook": user["facebook"], "zalo": user["zalo"], "note": user["note"], "avatar_data": user["avatar_data"]}
 
 
+def staff_permission_groups(user: sqlite3.Row) -> tuple[str, ...]:
+    if user["role"] != "STAFF":
+        return ()
+    try:
+        value = json.loads(user["permissions_json"] or "[]")
+    except (TypeError, ValueError):
+        return ()
+    if not isinstance(value, list):
+        return ()
+    return tuple(item for item in value if isinstance(item, str) and item in STAFF_PERMISSION_GROUPS)
+
+
+def require_staff_group(user: sqlite3.Row, *groups: str) -> None:
+    if user["role"] == "STAFF" and not set(staff_permission_groups(user)).intersection(groups):
+        raise AppError(403, "FORBIDDEN", "permission group is not allowed for this action")
+
+
+def require_staff_finance_api(user: sqlite3.Row, path: str) -> None:
+    """Keep finance-only APIs outside a Sale-only staff session."""
+    if user["role"] != "STAFF":
+        return
+    finance_group = "Quản lý tài chính"
+    if finance_group in staff_permission_groups(user):
+        return
+    shared = ("bills", "contracts", "contract", "contract-catalog", "contract-discounts", "appointments")
+    if path.startswith("/api/finance/"):
+        resource = path[len("/api/finance/"):].split("/", 1)[0]
+        if resource in shared and "Nhân viên sale" in staff_permission_groups(user):
+            return
+        raise AppError(403, "FORBIDDEN", "finance permission group is required")
+    if path.startswith("/api/export/finance-"):
+        resource = path[len("/api/export/finance-"):].split("/", 1)[0]
+        if resource in {"bills", "contracts", "appointments"} and "Nhân viên sale" in staff_permission_groups(user):
+            return
+        raise AppError(403, "FORBIDDEN", "finance permission group is required")
+
+
+_STAFF_WRITE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("/api/students", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/teachers", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/parents", ("Quản lý trung tâm",)),
+    ("/api/staff", ("Quản lý trung tâm",)),
+    ("/api/courses", ("Quản lý đào tạo",)),
+    ("/api/course-skills", ("Quản lý đào tạo",)),
+    ("/api/course-assignments", ("Quản lý đào tạo",)),
+    ("/api/classrooms", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/session-slots", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/classes", ("Quản lý đào tạo",)),
+    ("/api/attendance", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/timetable", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/evaluations", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/tests", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/test-results", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/homework", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/enrollment-confirmations", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/trial-registrations", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/customer-tests", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/pending-enrollments", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/surveys", ("Quản lý trung tâm", "Hỗ trợ khách hàng")),
+    ("/api/survey-pages", ("Quản lý trung tâm", "Hỗ trợ khách hàng")),
+    ("/api/survey-questions", ("Quản lý trung tâm", "Hỗ trợ khách hàng")),
+    ("/api/call-history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
+    ("/api/potential-customers", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
+    ("/api/sale", ("Nhân viên sale",)),
+)
+
+
+def require_staff_write_api(user: sqlite3.Row, path: str) -> None:
+    if user["role"] != "STAFF":
+        return
+    for prefix, groups in _STAFF_WRITE_GROUPS:
+        if path == prefix or path.startswith(prefix + "/"):
+            require_staff_group(user, *groups)
+            return
+
+
 def require_role(user: sqlite3.Row, *roles: str) -> None:
     if user["role"] not in roles:
         raise AppError(403, "FORBIDDEN", "role is not allowed for this action")
@@ -9020,7 +9409,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if not user or not session:
                     self.send_json(200, {"ok": True, "authenticated": False})
                 else:
-                    self.send_json(200, {"ok": True, "authenticated": True, "user": public_user(user), "policy": sanitized_policy(user["role"]), "csrf_token": session["csrf_token"], "expires_at": session["expires_at"]})
+                    self.send_json(200, {"ok": True, "authenticated": True, "user": public_user(user), "policy": sanitized_policy(user["role"], staff_permission_groups(user)), "csrf_token": session["csrf_token"], "expires_at": session["expires_at"]})
                 return
             if re.fullmatch(r"/get_form_register/[0-9]+", path):
                 self.service.public_registration_form(path.rsplit("/", 1)[1])
@@ -9041,6 +9430,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.serve_static(path.lstrip("/"))
                 return
             user, _ = self.current_user()
+            require_staff_finance_api(user, path)
             if path == "/api/_modules":
                 self.send_json(200, {"ok": True, "data": self.service.frontend_module_names()})
                 return
@@ -9082,7 +9472,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/screen-specs":
                 route = parse_qs(parsed.query).get("route", [""])[0]
-                if route and not route_allowed(user["role"], route):
+                if route and not route_allowed(user["role"], route, staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.screen_specs(user, route)})
                 return
@@ -9091,7 +9481,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = screen_params.get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
-                if not route_allowed(user["role"], route):
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 filters = {}
                 if route == "/cso/customer-care":
@@ -9118,7 +9508,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = parse_qs(parsed.query).get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
-                if not route_allowed(user["role"], route):
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 filters = {}
                 if route == "/cso/customer-care":
@@ -9237,6 +9627,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # Template is deliberately local and evidence-scoped. It does
                 # not expose private reference data or claim private API parity.
                 self.send_csv("students-template.csv", [{field: "" for field in STUDENT_IMPORT_FIELDS}])
+            elif re.fullmatch(r"/api/students/[^/]+/classes", path):
+                self.send_json(200, {"ok": True, "data": self.service.student_enrolled_classes(user, path.split("/")[3])})
             elif path.startswith("/api/students/"):
                 self.send_json(200, {"ok": True, "data": self.service.student_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/teachers":
@@ -9249,6 +9641,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.parents(user, params.get("q", [""])[0], params.get("status", [""])[0], params.get("branch_id", [None])[0])})
             elif path.startswith("/api/parents/"):
                 self.send_json(200, {"ok": True, "data": self.service.parent_detail(user, path.rsplit("/", 1)[1])})
+            elif path == "/api/staff-options":
+                self.send_json(200, {"ok": True, "data": self.service.staff_options(user)})
             elif path == "/api/staff":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.staff(user, params.get("q", [""])[0], params.get("status", [""])[0])})
@@ -9343,10 +9737,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("date_to", [""])[0],
                 )})
             elif path == "/api/reports/attendance":
+                if user["role"] == "STAFF" and not route_allowed(user["role"], "/report/training/attendance", staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "report is not available for this role")
                 self.send_json(200, {"ok": True, "data": self.service.report_attendance(user)})
             elif path == "/api/report-engine":
                 params = parse_qs(parsed.query)
                 route = params.get("route", ["/report/training/attendance"])[0]
+                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "report is not available for this role")
                 data = self.service.report_engine(user, route, params.get("q", [""])[0], params.get("date_from", [""])[0], params.get("date_to", [""])[0], params.get("class_id", [""])[0], params.get("teacher", [""])[0])
                 if self.service.is_branch_manager(user):
                     data["rows"] = self.service.scope_report_rows(user, data.get("source_entity", ""), data.get("rows", []))
@@ -9455,12 +9853,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("course_id", [""])[0], params.get("branch", [""])[0],
                     params.get("creator", [""])[0], params.get("discount", [""])[0],
                     params.get("expired_date_status", [""])[0],
+                    params.get("status_learning", [""])[0], params.get("discount_id", [""])[0],
                 )})
             elif path == "/api/finance/contracts/summary":
                 params = parse_qs(parsed.query)
-                keys = ("q", "payment_status", "contract_status", "sales_owner", "date_from", "date_to", "expiry_from", "expiry_to", "course_id", "branch", "creator", "discount", "expired_date_status")
+                keys = ("q", "payment_status", "contract_status", "sales_owner", "date_from", "date_to", "expiry_from", "expiry_to", "course_id", "branch", "creator", "discount", "expired_date_status", "status_learning", "discount_id")
                 values = {key: params.get(key, [""])[0] for key in keys}
                 self.send_json(200, {"ok": True, "data": self.service.finance_contract_summary(user, **values)})
+            elif path == "/api/finance/contract-discounts":
+                self.send_json(200, {"ok": True, "data": self.service.finance_contract_discounts(user)})
             elif path == "/api/finance/contract/upload/template":
                 # The finance_contract module owns the local CSV contract;
                 # this coordinator branch supplies the authenticated HTTP
@@ -9492,6 +9893,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = params.get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
+                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 if user["role"] in {"TEACHER", "STUDENT"} and not (route.startswith("/report/training/") or route.startswith("/report/teacher/")):
                     raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 filters = {key: values[0] for key, values in params.items() if key not in {"route", "group_by", "limit"}}
@@ -9506,6 +9909,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = params.get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
+                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 if user["role"] in {"TEACHER", "STUDENT"} and not (route.startswith("/report/training/") or route.startswith("/report/teacher/")):
                     raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 if not self.service.report_export_enabled(route):
@@ -9605,7 +10010,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "page": params.get("page", ["1"])[0], "page_size": params.get("page_size", ["10"])[0],
                 })})
             elif path.startswith("/api/finance/contracts/"):
-                self.send_json(200, {"ok": True, "data": row_dict(self.service._finance_contract(user, path.rsplit("/", 1)[1])) or {}})
+                self.send_json(200, {"ok": True, "data": self.service.finance_contract_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/finance/bills":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.finance_bills(
@@ -9696,6 +10101,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 params = parse_qs(parsed.query)
                 self.send_csv("teachers.csv", self.service.teachers(
                     user, params.get("q", [""])[0], params.get("nationality", [""])[0], params.get("status", [""])[0], params.get("branch_id", [None])[0]
+                ))
+            elif path == "/api/export/staff":
+                params = parse_qs(parsed.query)
+                self.send_csv("staff.csv", self.service.staff(
+                    user, params.get("q", [""])[0], params.get("status", [""])[0]
                 ))
             elif path == "/api/export/classes":
                 params = parse_qs(parsed.query)
@@ -9795,6 +10205,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("course_id", [""])[0], params.get("branch", [""])[0],
                     params.get("creator", [""])[0], params.get("discount", [""])[0],
                     params.get("expired_date_status", [""])[0],
+                    params.get("status_learning", [""])[0], params.get("discount_id", [""])[0],
                 ))
             elif path == "/api/export/finance-transfers":
                 params = parse_qs(parsed.query)
@@ -9876,6 +10287,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/export/report-engine":
                 params = parse_qs(parsed.query)
                 route = params.get("route", ["/report/training/attendance"])[0]
+                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "report is not available for this role")
                 if not self.service.report_export_enabled(route):
                     raise AppError(403, "EXPORT_DISABLED", "Excel export is disabled for this report")
                 report = self.service.report_engine(user, route, params.get("q", [""])[0], params.get("date_from", [""])[0], params.get("date_to", [""])[0], params.get("class_id", [""])[0], params.get("teacher", [""])[0])
@@ -9925,7 +10338,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.service.audit(user["id"], "LOGIN", "session", None, {})
                 secure = "; Secure" if cookie_secure_enabled() else ""
                 cookie = "center_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}".format(token, SESSION_TTL, secure)
-                self.send_json(200, {"ok": True, "user": public_user(user), "policy": sanitized_policy(user["role"]), "csrf_token": csrf, "expires_at": expiry}, headers={"Set-Cookie": cookie})
+                self.send_json(200, {"ok": True, "user": public_user(user), "policy": sanitized_policy(user["role"], staff_permission_groups(user)), "csrf_token": csrf, "expires_at": expiry}, headers={"Set-Cookie": cookie})
                 return
             if re.fullmatch(r"/api/public/registration-forms/[0-9]+/submissions", path):
                 form_id = path.split("/")[-2]
@@ -9933,6 +10346,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             user, session = self.current_user()
             self.check_csrf(session)
+            require_staff_finance_api(user, path)
+            require_staff_write_api(user, path)
             if path == "/api/report-export-settings":
                 self.send_json(200, {"ok": True, "data": self.service.set_report_export(user, payload)})
                 return
@@ -9964,17 +10379,19 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/profile":
                 self.send_json(200, {"ok": True, "data": self.service.update_profile(user, payload)})
             elif path == "/api/center-tool/restore-cancelled":
-                if not route_allowed(user["role"], "/center/tool/center/index"):
+                if not route_allowed(user["role"], "/center/tool/center/index", staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.restore_cancelled_session(user, payload)})
             elif path == "/api/center-tool/change-start-date":
-                if not route_allowed(user["role"], "/center/tool/center/index"):
+                if not route_allowed(user["role"], "/center/tool/center/index", staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.change_class_start_date(user, payload)})
             elif path == "/api/generated/screens":
                 route = clean_text(payload.get("route"), 300)
                 if not route.startswith("/"):
                     raise AppError(400, "VALIDATION_ERROR", "route must start with /")
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(201, {"ok": True, "data": self.service.add_generated_record(user, route, payload)})
             elif path.startswith("/api/generated/screens/"):
                 parts = path.split("/")
@@ -9987,6 +10404,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = clean_text(payload.get("route"), 300)
                 if not route.startswith("/"):
                     raise AppError(400, "VALIDATION_ERROR", "route must start with /")
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.update_generated_record(user, route, record_id, payload)})
             elif path == "/api/students/preview":
                 self.send_json(200, {"ok": True, "data": self.service.preview_student_import(user, payload.get("csv"), payload.get("branch_id"))})
@@ -10006,6 +10425,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.update_parent(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/staff":
                 self.send_json(201, {"ok": True, "data": self.service.add_staff(user, payload)})
+            elif re.fullmatch(r"/api/staff/[^/]+/password", path):
+                self.send_json(200, {"ok": True, "data": self.service.reset_staff_password(user, path.split("/")[-2], payload)})
             elif path.startswith("/api/staff/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_staff(user, path.rsplit("/", 1)[1], payload)})
             elif path.startswith("/api/students/"):
@@ -10080,7 +10501,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/pending-enrollments":
                 self.send_json(201, {"ok": True, "data": self.service.add_pending_enrollment(user, payload)})
             elif path.startswith("/api/pending-enrollments/") and path.endswith("/cancel"):
-                self.service.delete_pending_enrollment(user, path.split("/")[-2])
+                self.service.cancel_pending_enrollment(user, path.split("/")[-2])
                 self.send_json(200, {"ok": True, "data": {"status": "CANCELLED"}})
             elif path.startswith("/api/pending-enrollments/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_pending_enrollment(user, path.rsplit("/", 1)[1], payload)})
@@ -10172,6 +10593,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_appointment(user, payload)})
             elif path.startswith("/api/finance/appointments/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_finance_appointment(user, path.rsplit("/", 1)[1], payload)})
+            elif path.startswith("/api/finance/contracts/") and path.endswith("/request-payment"):
+                self.send_json(200, {"ok": True, "data": self.service.request_finance_contract_payment(user, path.split("/")[-2])})
             elif path.startswith("/api/finance/contracts/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_finance_contract(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/finance/bills":
@@ -10231,6 +10654,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 path = parsed.path.rstrip("/") or "/"
                 user, session = self.current_user()
                 self.check_csrf(session)
+                require_staff_finance_api(user, path)
+                require_staff_write_api(user, path)
                 if path.startswith("/api/potential-customers/"):
                     parts = path.split("/")
                     if len(parts) != 4 or not parts[-1]:
@@ -10261,6 +10686,22 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if re.fullmatch(r"/api/customer-tests/[^/]+", path):
                     self.send_json(200, {"ok": True, "data": self.service.delete_customer_test(user, path.rsplit("/", 1)[1])})
                     return
+                params = parse_qs(parsed.query)
+                if re.fullmatch(r"/api/pending-enrollments/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_pending_enrollment(
+                        user, path.rsplit("/", 1)[1], params.get("updated_at", [""])[0],
+                    )})
+                    return
+                if re.fullmatch(r"/api/finance/spends/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_finance_spend(
+                        user, path.rsplit("/", 1)[1], params.get("updated_at", [""])[0],
+                    )})
+                    return
+                if re.fullmatch(r"/api/finance/reserves/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_finance_reserve(
+                        user, path.rsplit("/", 1)[1], params.get("updated_at", [""])[0],
+                    )})
+                    return
                 if path.startswith("/api/branch-manager/records/"):
                     parts = path.split("/")
                     if len(parts) != 5 or not parts[-1]:
@@ -10278,6 +10719,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = parse_qs(parsed.query).get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route query is required")
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
                 params = parse_qs(parsed.query)
                 expected_version = params.get("version", [None])[0]
                 expected_updated_at = params.get("updated_at", [None])[0]

@@ -23,6 +23,8 @@ FINANCE_ENTITIES = frozenset({
     "report_finance_revenue_item_export", "report_finance_inventory_item_index",
     "report_finance_payment_index", "report_crm_contract_index",
     "report_crm_bill_index", "report_finance_reserve",
+    "report_finance_export_item_deleted_index",
+    "report_finance_contract_bill_deleted_index",
 })
 
 # The reference inventory contains both the canonical report paths and these
@@ -189,6 +191,10 @@ class FinanceReportProvider:
             return self._items(entity, f)
         if entity == "report_finance_reserve":
             return self._reserves(f)
+        if entity == "report_finance_export_item_deleted_index":
+            return self._item_exports_deleted(f)
+        if entity == "report_finance_contract_bill_deleted_index":
+            return self._contract_bill_deletions(f)
         if entity == "finance_revenues":
             return self._revenues(f)
         return []
@@ -662,6 +668,81 @@ class FinanceReportProvider:
         query += " ORDER BY reserve_date DESC,id DESC LIMIT 500"
         return [_vi_status_row(row) for row in self.db.execute(query, params).fetchall()]
 
+    def _item_exports_deleted(self, f: Mapping[str, Any]) -> list[dict[str, Any]]:
+        if not self._exists("finance_item_exports"):
+            return []
+        query = (
+            "SELECT branch AS trung_tam, export_date AS ngay_xuat_kho, staff_name AS nhan_su, "
+            "customer_name AS khach_hang, invoice_code AS ma_hoa_on, reason AS ly_do, "
+            "item_name AS vat_pham, quantity AS so_luong, total_quantity AS tong_so_luong, "
+            "unit_price AS on_gia, discount AS giam_gia, total_amount AS tong_thu, status AS trang_thai "
+            "FROM finance_item_exports WHERE deleted_at IS NOT NULL"
+        )
+        params: list[Any] = []
+        q = _first(f, "tim_trong_bang", "q")
+        if q:
+            query += " AND (item_name LIKE ? OR invoice_code LIKE ? OR customer_name LIKE ?)"
+            params.extend([f"%{q}%"] * 3)
+        customer = _first(f, "tim_khach_hang")
+        if customer:
+            query += " AND customer_name LIKE ?"; params.append(f"%{customer}%")
+        start = _first(f, "date_export_start", "from_date")
+        end = _first(f, "date_export_end", "to_date")
+        if start:
+            query += " AND export_date >= ?"; params.append(start)
+        if end:
+            query += " AND export_date <= ?"; params.append(end)
+        query += " ORDER BY export_date DESC, id DESC LIMIT 500"
+        return [dict(row) for row in self.db.execute(query, params).fetchall()]
+
+    def _contract_bill_deletions(self, f: Mapping[str, Any]) -> list[dict[str, Any]]:
+        if not self._exists("finance_contract_bill_deletions"):
+            return []
+        has_users = self._exists("users")
+        deleter_projection = (
+            "CASE WHEN u.full_name IS NOT NULL AND u.full_name != '' THEN u.full_name ELSE COALESCE(CAST(d.deleted_by AS TEXT), '') END AS nguoi_xoa"
+            if has_users else "CAST(d.deleted_by AS TEXT) AS nguoi_xoa"
+        )
+        join = "LEFT JOIN users u ON u.id=d.deleted_by" if has_users else ""
+        query = (
+            "SELECT d.contract_code AS ma_hop_ong, d.branch AS trung_tam, "
+            "(d.customer_name || ' (' || d.customer_code || ') - ' || d.customer_date) AS ten_khach_hang, "
+            "(CAST(d.paid_amount AS INTEGER) || ' / ' || CAST(d.due_amount AS INTEGER)) AS thanh_toan_con_no, "
+            "d.payment_status AS trang_thai_thanh_toan, d.contract_status AS trang_thai_hop_ong, "
+            f"d.delete_note AS ghi_chu_xoa_hop_ong, {deleter_projection}, d.deleted_at AS ngay_xoa "
+            f"FROM finance_contract_bill_deletions d {join}"
+        )
+        params: list[Any] = []
+        clauses: list[str] = []
+        q = _first(f, "tim_trong_bang", "q")
+        if q:
+            clauses.append("(d.contract_code LIKE ? OR d.customer_name LIKE ?)")
+            params.extend([f"%{q}%"] * 2)
+        center = _first(f, "trung_tam", "center", "branch")
+        if center:
+            clauses.append("d.branch LIKE ?"); params.append(f"%{center}%")
+        staff = _first(f, "nhan_vien", "deleted_by_name")
+        if staff:
+            if has_users:
+                clauses.append("u.full_name LIKE ?")
+            else:
+                clauses.append("CAST(d.deleted_by AS TEXT) LIKE ?")
+            params.append(f"%{staff}%")
+        start = _first(f, "from_date", "date_from", "tu_ngay")
+        end = _first(f, "to_date", "date_to", "den_ngay")
+        if start:
+            clauses.append("d.deleted_at >= ?"); params.append(start)
+        if end:
+            clauses.append("d.deleted_at <= ?"); params.append(end)
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY d.deleted_at DESC, d.id DESC LIMIT 500"
+        rows = [dict(row) for row in self.db.execute(query, params).fetchall()]
+        for row in rows:
+            row["trang_thai_thanh_toan"] = _status(row["trang_thai_thanh_toan"])
+            row["trang_thai_hop_ong"] = _status(row["trang_thai_hop_ong"])
+        return rows
+
     def _revenues(self, f: Mapping[str, Any]) -> list[dict[str, Any]]:
         if not self._exists("finance_revenues"): return []
         q = _first(f, "q", "query"); query = "SELECT code,name,status,price,discount_value,amount_due,center,created_at AS created_date,note FROM finance_revenues"; params=[]
@@ -745,7 +826,7 @@ def register(app_or_router: Any = None, service: Any = None) -> dict[str, Any]:
         "status": "ADAPTER_READY" if installed else "PENDING_PROVIDER",
         "route_aliases": sorted(FINANCE_ROUTE_ALIASES),
         "route_aliases_installed": aliases_installed,
-        "schema": "finance_bills,finance_contracts,finance_items,finance_reserves",
+        "schema": "finance_bills,finance_contracts,finance_items,finance_reserves,finance_item_exports",
         "seed": "none",
     }
 

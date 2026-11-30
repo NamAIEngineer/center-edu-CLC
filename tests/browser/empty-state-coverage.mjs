@@ -20,7 +20,7 @@ try {
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
   const routes = await page.evaluate(() => Object.values(window.CENTER_EDU_REFERENCE_NAV).flat().map(item => item.route));
-  assert.equal(new Set(routes).size, 134, 'reference navigation route count');
+  assert.equal(new Set(routes).size, 136, 'reference navigation route count');
   const missing = [], dead = [];
   let empty = 0;
   for (const route of routes) {

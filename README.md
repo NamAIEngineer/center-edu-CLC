@@ -55,8 +55,10 @@ Khởi động lại ứng dụng sau khi cập nhật. Việc cập nhật mã 
 ## Kiểm thử
 
 ```bash
-python3 -m unittest discover -s tests -p 'test_*.py'
+python3 test_all.py
 ```
+
+Lệnh này chạy đủ ba bộ kiểm thử Python ở thư mục gốc, `tests/` và `modules/tests/`.
 
 ## Trạng thái
 
