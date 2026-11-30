@@ -93,6 +93,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "route": "/center/options", "data": {"name": "forbidden"},
         })[0], 403)
         self.assertEqual(sale.request("POST", "/api/classes", {"code": "DENIED-CLASS"})[0], 403)
+        self.assertEqual(sale.request("POST", "/api/course-skills", {"name": "Denied"})[0], 403)
         self.assertEqual(sale.request("POST", "/api/teachers", {"username": "denied_teacher"})[0], 403)
         self.assertEqual(sale.request("POST", "/api/pending-enrollments", {
             "customer_name": "Sale QA Pending",

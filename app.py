@@ -8995,6 +8995,8 @@ _STAFF_WRITE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("/api/parents", ("Quản lý trung tâm",)),
     ("/api/staff", ("Quản lý trung tâm",)),
     ("/api/courses", ("Quản lý đào tạo",)),
+    ("/api/course-skills", ("Quản lý đào tạo",)),
+    ("/api/course-assignments", ("Quản lý đào tạo",)),
     ("/api/classrooms", ("Quản lý trung tâm", "Quản lý đào tạo")),
     ("/api/session-slots", ("Quản lý trung tâm", "Quản lý đào tạo")),
     ("/api/classes", ("Quản lý đào tạo",)),
@@ -9013,6 +9015,7 @@ _STAFF_WRITE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("/api/survey-questions", ("Quản lý trung tâm", "Hỗ trợ khách hàng")),
     ("/api/call-history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
     ("/api/potential-customers", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
+    ("/api/sale", ("Nhân viên sale",)),
 )
 
 
