@@ -11,7 +11,7 @@
 
 | Tuyến | Bằng chứng DOM sau khi tải và chờ thêm 3 giây | Trạng thái |
 | --- | --- | --- |
-| `/finance/transfer/index` | `#screen` rỗng hoàn toàn | FAIL: màn trắng |
+| `/finance/transfer/index` | Một lượt quét tuần tự thấy `#screen` rỗng; bốn lượt tải trực tiếp sau đó đều hiện tab và bảng, API trả 200 | UNVERIFIED: có thể là race trong lượt quét, cần tái hiện trước khi kết luận lỗi màn |
 | `/survey/create_survey` | `#screen` không có nội dung nhìn thấy; HTML chứa section tiêu đề nhưng bị ẩn | FAIL: màn trắng |
 | `/training/daily-evaluation-v2` | Chỉ thấy tiêu đề “Đánh giá hàng ngày” | FAIL: không có dữ liệu, hướng dẫn hay thao tác |
 | `/training/elearn/exam_first_test` | Chỉ thấy tiêu đề danh sách | FAIL: không có trạng thái rỗng hữu ích |
