@@ -151,6 +151,84 @@ def update_item(conn: sqlite3.Connection, item_id: int, payload: Mapping[str, An
     conn.commit()
 
 
+def validate_export(payload: Mapping[str, Any]) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not str(payload.get("export_date", "")).strip():
+        errors["export_date"] = "Ngày xuất là bắt buộc"
+    try:
+        if int(payload.get("item_id", 0)) <= 0:
+            errors["item_id"] = "Vật phẩm là bắt buộc"
+    except (TypeError, ValueError):
+        errors["item_id"] = "Vật phẩm không hợp lệ"
+    try:
+        if int(payload.get("quantity", 0)) <= 0:
+            errors["quantity"] = "Số lượng phải lớn hơn 0"
+    except (TypeError, ValueError):
+        errors["quantity"] = "Số lượng phải là số"
+    try:
+        if float(payload.get("unit_price", 0)) < 0:
+            errors["unit_price"] = "Đơn giá không âm"
+    except (TypeError, ValueError):
+        errors["unit_price"] = "Đơn giá phải là số"
+    try:
+        if float(payload.get("discount", 0)) < 0:
+            errors["discount"] = "Giảm giá không âm"
+    except (TypeError, ValueError):
+        errors["discount"] = "Giảm giá phải là số"
+    return errors
+
+
+def list_exports(conn: sqlite3.Connection, filters: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    filters = filters or {}
+    clauses, values = ["deleted_at IS NULL"], []
+    item_id = str(filters.get("item_id", "")).strip()
+    if item_id:
+        clauses.append("item_id = ?"); values.append(int(item_id))
+    where = " WHERE " + " AND ".join(clauses)
+    rows = conn.execute(f"SELECT * FROM finance_item_exports{where} ORDER BY id DESC", values).fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_export(conn: sqlite3.Connection, payload: Mapping[str, Any], role: str = "ADMIN", actor_id: int | None = None, actor_name: str = "") -> int:
+    """Record a Phiếu xuất kho and atomically decrease the item's on-hand quantity.
+
+    Does not implement "Điều chuyển" (inter-branch transfer); that moves stock
+    between two branches rather than out of the center entirely and needs a
+    separate, deliberately scoped feature.
+    """
+    if not can(role, "create"):
+        raise PermissionError("FORBIDDEN")
+    errors = validate_export(payload)
+    if errors:
+        raise ValueError(errors)
+    item_id = int(payload["item_id"])
+    item = conn.execute("SELECT id, fullname, quantity FROM finance_items WHERE id=?", (item_id,)).fetchone()
+    if item is None:
+        raise KeyError("Vật phẩm không tồn tại")
+    quantity = int(payload["quantity"])
+    if quantity > int(item["quantity"]):
+        raise ValueError({"quantity": "Số lượng xuất vượt quá tồn kho hiện có"})
+    unit_price = float(payload.get("unit_price", 0))
+    discount = float(payload.get("discount", 0))
+    total_amount = max(0.0, quantity * unit_price - discount)
+    now = _now()
+    code = str(payload.get("code") or "").strip()
+    if not code:
+        next_seq = conn.execute("SELECT COUNT(*) FROM finance_item_exports").fetchone()[0] + 1
+        code = f"PXK-{next_seq:06d}"
+    cur = conn.execute(
+        "INSERT INTO finance_item_exports "
+        "(export_code,branch,export_date,staff_name,customer_name,invoice_code,reason,item_id,item_name,quantity,total_quantity,unit_price,discount,total_amount,status,created_by) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (code, str(payload.get("branch", "")), str(payload["export_date"]), actor_name,
+         str(payload.get("customer_name", "")), str(payload.get("invoice_code", "")), str(payload.get("reason", "")),
+         item_id, item["fullname"], quantity, quantity, unit_price, discount, total_amount, "Đã xuất kho", actor_id),
+    )
+    conn.execute("UPDATE finance_items SET quantity = quantity - ?, updated_at = ? WHERE id = ?", (quantity, now, item_id))
+    conn.commit()
+    return int(cur.lastrowid)
+
+
 def export_csv(rows: Iterable[Mapping[str, Any]]) -> str:
     out = io.StringIO(newline=""); writer = csv.writer(out); writer.writerow(COLUMNS)
     for no, row in enumerate(rows, 1):
