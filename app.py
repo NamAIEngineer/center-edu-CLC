@@ -228,8 +228,9 @@ except ImportError:  # pragma: no cover - direct package invocation fallback
         pass
 
 try:
-    from modules.permissions import route_allowed, sanitized_policy
+    from modules.permissions import STAFF_PERMISSION_GROUPS, route_allowed, sanitized_policy
 except ImportError:  # pragma: no cover - packaging fallback
+    STAFF_PERMISSION_GROUPS = frozenset()
     def route_allowed(role: str | None, route: str) -> bool:
         return str(role or '').upper() in {'ADMIN', 'STAFF'}
 
@@ -4254,11 +4255,15 @@ class CenterEduService:
         if self.db.execute("SELECT 1 FROM users WHERE username=? OR email=?", (username, email)).fetchone():
             raise AppError(409, "DUPLICATE_STAFF", "username or email already exists")
         raw_roles = payload.get("roles", [])
-        if not isinstance(raw_roles, list):
-            raw_roles = [raw_roles] if raw_roles else []
+        if not isinstance(raw_roles, list) or any(not isinstance(item, str) for item in raw_roles):
+            raise AppError(400, "VALIDATION_ERROR", "roles must be a list of permission groups")
+        permissions = list(dict.fromkeys(item.strip() for item in raw_roles if item.strip()))
+        if any(item not in STAFF_PERMISSION_GROUPS for item in permissions):
+            raise AppError(400, "VALIDATION_ERROR", "unknown staff permission group")
         explicit_role = clean_text(payload.get("role"), 40).upper().replace("-", "_")
-        role = "BRANCH_MANAGER" if explicit_role == "BRANCH_MANAGER" or any(str(item).strip().upper() == "BRANCH_MANAGER" for item in raw_roles) else "STAFF"
-        permissions = [str(item) for item in raw_roles]
+        if explicit_role not in {"", "STAFF", "BRANCH_MANAGER"}:
+            raise AppError(400, "VALIDATION_ERROR", "staff role is invalid")
+        role = "BRANCH_MANAGER" if explicit_role == "BRANCH_MANAGER" else "STAFF"
         # Resolve and validate every manager branch before inserting the user.
         # Invalid assignments must leave no orphan account behind.
         branch_ids = self._write_branch_ids(actor, payload) if role == "BRANCH_MANAGER" else self._write_branch_ids(actor, payload)
@@ -4299,9 +4304,13 @@ class CenterEduService:
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "version must be numeric") from exc
         active = 0 if clean_text(payload.get("status", "Hoạt động"), 30) in {"Đang khóa", "INACTIVE"} else 1
-        permissions = payload.get("roles", json.loads(current["permissions_json"] or "[]"))
-        if not isinstance(permissions, list):
-            permissions = [permissions]
+        if "roles" in payload:
+            try:
+                current_permissions = json.loads(current["permissions_json"] or "[]")
+            except (TypeError, ValueError):
+                current_permissions = []
+            if payload["roles"] != current_permissions:
+                raise AppError(400, "PERMISSIONS_IMMUTABLE", "Nhóm quyền chỉ được chọn khi tạo nhân viên")
         if "branch_ids" in payload or "branch_id" in payload:
             branch_ids = self._write_branch_ids(actor, payload)
         else:
@@ -4314,7 +4323,7 @@ class CenterEduService:
                 branch_ids = [] if resolved is None else [resolved]
         if not branch_ids:
             raise AppError(409, "BRANCH_REQUIRED", "select a branch before saving")
-        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,account_code=?,permissions_json=?,department=?,position=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", (clean_text(payload.get("fullname", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), self._optional_date(payload.get("dob", current["date_of_birth"]), "dob"), clean_text(payload.get("gender", current["gender"]), 16), clean_text(payload.get("code", current["account_code"]), 64), json.dumps(permissions, ensure_ascii=False), clean_text(payload.get("department", current["department"]), 120), clean_text(payload.get("position", current["position"]), 120), active, parsed, version))
+        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,account_code=?,department=?,position=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", (clean_text(payload.get("fullname", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), self._optional_date(payload.get("dob", current["date_of_birth"]), "dob"), clean_text(payload.get("gender", current["gender"]), 16), clean_text(payload.get("code", current["account_code"]), 64), clean_text(payload.get("department", current["department"]), 120), clean_text(payload.get("position", current["position"]), 120), active, parsed, version))
         if cur.rowcount != 1:
             self.db.rollback()
             raise AppError(409, "CONFLICT", "Dữ liệu đã thay đổi. Hãy tải lại rồi lưu lại.")

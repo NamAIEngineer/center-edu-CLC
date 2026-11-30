@@ -13,6 +13,17 @@ from fnmatch import fnmatch
 from typing import Any
 
 
+STAFF_PERMISSION_GROUPS = frozenset((
+    "Quản lý khách hàng tiềm năng",
+    "Hỗ trợ khách hàng",
+    "Quản lý tài chính",
+    "Nhân viên sale",
+    "Quản lý trung tâm",
+    "Quản lý đào tạo",
+    "Đào tạo không ghi danh",
+))
+
+
 @dataclass(frozen=True)
 class RolePolicy:
     routes: tuple[str, ...]
@@ -69,4 +80,4 @@ def sanitized_policy(role: str | None) -> dict[str, Any]:
     return policy_for_role(role)
 
 
-__all__ = ["RolePolicy", "policy_for_role", "route_allowed", "action_allowed", "sanitized_policy"]
+__all__ = ["RolePolicy", "STAFF_PERMISSION_GROUPS", "policy_for_role", "route_allowed", "action_allowed", "sanitized_policy"]
