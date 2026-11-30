@@ -4446,7 +4446,9 @@ class CenterEduService:
         return {"id": parsed_id, "updated": True}
 
     def update_staff(self, actor: sqlite3.Row, staff_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
-        require_role(actor, "ADMIN")
+        require_role(actor, "ADMIN", "STAFF")
+        if actor["role"] == "STAFF":
+            require_staff_group(actor, "Quản lý trung tâm")
         try:
             parsed = int(staff_id)
         except (TypeError, ValueError) as exc:
@@ -4454,13 +4456,22 @@ class CenterEduService:
         current = self.db.execute("SELECT * FROM users WHERE id=? AND role IN ('STAFF','BRANCH_MANAGER')", (parsed,)).fetchone()
         if current is None:
             raise AppError(404, "STAFF_NOT_FOUND", "staff not found")
+        if actor["role"] == "STAFF":
+            target_groups = set(staff_permission_groups(current))
+            if current["role"] != "STAFF" or not target_groups or not target_groups.issubset(set(staff_permission_groups(actor))):
+                raise AppError(403, "FORBIDDEN", "cannot edit staff outside the actor's permission groups")
+        if "role" in payload and clean_text(payload["role"], 40).upper().replace("-", "_") != current["role"]:
+            raise AppError(403, "FORBIDDEN", "staff role cannot be changed")
         if payload.get("version") in (None, ""):
             raise AppError(428, "PRECONDITION_REQUIRED", "Dữ liệu cần phiên bản. Hãy tải lại rồi lưu lại.")
         try:
             version = int(payload.get("version"))
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "version must be numeric") from exc
-        active = 0 if clean_text(payload.get("status", "Hoạt động"), 30) in {"Đang khóa", "INACTIVE"} else 1
+        status = clean_text(payload.get("status", "Hoạt động" if current["active"] else "Đang khóa"), 30)
+        if status not in {"Hoạt động", "ACTIVE", "Đang khóa", "INACTIVE"}:
+            raise AppError(400, "VALIDATION_ERROR", "staff status is invalid")
+        active = 0 if status in {"Đang khóa", "INACTIVE"} else 1
         if "roles" in payload:
             try:
                 current_permissions = json.loads(current["permissions_json"] or "[]")
@@ -9228,7 +9239,9 @@ def strict_class_name(value: Any, *, required: bool = False) -> str:
 
 
 def public_user(user: sqlite3.Row) -> Dict[str, Any]:
-    return {"id": user["id"], "username": user["username"], "email": user["email"], "full_name": user["full_name"], "role": user["role"], "phone": user["phone"], "date_of_birth": user["date_of_birth"], "gender": user["gender"], "nationality": user["nationality"], "english_name": user["english_name"], "address": user["address"], "skype": user["skype"], "facebook": user["facebook"], "zalo": user["zalo"], "note": user["note"], "avatar_data": user["avatar_data"]}
+    result = {"id": user["id"], "username": user["username"], "email": user["email"], "full_name": user["full_name"], "role": user["role"], "phone": user["phone"], "date_of_birth": user["date_of_birth"], "gender": user["gender"], "nationality": user["nationality"], "english_name": user["english_name"], "address": user["address"], "skype": user["skype"], "facebook": user["facebook"], "zalo": user["zalo"], "note": user["note"], "avatar_data": user["avatar_data"]}
+    result["permission_groups"] = list(staff_permission_groups(user))
+    return result
 
 
 def staff_permission_groups(user: sqlite3.Row) -> tuple[str, ...]:

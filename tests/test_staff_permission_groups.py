@@ -184,6 +184,47 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "SELECT role FROM users WHERE id=?", (payload["data"]["id"],),
         ).fetchone()["role"], "STAFF")
 
+        # The same group can edit its own delegate. Partial updates must not
+        # silently unlock an account that was explicitly locked.
+        delegated = payload["data"]
+        status, payload = manager.request("POST", f"/api/staff/{delegated['id']}", {
+            "version": delegated["version"], "fullname": "Delegated QA Updated", "status": "Đang khóa",
+        })
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["data"]["status"], "Đang khóa")
+        status, payload = manager.request("POST", f"/api/staff/{delegated['id']}", {
+            "version": payload["data"]["version"], "phone": "0900000000",
+        })
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["data"]["status"], "Đang khóa")
+        self.assertEqual(payload["data"]["phone"], "0900000000")
+        self.assertEqual(manager.request("POST", f"/api/staff/{delegated['id']}", {
+            "version": payload["data"]["version"], "role": "BRANCH_MANAGER",
+        })[0], 403)
+        self.assertEqual(manager.request("POST", f"/api/staff/{delegated['id']}", {
+            "version": payload["data"]["version"], "status": "not-a-status",
+        })[0], 400)
+
+        # A center manager cannot take over Finance or BRANCH_MANAGER users.
+        status, finance = self.admin.request("POST", "/api/staff", {
+            "fullname": "Finance QA", "username": "finance_qa",
+            "email": "finance-qa@example.test", "password": "FinanceQAPassword123",
+            "branch_id": self.branch_id, "roles": ["Quản lý tài chính"],
+        })
+        self.assertEqual(status, 201, finance)
+        status, branch_manager = self.admin.request("POST", "/api/staff", {
+            "fullname": "Branch Manager QA", "username": "branch_manager_qa",
+            "email": "branch-manager-qa@example.test", "password": "BranchManagerQAPassword123",
+            "branch_id": self.branch_id, "roles": ["Quản lý trung tâm"], "role": "BRANCH_MANAGER",
+        })
+        self.assertEqual(status, 201, branch_manager)
+        for target in (finance["data"], branch_manager["data"]):
+            with self.subTest(target=target["username"]):
+                self.assertEqual(manager.request("POST", f"/api/staff/{target['id']}", {
+                    "version": target["version"], "fullname": "Escalated edit",
+                })[0], 403)
+                self.assertEqual(self.admin.request("GET", f"/api/staff/{target['id']}")[1]["data"]["fullname"], target["fullname"])
+
     def test_customer_support_cannot_open_crm_dashboard(self) -> None:
         group = ("Hỗ trợ khách hàng",)
         self.assertTrue(route_allowed("STAFF", "/cso/customer-care", group))
