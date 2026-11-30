@@ -1025,6 +1025,20 @@ def concurrency_conflict(current: Mapping[str, Any]) -> AppError:
     )
 
 
+def require_delete_updated_at(current: Mapping[str, Any], expected_updated_at: Any) -> str:
+    """Require the row version shown to the user before a destructive action."""
+    token = str(expected_updated_at or "")
+    if not token:
+        raise AppError(
+            428, "CONCURRENCY_TOKEN_REQUIRED",
+            "Xóa bản ghi phải gửi updated_at. Hãy tải lại rồi thử lại.",
+            {"retry": "reload"},
+        )
+    if token != str(current["updated_at"]):
+        raise concurrency_conflict(current)
+    return token
+
+
 def now() -> int:
     return int(time.time())
 
@@ -6899,6 +6913,22 @@ class CenterEduService:
             raise AppError(404, "FINANCE_SPEND_NOT_FOUND", "finance spend not found")
         return dict(row)
 
+    def delete_finance_spend(self, actor: sqlite3.Row, spend_id: Any, expected_updated_at: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        current = self.finance_spend(actor, spend_id)
+        token = require_delete_updated_at(current, expected_updated_at)
+        try:
+            with self.db:
+                deleted = self.finance_spend_store.delete(
+                    int(spend_id), role=actor["role"], expected_updated_at=token, commit=False,
+                )
+                self.audit(actor["id"], "DELETE", "finance_spend", deleted["id"], {"code": deleted["code"]}, commit=False)
+        except RuntimeError as exc:
+            if str(exc) == "CONFLICT":
+                raise concurrency_conflict(current) from exc
+            raise
+        return {"id": deleted["id"], "deleted": True}
+
     def finance_assessments(self, actor: sqlite3.Row, params: Dict[str, Any]) -> Dict[str, Any]:
         try:
             return self.finance_assessment_store.list(
@@ -6977,6 +7007,26 @@ class CenterEduService:
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
         self.audit(actor["id"], "UPDATE", "finance_reserve", row["id"], {"reserve_code": row["reserve_code"]}); return row
+
+    def delete_finance_reserve(self, actor: sqlite3.Row, reserve_id: Any, expected_updated_at: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            parsed_id = int(reserve_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "finance reserve id must be numeric") from exc
+        current = self.finance_reserve(actor, parsed_id)
+        token = require_delete_updated_at(current, expected_updated_at)
+        try:
+            with self.db:
+                deleted = self.finance_reserve_store.delete(
+                    parsed_id, role=actor["role"], expected_updated_at=token, commit=False,
+                )
+                self.audit(actor["id"], "DELETE", "finance_reserve", deleted["id"], {"reserve_code": deleted["reserve_code"]}, commit=False)
+        except RuntimeError as exc:
+            if str(exc) == "CONFLICT":
+                raise concurrency_conflict(current) from exc
+            raise
+        return {"id": deleted["id"], "deleted": True}
 
     def finance_reserve_export(self, actor: sqlite3.Row, params: Dict[str, Any]) -> str:
         try: return self.finance_reserve_store.export_csv({"q": params.get("q", ""), "mode": params.get("mode", "")}, role=actor["role"])
@@ -7755,20 +7805,32 @@ class CenterEduService:
         if status not in {"WAITING", "ASSIGNED", "CANCELLED"}:
             raise AppError(400, "VALIDATION_ERROR", "status is invalid")
         self.db.execute(
-            "UPDATE pending_enrollments SET customer_name=?,phone=?,course_id=?,preferred_day=?,preferred_session=?,status=?,notes=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            "UPDATE pending_enrollments SET customer_name=?,phone=?,course_id=?,preferred_day=?,preferred_session=?,status=?,notes=?,updated_at=? WHERE id=?",
             (customer_name, clean_text(payload.get("phone", current["phone"]), 40), course_id,
              clean_text(payload.get("preferred_day", current["preferred_day"]), 80), clean_text(payload.get("preferred_session", current["preferred_session"]), 80),
-             status, clean_text(payload.get("notes", current["notes"]), 1000), current["id"]),
+             status, clean_text(payload.get("notes", current["notes"]), 1000), dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds"), current["id"]),
         )
         self.db.commit()
         self.audit(actor["id"], "UPDATE", "pending_enrollment", current["id"], {"status": status})
         return row_dict(self.db.execute("SELECT * FROM pending_enrollments WHERE id=?", (current["id"],)).fetchone()) or {}
 
-    def delete_pending_enrollment(self, actor: sqlite3.Row, enrollment_id: Any) -> None:
+    def cancel_pending_enrollment(self, actor: sqlite3.Row, enrollment_id: Any) -> None:
         current = self._pending_enrollment(actor, enrollment_id)
-        self.db.execute("UPDATE pending_enrollments SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=?", (current["id"],))
+        self.db.execute("UPDATE pending_enrollments SET status='CANCELLED',updated_at=? WHERE id=?", (dt.datetime.now(dt.timezone.utc).isoformat(timespec="microseconds"), current["id"]))
         self.db.commit()
         self.audit(actor["id"], "CANCEL", "pending_enrollment", current["id"], {})
+
+    def delete_pending_enrollment(self, actor: sqlite3.Row, enrollment_id: Any, expected_updated_at: Any) -> Dict[str, Any]:
+        current = self._pending_enrollment(actor, enrollment_id)
+        token = require_delete_updated_at(current, expected_updated_at)
+        with self.db:
+            deleted = self.db.execute(
+                "DELETE FROM pending_enrollments WHERE id=? AND updated_at=?", (current["id"], token),
+            )
+            if deleted.rowcount != 1:
+                raise concurrency_conflict(current)
+            self.audit(actor["id"], "DELETE", "pending_enrollment", current["id"], {}, commit=False)
+        return {"id": current["id"], "deleted": True}
 
     def potential_customers(
         self,
@@ -10080,7 +10142,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/pending-enrollments":
                 self.send_json(201, {"ok": True, "data": self.service.add_pending_enrollment(user, payload)})
             elif path.startswith("/api/pending-enrollments/") and path.endswith("/cancel"):
-                self.service.delete_pending_enrollment(user, path.split("/")[-2])
+                self.service.cancel_pending_enrollment(user, path.split("/")[-2])
                 self.send_json(200, {"ok": True, "data": {"status": "CANCELLED"}})
             elif path.startswith("/api/pending-enrollments/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_pending_enrollment(user, path.rsplit("/", 1)[1], payload)})
@@ -10260,6 +10322,22 @@ class RequestHandler(BaseHTTPRequestHandler):
                     return
                 if re.fullmatch(r"/api/customer-tests/[^/]+", path):
                     self.send_json(200, {"ok": True, "data": self.service.delete_customer_test(user, path.rsplit("/", 1)[1])})
+                    return
+                params = parse_qs(parsed.query)
+                if re.fullmatch(r"/api/pending-enrollments/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_pending_enrollment(
+                        user, path.rsplit("/", 1)[1], params.get("updated_at", [""])[0],
+                    )})
+                    return
+                if re.fullmatch(r"/api/finance/spends/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_finance_spend(
+                        user, path.rsplit("/", 1)[1], params.get("updated_at", [""])[0],
+                    )})
+                    return
+                if re.fullmatch(r"/api/finance/reserves/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_finance_reserve(
+                        user, path.rsplit("/", 1)[1], params.get("updated_at", [""])[0],
+                    )})
                     return
                 if path.startswith("/api/branch-manager/records/"):
                     parts = path.split("/")
