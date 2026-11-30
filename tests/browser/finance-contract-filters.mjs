@@ -46,12 +46,14 @@ try {
     await page.locator('#finance-contract-filter-apply').click();
     assert.equal((await response).status(), 200, route);
     await page.locator('#screen').getByText(fixture.contractCode, { exact: true }).waitFor();
+    if (route === '/finance/contract') await page.waitForFunction(() => document.querySelector('.contract-summary strong')?.textContent.trim() === '1');
     await page.evaluate(() => {
       const learning = document.querySelector('#finance-contract-course-status-select');
       for (const option of learning.options) option.selected = option.value === '0';
       learning.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await page.locator('#screen').getByText(fixture.contractCode, { exact: true }).waitFor({ state: 'detached' });
+    if (route === '/finance/contract') await page.waitForFunction(() => document.querySelector('.contract-summary strong')?.textContent.trim() === '0');
     if (route === '/finance/contract') await page.locator('#finance-contract-filter-clear').click();
     else await page.evaluate(() => {
       for (const id of ['finance-contract-course-status-select', 'finance-contract-discount-select']) {
