@@ -23,7 +23,7 @@
 ## Phân quyền HTTP
 
 - Trước sửa, tài khoản STAFF chỉ có nhóm “Nhân viên sale” bị 403 khi mở `/training/class` qua `/api/screen-specs`, nhưng `GET /api/classes`, `/api/attendance`, `/api/teachers`, `/api/surveys` và CSV export lớp/giáo viên/khảo sát trả 200. Đây là chênh lệch giữa quyền màn và dữ liệu thực tế.
-- Bản sửa chặn GET và export của các miền nghiệp vụ theo nhóm quyền tại HTTP boundary. API tra cứu dùng chung cho hợp đồng/hóa đơn vẫn được cấp theo nhu cầu màn hình. Kiểm thử API cho cả bảy nhóm đơn lẻ đạt; smoke browser bảy màn đại diện phát hiện CSO cần danh sách lớp làm bộ lọc, và đã thêm quyền đọc đó.
+- Có bản sửa thử trong PR #13 để chặn GET và export theo nhóm quyền; **chưa gộp vào `main`** vì quyết định phạm vi đọc API dùng chung đang chờ chủ sản phẩm. Kiểm thử API cho cả bảy nhóm đơn lẻ đạt trên branch thử; smoke browser bảy màn đại diện phát hiện CSO cần danh sách lớp làm bộ lọc và branch thử đã thêm quyền đọc đó. Những kết quả này không chứng minh policy đã đổi trên production.
 - Chưa kiểm từng endpoint phụ và từng CRUD của cả bảy nhóm trên demo; không coi ma trận màn đại diện là chứng minh toàn bộ quyền.
 
 ## Tái chạy
