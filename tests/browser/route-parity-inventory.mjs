@@ -23,7 +23,8 @@ async function capture(page, url, isDemo) {
     status = response?.status() ?? null;
     // Several reference reports replace the server-rendered table after an
     // async request. Capture the settled table, not its short-lived header.
-    await sleep(isDemo ? 2200 : 1000);
+    if (isDemo) await sleep(2200);
+    else await page.waitForLoadState('networkidle', { timeout: 5000 }).catch(() => sleep(1000));
   } catch (_error) { /* Record an unresolved route rather than retrying it. */ }
   const headers = await page.evaluate(isDemo => {
     const root = isDemo
