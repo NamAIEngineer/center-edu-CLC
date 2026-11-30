@@ -20,3 +20,31 @@ Máy chủ chạy ứng dụng Python bằng tài khoản hệ thống `centered
 ## Quay lui
 
 Trước mỗi lần cập nhật, dùng SQLite backup API để sao lưu database vào thư mục ngoài Git và giữ symlink release trước đó. Nếu smoke test thất bại, đưa `current` về bản trước và khởi động lại dịch vụ. Không khôi phục database cũ lên bản mới khi chưa kiểm tra tương thích schema; giữ nguyên bản sao lưu để phục hồi có kiểm soát.
+
+## Sao lưu tự động
+
+Cài timer `deploy/center-edu-backup.service` + `deploy/center-edu-backup.timer`
+để tự chạy `ops/backup-rotate.sh` hằng ngày (gzip, giữ `CENTER_EDU_BACKUP_KEEP`
+bản gần nhất, mặc định 14). Chi tiết cài đặt và biến môi trường mẫu nằm ở
+`ops/backup.example.env` và mục "Scheduled backup" trong `ops/runbook.md`.
+Thư mục sao lưu phải nằm ngoài Git và ngoài `/srv/center-edu`, quyền chỉ
+`centeredu` đọc/viết được.
+
+## Danh sách kiểm tra trước khi mở cho khách thật
+
+- Mật khẩu admin: không dùng `CENTER_EDU_DEMO_PASSWORD` mẫu
+  (`replace-before-first-start`). Khởi tạo database mới bằng
+  `CENTER_EDU_PRODUCTION=1` cùng `CENTER_EDU_ADMIN_PASSWORD_FILE` (hoặc
+  `CENTER_EDU_ADMIN_PASSWORD`) trỏ tới một secret thật, theo mục "Production
+  bootstrap" trong `ops/runbook.md`.
+- Tự khởi động lại: `systemctl enable --now center-edu.service` để service
+  tự chạy lại khi tiến trình crash (`Restart=on-failure`) và khi máy chủ
+  reboot (`WantedBy=multi-user.target`). Xác nhận bằng
+  `systemctl is-enabled center-edu.service`.
+- Sao lưu tự động đã được cài và timer đã chạy thử ít nhất một lần thành công
+  (xem mục "Sao lưu tự động" trên).
+- `CENTER_EDU_COOKIE_SECURE=1` chỉ khi Nginx/Certbot đã phát HTTPS thật;
+  `CENTER_EDU_ACCESS_LOG=0` trừ khi log đang được rà soát có kiểm soát.
+- Nginx: đã chạy `nginx -t` sau khi cài `deploy/nginx-easyupenglish.conf` (hoặc
+  bản tổng quát `deploy/nginx-center-edu.example.conf` cho tên miền khác) và
+  đã bật chuyển hướng HTTPS bằng Certbot trước khi đổi DNS công khai.
