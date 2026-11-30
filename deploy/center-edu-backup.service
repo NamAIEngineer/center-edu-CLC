@@ -1,0 +1,15 @@
+[Unit]
+Description=Center EDU database backup (one-shot)
+After=network.target
+
+[Service]
+Type=oneshot
+User=centeredu
+Group=centeredu
+EnvironmentFile=/etc/center-edu/center-edu-backup.env
+ExecStart=/srv/center-edu/current/ops/backup-rotate.sh
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/center-edu-backups

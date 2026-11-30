@@ -170,6 +170,36 @@ CENTER_EDU_DB=/protected/path/center-edu.sqlite3 ./ops/backup.sh /protected/back
 The script uses SQLite online backup and runs `PRAGMA integrity_check` on the copy. Keep backups outside the product checkout with restrictive permissions.
 The script applies `umask 077` and enforces mode `0600` on the resulting backup.
 
+## Scheduled backup (systemd timer)
+
+`ops/backup-rotate.sh` wraps `backup.sh` for unattended runs: it takes a
+snapshot, gzips it, and deletes older snapshots beyond `CENTER_EDU_BACKUP_KEEP`
+(default 14). It never deletes anything outside `CENTER_EDU_BACKUP_DIR` and
+never touches the live database beyond the read-only backup API.
+
+To install on a systemd VPS:
+
+```bash
+cp ops/backup.example.env /etc/center-edu/center-edu-backup.env   # edit paths
+chmod 640 /etc/center-edu/center-edu-backup.env
+chown root:centeredu /etc/center-edu/center-edu-backup.env
+mkdir -p /var/lib/center-edu-backups
+chown centeredu:centeredu /var/lib/center-edu-backups
+chmod 700 /var/lib/center-edu-backups
+
+cp deploy/center-edu-backup.service deploy/center-edu-backup.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now center-edu-backup.timer
+systemctl list-timers center-edu-backup.timer   # confirm next run
+journalctl -u center-edu-backup.service          # verify a run succeeded
+```
+
+The default schedule runs once daily at 02:30 server time with a randomized
+delay. Adjust `OnCalendar` in `deploy/center-edu-backup.timer` and
+`CENTER_EDU_BACKUP_KEEP` in the env file for the customer's retention needs.
+Installing or enabling the timer is a deployment action and requires the
+customer release gate, same as the service unit itself.
+
 ## Restore rehearsal
 
 1. Stop the service using the host process manager.
