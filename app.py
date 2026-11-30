@@ -3863,6 +3863,18 @@ class CenterEduService:
         self.require_entity_scope(actor, "student", parsed_id)
         return row_dict(row) or {}
 
+    def student_enrolled_classes(self, actor: sqlite3.Row, student_id: Any) -> List[Dict[str, Any]]:
+        """Classes a student currently holds an ENROLLED seat in, used to link
+        (not create) a contract's class without inventing new enrollments."""
+        self.student_detail(actor, student_id)
+        rows = self.db.execute(
+            "SELECT c.id,c.code,c.name,c.course_id,co.code AS course_code,co.name AS course_name "
+            "FROM enrollments e JOIN classes c ON c.id=e.class_id JOIN courses co ON co.id=c.course_id "
+            "WHERE e.student_id=? AND e.status='ENROLLED' ORDER BY c.id DESC",
+            (int(student_id),),
+        ).fetchall()
+        return rows_dict(rows)
+
     def update_student(self, actor: sqlite3.Row, student_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
         current = self.student_detail(actor, student_id)
@@ -6827,6 +6839,18 @@ class CenterEduService:
             raise AppError(404, "FINANCE_CONTRACT_NOT_FOUND", "finance contract not found")
         return row
 
+    def finance_contract_detail(self, actor: sqlite3.Row, contract_id: Any) -> Dict[str, Any]:
+        self._finance_contract(actor, contract_id)
+        row = self.db.execute(
+            "SELECT f.*,s.student_code,s.full_name AS student_name,s.phone AS student_phone,c.code AS class_code,"
+            "co.code AS course_code,co.name AS course_name,u.full_name AS created_by_name "
+            "FROM finance_contracts f LEFT JOIN students s ON s.id=f.student_id "
+            "LEFT JOIN classes c ON c.id=f.class_id LEFT JOIN courses co ON co.id=f.course_id "
+            "LEFT JOIN users u ON u.id=f.created_by WHERE f.id=?",
+            (int(contract_id),),
+        ).fetchone()
+        return row_dict(row) or {}
+
     def _contract_values(self, payload: Dict[str, Any], current: Optional[sqlite3.Row] = None) -> Tuple[Any, ...]:
         def value(name: str, default: Any = "") -> Any:
             if name in payload:
@@ -9352,6 +9376,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 # Template is deliberately local and evidence-scoped. It does
                 # not expose private reference data or claim private API parity.
                 self.send_csv("students-template.csv", [{field: "" for field in STUDENT_IMPORT_FIELDS}])
+            elif re.fullmatch(r"/api/students/[^/]+/classes", path):
+                self.send_json(200, {"ok": True, "data": self.service.student_enrolled_classes(user, path.split("/")[3])})
             elif path.startswith("/api/students/"):
                 self.send_json(200, {"ok": True, "data": self.service.student_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/teachers":
@@ -9720,7 +9746,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     "page": params.get("page", ["1"])[0], "page_size": params.get("page_size", ["10"])[0],
                 })})
             elif path.startswith("/api/finance/contracts/"):
-                self.send_json(200, {"ok": True, "data": row_dict(self.service._finance_contract(user, path.rsplit("/", 1)[1])) or {}})
+                self.send_json(200, {"ok": True, "data": self.service.finance_contract_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/finance/bills":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.finance_bills(
