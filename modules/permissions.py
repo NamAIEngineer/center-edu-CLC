@@ -48,10 +48,10 @@ _STAFF_GROUP_ROUTES = {
     ),
     "Quản lý trung tâm": ("/center/*", "/setup/*", "/tenant/*", "/report/center/*", "/survey*"),
     "Quản lý khách hàng tiềm năng": ("/crm/*", "/dashboard/crm", "/report/crm/*"),
-    "Hỗ trợ khách hàng": ("/cso/*", "/dashboard/crm", "/report/crm/customer_care*"),
+    "Hỗ trợ khách hàng": ("/cso/*", "/report/crm/customer_care*"),
     "Đào tạo không ghi danh": ("/training/*", "/dashboard/training", "/report/training/*"),
 }
-_ENROLLMENT_ROUTES = ("/training/confirm", "/training/pending_enrollment/*", "/training/class_enroll_trail_wait")
+_ENROLLMENT_ROUTES = ("/training/pending_enrollment/*", "/training/class_enroll_trail_wait")
 
 _POLICIES = {
     "ADMIN": RolePolicy(("*",), ("read", "create", "update", "delete", "import", "export")),

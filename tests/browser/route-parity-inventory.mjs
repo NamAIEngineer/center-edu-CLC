@@ -32,7 +32,7 @@ async function capture(page, url, isDemo) {
     const tables = [...root.querySelectorAll('table')].filter(node => node.offsetWidth || node.offsetHeight);
     const headers = tables.map(table => [...table.querySelectorAll('thead th')]
       .filter(node => node.offsetWidth || node.offsetHeight)
-      .map(node => node.textContent.trim().replace(/\s+/g, ' '))
+      .map(node => node.innerText.trim().replace(/\s+/g, ' ').normalize('NFC'))
       .filter(Boolean));
     headers.sort((left, right) => right.length - left.length);
     return headers[0] || [];
@@ -66,6 +66,12 @@ try {
       : candidate.status !== 200 || candidate.redirectedToLogin ? 'LOCAL_ERROR'
         : !reference.headers.length ? 'UNDETERMINED'
           : JSON.stringify(reference.headers) === JSON.stringify(candidate.headers) ? 'MATCH' : 'MISMATCH';
+    if (result === 'MISMATCH' && process.env.CENTER_EDU_PARITY_VERBOSE === '1') {
+      const differences = Array.from({ length: Math.max(reference.headers.length, candidate.headers.length) }, (_, index) => ({
+        index, demo: reference.headers[index] || '', local: candidate.headers[index] || '',
+      })).filter(item => item.demo !== item.local);
+      console.log(JSON.stringify({ route, differences }));
+    }
     records.push([route, reference.status, candidate.status, reference.headers.length, candidate.headers.length, result]);
     if (records.length % 10 === 0) console.log(`audited ${records.length}/${routes.length}`);
   }

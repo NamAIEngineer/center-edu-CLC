@@ -117,10 +117,18 @@ class StaffPermissionGroupTests(unittest.TestCase):
         })
         self.assertEqual(status, 200, payload)
         self.assertEqual(training.request("GET", "/api/screen-specs?route=/training/class")[0], 200)
+        self.assertEqual(training.request("GET", "/api/screen-specs?route=/training/confirm")[0], 200)
+        self.assertEqual(training.request("GET", "/api/enrollment-confirmations")[0], 200)
+        self.assertEqual(training.request("POST", "/api/enrollment-confirmations", {})[0], 400)
         self.assertEqual(training.request("GET", "/api/screen-specs?route=/training/pending_enrollment/index")[0], 403)
         self.assertEqual(training.request("POST", "/api/pending-enrollments", {
             "customer_name": "Denied enrollment",
         })[0], 403)
+
+    def test_customer_support_cannot_open_crm_dashboard(self) -> None:
+        group = ("Hỗ trợ khách hàng",)
+        self.assertTrue(route_allowed("STAFF", "/cso/customer-care", group))
+        self.assertFalse(route_allowed("STAFF", "/dashboard/crm", group))
 
     def test_training_manager_routes_match_demo_single_group_account(self) -> None:
         group = ("Quản lý đào tạo",)

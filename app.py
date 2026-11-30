@@ -9150,7 +9150,7 @@ _STAFF_WRITE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("/api/tests", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
     ("/api/test-results", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
     ("/api/homework", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
-    ("/api/enrollment-confirmations", ("Quản lý đào tạo",)),
+    ("/api/enrollment-confirmations", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
     ("/api/trial-registrations", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
     ("/api/customer-tests", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
     ("/api/pending-enrollments", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
