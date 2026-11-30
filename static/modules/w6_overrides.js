@@ -332,7 +332,7 @@ export function register(centerEdu = globalThis.CenterEdu) {
       let routeConfig = config;
       if (route === '/callcenter/extension') {
         const [staffResult, recordsResult] = await Promise.allSettled([
-          centerEdu.api('/api/staff'), centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`),
+          centerEdu.api('/api/staff-options'), centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`),
         ]);
         const people = staffResult.status === 'fulfilled' && Array.isArray(staffResult.value?.data) ? staffResult.value.data : [];
         const records = recordsResult.status === 'fulfilled' ? recordsResult.value?.data?.records || [] : [];
@@ -343,7 +343,7 @@ export function register(centerEdu = globalThis.CenterEdu) {
       }
       if (route === '/cso/customer-care') {
         const [classResult, staffResult, recordsResult] = await Promise.allSettled([
-          centerEdu.api('/api/classes'), centerEdu.api('/api/staff'),
+          centerEdu.api('/api/classes'), centerEdu.api('/api/staff-options'),
           centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`),
         ]);
         const names = (result, pick) => result.status === 'fulfilled' && Array.isArray(result.value?.data)

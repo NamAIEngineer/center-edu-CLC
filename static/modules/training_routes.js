@@ -561,13 +561,13 @@ async function openTrainingMutationModal(route, api, rerender, row = null) {
 function openTrainingDeleteModal(route, api, rerender, row) {
   if (!row?.id || typeof api !== 'function') return;
   const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop training-delete-modal';
-  const panel = document.createElement('div'); panel.className = 'modal'; panel.setAttribute('role', 'dialog');
-  const title = document.createElement('h2'); title.textContent = route === '/training/event' ? 'Xóa sự kiện đào tạo?' : 'Xóa thông báo?';
-  const message = document.createElement('p'); message.textContent = 'Dữ liệu sẽ được ẩn khỏi danh sách sau khi xác nhận.';
+  const panel = document.createElement('div'); panel.className = 'modal'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
+  const title = document.createElement('h2'); title.id = 'training-delete-title'; title.textContent = route === '/training/pending_enrollment/index' ? 'Xóa đăng ký' : route === '/training/event' ? 'Xóa sự kiện đào tạo?' : 'Xóa thông báo?'; panel.setAttribute('aria-labelledby', title.id);
+  const message = document.createElement('p'); message.textContent = route === '/training/pending_enrollment/index' ? 'Bạn có chắc chắn muốn xóa đăng ký này ?' : 'Dữ liệu sẽ được ẩn khỏi danh sách sau khi xác nhận.';
   const error = document.createElement('p'); error.className = 'error'; error.setAttribute('role', 'alert'); error.hidden = true;
-  const actions = document.createElement('div'); actions.className = 'form-actions'; const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy'; const removeButton = document.createElement('button'); removeButton.type = 'button'; removeButton.className = 'primary'; removeButton.textContent = 'Xác nhận xóa'; actions.append(cancel, removeButton); panel.append(title, message, error, actions); backdrop.append(panel); document.body.append(backdrop);
+  const actions = document.createElement('div'); actions.className = 'form-actions'; const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy'; const removeButton = document.createElement('button'); removeButton.type = 'button'; removeButton.className = 'primary danger'; removeButton.textContent = route === '/training/pending_enrollment/index' ? 'Xóa' : 'Xác nhận xóa'; actions.append(cancel, removeButton); panel.append(title, message, error, actions); backdrop.append(panel); document.body.append(backdrop); cancel.focus();
   cancel.addEventListener('click', () => backdrop.remove());
-  removeButton.addEventListener('click', async () => { removeButton.disabled = true; try { const query = new URLSearchParams({ route, ...(row.version != null ? { version: row.version } : {}), ...(row.updated_at ? { updated_at: row.updated_at } : {}) }); await api(`/api/generated/screens/${encodeURIComponent(row.id)}?${query}`, { method: 'DELETE' }); backdrop.remove(); await rerender(); } catch (reason) { removeButton.disabled = false; error.textContent = reason?.code === 'CONFLICT' ? 'Bản ghi đã thay đổi. Hãy tải lại rồi thử lại.' : (reason?.message || 'Không thể xóa dữ liệu.'); error.hidden = false; } });
+  removeButton.addEventListener('click', async () => { removeButton.disabled = true; try { const pending = route === '/training/pending_enrollment/index'; const query = new URLSearchParams(pending ? { updated_at: row.updated_at || '' } : { route, ...(row.version != null ? { version: row.version } : {}), ...(row.updated_at ? { updated_at: row.updated_at } : {}) }); await api(`${pending ? '/api/pending-enrollments' : '/api/generated/screens'}/${encodeURIComponent(row.id)}?${query}`, { method: 'DELETE' }); backdrop.remove(); await rerender(); } catch (reason) { removeButton.disabled = false; error.textContent = reason?.code === 'CONFLICT' ? 'Bản ghi đã thay đổi. Hãy tải lại rồi thử lại.' : (reason?.message || 'Không thể xóa dữ liệu.'); error.hidden = false; } });
 }
 
 function classCreateSessionRow() {
@@ -2046,6 +2046,10 @@ function observedTable(route, columns, rows, state = {}) {
         copy.innerHTML = '<span aria-hidden="true">▣</span>';
         const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action'; remove.title = route === '/training/event' ? 'Xóa sự kiện' : 'Xóa thông báo'; remove.setAttribute('aria-label', remove.title); remove.dataset.action = 'delete';
         remove.innerHTML = '<span aria-hidden="true">♜</span>'; td.append(edit, copy, remove);
+      } else if (route === '/training/pending_enrollment/index' && key === 'actions' && row?.id) {
+        const allowed = globalThis.CenterEdu?.state?.policy?.allowed_actions || [];
+        if (allowed.includes('update')) { const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action pending-edit'; edit.dataset.action = 'edit'; edit.textContent = 'Sửa'; td.append(edit); }
+        if (allowed.includes('delete')) { const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action pending-delete'; remove.dataset.action = 'delete'; remove.dataset.id = String(row.id); remove.dataset.updatedAt = String(row.updated_at || ''); remove.textContent = 'Xóa'; td.append(remove); }
       } else if (route === '/training/course' && key === 'name' && row?.id) { const button = document.createElement('button'); button.type = 'button'; button.className = 'link-button course-detail'; button.dataset.id = String(row.id); button.textContent = value; td.append(button); } else if (route === '/training/course' && key === 'actions' && row?.id) { const detail = document.createElement('button'); detail.type = 'button'; detail.className = 'small-action course-detail'; detail.dataset.id = String(row.id); detail.textContent = 'Chi tiết'; td.append(detail); const actions = globalThis.CenterEdu?.state?.policy?.allowed_actions || []; if (actions.includes('create')) { const duplicate = document.createElement('button'); duplicate.type = 'button'; duplicate.className = 'small-action course-duplicate'; duplicate.dataset.id = String(row.id); duplicate.textContent = 'Nhân bản'; td.append(duplicate); } if (actions.includes('delete')) { const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action course-delete'; remove.dataset.id = String(row.id); remove.dataset.name = String(row.name || ''); remove.textContent = 'Xóa'; td.append(remove); } } else td.textContent = value;
       tr.append(td);
     });
@@ -3232,6 +3236,12 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
         const row = rows[index];
         tr.querySelector('[data-action="edit"]')?.addEventListener('click', () => openTrainingMutationModal(route, api, rerender, row));
         tr.querySelector('[data-action="copy"]')?.addEventListener('click', () => openTrainingMutationModal(route, api, rerender, { ...row, id: null, version: null, updated_at: null }));
+        tr.querySelector('[data-action="delete"]')?.addEventListener('click', () => openTrainingDeleteModal(route, api, rerender, row));
+      });
+    }
+    if (route === '/training/pending_enrollment/index') {
+      table.querySelectorAll('tbody tr').forEach((tr, index) => {
+        const row = rows[index];
         tr.querySelector('[data-action="delete"]')?.addEventListener('click', () => openTrainingDeleteModal(route, api, rerender, row));
       });
     }

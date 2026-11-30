@@ -6,7 +6,7 @@ import unittest
 from pathlib import Path
 
 from app import create_server
-from modules.permissions import STAFF_PERMISSION_GROUPS
+from modules.permissions import STAFF_PERMISSION_GROUPS, route_allowed
 from test_app import ApiClient, TEST_PASSWORD
 
 
@@ -121,6 +121,20 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(training.request("POST", "/api/pending-enrollments", {
             "customer_name": "Denied enrollment",
         })[0], 403)
+
+    def test_training_manager_routes_match_demo_single_group_account(self) -> None:
+        group = ("Quản lý đào tạo",)
+        for route in (
+            "/survey", "/survey/create_survey", "/setup/classroom", "/setup/facility",
+            "/center/holiday/index", "/setup/daily-evaluation", "/setup/criteria",
+            "/training/tool/index", "/report/training/attendance", "/report/teacher/index",
+            "/center/student/index", "/center/teacher", "/center/parent/index",
+        ):
+            with self.subTest(route=route):
+                self.assertTrue(route_allowed("STAFF", route, group))
+        for route in ("/center/manager/index", "/center/staff", "/center/options", "/finance/spend/index"):
+            with self.subTest(route=route):
+                self.assertFalse(route_allowed("STAFF", route, group))
 
 
 if __name__ == "__main__":

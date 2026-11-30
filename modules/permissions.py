@@ -40,7 +40,12 @@ _STAFF_COMMON = ("/", "/change_profile")
 _STAFF_GROUP_ROUTES = {
     "Nhân viên sale": ("/sale/*", "/callcenter/*", "/dashboard/sale"),
     "Quản lý tài chính": ("/finance/*", "/dashboard/finance", "/report/finance/*", "/crm/discount", "/crm/packet"),
-    "Quản lý đào tạo": ("/training/*", "/dashboard/training", "/report/training/*", "/report/teacher/*"),
+    "Quản lý đào tạo": (
+        "/training/*", "/dashboard/training", "/report/training/*", "/report/teacher/*",
+        "/survey*", "/setup/classroom", "/setup/facility", "/setup/daily-evaluation",
+        "/setup/criteria", "/center/holiday/index", "/center/student/index",
+        "/center/teacher", "/center/parent/index",
+    ),
     "Quản lý trung tâm": ("/center/*", "/setup/*", "/tenant/*", "/report/center/*", "/survey*"),
     "Quản lý khách hàng tiềm năng": ("/crm/*", "/dashboard/crm", "/report/crm/*"),
     "Hỗ trợ khách hàng": ("/cso/*", "/dashboard/crm", "/report/crm/customer_care*"),
