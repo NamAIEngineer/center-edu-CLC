@@ -114,6 +114,7 @@ class R19cPeopleBranchTests(unittest.TestCase):
             "fullname": "TEST R19C branch staff", "username": "TEST_R19C_branch_staff",
             "password": "test-r19c-staff", "email": "test-r19c-branch-staff@example.test",
             "code": "TEST-R19C-BRANCH-STAFF", "branch_id": 1,
+            "roles": ["Quản lý đào tạo"],
         })
         self.assertEqual(status, 201, staff)
         staff_client = ApiClient(self.server)

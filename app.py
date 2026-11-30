@@ -9299,6 +9299,72 @@ def require_staff_write_api(user: sqlite3.Row, path: str) -> None:
             return
 
 
+# A hidden menu is not an API authorization boundary. Keep read access for
+# resources used as lookups by other permitted screens (for example students
+# in Sale contracts), while protecting domain records that those screens do
+# not need. Exact-or-child matching covers detail and nested collection URLs.
+_STAFF_READ_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("/api/teachers", ("Quản lý trung tâm", "Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/parents", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/staff", ("Quản lý trung tâm",)),
+    # Finance/Sale contract filters and the finance item catalog need course
+    # options even though those groups do not have the training course screen.
+    ("/api/courses", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Quản lý tài chính", "Nhân viên sale")),
+    ("/api/course-skills", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/course-assignments", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/classrooms", ("Quản lý trung tâm", "Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/session-slots", ("Quản lý trung tâm", "Quản lý đào tạo", "Đào tạo không ghi danh")),
+    # Customer care filters use class names to find the right student.
+    ("/api/classes", ("Quản lý trung tâm", "Quản lý đào tạo", "Đào tạo không ghi danh", "Hỗ trợ khách hàng")),
+    ("/api/attendance", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/timetable", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/evaluations", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/tests", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/test-results", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/homework", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/enrollment-confirmations", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
+    ("/api/surveys", ("Quản lý trung tâm", "Quản lý đào tạo", "Hỗ trợ khách hàng")),
+    ("/api/survey-pages", ("Quản lý trung tâm", "Quản lý đào tạo", "Hỗ trợ khách hàng")),
+    ("/api/survey-questions", ("Quản lý trung tâm", "Quản lý đào tạo", "Hỗ trợ khách hàng")),
+    ("/api/call-history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
+    ("/api/callcenter/history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
+    # Finance invoices can be addressed to a lead as well as a student.
+    ("/api/potential-customers", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng", "Quản lý tài chính")),
+    ("/api/care-appointments", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
+    ("/api/trial-registrations", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/customer-tests", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/pending-enrollments", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+)
+
+_STAFF_EXPORT_RESOURCE = {
+    "/api/export/courses": "/api/courses",
+    "/api/export/classrooms": "/api/classrooms",
+    "/api/export/session-slots": "/api/session-slots",
+    "/api/export/students": "/api/students",
+    "/api/export/teachers": "/api/teachers",
+    "/api/export/staff": "/api/staff",
+    "/api/export/classes": "/api/classes",
+    "/api/export/class-students": "/api/classes",
+    "/api/export/timetable": "/api/timetable",
+    "/api/export/pending-enrollments": "/api/pending-enrollments",
+    "/api/export/customer-tests": "/api/customer-tests",
+    "/api/export/potential-customers": "/api/potential-customers",
+    "/api/export/care-appointments": "/api/care-appointments",
+    "/api/export/surveys": "/api/surveys",
+    "/api/export/call-history": "/api/call-history",
+}
+
+
+def require_staff_read_api(user: sqlite3.Row, path: str) -> None:
+    if user["role"] != "STAFF":
+        return
+    path = _STAFF_EXPORT_RESOURCE.get(path, path)
+    for prefix, groups in _STAFF_READ_GROUPS:
+        if path == prefix or path.startswith(prefix + "/"):
+            require_staff_group(user, *groups)
+            return
+
+
 def require_role(user: sqlite3.Row, *roles: str) -> None:
     if user["role"] not in roles:
         raise AppError(403, "FORBIDDEN", "role is not allowed for this action")
@@ -9486,6 +9552,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             user, _ = self.current_user()
             require_staff_finance_api(user, path)
+            require_staff_read_api(user, path)
             if path == "/api/_modules":
                 self.send_json(200, {"ok": True, "data": self.service.frontend_module_names()})
                 return

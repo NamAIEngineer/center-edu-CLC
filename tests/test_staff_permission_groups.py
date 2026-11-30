@@ -83,6 +83,15 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(sale.request("GET", "/api/finance/spends")[0], 403)
         self.assertEqual(sale.request("GET", "/api/finance/revenues")[0], 403)
         self.assertEqual(sale.request("GET", "/api/staff")[0], 403)
+        for path in ("/api/classes", "/api/attendance", "/api/teachers", "/api/surveys"):
+            with self.subTest(path=path):
+                self.assertEqual(sale.request("GET", path)[0], 403)
+        for path in ("/api/export/classes", "/api/export/teachers", "/api/export/surveys"):
+            with self.subTest(path=path):
+                self.assertEqual(sale.request_raw("GET", path)[0], 403)
+        # Sale contracts and bills use the student directory as a customer
+        # lookup, so that shared read remains available.
+        self.assertEqual(sale.request("GET", "/api/students")[0], 200)
         status, promotion = self.admin.request("POST", "/api/generated/screens", {
             "route": "/crm/discount", "data": {
                 "code": "SALE-PROMO-QA", "discount_name": "Ưu đãi cho Sale", "start_date": "2026-11-30",
@@ -202,6 +211,59 @@ class StaffPermissionGroupTests(unittest.TestCase):
         for route in ("/center/manager/index", "/center/staff", "/center/options", "/finance/spend/index"):
             with self.subTest(route=route):
                 self.assertFalse(route_allowed("STAFF", route, group))
+
+    def test_each_single_group_has_matching_screen_and_write_boundary(self) -> None:
+        # These requests exercise the HTTP boundary, not just the SPA menu
+        # projection. Invalid empty bodies must reach validation only when the
+        # actor holds a group allowed to write that resource.
+        cases = (
+            ("Quản lý khách hàng tiềm năng", "/crm/potential/index", "/api/potential-customers"),
+            ("Hỗ trợ khách hàng", "/cso/customer-care", "/api/call-history"),
+            ("Quản lý tài chính", "/finance/spend/index", "/api/finance/spends"),
+            ("Nhân viên sale", "/sale/potential/index", "/api/pending-enrollments"),
+            ("Quản lý trung tâm", "/center/staff", "/api/staff"),
+            ("Quản lý đào tạo", "/training/class", "/api/classes"),
+            ("Đào tạo không ghi danh", "/training/attendance", "/api/attendance"),
+        )
+        actors = {}
+        for index, (group, _route, _write) in enumerate(cases):
+            username = f"single_group_{index}"
+            status, payload = self.admin.request("POST", "/api/staff", {
+                "fullname": group, "username": username,
+                "email": f"{username}@example.test", "password": "SingleGroupQA123",
+                "branch_id": self.branch_id, "roles": [group],
+            })
+            self.assertEqual(status, 201, payload)
+            actor = ApiClient(self.server)
+            self.assertEqual(actor.request("POST", "/api/auth/login", {
+                "login": username, "password": "SingleGroupQA123",
+            })[0], 200)
+            actors[group] = actor
+
+        for group, route, write in cases:
+            actor = actors[group]
+            with self.subTest(group=group, route=route):
+                self.assertEqual(actor.request("GET", f"/api/screen-specs?route={route}")[0], 200)
+                # A different domain's screen and API must both reject this
+                # account, even though it is a valid logged-in STAFF user.
+                forbidden_route = "/finance/spend/index" if group != "Quản lý tài chính" else "/training/class"
+                forbidden_api = "/api/finance/spends" if group != "Quản lý tài chính" else "/api/classes"
+                self.assertEqual(actor.request("GET", f"/api/screen-specs?route={forbidden_route}")[0], 403)
+                self.assertEqual(actor.request("POST", forbidden_api, {})[0], 403)
+                write_status, write_payload = actor.request("POST", write, {})
+                self.assertNotEqual(write_status, 403, write_payload)
+                self.assertLess(write_status, 500, write_payload)
+
+        for group, route, read in (
+            ("Quản lý trung tâm", "/center/staff", "/api/staff"),
+            ("Quản lý đào tạo", "/training/class", "/api/classes"),
+            ("Đào tạo không ghi danh", "/training/attendance", "/api/attendance"),
+            ("Hỗ trợ khách hàng", "/cso/customer-care", "/api/surveys"),
+            ("Hỗ trợ khách hàng", "/cso/customer-care", "/api/classes"),
+        ):
+            with self.subTest(group=group, read=read):
+                self.assertEqual(actors[group].request("GET", f"/api/screen-specs?route={route}")[0], 200)
+                self.assertEqual(actors[group].request("GET", read)[0], 200)
 
 
 if __name__ == "__main__":
