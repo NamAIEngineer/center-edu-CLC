@@ -170,10 +170,9 @@ const OBSERVED_FILTERS = Object.freeze({
     { kind: 'select', name: 'page_size', label: '10 20 50', options: ['10', '20', '50'] },
   ],
   '/training/daily-evaluation-v2': [
-    { kind: 'select', name: 'evaluation_class', options: ['Tất cả'] },
-    { kind: 'select', name: 'evaluation_status', options: ['Tất cả', 'Nháp', 'Đã công bố'] },
-    { kind: 'input', name: 'evaluation_date_from', placeholder: 'Từ ngày' },
-    { kind: 'input', name: 'evaluation_date_to', placeholder: 'Đến ngày' },
+    { kind: 'select', options: ['Đang học', 'Đã học', 'Tất cả'] },
+    { kind: 'select', options: ['Chọn lớp học', 'TA-NEN-TANG-01', 'TA-GIAO-TIEP-02'] },
+    { kind: 'select', options: ['Chọn buổi học', '03/11/2026'] },
   ],
   '/training/class': [
     { kind: 'select', options: ['Tất cả', 'Chưa học', 'Đang học', 'Sắp kết thúc', 'Đã xong', 'Bị hủy', 'Chưa có lịch học'] },
@@ -3082,11 +3081,20 @@ export async function renderCourseRoute(target, { api } = {}) {
 async function renderEvaluationRoute(target, { api } = {}) {
   target.replaceChildren();
   const heading = document.createElement('h1'); heading.textContent = 'Đánh giá hàng ngày'; target.append(heading);
-  // Reference capture exposes no controls, table, or verified query
-  // contract. Keep controls inert rather than fabricating projection/API
-  // semantics from the local endpoint.
+  // The real reference shows a status/class/session filter strip here (same
+  // shape as /training/test and /training/homework) but no table or verified
+  // query contract. Keep the controls inert rather than fabricating
+  // projection/API semantics from the local endpoint.
+  const controls = assessmentControls('/training/daily-evaluation-v2');
+  const clear = document.createElement('button');
+  clear.type = 'button'; clear.className = 'ghost'; clear.textContent = 'Xóa lọc';
+  clear.setAttribute('aria-label', 'Xóa lọc đánh giá hàng ngày');
+  controls.append(clear); target.append(controls);
+  clear.addEventListener('click', () => {
+    controls.querySelectorAll('select, input').forEach((control) => { if (control.tagName === 'SELECT') control.selectedIndex = 0; else control.value = ''; });
+  });
   // Không thể tải dữ liệu đánh giá. remains reserved for a future verified
-  // error surface; this route currently has no observed data panel.
+  // error surface; this route still has no observed data panel or API call.
   return true;
 }
 
@@ -3194,6 +3202,14 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
     heading.append(icon, document.createTextNode(headingLabel));
   } else heading.textContent = headingLabel;
   target.append(heading);
+  if (route === '/training/elearn/topic') {
+    const notice = document.createElement('p');
+    notice.className = 'training-elearn-topic-notice';
+    const now = new Date();
+    const stamp = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')} ${String(now.getDate()).padStart(2, '0')}/${String(now.getMonth() + 1).padStart(2, '0')}/${now.getFullYear()}`;
+    notice.textContent = `Để đảm bảo thông tin chính xác. Vui lòng ấn đồng bộ thông tin để được cập nhật thông tin mới nhất! Lần cập nhật gần nhất ${stamp}`;
+    target.append(notice);
+  }
   const rerender = () => renderObservedTrainingRoute(target, { api, route });
   const action = observedActions(route, api, rerender, rows);
   if (TRAINING_MUTATION_FIELDS[route] && action.childElementCount) {

@@ -3063,7 +3063,61 @@
       ],
       "entity": "training_daily_evaluation_v2",
       "columns": [],
-      "filters": [],
+      "filters": [
+        {
+          "label": "",
+          "placeholder": "",
+          "type": "select",
+          "name": "select_status",
+          "observed_name": "select_status",
+          "observed_label": "",
+          "observed_placeholder": "",
+          "options": [
+            "Đang học",
+            "Đã học",
+            "Tất cả"
+          ],
+          "source_status": "OBSERVED",
+          "source_index": 1
+        },
+        {
+          "label": "",
+          "placeholder": "",
+          "type": "select",
+          "name": "select_class",
+          "observed_name": "select_class",
+          "observed_label": "",
+          "observed_placeholder": "",
+          "options": [
+            "Chọn lớp học",
+            "Starters 1",
+            "AA1",
+            "Bimbon",
+            "Lớp Kind1",
+            "Lớp E1 9h-9h30",
+            "TA trẻ em 2026",
+            "milele test",
+            "Lớp Test MS Team",
+            "Test MS Team"
+          ],
+          "source_status": "OBSERVED",
+          "source_index": 2
+        },
+        {
+          "label": "",
+          "placeholder": "",
+          "type": "select",
+          "name": "select_timetable",
+          "observed_name": "select_timetable",
+          "observed_label": "",
+          "observed_placeholder": "",
+          "options": [
+            "Chọn buổi học"
+          ],
+          "source_status": "OBSERVED",
+          "source_index": 3
+        }
+      ],
       "buttons": [],
       "tabs": [],
       "form": {
