@@ -570,6 +570,43 @@ function openTrainingDeleteModal(route, api, rerender, row) {
   removeButton.addEventListener('click', async () => { removeButton.disabled = true; try { const pending = route === '/training/pending_enrollment/index'; const query = new URLSearchParams(pending ? { updated_at: row.updated_at || '' } : { route, ...(row.version != null ? { version: row.version } : {}), ...(row.updated_at ? { updated_at: row.updated_at } : {}) }); await api(`${pending ? '/api/pending-enrollments' : '/api/generated/screens'}/${encodeURIComponent(row.id)}?${query}`, { method: 'DELETE' }); backdrop.remove(); await rerender(); } catch (reason) { removeButton.disabled = false; error.textContent = reason?.code === 'CONFLICT' ? 'Bản ghi đã thay đổi. Hãy tải lại rồi thử lại.' : (reason?.message || 'Không thể xóa dữ liệu.'); error.hidden = false; } });
 }
 
+async function openPendingEnrollmentModal(api, rerender, record = null) {
+  try {
+    const [courses, current] = await Promise.all([
+      observedApiRows(api, '/api/courses'),
+      record ? api(`/api/pending-enrollments/${encodeURIComponent(record.id)}`).then(result => result.data) : Promise.resolve({}),
+    ]);
+    const form = document.createElement('form');
+    form.className = 'modal-backdrop';
+    form.innerHTML = `<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="pending-enrollment-title"><h2 id="pending-enrollment-title">${record ? 'Sửa đăng ký chờ lớp' : 'Tạo đăng ký chờ lớp'}</h2><div class="form-grid"><label>Khách hàng<input name="customer_name" required maxlength="120"></label><label>Số điện thoại<input name="phone" type="tel" maxlength="40"></label><label>Khóa học<select name="course_id"><option value="">Chọn khóa học</option></select></label><label>Ngày bắt đầu mong muốn<input name="preferred_day" type="text" maxlength="80"></label><label>Ca học mong muốn<input name="preferred_session" maxlength="80"></label>${record ? '<label>Trạng thái<select name="status"><option value="WAITING">Đang chờ</option><option value="ASSIGNED">Đã vào lớp</option><option value="CANCELLED">Hủy</option></select></label>' : ''}<label class="wide">Ghi chú<textarea name="notes" maxlength="1000"></textarea></label></div><div class="form-actions"><button type="button" class="ghost pending-enrollment-close">Hủy</button><button class="primary">Lưu</button></div><p class="error pending-enrollment-error" role="alert" hidden></p></div>`;
+    const courseSelect = form.querySelector('[name="course_id"]');
+    courses.forEach(course => courseSelect.add(new Option([course.code, course.name].filter(Boolean).join(' — '), String(course.id))));
+    if (current.course_id && !courses.some(course => String(course.id) === String(current.course_id))) courseSelect.add(new Option(String(current.course_name || current.course_id), String(current.course_id)));
+    for (const name of ['customer_name', 'phone', 'course_id', 'preferred_day', 'preferred_session', 'status', 'notes']) {
+      const field = form.elements.namedItem(name);
+      if (field && current[name] != null) field.value = String(current[name]);
+    }
+    document.body.append(form);
+    form.querySelector('.pending-enrollment-close').addEventListener('click', () => form.remove());
+    form.querySelector('[name="customer_name"]').focus();
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const save = form.querySelector('button.primary'); save.disabled = true;
+      try {
+        await api(record ? `/api/pending-enrollments/${encodeURIComponent(record.id)}` : '/api/pending-enrollments', { method: 'POST', body: Object.fromEntries(new FormData(form)) });
+        form.remove(); await rerender();
+      } catch (error) {
+        const message = form.querySelector('.pending-enrollment-error');
+        message.textContent = error?.message || 'Không thể lưu đăng ký chờ lớp'; message.hidden = false; save.disabled = false;
+      }
+    });
+  } catch (error) {
+    const message = document.createElement('p'); message.className = 'error'; message.setAttribute('role', 'alert');
+    message.textContent = error?.message || 'Không thể tải đăng ký chờ lớp';
+    document.querySelector('#screen')?.prepend(message);
+  }
+}
+
 function classCreateSessionRow() {
   const row = document.createElement('div');
   row.dataset.wizardSession = '1';
@@ -1262,36 +1299,7 @@ function observedActions(route, api, rerender, rows = [], filters = {}) {
     if (route === '/training/course' && label === 'Thêm mới') button.addEventListener('click', () => {
       courseWizardGo(null, 0);
     });
-    if (route === '/training/pending_enrollment/index' && label === 'Tạo mới') button.addEventListener('click', async () => {
-      try {
-        const courses = await observedApiRows(api, '/api/courses');
-        const form = document.createElement('form');
-        form.className = 'modal-backdrop';
-        form.innerHTML = '<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="pending-enrollment-title"><h2 id="pending-enrollment-title">Tạo đăng ký chờ lớp</h2><div class="form-grid"><label>Khách hàng<input name="customer_name" required maxlength="120"></label><label>Số điện thoại<input name="phone" type="tel" maxlength="40"></label><label>Khóa học<select name="course_id"><option value="">Chọn khóa học</option></select></label><label>Ngày bắt đầu mong muốn<input name="preferred_day" type="date"></label><label>Ca học mong muốn<input name="preferred_session" maxlength="80"></label><label class="wide">Ghi chú<textarea name="notes" maxlength="1000"></textarea></label></div><div class="form-actions"><button type="button" class="ghost pending-enrollment-close">Hủy</button><button class="primary">Lưu</button></div><p class="error pending-enrollment-error" role="alert" hidden></p></div>';
-        const courseSelect = form.querySelector('[name="course_id"]');
-        courses.forEach(course => courseSelect.add(new Option([course.code, course.name].filter(Boolean).join(' — '), String(course.id))));
-        document.body.append(form);
-        form.querySelector('.pending-enrollment-close').addEventListener('click', () => form.remove());
-        form.addEventListener('submit', async event => {
-          event.preventDefault();
-          try {
-            await api('/api/pending-enrollments', { method: 'POST', body: Object.fromEntries(new FormData(form)) });
-            form.remove();
-            await rerender();
-          } catch (error) {
-            const message = form.querySelector('.pending-enrollment-error');
-            message.textContent = error?.message || 'Không thể tạo đăng ký chờ lớp';
-            message.hidden = false;
-          }
-        });
-      } catch (error) {
-        const message = document.createElement('p');
-        message.className = 'error training-class-import-feedback';
-        message.setAttribute('role', 'alert');
-        message.textContent = error?.message || 'Không thể tải khóa học';
-        wrap.append(message);
-      }
-    });
+    if (route === '/training/pending_enrollment/index' && label === 'Tạo mới') button.addEventListener('click', () => openPendingEnrollmentModal(api, rerender));
     if (label === 'Nhân bản') button.addEventListener('click', async () => {
       const row = rows[0];
       if (!row?.id) return;
@@ -3242,6 +3250,7 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
     if (route === '/training/pending_enrollment/index') {
       table.querySelectorAll('tbody tr').forEach((tr, index) => {
         const row = rows[index];
+        tr.querySelector('[data-action="edit"]')?.addEventListener('click', () => openPendingEnrollmentModal(api, rerender, row));
         tr.querySelector('[data-action="delete"]')?.addEventListener('click', () => openTrainingDeleteModal(route, api, rerender, row));
       });
     }
