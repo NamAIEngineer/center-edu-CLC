@@ -1343,8 +1343,11 @@ function enhanceShellChrome() {
     if (clear && !REFERENCE_CLEAR_ROUTES.has(route)) clear.hidden = true;
     let apply = strip.querySelector('.filter-apply');
     if (!apply && !REFERENCE_APPLY_ROUTES.has(route)) return;
-    if (!apply) { apply = document.createElement('button'); apply.type='button'; apply.className='filter-apply'; apply.innerHTML='<span aria-hidden="true">⌕</span> Lọc'; clear ? strip.insertBefore(apply, clear) : strip.appendChild(apply); }
-    apply.addEventListener('click', () => strip.querySelectorAll('input,select').forEach(control => control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input', {bubbles:true}))));
+    if (!apply) {
+      apply = document.createElement('button'); apply.type='button'; apply.className='filter-apply'; apply.innerHTML='<span aria-hidden="true">⌕</span> Lọc';
+      clear ? strip.insertBefore(apply, clear) : strip.appendChild(apply);
+      apply.addEventListener('click', () => strip.querySelectorAll('input,select').forEach(control => control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input', {bubbles:true}))));
+    }
     if (clear && !clear.dataset.bound) { clear.dataset.bound='true'; clear.innerHTML='<span aria-hidden="true">↻</span> Xóa lọc'; }
   });
 }
