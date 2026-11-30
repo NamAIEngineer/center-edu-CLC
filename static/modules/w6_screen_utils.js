@@ -140,7 +140,7 @@ function installW6Layout() {
     .w6-reference-screen .w6-table-card th,.w6-reference-screen .w6-table-card td{border:1px solid #e7e7eb;padding:9px 7px;line-height:1.5;color:#25272c}
     .w6-reference-screen .w6-table-card th{height:53px;box-sizing:border-box;white-space:normal;text-align:center;font-size:13px;background:#f9f9fa;font-weight:600}
     .w6-reference-screen .w6-table-card td:first-child,.w6-reference-screen .w6-table-card th:first-child{width:auto}
-    .w6-reference-screen.w6-column-list .w6-table-card table{table-layout:fixed}
+    .w6-reference-screen.w6-column-list .w6-table-card table{table-layout:fixed;min-width:900px}
     .w6-reference-screen.w6-column-list .w6-table-card th,.w6-reference-screen.w6-column-list .w6-table-card td{text-align:left}
     .w6-reference-screen.w6-column-list .w6-table-card th{text-align:center}
     .w6-reference-screen .w6-column-actions-table th:last-child{width:56px}
