@@ -273,9 +273,14 @@ def list_inbounds(conn: sqlite3.Connection, filters: Mapping[str, Any] | None = 
     clauses, values = [], []
     item_id = str(filters.get("item_id", "")).strip()
     if item_id:
-        clauses.append("item_id = ?"); values.append(int(item_id))
+        clauses.append("finance_item_inbounds.item_id = ?"); values.append(int(item_id))
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    rows = conn.execute(f"SELECT * FROM finance_item_inbounds{where} ORDER BY id DESC", values).fetchall()
+    rows = conn.execute(
+        "SELECT finance_item_inbounds.*, users.full_name AS created_by_name "
+        f"FROM finance_item_inbounds LEFT JOIN users ON users.id = finance_item_inbounds.created_by{where} "
+        "ORDER BY finance_item_inbounds.id DESC",
+        values,
+    ).fetchall()
     return [dict(row) for row in rows]
 
 

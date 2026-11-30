@@ -50,6 +50,9 @@ class FinanceItemInboundTests(unittest.TestCase):
         self.assertEqual(status, 200, listing)
         self.assertEqual(len(listing["data"]), 1)
         self.assertEqual(listing["data"][0]["quantity"], 7)
+        status, me = self.admin.request("GET", "/api/auth/me")
+        self.assertEqual(status, 200, me)
+        self.assertEqual(listing["data"][0]["created_by_name"], me["user"]["full_name"])
 
     def test_rejects_zero_or_negative_quantity_and_unknown_item(self) -> None:
         status, payload = self.admin.request("POST", "/api/finance/item-inbounds", {
