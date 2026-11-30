@@ -708,7 +708,7 @@ CREATE TABLE IF NOT EXISTS finance_contracts (
     sales_owner TEXT NOT NULL DEFAULT '',
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     payment_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (payment_status IN ('PENDING','PARTIAL','PAID','OVERDUE')),
-    contract_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (contract_status IN ('ACTIVE','EXPIRED','CANCELLED','COMPLETED')),
+    contract_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (contract_status IN ('ACTIVE','EXPIRED','CANCELLED','COMPLETED','REFUNDED','TRANSFERRED')),
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
@@ -6839,6 +6839,11 @@ class CenterEduService:
             raise AppError(404, "FINANCE_CONTRACT_NOT_FOUND", "finance contract not found")
         return row
 
+    def request_finance_contract_payment(self, actor: sqlite3.Row, contract_id: Any) -> Dict[str, Any]:
+        row = self._finance_contract(actor, contract_id)
+        self.audit(actor["id"], "REQUEST_PAYMENT", "finance_contract", row["id"], {"contract_code": row["contract_code"]})
+        return {"contract_code": row["contract_code"]}
+
     def finance_contract_detail(self, actor: sqlite3.Row, contract_id: Any) -> Dict[str, Any]:
         self._finance_contract(actor, contract_id)
         row = self.db.execute(
@@ -6926,7 +6931,7 @@ class CenterEduService:
         contract_status = clean_text(value("contract_status") or "ACTIVE", 16).upper()
         if payment_status not in {"PENDING", "PARTIAL", "PAID", "OVERDUE"}:
             raise AppError(400, "VALIDATION_ERROR", "payment_status is invalid")
-        if contract_status not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED"}:
+        if contract_status not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED", "REFUNDED", "TRANSFERRED"}:
             raise AppError(400, "VALIDATION_ERROR", "contract_status is invalid")
         return (
             code, customer_type, account_id, student_id, foreign_id("class_id"), course_id, item_id,
@@ -10320,6 +10325,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_appointment(user, payload)})
             elif path.startswith("/api/finance/appointments/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_finance_appointment(user, path.rsplit("/", 1)[1], payload)})
+            elif path.startswith("/api/finance/contracts/") and path.endswith("/request-payment"):
+                self.send_json(200, {"ok": True, "data": self.service.request_finance_contract_payment(user, path.split("/")[-2])})
             elif path.startswith("/api/finance/contracts/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_finance_contract(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/finance/bills":

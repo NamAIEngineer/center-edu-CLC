@@ -52,7 +52,7 @@ const STATUS_LABELS = {
   DRAFT:'Bản nháp', PUBLISHED:'Đã phát hành', PENDING:'Chờ xử lý', APPROVED:'Đã duyệt', REJECTED:'Từ chối',
   WAITING:'Đang chờ', ASSIGNED:'Đã xếp lớp', BOOKED:'Đã đặt lịch', SCORED:'Đã chấm điểm', CONVERTED:'Đã chuyển đổi', LOST:'Không tiếp tục',
   NEW:'Mới', CONTACTED:'Đã liên hệ', QUALIFIED:'Đủ điều kiện', CLOSED:'Đã đóng', CONFIRMED:'Đã xác nhận',
-  PARTIAL:'Thanh toán một phần', PAID:'Đã thanh toán', OVERDUE:'Quá hạn', EXPIRED:'Đã hết hạn',
+  PARTIAL:'Thanh toán một phần', PAID:'Đã thanh toán', OVERDUE:'Quá hạn', EXPIRED:'Đã hết hạn', REFUNDED:'Hoàn trả',
   CONNECTED:'Đã kết nối', MISSED:'Cuộc gọi nhỡ', FOLLOW_UP:'Cần gọi lại', CALL:'Gọi điện', MESSAGE:'Tin nhắn',
   NOTE:'Ghi chú', APPOINTMENT:'Cuộc hẹn', FIXED:'Số tiền cố định', PERCENT:'Theo phần trăm',
   ADMIN:'Quản trị viên', STAFF:'Nhân viên', TEACHER:'Giáo viên', STUDENT:'Học viên'
@@ -2414,6 +2414,67 @@ async function financeContractLinkClassModal(id){
     }catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};
   }catch(err){toast(err.message);}
 }
+async function financeContractRequestPayment(id){
+  try{
+    const r=await api(`/api/finance/contracts/${id}/request-payment`,{method:'POST',body:{}});
+    toast(`Đã gửi yêu cầu thanh toán cho hợp đồng ${r.data.contract_code}`);
+  }catch(err){toast(err.message);}
+}
+async function financeContractExtendModal(id){
+  try{
+    const [x,c]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),financeContractContext()]);
+    const prefill={...x,contract_code:'',created_date:'',expiry_date:'',paid_amount:0};
+    openJsonForm('Gia hạn hợp đồng','/api/finance/contracts',financeContractFields(prefill,c.catalog,c.students),()=>render());
+  }catch(err){toast(err.message);}
+}
+function financeContractCancelModal(id,code){
+  const wrap=document.createElement('div');wrap.className='modal-backdrop';
+  wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="contract-cancel-title"><h2 id="contract-cancel-title">Hủy hợp đồng</h2><p>Bạn có chắc chắn muốn hủy hợp đồng <b>${esc(code||'')}</b> không?</p><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button><button type="button" class="primary danger confirm-cancel">Hủy</button></div><p class="error modal-error" role="alert"></p></div>`;
+  document.body.append(wrap);
+  wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+  wrap.querySelector('.confirm-cancel').onclick=async()=>{
+    try{
+      await api(`/api/finance/contracts/${id}`,{method:'POST',body:{contract_status:'CANCELLED'}});
+      wrap.remove();toast('Đã hủy hợp đồng');render();
+    }catch(err){wrap.querySelector('.modal-error').textContent=err.message;}
+  };
+}
+async function financeContractRefundModal(id){
+  try{
+    const x=(await api(`/api/finance/contracts/${id}`)).data;
+    const today=new Date().toISOString().slice(0,10);
+    openJsonForm('Hoàn trả hợp đồng','/api/finance/reserves',[
+      {name:'reserve_code',label:'Mã hoàn trả',value:`HT-${Date.now().toString().slice(-6)}`},
+      {name:'student_name',label:'Học viên',value:x.student_name||''},
+      {name:'reserve_date',label:'Ngày hoàn trả',type:'text',placeholder:'dd/mm/yyyy',dateInput:true,value:today},
+      {name:'amount_or_days',label:'Tiền hoàn trả (VND)',type:'number',value:0},
+      {name:'contract_code',label:'Hợp đồng hoàn trả',value:x.contract_code||'',required:false},
+      {name:'course_name',label:'Khóa học hoàn trả',value:x.package_name||x.course_name||'',required:false},
+      {name:'status',label:'Trạng thái',value:'Đã hoàn trả',options:['Chờ xử lý','Đã cộng vào ví','Đã hoàn trả'].map(v=>({value:v,label:v}))},
+      {name:'note',label:'Lý do hoàn trả',value:'',required:false,wide:true},
+    ],async()=>{
+      try{await api(`/api/finance/contracts/${id}`,{method:'POST',body:{contract_status:'REFUNDED'}});}catch(err){toast(err.message);}
+      render();
+    });
+  }catch(err){toast(err.message);}
+}
+async function financeContractTransferModal(id){
+  try{
+    const [x,students]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),api('/api/students').then(r=>r.data||[])]);
+    const today=new Date().toISOString().slice(0,10);
+    openJsonForm('Chuyển nhượng hợp đồng','/api/finance/transfers',[
+      {name:'transfer_code',label:'Mã chuyển nhượng',value:`CN-${Date.now().toString().slice(-6)}`},
+      {name:'transfer_date',label:'Ngày chuyển nhượng',type:'text',inputmode:'numeric',placeholder:'dd/mm/yyyy',dateInput:true,value:today},
+      {name:'to_student_id',label:'Học viên nhận',options:students.filter(s=>String(s.id)!==String(x.student_id)).map(s=>({value:s.id,label:`${s.student_code||''} — ${s.full_name||''}`.trim()}))},
+      {name:'amount_received',label:'Số tiền chuyển (VND)',type:'number',value:0,required:false},
+      {name:'status',label:'Trạng thái',value:'PROCESSED',options:[{value:'PENDING',label:'Chưa xử lý'},{value:'PROCESSED',label:'Đã xử lý'},{value:'CANCELLED',label:'Đã hủy'}]},
+      {name:'note',label:'Ghi chú',required:false,wide:true},
+    ],async()=>{
+      try{await api(`/api/finance/contracts/${id}`,{method:'POST',body:{contract_status:'TRANSFERRED'}});}catch(err){toast(err.message);}
+      render();
+    },v=>({...v,from_student_id:x.student_id,contract_id:id}));
+  }catch(err){toast(err.message);}
+}
 async function financeContractContext(){
   const [catalog, students]=await Promise.all([
     api('/api/finance/contract-catalog').then(x=>x.data||[]),
@@ -2470,7 +2531,7 @@ async function financeContracts(el){
   ]);
   const cols=[
     {label:'No.',render:(_x,i)=>esc(i+1)},
-    {label:'Mã hợp đồng',render:x=>`<button class="link-button finance-contract-edit" data-id="${x.id}">${esc(x.contract_code)}</button>`},
+    {label:'Mã hợp đồng',render:x=>`<button class="link-button finance-contract-view-link" data-id="${x.id}">${esc(x.contract_code)}</button>`},
     {label:'Khách hàng',render:x=>`<span class="contract-customer"><b>${esc(x.student_name||'')}</b><small>${esc(x.student_code||'')}</small><small>${esc(x.student_phone||'')}</small></span>`},
     {label:'Ngày tạo/Hết hạn',render:x=>`<span class="contract-dates"><span>Tạo: ${esc(formatDateValue(x.created_date))}</span><span>HH: ${esc(formatDateValue(x.expiry_date))}</span></span>`},
     {label:'Khóa học đăng kí',render:x=>`<span class="contract-course"><b>${esc(x.package_name||x.course_name||'')}</b><small>${esc(statusLabel(x.contract_status))}</small></span>`},
@@ -2478,9 +2539,20 @@ async function financeContracts(el){
     {label:'Nhân viên sale',render:x=>`<span class="contract-person">${esc(x.sales_owner||'')}</span>`},
     {label:'Người tạo',render:x=>`<span class="contract-person">${esc(x.created_by_name||'')}</span>`},
     {label:'Trạng thái đóng tiền',render:x=>statusBadge(x.payment_status,x.payment_status==='PAID'?'green':x.payment_status==='OVERDUE'?'red':'')},
-    {label:'Trạng thái hợp đồng',render:x=>statusBadge(x.contract_status,x.contract_status==='ACTIVE'?'green':'')},
+    {label:'Trạng thái hợp đồng',render:x=>{
+      const tone=x.contract_status==='ACTIVE'?'green':'';
+      const label=x.contract_status==='TRANSFERRED'?'Chuyển nhượng':statusLabel(x.contract_status);
+      return `<span class="badge ${tone}">${esc(label)}</span>`;
+    }},
     {label:'Ghi chú',render:x=>`<span class="contract-note">${esc(x.note||'')}</span>`},
-    {label:'Công cụ',render:x=>canEdit?`<details class="teacher-row-menu"><summary aria-label="Thao tác hợp đồng ${esc(x.contract_code)}">…⌄</summary><div class="teacher-row-menu-list"><button type="button" class="contract-action-view" data-id="${esc(x.id)}">Xem</button><button type="button" class="contract-action-bill" data-id="${esc(x.id)}">Xuất hóa đơn</button><button type="button" class="contract-action-print" data-id="${esc(x.id)}">In hợp đồng</button><button type="button" class="contract-action-expiry" data-id="${esc(x.id)}">Cập nhật ngày hết hạn</button><button type="button" class="contract-action-add-class" data-id="${esc(x.id)}">Thêm lớp học</button><button type="button" class="contract-action-link-class" data-id="${esc(x.id)}">Liên kết lớp học</button><button type="button" class="contract-action-edit" data-id="${esc(x.id)}">Chỉnh sửa hợp đồng</button></div></details>`:'—'}
+    {label:'Công cụ',render:x=>{
+      if(!canEdit)return '—';
+      const paid=x.payment_status==='PAID';
+      const conditional=paid
+        ?`<button type="button" class="contract-action-refund" data-id="${esc(x.id)}">Hoàn trả</button>`+(x.contract_status!=='PAUSED'?`<button type="button" class="contract-action-transfer" data-id="${esc(x.id)}">Chuyển nhượng hợp đồng</button>`:'')
+        :`<button type="button" class="contract-action-edit" data-id="${esc(x.id)}">Chỉnh sửa hợp đồng</button><button type="button" class="contract-action-cancel" data-id="${esc(x.id)}" data-code="${esc(x.contract_code)}">Hủy hợp đồng</button>`;
+      return `<details class="teacher-row-menu"><summary aria-label="Thao tác hợp đồng ${esc(x.contract_code)}">…⌄</summary><div class="teacher-row-menu-list"><button type="button" class="contract-action-view" data-id="${esc(x.id)}">Xem</button><button type="button" class="contract-action-bill" data-id="${esc(x.id)}">Xuất hóa đơn</button><button type="button" class="contract-action-print" data-id="${esc(x.id)}">In hợp đồng</button><button type="button" class="contract-action-expiry" data-id="${esc(x.id)}">Cập nhật ngày hết hạn</button><button type="button" class="contract-action-request-payment" data-id="${esc(x.id)}">Yêu cầu thanh toán</button><button type="button" class="contract-action-add-class" data-id="${esc(x.id)}">Thêm lớp học</button><button type="button" class="contract-action-extend" data-id="${esc(x.id)}">Gia hạn hợp đồng</button><button type="button" class="contract-action-link-class" data-id="${esc(x.id)}">Liên kết lớp học</button>${conditional}</div></details>`;
+    }}
   ];
   const money=v=>Number(v||0).toLocaleString('vi-VN')+' VND';
   const route=state.route;
@@ -2503,8 +2575,8 @@ async function financeContracts(el){
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   attachServerTableFilters(el,tableId,[...filterIds,'finance-contract-filter-clear','finance-contract-filter-apply'],'/api/finance/contracts',build,'finance-contracts');
   el.onclick=e=>{
-    const edit=e.target.closest('.finance-contract-edit');if(edit&&canEdit){financeContractEditModal(edit.dataset.id);return;}
-    const action=e.target.closest('.contract-action-view,.contract-action-bill,.contract-action-print,.contract-action-expiry,.contract-action-add-class,.contract-action-link-class,.contract-action-edit');
+    const viewLink=e.target.closest('.finance-contract-view-link');if(viewLink){financeContractViewModal(viewLink.dataset.id);return;}
+    const action=e.target.closest('.contract-action-view,.contract-action-bill,.contract-action-print,.contract-action-expiry,.contract-action-request-payment,.contract-action-add-class,.contract-action-extend,.contract-action-link-class,.contract-action-edit,.contract-action-cancel,.contract-action-refund,.contract-action-transfer');
     if(!action)return;
     e.target.closest('details')?.removeAttribute('open');
     const id=action.dataset.id;
@@ -2512,9 +2584,14 @@ async function financeContracts(el){
     else if(action.classList.contains('contract-action-bill'))financeContractBillModal(id);
     else if(action.classList.contains('contract-action-print'))api(`/api/finance/contracts/${id}`).then(r=>printFinanceContract(r.data)).catch(err=>toast(err.message));
     else if(action.classList.contains('contract-action-expiry'))financeContractExpiryModal(id);
+    else if(action.classList.contains('contract-action-request-payment'))financeContractRequestPayment(id);
     else if(action.classList.contains('contract-action-add-class'))financeContractAddClassModal(id);
+    else if(action.classList.contains('contract-action-extend'))financeContractExtendModal(id);
     else if(action.classList.contains('contract-action-link-class'))financeContractLinkClassModal(id);
     else if(action.classList.contains('contract-action-edit'))financeContractEditModal(id);
+    else if(action.classList.contains('contract-action-cancel'))financeContractCancelModal(id,action.dataset.code);
+    else if(action.classList.contains('contract-action-refund'))financeContractRefundModal(id);
+    else if(action.classList.contains('contract-action-transfer'))financeContractTransferModal(id);
   };
 }
 async function financeTransfers(el){
