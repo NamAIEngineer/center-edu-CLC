@@ -2548,6 +2548,8 @@ async function financeContracts(el){
     {label:'Công cụ',render:x=>{
       if(!canEdit)return '—';
       const paid=x.payment_status==='PAID';
+      // Hiding "Chuyển nhượng hợp đồng" when contract_status==='PAUSED' is based on a single
+      // observed demo row (Bảo lưu/Hoàn trả lacked this action) — not exhaustively confirmed.
       const conditional=paid
         ?`<button type="button" class="contract-action-refund" data-id="${esc(x.id)}">Hoàn trả</button>`+(x.contract_status!=='PAUSED'?`<button type="button" class="contract-action-transfer" data-id="${esc(x.id)}">Chuyển nhượng hợp đồng</button>`:'')
         :`<button type="button" class="contract-action-edit" data-id="${esc(x.id)}">Chỉnh sửa hợp đồng</button><button type="button" class="contract-action-cancel" data-id="${esc(x.id)}" data-code="${esc(x.contract_code)}">Hủy hợp đồng</button>`;
