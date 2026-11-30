@@ -64,6 +64,37 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(status, 400, payload)
         self.assertEqual(payload["error"]["code"], "VALIDATION_ERROR")
 
+    def test_sale_only_staff_cannot_open_finance_or_training(self) -> None:
+        status, payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Sale Only QA", "username": "sale_only_qa",
+            "email": "sale-only-qa@example.test", "password": "SaleOnlyPassword123",
+            "branch_id": self.branch_id, "roles": ["Nhân viên sale"],
+        })
+        self.assertEqual(status, 201, payload)
+        sale = ApiClient(self.server)
+        status, payload = sale.request("POST", "/api/auth/login", {
+            "login": "sale_only_qa", "password": "SaleOnlyPassword123",
+        })
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(sale.request("GET", "/api/screen-specs?route=/sale/bill/index")[0], 200)
+        for route in ("/finance/spend/index", "/training/class", "/center/staff"):
+            with self.subTest(route=route):
+                self.assertEqual(sale.request("GET", f"/api/screen-specs?route={route}")[0], 403)
+        self.assertEqual(sale.request("GET", "/api/finance/spends")[0], 403)
+        self.assertEqual(sale.request("GET", "/api/finance/revenues")[0], 403)
+        self.assertEqual(sale.request("GET", "/api/staff")[0], 403)
+        status, options = sale.request("GET", "/api/staff-options")
+        self.assertEqual(status, 200, options)
+        self.assertTrue(any(item["full_name"] == "Sale Only QA" for item in options["data"]))
+        self.assertTrue(all(set(item) == {"id", "full_name"} for item in options["data"]))
+        self.assertEqual(sale.request("GET", "/api/report-engine?route=/report/training/attendance")[0], 403)
+        self.assertEqual(sale.request("GET", "/api/reports/run?route=/report/finance/revenue_center")[0], 403)
+        self.assertEqual(sale.request("POST", "/api/finance/spends", {
+            "code": "DENIED-SPEND", "spend_date": "2026-11-30", "center_id": "test",
+            "center_name": "Test", "content": "Should fail", "category": "Vận hành",
+            "amount_vnd": 1, "payment_method": "cash",
+        })[0], 403)
+
 
 if __name__ == "__main__":
     unittest.main()

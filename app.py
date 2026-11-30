@@ -231,10 +231,10 @@ try:
     from modules.permissions import STAFF_PERMISSION_GROUPS, route_allowed, sanitized_policy
 except ImportError:  # pragma: no cover - packaging fallback
     STAFF_PERMISSION_GROUPS = frozenset()
-    def route_allowed(role: str | None, route: str) -> bool:
+    def route_allowed(role: str | None, route: str, groups: Sequence[str] = ()) -> bool:
         return str(role or '').upper() in {'ADMIN', 'STAFF'}
 
-    def sanitized_policy(role: str | None) -> Dict[str, Any]:
+    def sanitized_policy(role: str | None, groups: Sequence[str] = ()) -> Dict[str, Any]:
         return {'allowed_routes': ['*'] if str(role or '').upper() in {'ADMIN', 'STAFF'} else [], 'allowed_actions': ['read']}
 
 
@@ -4229,6 +4229,7 @@ class CenterEduService:
 
     def staff(self, actor: sqlite3.Row, query: str = "", status: str = "") -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý trung tâm")
         clauses = ["role IN ('STAFF','BRANCH_MANAGER')"]
         params: List[Any] = []
         if query:
@@ -4243,6 +4244,14 @@ class CenterEduService:
                 clauses.append("active=0")
         rows = self.db.execute("SELECT * FROM users WHERE " + " AND ".join(clauses) + " ORDER BY full_name,id", params).fetchall()
         return [self._staff_row(row) for row in rows]
+
+    def staff_options(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, *STAFF_PERMISSION_GROUPS)
+        rows = self.db.execute(
+            "SELECT id,full_name FROM users WHERE role IN ('STAFF','BRANCH_MANAGER') AND active=1 ORDER BY full_name,id"
+        ).fetchall()
+        return rows_dict(rows)
 
     def add_staff(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN")
@@ -6854,7 +6863,8 @@ class CenterEduService:
         self, actor: sqlite3.Row, filters: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
         """List persisted spend records through the isolated FinanceSpend contract."""
-        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             return self.finance_spend_store.list(filters or {})
         except (TypeError, ValueError) as exc:
@@ -6862,6 +6872,7 @@ class CenterEduService:
 
     def add_finance_spend(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         data = dict(payload)
         data.setdefault("center_id", "demo")
         data.setdefault("center_name", "Trung tâm CenterOnline - Demo")
@@ -6878,6 +6889,7 @@ class CenterEduService:
 
     def update_finance_spend(self, actor: sqlite3.Row, spend_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             row = self.finance_spend_store.update(
                 int(spend_id), dict(payload), role=actor["role"], actor=actor["full_name"],
@@ -6892,7 +6904,8 @@ class CenterEduService:
         return row
 
     def finance_spend_export(self, actor: sqlite3.Row, filters: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
-        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             rows = self.finance_spend_store.list(filters or {}, page=1, page_size=10000)["items"]
         except (TypeError, ValueError) as exc:
@@ -6912,7 +6925,8 @@ class CenterEduService:
         } for index, row in enumerate(rows, 1)]
 
     def finance_spend(self, actor: sqlite3.Row, spend_id: Any) -> Dict[str, Any]:
-        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             parsed_id = int(spend_id)
         except (TypeError, ValueError) as exc:
@@ -6924,6 +6938,7 @@ class CenterEduService:
 
     def delete_finance_spend(self, actor: sqlite3.Row, spend_id: Any, expected_updated_at: Any) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         current = self.finance_spend(actor, spend_id)
         token = require_delete_updated_at(current, expected_updated_at)
         try:
@@ -6991,6 +7006,8 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
 
     def finance_reserves(self, actor: sqlite3.Row, params: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             return self.finance_reserve_store.list(
                 {"q": params.get("q", ""), "mode": params.get("mode", "")}, role=actor["role"],
@@ -7000,17 +7017,23 @@ class CenterEduService:
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
 
     def finance_reserve(self, actor: sqlite3.Row, reserve_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try: return self.finance_reserve_store.get(int(reserve_id), role=actor["role"])
         except KeyError as exc: raise AppError(404, "FINANCE_RESERVE_NOT_FOUND", str(exc)) from exc
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
 
     def add_finance_reserve(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try: row=self.finance_reserve_store.create(payload, role=actor["role"], actor=actor["full_name"])
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
         self.audit(actor["id"], "CREATE", "finance_reserve", row["id"], {"reserve_code": row["reserve_code"]}); return row
 
     def update_finance_reserve(self, actor: sqlite3.Row, reserve_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try: row=self.finance_reserve_store.update(int(reserve_id), payload, role=actor["role"], actor=actor["full_name"])
         except KeyError as exc: raise AppError(404, "FINANCE_RESERVE_NOT_FOUND", str(exc)) from exc
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
@@ -7019,6 +7042,7 @@ class CenterEduService:
 
     def delete_finance_reserve(self, actor: sqlite3.Row, reserve_id: Any, expected_updated_at: Any) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try:
             parsed_id = int(reserve_id)
         except (TypeError, ValueError) as exc:
@@ -7038,6 +7062,8 @@ class CenterEduService:
         return {"id": deleted["id"], "deleted": True}
 
     def finance_reserve_export(self, actor: sqlite3.Row, params: Dict[str, Any]) -> str:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         try: return self.finance_reserve_store.export_csv({"q": params.get("q", ""), "mode": params.get("mode", "")}, role=actor["role"])
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
@@ -8926,6 +8952,43 @@ def public_user(user: sqlite3.Row) -> Dict[str, Any]:
     return {"id": user["id"], "username": user["username"], "email": user["email"], "full_name": user["full_name"], "role": user["role"], "phone": user["phone"], "date_of_birth": user["date_of_birth"], "gender": user["gender"], "nationality": user["nationality"], "english_name": user["english_name"], "address": user["address"], "skype": user["skype"], "facebook": user["facebook"], "zalo": user["zalo"], "note": user["note"], "avatar_data": user["avatar_data"]}
 
 
+def staff_permission_groups(user: sqlite3.Row) -> tuple[str, ...]:
+    if user["role"] != "STAFF":
+        return ()
+    try:
+        value = json.loads(user["permissions_json"] or "[]")
+    except (TypeError, ValueError):
+        return ()
+    if not isinstance(value, list):
+        return ()
+    return tuple(item for item in value if isinstance(item, str) and item in STAFF_PERMISSION_GROUPS)
+
+
+def require_staff_group(user: sqlite3.Row, *groups: str) -> None:
+    if user["role"] == "STAFF" and not set(staff_permission_groups(user)).intersection(groups):
+        raise AppError(403, "FORBIDDEN", "permission group is not allowed for this action")
+
+
+def require_staff_finance_api(user: sqlite3.Row, path: str) -> None:
+    """Keep finance-only APIs outside a Sale-only staff session."""
+    if user["role"] != "STAFF":
+        return
+    finance_group = "Quản lý tài chính"
+    if finance_group in staff_permission_groups(user):
+        return
+    shared = ("bills", "contracts", "contract", "contract-catalog", "appointments")
+    if path.startswith("/api/finance/"):
+        resource = path[len("/api/finance/"):].split("/", 1)[0]
+        if resource in shared and "Nhân viên sale" in staff_permission_groups(user):
+            return
+        raise AppError(403, "FORBIDDEN", "finance permission group is required")
+    if path.startswith("/api/export/finance-"):
+        resource = path[len("/api/export/finance-"):].split("/", 1)[0]
+        if resource in {"bills", "contracts", "appointments"} and "Nhân viên sale" in staff_permission_groups(user):
+            return
+        raise AppError(403, "FORBIDDEN", "finance permission group is required")
+
+
 def require_role(user: sqlite3.Row, *roles: str) -> None:
     if user["role"] not in roles:
         raise AppError(403, "FORBIDDEN", "role is not allowed for this action")
@@ -9091,7 +9154,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if not user or not session:
                     self.send_json(200, {"ok": True, "authenticated": False})
                 else:
-                    self.send_json(200, {"ok": True, "authenticated": True, "user": public_user(user), "policy": sanitized_policy(user["role"]), "csrf_token": session["csrf_token"], "expires_at": session["expires_at"]})
+                    self.send_json(200, {"ok": True, "authenticated": True, "user": public_user(user), "policy": sanitized_policy(user["role"], staff_permission_groups(user)), "csrf_token": session["csrf_token"], "expires_at": session["expires_at"]})
                 return
             if re.fullmatch(r"/get_form_register/[0-9]+", path):
                 self.service.public_registration_form(path.rsplit("/", 1)[1])
@@ -9112,6 +9175,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.serve_static(path.lstrip("/"))
                 return
             user, _ = self.current_user()
+            require_staff_finance_api(user, path)
             if path == "/api/_modules":
                 self.send_json(200, {"ok": True, "data": self.service.frontend_module_names()})
                 return
@@ -9153,7 +9217,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/screen-specs":
                 route = parse_qs(parsed.query).get("route", [""])[0]
-                if route and not route_allowed(user["role"], route):
+                if route and not route_allowed(user["role"], route, staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.screen_specs(user, route)})
                 return
@@ -9162,7 +9226,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = screen_params.get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
-                if not route_allowed(user["role"], route):
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 filters = {}
                 if route == "/cso/customer-care":
@@ -9189,7 +9253,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = parse_qs(parsed.query).get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
-                if not route_allowed(user["role"], route):
+                if not route_allowed(user["role"], route, staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 filters = {}
                 if route == "/cso/customer-care":
@@ -9320,6 +9384,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.parents(user, params.get("q", [""])[0], params.get("status", [""])[0], params.get("branch_id", [None])[0])})
             elif path.startswith("/api/parents/"):
                 self.send_json(200, {"ok": True, "data": self.service.parent_detail(user, path.rsplit("/", 1)[1])})
+            elif path == "/api/staff-options":
+                self.send_json(200, {"ok": True, "data": self.service.staff_options(user)})
             elif path == "/api/staff":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.staff(user, params.get("q", [""])[0], params.get("status", [""])[0])})
@@ -9414,10 +9480,14 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("date_to", [""])[0],
                 )})
             elif path == "/api/reports/attendance":
+                if user["role"] == "STAFF" and not route_allowed(user["role"], "/report/training/attendance", staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "report is not available for this role")
                 self.send_json(200, {"ok": True, "data": self.service.report_attendance(user)})
             elif path == "/api/report-engine":
                 params = parse_qs(parsed.query)
                 route = params.get("route", ["/report/training/attendance"])[0]
+                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "report is not available for this role")
                 data = self.service.report_engine(user, route, params.get("q", [""])[0], params.get("date_from", [""])[0], params.get("date_to", [""])[0], params.get("class_id", [""])[0], params.get("teacher", [""])[0])
                 if self.service.is_branch_manager(user):
                     data["rows"] = self.service.scope_report_rows(user, data.get("source_entity", ""), data.get("rows", []))
@@ -9563,6 +9633,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = params.get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
+                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 if user["role"] in {"TEACHER", "STUDENT"} and not (route.startswith("/report/training/") or route.startswith("/report/teacher/")):
                     raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 filters = {key: values[0] for key, values in params.items() if key not in {"route", "group_by", "limit"}}
@@ -9577,6 +9649,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = params.get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
+                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 if user["role"] in {"TEACHER", "STUDENT"} and not (route.startswith("/report/training/") or route.startswith("/report/teacher/")):
                     raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 if not self.service.report_export_enabled(route):
@@ -9947,6 +10021,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/export/report-engine":
                 params = parse_qs(parsed.query)
                 route = params.get("route", ["/report/training/attendance"])[0]
+                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "report is not available for this role")
                 if not self.service.report_export_enabled(route):
                     raise AppError(403, "EXPORT_DISABLED", "Excel export is disabled for this report")
                 report = self.service.report_engine(user, route, params.get("q", [""])[0], params.get("date_from", [""])[0], params.get("date_to", [""])[0], params.get("class_id", [""])[0], params.get("teacher", [""])[0])
@@ -9996,7 +10072,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.service.audit(user["id"], "LOGIN", "session", None, {})
                 secure = "; Secure" if cookie_secure_enabled() else ""
                 cookie = "center_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}".format(token, SESSION_TTL, secure)
-                self.send_json(200, {"ok": True, "user": public_user(user), "policy": sanitized_policy(user["role"]), "csrf_token": csrf, "expires_at": expiry}, headers={"Set-Cookie": cookie})
+                self.send_json(200, {"ok": True, "user": public_user(user), "policy": sanitized_policy(user["role"], staff_permission_groups(user)), "csrf_token": csrf, "expires_at": expiry}, headers={"Set-Cookie": cookie})
                 return
             if re.fullmatch(r"/api/public/registration-forms/[0-9]+/submissions", path):
                 form_id = path.split("/")[-2]
@@ -10004,6 +10080,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             user, session = self.current_user()
             self.check_csrf(session)
+            require_staff_finance_api(user, path)
             if path == "/api/report-export-settings":
                 self.send_json(200, {"ok": True, "data": self.service.set_report_export(user, payload)})
                 return
@@ -10035,11 +10112,11 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/profile":
                 self.send_json(200, {"ok": True, "data": self.service.update_profile(user, payload)})
             elif path == "/api/center-tool/restore-cancelled":
-                if not route_allowed(user["role"], "/center/tool/center/index"):
+                if not route_allowed(user["role"], "/center/tool/center/index", staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.restore_cancelled_session(user, payload)})
             elif path == "/api/center-tool/change-start-date":
-                if not route_allowed(user["role"], "/center/tool/center/index"):
+                if not route_allowed(user["role"], "/center/tool/center/index", staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.change_class_start_date(user, payload)})
             elif path == "/api/generated/screens":
@@ -10302,6 +10379,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 path = parsed.path.rstrip("/") or "/"
                 user, session = self.current_user()
                 self.check_csrf(session)
+                require_staff_finance_api(user, path)
                 if path.startswith("/api/potential-customers/"):
                     parts = path.split("/")
                     if len(parts) != 4 or not parts[-1]:
