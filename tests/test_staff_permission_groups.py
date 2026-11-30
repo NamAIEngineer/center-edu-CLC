@@ -83,6 +83,17 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(sale.request("GET", "/api/finance/spends")[0], 403)
         self.assertEqual(sale.request("GET", "/api/finance/revenues")[0], 403)
         self.assertEqual(sale.request("GET", "/api/staff")[0], 403)
+        status, promotion = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/crm/discount", "data": {
+                "code": "SALE-PROMO-QA", "discount_name": "Ưu đãi cho Sale", "start_date": "2026-11-30",
+            },
+        })
+        self.assertEqual(status, 201, promotion)
+        self.assertEqual(sale.request("GET", "/api/generated/screens?route=/crm/discount")[0], 403)
+        status, discounts = sale.request("GET", "/api/finance/contract-discounts")
+        self.assertEqual(status, 200, discounts)
+        self.assertIn({"value": str(promotion["data"]["id"]), "label": "Ưu đãi cho Sale"}, discounts["data"])
+        self.assertTrue(all(set(item) == {"value", "label"} for item in discounts["data"]))
         status, options = sale.request("GET", "/api/staff-options")
         self.assertEqual(status, 200, options)
         self.assertTrue(any(item["full_name"] == "Sale Only QA" for item in options["data"]))

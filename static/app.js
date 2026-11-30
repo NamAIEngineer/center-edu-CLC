@@ -2487,14 +2487,13 @@ async function financeContractContext(){
   const [catalog, students, discounts]=await Promise.all([
     api('/api/finance/contract-catalog').then(x=>x.data||[]),
     api('/api/students').then(x=>x.data||[]),
-    api('/api/generated/screens?route=%2Fcrm%2Fdiscount').then(x=>financeContractDiscounts(x.data?.records||[]))
+    api('/api/finance/contract-discounts').then(x=>x.data||[])
   ]);
   return {catalog,students,discounts};
 }
 async function financeContractModal(){try{const c=await financeContractContext();openJsonForm('Tạo hợp đồng','/api/finance/contracts',financeContractFields({},c.catalog,c.students,c.discounts),()=>render());}catch(err){toast(err.message);}}
 async function financeContractEditModal(id){try{const [x,c]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),financeContractContext()]);openJsonForm('Sửa hợp đồng',`/api/finance/contracts/${id}`,financeContractFields(x,c.catalog,c.students,c.discounts),()=>render());}catch(err){toast(err.message);}}
 const CONTRACT_LEARNING_STATUSES=[['0','Bảo lưu'],['1','Đang học'],['2','Đã chuyển lớp'],['3','Hoàn thành'],['4','Nghỉ học'],['5','Chưa thực hiện-Đã xếp lớp'],['6','Chờ lớp'],['7','Đã ghi danh - Chờ Phê Duyệt']];
-function financeContractDiscounts(records){return records.map(row=>({value:String(row.id),label:String(row.data?.discount_name||row.data?.ten_uu_ai||row.data?.name||row.data?.code||row.data?.ma_uu_ai||`Ưu đãi #${row.id}`)}));}
 function financeContractFilterMarkup(route, courseOptions, discounts){
   const input=(id,placeholder,date=false)=>`<label><input id="${id}" data-finance-contract-filter="${id}"${date?' type="text" inputmode="numeric" data-date-input data-date-text="1"':' type="text"'} placeholder="${esc(placeholder)}"></label>`;
   const select=(id,first,options,{multiple=false}={})=>`<label><select id="${id}" data-finance-contract-filter="${id}"${multiple?' multiple':''}><option value="">${esc(first)}</option>${options.filter(([value])=>value!=='ALL').map(([value,label])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('')}</select></label>`;
@@ -2571,7 +2570,7 @@ async function financeContracts(el){
     ? (canEdit?'<button class="primary" id="renew-finance-contracts">Gia hạn nhiều HĐ</button><button class="primary" id="add-finance-contract">Tạo mới</button><button class="upload-action" id="upload-finance-contracts">Upload</button><button class="ghost" id="export-finance-contracts">Excel</button>':'<button class="ghost" id="export-finance-contracts">Excel</button>')
     : (canEdit?'<button class="primary" id="add-finance-contract">Tạo mới</button>':'');
   const summaryMarkup=`<div class="finance-summary contract-summary"><div><b>Số hợp đồng</b><strong>${esc(summary.contract_count||0)}</strong></div><div><b>Tạm tính</b><strong>${money(summary.subtotal)}</strong></div><div><b>Đã thanh toán</b><strong>${money(summary.paid)}</strong></div><div><b>Còn nợ</b><strong>${money(summary.debt)}</strong></div><div><b>Hoàn trả</b><strong>${money(summary.refund)}</strong></div><div><b>Nợ xấu</b><strong>${money(summary.bad_debt)}</strong></div><div><b>Ví CO</b><strong>${money(summary.co_wallet)}</strong></div></div>`;
-  const [courseOptions,discounts]=await Promise.all([api('/api/courses').then(x=>x.data||[]).catch(()=>[]),api('/api/generated/screens?route=%2Fcrm%2Fdiscount').then(x=>financeContractDiscounts(x.data?.records||[])).catch(()=>[])]);
+  const [courseOptions,discounts]=await Promise.all([api('/api/courses').then(x=>x.data||[]).catch(()=>[]),api('/api/finance/contract-discounts').then(x=>x.data||[]).catch(()=>[])]);
   const filterActions=route==='/finance/contract'||route==='/sale/contract'?'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button><button class="ghost" id="finance-contract-filter-clear" type="button">Xóa lọc</button>':'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button>';
   el.innerHTML=head(route==='/finance/contract'?'Hợp đồng khóa học':'Hợp đồng','',actions)+(route==='/finance/contract'?summaryMarkup:'')+`<div class="filter-strip">${financeContractFilterMarkup(route,courseOptions,discounts)}${filterActions}</div>`+dataTable('hợp đồng',cols,list);
   $('#add-finance-contract')?.addEventListener('click',financeContractModal);

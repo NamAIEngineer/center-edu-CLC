@@ -62,7 +62,29 @@ try {
     });
     await page.locator('#screen').getByText(fixture.contractCode, { exact: true }).waitFor();
   }
-  console.log('PASS contract filters: real promotion ID, learning status, apply, clear on Finance and Sale');
+  const saleLogin = `sale_contract_${suffix}`;
+  await page.evaluate(async ({ suffix, saleLogin }) => {
+    const branch = (await api('/api/branch-manager/branches', { method: 'POST', body: {
+      code: `SALE-${suffix}`, name: 'Sale contract QA',
+    } })).data;
+    await api('/api/staff', { method: 'POST', body: {
+      fullname: 'Sale Contract QA', username: saleLogin, email: `${saleLogin}@example.test`,
+      password: 'ContractSaleTest123', branch_id: branch.id, roles: ['Nhân viên sale'],
+    } });
+  }, { suffix, saleLogin });
+  const salePage = await browser.newPage();
+  await salePage.goto(base);
+  await salePage.locator('[name=login]').fill(saleLogin);
+  await salePage.locator('[name=password]').fill('ContractSaleTest123');
+  await salePage.locator('button[type=submit]').click();
+  await salePage.locator('#main-view:not([hidden])').waitFor();
+  await salePage.evaluate(() => navigate('/sale/contract'));
+  await salePage.locator('#finance-contract-filter-apply').waitFor();
+  assert.ok((await salePage.locator('#finance-contract-discount-select option').allTextContents()).some(label => label.includes(`QA Promotion ${suffix}`)));
+  await salePage.locator('#add-finance-contract').click();
+  await salePage.locator('.modal [name=discount_id]').waitFor();
+  assert.ok((await salePage.locator('.modal [name=discount_id] option').allTextContents()).some(label => label.includes(`QA Promotion ${suffix}`)));
+  console.log('PASS contract filters: Finance, Sale, and Sale-only staff promotion options');
 } finally {
   await browser.close();
 }

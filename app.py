@@ -6830,6 +6830,24 @@ class CenterEduService:
             "SELECT id,item_code,item_type,name,course_id,unit,unit_price,sessions,status FROM finance_catalog_items WHERE status='ACTIVE' ORDER BY item_type,name,id"
         ).fetchall())
 
+    def finance_contract_discounts(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
+        """Expose promotion IDs and labels to staff allowed to edit contracts."""
+        require_role(actor, "ADMIN", "STAFF")
+        rows = self.db.execute(
+            "SELECT id,data_json FROM generated_screen_records WHERE route='/crm/discount' AND deleted_at IS NULL ORDER BY id"
+        ).fetchall()
+        result: List[Dict[str, Any]] = []
+        for row in rows:
+            try:
+                data = json.loads(row["data_json"])
+            except (TypeError, ValueError):
+                data = {}
+            if not isinstance(data, dict):
+                data = {}
+            label = data.get("discount_name") or data.get("ten_uu_ai") or data.get("name") or data.get("code") or data.get("ma_uu_ai") or f"Ưu đãi #{row['id']}"
+            result.append({"value": str(row["id"]), "label": clean_text(label, 160)})
+        return result
+
     def finance_transfers(self, actor: sqlite3.Row, query: str = "", status: str = "") -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
         sql = (
@@ -9174,7 +9192,7 @@ def require_staff_finance_api(user: sqlite3.Row, path: str) -> None:
     finance_group = "Quản lý tài chính"
     if finance_group in staff_permission_groups(user):
         return
-    shared = ("bills", "contracts", "contract", "contract-catalog", "appointments")
+    shared = ("bills", "contracts", "contract", "contract-catalog", "contract-discounts", "appointments")
     if path.startswith("/api/finance/"):
         resource = path[len("/api/finance/"):].split("/", 1)[0]
         if resource in shared and "Nhân viên sale" in staff_permission_groups(user):
@@ -9842,6 +9860,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 keys = ("q", "payment_status", "contract_status", "sales_owner", "date_from", "date_to", "expiry_from", "expiry_to", "course_id", "branch", "creator", "discount", "expired_date_status", "status_learning", "discount_id")
                 values = {key: params.get(key, [""])[0] for key in keys}
                 self.send_json(200, {"ok": True, "data": self.service.finance_contract_summary(user, **values)})
+            elif path == "/api/finance/contract-discounts":
+                self.send_json(200, {"ok": True, "data": self.service.finance_contract_discounts(user)})
             elif path == "/api/finance/contract/upload/template":
                 # The finance_contract module owns the local CSV contract;
                 # this coordinator branch supplies the authenticated HTTP
