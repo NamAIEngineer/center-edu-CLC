@@ -55,6 +55,23 @@ CREATE TABLE IF NOT EXISTS finance_items (
 );
 CREATE INDEX IF NOT EXISTS idx_finance_items_status ON finance_items(status);
 CREATE INDEX IF NOT EXISTS idx_finance_items_code ON finance_items(code);
+
+-- Phiếu nhập kho: each row increases the linked item's on-hand quantity by
+-- `quantity` atomically with its own insert (see create_inbound below).
+CREATE TABLE IF NOT EXISTS finance_item_inbounds (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ code TEXT NOT NULL UNIQUE,
+ branch TEXT NOT NULL DEFAULT '',
+ voucher_date TEXT NOT NULL,
+ reason TEXT NOT NULL DEFAULT '',
+ item_id INTEGER NOT NULL REFERENCES finance_items(id) ON DELETE CASCADE,
+ item_name TEXT NOT NULL DEFAULT '',
+ quantity INTEGER NOT NULL CHECK(quantity > 0),
+ unit_price INTEGER NOT NULL DEFAULT 0 CHECK(unit_price >= 0),
+ created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+ created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_finance_item_inbounds_item ON finance_item_inbounds(item_id);
 """
 
 
@@ -225,6 +242,67 @@ def create_export(conn: sqlite3.Connection, payload: Mapping[str, Any], role: st
          item_id, item["fullname"], quantity, quantity, unit_price, discount, total_amount, "Đã xuất kho", actor_id),
     )
     conn.execute("UPDATE finance_items SET quantity = quantity - ?, updated_at = ? WHERE id = ?", (quantity, now, item_id))
+    conn.commit()
+    return int(cur.lastrowid)
+
+
+def validate_inbound(payload: Mapping[str, Any]) -> dict[str, str]:
+    errors: dict[str, str] = {}
+    if not str(payload.get("voucher_date", "")).strip():
+        errors["voucher_date"] = "Ngày nhập là bắt buộc"
+    try:
+        if int(payload.get("item_id", 0)) <= 0:
+            errors["item_id"] = "Vật phẩm là bắt buộc"
+    except (TypeError, ValueError):
+        errors["item_id"] = "Vật phẩm không hợp lệ"
+    try:
+        if int(payload.get("quantity", 0)) <= 0:
+            errors["quantity"] = "Số lượng phải lớn hơn 0"
+    except (TypeError, ValueError):
+        errors["quantity"] = "Số lượng phải là số"
+    try:
+        if int(payload.get("unit_price", 0)) < 0:
+            errors["unit_price"] = "Giá nhập không âm"
+    except (TypeError, ValueError):
+        errors["unit_price"] = "Giá nhập phải là số"
+    return errors
+
+
+def list_inbounds(conn: sqlite3.Connection, filters: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
+    filters = filters or {}
+    clauses, values = [], []
+    item_id = str(filters.get("item_id", "")).strip()
+    if item_id:
+        clauses.append("item_id = ?"); values.append(int(item_id))
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    rows = conn.execute(f"SELECT * FROM finance_item_inbounds{where} ORDER BY id DESC", values).fetchall()
+    return [dict(row) for row in rows]
+
+
+def create_inbound(conn: sqlite3.Connection, payload: Mapping[str, Any], role: str = "ADMIN", actor_id: int | None = None) -> int:
+    """Record a Phiếu nhập kho and atomically increase the item's on-hand quantity."""
+    if not can(role, "create"):
+        raise PermissionError("FORBIDDEN")
+    errors = validate_inbound(payload)
+    if errors:
+        raise ValueError(errors)
+    item_id = int(payload["item_id"])
+    item = conn.execute("SELECT id, fullname FROM finance_items WHERE id=?", (item_id,)).fetchone()
+    if item is None:
+        raise KeyError("Vật phẩm không tồn tại")
+    quantity = int(payload["quantity"])
+    now = _now()
+    code = str(payload.get("code") or "").strip()
+    if not code:
+        next_seq = conn.execute("SELECT COUNT(*) FROM finance_item_inbounds").fetchone()[0] + 1
+        code = f"PNK-{next_seq:06d}"
+    cur = conn.execute(
+        "INSERT INTO finance_item_inbounds (code,branch,voucher_date,reason,item_id,item_name,quantity,unit_price,created_by,created_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
+        (code, str(payload.get("branch", "")), str(payload["voucher_date"]), str(payload.get("reason", "")),
+         item_id, item["fullname"], quantity, int(payload.get("unit_price", 0)), actor_id, now),
+    )
+    conn.execute("UPDATE finance_items SET quantity = quantity + ?, updated_at = ? WHERE id = ?", (quantity, now, item_id))
     conn.commit()
     return int(cur.lastrowid)
 
