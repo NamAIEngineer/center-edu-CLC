@@ -2612,6 +2612,7 @@ async function financeContracts(el){
     else if(action.classList.contains('contract-action-refund'))financeContractRefundModal(id);
     else if(action.classList.contains('contract-action-transfer'))financeContractTransferModal(id);
   };
+  el.querySelectorAll('select[multiple]').forEach(attachCompactMultiSelect);
 }
 async function financeTransfers(el){
   const list=await load('/api/finance/transfers','finance-transfers'), canEdit=['ADMIN','STAFF'].includes(state.user.role);
