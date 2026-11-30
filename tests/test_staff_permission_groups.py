@@ -136,6 +136,54 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "customer_name": "Denied enrollment",
         })[0], 403)
 
+    def test_center_manager_creates_staff_scoped_to_own_groups(self) -> None:
+        status, payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Center Manager QA", "username": "center_manager_qa",
+            "email": "center-manager-qa@example.test", "password": "CenterManagerQA123",
+            "branch_id": self.branch_id, "roles": ["Quản lý trung tâm"],
+        })
+        self.assertEqual(status, 201, payload)
+        manager = ApiClient(self.server)
+        status, payload = manager.request("POST", "/api/auth/login", {
+            "login": "center_manager_qa", "password": "CenterManagerQA123",
+        })
+        self.assertEqual(status, 200, payload)
+
+        # Cannot grant a permission group the manager itself does not hold.
+        status, payload = manager.request("POST", "/api/staff", {
+            "fullname": "Escalated QA", "username": "escalated_qa",
+            "email": "escalated-qa@example.test", "password": "EscalatedQAPassword123",
+            "branch_id": self.branch_id, "roles": ["Quản lý trung tâm", "Quản lý tài chính"],
+        })
+        self.assertEqual(status, 403, payload)
+        self.assertEqual(payload["error"]["code"], "FORBIDDEN")
+        self.assertIsNone(self.server.service.db.execute(
+            "SELECT id FROM users WHERE username='escalated_qa'",
+        ).fetchone())
+
+        # Cannot mint a BRANCH_MANAGER account; only ADMIN may do that.
+        status, payload = manager.request("POST", "/api/staff", {
+            "fullname": "Escalated Manager QA", "username": "escalated_manager_qa",
+            "email": "escalated-manager-qa@example.test", "password": "EscalatedManagerQA123",
+            "branch_id": self.branch_id, "roles": ["Quản lý trung tâm"], "role": "BRANCH_MANAGER",
+        })
+        self.assertEqual(status, 403, payload)
+        self.assertEqual(payload["error"]["code"], "FORBIDDEN")
+        self.assertIsNone(self.server.service.db.execute(
+            "SELECT id FROM users WHERE username='escalated_manager_qa'",
+        ).fetchone())
+
+        # A subset of the manager's own groups succeeds.
+        status, payload = manager.request("POST", "/api/staff", {
+            "fullname": "Delegated QA", "username": "delegated_qa",
+            "email": "delegated-qa@example.test", "password": "DelegatedQAPassword123",
+            "branch_id": self.branch_id, "roles": ["Quản lý trung tâm"],
+        })
+        self.assertEqual(status, 201, payload)
+        self.assertEqual(self.server.service.db.execute(
+            "SELECT role FROM users WHERE id=?", (payload["data"]["id"],),
+        ).fetchone()["role"], "STAFF")
+
     def test_customer_support_cannot_open_crm_dashboard(self) -> None:
         group = ("Hỗ trợ khách hàng",)
         self.assertTrue(route_allowed("STAFF", "/cso/customer-care", group))
