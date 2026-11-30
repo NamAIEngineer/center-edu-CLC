@@ -188,9 +188,9 @@ except ImportError:  # pragma: no cover - direct package invocation fallback
     FinancePoints = None  # type: ignore[assignment,misc]
 
 try:
-    from modules.finance_item import ensure_schema as ensure_finance_item_schema, seed as seed_finance_items, list_items as list_finance_items, create_item as create_finance_item, update_item as update_finance_item, export_csv as export_finance_items, list_exports as list_finance_item_exports, create_export as create_finance_item_export
+    from modules.finance_item import ensure_schema as ensure_finance_item_schema, seed as seed_finance_items, list_items as list_finance_items, create_item as create_finance_item, update_item as update_finance_item, export_csv as export_finance_items, list_exports as list_finance_item_exports, create_export as create_finance_item_export, list_inbounds as list_finance_item_inbounds, create_inbound as create_finance_item_inbound
 except ImportError:  # pragma: no cover - direct package invocation fallback
-    ensure_finance_item_schema = seed_finance_items = list_finance_items = create_finance_item = update_finance_item = export_finance_items = list_finance_item_exports = create_finance_item_export = None  # type: ignore[assignment,misc]
+    ensure_finance_item_schema = seed_finance_items = list_finance_items = create_finance_item = update_finance_item = export_finance_items = list_finance_item_exports = create_finance_item_export = list_finance_item_inbounds = create_finance_item_inbound = None  # type: ignore[assignment,misc]
 
 try:
     from modules.finance_debit_item import DebitItemRepository
@@ -7427,6 +7427,29 @@ class CenterEduService:
         self.audit(actor["id"], "CREATE", "finance_item_export", export_id, {"code": row["export_code"], "item_id": row["item_id"], "quantity": row["quantity"]})
         return dict(row)
 
+    def finance_item_inbounds(self, actor: sqlite3.Row, params: Dict[str, Any]) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            return list_finance_item_inbounds(self.db, params)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
+
+    def add_finance_item_inbound(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            inbound_id = create_finance_item_inbound(self.db, payload, role=actor["role"], actor_id=actor["id"])
+            row = self.db.execute("SELECT * FROM finance_item_inbounds WHERE id=?", (inbound_id,)).fetchone()
+        except PermissionError as exc:
+            raise AppError(403, "FORBIDDEN", str(exc)) from exc
+        except KeyError as exc:
+            raise AppError(404, "FINANCE_ITEM_NOT_FOUND", str(exc)) from exc
+        except sqlite3.IntegrityError as exc:
+            raise AppError(409, "DUPLICATE_FINANCE_ITEM_INBOUND", "Mã phiếu nhập đã tồn tại") from exc
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
+        self.audit(actor["id"], "CREATE", "finance_item_inbound", inbound_id, {"code": row["code"], "item_id": row["item_id"], "quantity": row["quantity"]})
+        return dict(row)
+
     def finance_debit_items(self, actor: sqlite3.Row, params: Dict[str, Any]) -> Dict[str, Any]:
         try:
             page = max(1, int(params.get("page", 1) or 1)); page_size = min(100, max(1, int(params.get("page_size", 10) or 10)))
@@ -10030,6 +10053,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.finance_item_exports(user, {
                     "item_id": params.get("item_id", [""])[0],
                 })})
+            elif path == "/api/finance/item-inbounds":
+                params = parse_qs(parsed.query)
+                self.send_json(200, {"ok": True, "data": self.service.finance_item_inbounds(user, {
+                    "item_id": params.get("item_id", [""])[0],
+                })})
             elif path == "/api/finance/debit-items":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.finance_debit_items(user, {
@@ -10624,6 +10652,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.update_finance_item(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/finance/item-exports":
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_item_export(user, payload)})
+            elif path == "/api/finance/item-inbounds":
+                self.send_json(201, {"ok": True, "data": self.service.add_finance_item_inbound(user, payload)})
             elif path == "/api/finance/debit-items":
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_debit_item(user, payload)})
             elif path.startswith("/api/finance/debit-items/"):
