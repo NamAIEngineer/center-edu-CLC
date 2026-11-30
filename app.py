@@ -4357,7 +4357,10 @@ class CenterEduService:
         return rows_dict(rows)
 
     def add_staff(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
-        require_role(actor, "ADMIN")
+        require_role(actor, "ADMIN", "STAFF")
+        is_admin = actor["role"] == "ADMIN"
+        if not is_admin:
+            require_staff_group(actor, "Quản lý trung tâm")
         username = clean_text(payload.get("username"), 80)
         email = clean_text(payload.get("email"), 254).lower()
         full_name = clean_text(payload.get("fullname", payload.get("full_name")), 120)
@@ -4372,9 +4375,15 @@ class CenterEduService:
         permissions = list(dict.fromkeys(item.strip() for item in raw_roles if item.strip()))
         if any(item not in STAFF_PERMISSION_GROUPS for item in permissions):
             raise AppError(400, "VALIDATION_ERROR", "unknown staff permission group")
+        if not is_admin:
+            actor_groups = set(staff_permission_groups(actor))
+            if any(item not in actor_groups for item in permissions):
+                raise AppError(403, "FORBIDDEN", "cannot grant a permission group the actor does not have")
         explicit_role = clean_text(payload.get("role"), 40).upper().replace("-", "_")
         if explicit_role not in {"", "STAFF", "BRANCH_MANAGER"}:
             raise AppError(400, "VALIDATION_ERROR", "staff role is invalid")
+        if not is_admin and explicit_role == "BRANCH_MANAGER":
+            raise AppError(403, "FORBIDDEN", "only ADMIN can create a branch manager account")
         role = "BRANCH_MANAGER" if explicit_role == "BRANCH_MANAGER" else "STAFF"
         # Resolve and validate every manager branch before inserting the user.
         # Invalid assignments must leave no orphan account behind.
