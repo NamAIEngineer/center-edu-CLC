@@ -125,7 +125,8 @@ class R19cProductionBranchTests(unittest.TestCase):
         self.assertIn("async function potentialBranchOptions()", source)
         self.assertIn("/api/branch-manager/scope", source)
         self.assertIn("name:'branch_id'", source)
-        self.assertIn("required:true,options:[{value:'',label:'Chọn chi nhánh'}", source)
+        self.assertIn("required:true,disabled:branchOptions.length===1", source)
+        self.assertIn("options:branchOptions.length===1?branchOptions:[{value:'',label:'Chọn chi nhánh'}", source)
         self.assertNotIn("name:'branch',label:'Tên chi nhánh'", source)
         self.assertIn('"BRANCH_REQUIRED"', (Path(__file__).resolve().parents[1] / "app.py").read_text(encoding="utf-8"))
 
