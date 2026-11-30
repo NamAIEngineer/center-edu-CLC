@@ -2111,8 +2111,8 @@ function attachTableFilters(el, tableId, rows, controlIds, predicate){
     registry.rows=rows.filter(row=>predicate(row,values));
     card.dataset.page='0'; bindDataTable(tableId);
   };
-  controlIds.forEach(id=>{const input=$(`#${id}`);input?.addEventListener(input.tagName==='INPUT'&&input.type==='text'?'input':'change',apply);});
   const clearId=controlIds.find(id=>id.endsWith('-filter-clear'));
+  controlIds.forEach(id=>{const input=$(`#${id}`);if(!input||id===clearId)return;input.addEventListener(input.tagName==='BUTTON'?'click':input.tagName==='INPUT'&&input.type==='text'?'input':'change',apply);});
   if(clearId){$(`#${clearId}`)?.addEventListener('click',()=>{controlIds.filter(id=>id!==clearId).forEach(id=>{const input=$(`#${id}`);if(!input)return;if(input.multiple)[...input.options].forEach(option=>{option.selected=false;});else input.value='';input._compactRefresh?.();});apply();});}
 }
 function attachServerTableFilters(el, tableId, controlIds, path, buildQuery, key, responseKey, localPredicate){
@@ -2134,8 +2134,8 @@ function attachServerTableFilters(el, tableId, controlIds, path, buildQuery, key
       card.dataset.page='0'; bindDataTable(tableId);
     }catch(err){if(seq===requestSeq)toast(filterErrorMessage(err.message));}
   };
-  controlIds.forEach(id=>{const input=$(`#${id}`);input?.addEventListener(input.tagName==='INPUT'&&input.type==='text'?'input':'change',apply);});
   const clearId=controlIds.find(id=>id.endsWith('-filter-clear'));
+  controlIds.forEach(id=>{const input=$(`#${id}`);if(!input||id===clearId)return;input.addEventListener(input.tagName==='BUTTON'?'click':input.tagName==='INPUT'&&input.type==='text'?'input':'change',apply);});
   if(clearId){$(`#${clearId}`)?.addEventListener('click',()=>{controlIds.filter(id=>id!==clearId).forEach(id=>{const input=$(`#${id}`);if(!input)return;if(input.multiple)[...input.options].forEach(option=>{option.selected=false;});else input.value='';input._compactRefresh?.();});apply();});}
 }
 function mondayOf(value){const date=value instanceof Date?new Date(value):new Date(`${value}T00:00:00`);date.setHours(0,0,0,0);date.setDate(date.getDate()-((date.getDay()+6)%7));return date;}
@@ -2314,7 +2314,7 @@ function openJsonForm(title, endpoint, fields, onSaved, transform=(value)=>value
   document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
   wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const raw=transform(Object.fromEntries(new FormData(e.currentTarget)));const result=await api(endpoint,{method:'POST',body:raw});wrap.remove();toast('Đã lưu thay đổi');if(onSaved)onSaved(result.data);else render();}catch(err){if(!conflictMessage(err,wrap,()=>openJsonForm(title,endpoint,fields,onSaved,transform))) wrap.querySelector('.modal-error').textContent=err.message;}};
 }
-function financeContractFields(x={}, catalog=[], students=[]){
+function financeContractFields(x={}, catalog=[], students=[], discounts=[]){
   const accountOptions=students.map(s=>({value:s.id,label:`${s.student_code||''} — ${s.full_name||''}`.trim()}));
   const itemOptions=catalog.map(item=>({value:item.id,label:`${item.name} · ${Number(item.unit_price||0).toLocaleString('vi-VN')} VND`}));
   return [
@@ -2329,6 +2329,8 @@ function financeContractFields(x={}, catalog=[], students=[]){
     {name:'payment_due_amount',label:'Số tiền hẹn đóng',type:'number',value:x.payment_due_amount??'',required:false},
     {name:'payment_note',label:'Ghi chú hẹn đóng tiền',value:x.payment_note||'',required:false},
     {name:'discount_code',label:'Ưu đãi cho toàn bộ hợp đồng',value:x.discount_code||'',required:false},
+    {name:'discount_id',label:'Ưu đãi đã tạo',value:x.discount_id??'',options:[{value:'',label:'Chọn ưu đãi'},...discounts],required:false},
+    {name:'status_learning',label:'Trạng thái khóa học',value:x.status_learning??'',options:[{value:'',label:'Chọn trạng thái'},...CONTRACT_LEARNING_STATUSES.map(([value,label])=>({value,label}))],required:false},
     {name:'direct_discount',label:'Giảm giá trực tiếp (VND)',type:'number',value:x.direct_discount??0,required:false},
     {name:'total_amount',label:'Tổng tiền',type:'number',value:x.total_amount??0},
     {name:'paid_amount',label:'Đã thanh toán',type:'number',value:x.paid_amount??0,required:false}
@@ -2336,7 +2338,7 @@ function financeContractFields(x={}, catalog=[], students=[]){
 }
 function financeContractDetailMarkup(x){
   const money=v=>`${Number(v||0).toLocaleString('vi-VN')} VND`;
-  return `<div class="form-grid"><label>Mã hợp đồng<input value="${esc(x.contract_code||'')}" disabled></label><label>Ngày tạo<input value="${esc(formatDateValue(x.created_date))}" disabled></label><label>Học viên<input value="${esc(x.student_name||'')}${x.student_code?` (${esc(x.student_code)})`:''}" disabled></label><label>Ngày hết hạn<input value="${esc(formatDateValue(x.expiry_date))}" disabled></label><label>Khóa học<input value="${esc(x.package_name||x.course_name||'')}" disabled></label><label>Lớp học<input value="${esc(x.class_code||'—')}" disabled></label><label>Ưu đãi<input value="${esc(x.discount_code||'—')}" disabled></label><label>Giảm giá trực tiếp<input value="${money(x.direct_discount)}" disabled></label><label>Tổng tiền<input value="${money(x.total_amount)}" disabled></label><label>Đã thanh toán<input value="${money(x.paid_amount)}" disabled></label><label>Còn nợ<input value="${money(x.debt_amount)}" disabled></label><label>Nhân viên sale<input value="${esc(x.sales_owner||'')}" disabled></label><label>Người tạo<input value="${esc(x.created_by_name||'')}" disabled></label><label>Trạng thái đóng tiền<input value="${esc(statusLabel(x.payment_status))}" disabled></label><label>Trạng thái hợp đồng<input value="${esc(statusLabel(x.contract_status))}" disabled></label><label class="wide">Ghi chú<textarea disabled>${esc(x.note||'')}</textarea></label></div>`;
+  return `<div class="form-grid"><label>Mã hợp đồng<input value="${esc(x.contract_code||'')}" disabled></label><label>Ngày tạo<input value="${esc(formatDateValue(x.created_date))}" disabled></label><label>Học viên<input value="${esc(x.student_name||'')}${x.student_code?` (${esc(x.student_code)})`:''}" disabled></label><label>Ngày hết hạn<input value="${esc(formatDateValue(x.expiry_date))}" disabled></label><label>Khóa học<input value="${esc(x.package_name||x.course_name||'')}" disabled></label><label>Lớp học<input value="${esc(x.class_code||'—')}" disabled></label><label>Ưu đãi<input value="${esc(x.discount_name||x.discount_code||'—')}" disabled></label><label>Giảm giá trực tiếp<input value="${money(x.direct_discount)}" disabled></label><label>Tổng tiền<input value="${money(x.total_amount)}" disabled></label><label>Đã thanh toán<input value="${money(x.paid_amount)}" disabled></label><label>Còn nợ<input value="${money(x.debt_amount)}" disabled></label><label>Nhân viên sale<input value="${esc(x.sales_owner||'')}" disabled></label><label>Người tạo<input value="${esc(x.created_by_name||'')}" disabled></label><label>Trạng thái đóng tiền<input value="${esc(statusLabel(x.payment_status))}" disabled></label><label>Trạng thái hợp đồng<input value="${esc(statusLabel(x.contract_status))}" disabled></label><label class="wide">Ghi chú<textarea disabled>${esc(x.note||'')}</textarea></label></div>`;
 }
 function printFinanceContract(x){
   const money=v=>`${Number(v||0).toLocaleString('vi-VN')} VND`;
@@ -2479,26 +2481,27 @@ async function financeContractTransferModal(id){
   }catch(err){toast(err.message);}
 }
 async function financeContractContext(){
-  const [catalog, students]=await Promise.all([
+  const [catalog, students, discounts]=await Promise.all([
     api('/api/finance/contract-catalog').then(x=>x.data||[]),
-    api('/api/students').then(x=>x.data||[])
+    api('/api/students').then(x=>x.data||[]),
+    api('/api/generated/screens?route=%2Fcrm%2Fdiscount').then(x=>financeContractDiscounts(x.data?.records||[]))
   ]);
-  return {catalog,students};
+  return {catalog,students,discounts};
 }
-async function financeContractModal(){try{const c=await financeContractContext();openJsonForm('Tạo hợp đồng','/api/finance/contracts',financeContractFields({},c.catalog,c.students),()=>render());}catch(err){toast(err.message);}}
-async function financeContractEditModal(id){try{const [x,c]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),financeContractContext()]);openJsonForm('Sửa hợp đồng',`/api/finance/contracts/${id}`,financeContractFields(x,c.catalog,c.students),()=>render());}catch(err){toast(err.message);}}
-function financeContractFilterMarkup(route, courseOptions){
+async function financeContractModal(){try{const c=await financeContractContext();openJsonForm('Tạo hợp đồng','/api/finance/contracts',financeContractFields({},c.catalog,c.students,c.discounts),()=>render());}catch(err){toast(err.message);}}
+async function financeContractEditModal(id){try{const [x,c]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),financeContractContext()]);openJsonForm('Sửa hợp đồng',`/api/finance/contracts/${id}`,financeContractFields(x,c.catalog,c.students,c.discounts),()=>render());}catch(err){toast(err.message);}}
+const CONTRACT_LEARNING_STATUSES=[['0','Bảo lưu'],['1','Đang học'],['2','Đã chuyển lớp'],['3','Hoàn thành'],['4','Nghỉ học'],['5','Chưa thực hiện-Đã xếp lớp'],['6','Chờ lớp'],['7','Đã ghi danh - Chờ Phê Duyệt']];
+function financeContractDiscounts(records){return records.map(row=>({value:String(row.id),label:String(row.data?.discount_name||row.data?.ten_uu_ai||row.data?.name||row.data?.code||row.data?.ma_uu_ai||`Ưu đãi #${row.id}`)}));}
+function financeContractFilterMarkup(route, courseOptions, discounts){
   const input=(id,placeholder,date=false)=>`<label><input id="${id}" data-finance-contract-filter="${id}"${date?' type="text" inputmode="numeric" data-date-input data-date-text="1"':' type="text"'} placeholder="${esc(placeholder)}"></label>`;
-  const select=(id,first,options,{multiple=false}={})=>{const seenFirst=String(first||'').trim();const rows=options.filter(([,label])=>String(label||'').trim()!==seenFirst);return `<label><select id="${id}" data-finance-contract-filter="${id}"${multiple?' multiple':''}><option value="">${esc(first)}</option>${rows.map(([value,label])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('')}</select></label>`;};
+  const select=(id,first,options,{multiple=false}={})=>`<label><select id="${id}" data-finance-contract-filter="${id}"${multiple?' multiple':''}><option value="">${esc(first)}</option>${options.filter(([value])=>value!=='ALL').map(([value,label])=>`<option value="${esc(value)}">${esc(label)}</option>`).join('')}</select></label>`;
   const lifecycle=[['ALL','Tất cả'],['CANCELLED','Hủy'],['WAITING','Chờ lớp'],['ASSIGNED','Chưa thực hiện-Đã xếp lớp'],['ACTIVE','Đang thực hiện'],['COMPLETED','Hoàn thành'],['REFUNDED','Hoàn trả'],['PAUSED','Bảo lưu'],['PENDING_APPROVAL','Đã ghi danh - Chờ Phê Duyệt'],['TRANSFERRED','Chuyển nhượng']];
-  const courseStatus=[['PAUSED','Bảo lưu'],['ACTIVE','Đang học'],['TRANSFERRED','Đã chuyển lớp'],['COMPLETED','Hoàn thành'],['DROPPED','Nghỉ học'],['ASSIGNED','Chưa thực hiện-Đã xếp lớp'],['WAITING','Chờ lớp'],['PENDING_APPROVAL','Đã ghi danh - Chờ Phê Duyệt']];
-  const discounts=[['DISC_FALL','Ưu đãi nhập học kỳ thu 2026'],['DISC_SUMMER','Chào hè 2026'],['DISC_SIBLINGS','Anh chị em ruột']];
   const courseChoices=courseOptions.map(c=>[c.id,c.name||c.code]);
   const controls=[input('finance-contract-query','Tìm trong bảng...'),input('finance-contract-date-from','Từ ngày tạo',true),input('finance-contract-date-to','Đến ngày tạo',true),input('finance-contract-expiry-from','Từ ngày hết hạn',true),input('finance-contract-expiry-to','Đến ngày hết hạn',true)];
   const lifecycleSelect=select('finance-contract-status-select','Tất cả',lifecycle,{multiple:true});
-  const courseSelect=select('finance-contract-course-select',courseChoices[0]?.[1]||'Tiếng anh cơ bản 1',courseChoices,{multiple:true});
-  const courseStatusSelect=select('finance-contract-course-status-select','Bảo lưu',courseStatus,{multiple:true});
-  const discountSelect=select('finance-contract-discount-select','Ưu đãi nhập học kỳ thu 2026',discounts,{multiple:true});
+  const courseSelect=select('finance-contract-course-select','Chọn khóa học',courseChoices,{multiple:true});
+  const courseStatusSelect=select('finance-contract-course-status-select','Trạng thái khóa học',CONTRACT_LEARNING_STATUSES,{multiple:true});
+  const discountSelect=select('finance-contract-discount-select','Chọn ưu đãi',discounts.map(x=>[x.value,x.label]),{multiple:true});
   const centerSelect=select('finance-contract-center-select','Trung tâm CenterOnline - Demo',[['demo','Trung tâm CenterOnline - Demo']],{multiple:true});
   const paymentSelect=select('finance-contract-payment-select','Chưa đóng tiền',[['PENDING','Chưa đóng tiền'],['PARTIAL','Còn nợ'],['PAID','Đóng đủ'],['CANCELLED','Đã hủy']],{multiple:true});
   const expiredSelect=select('finance-contract-expired-filter','Tất cả',[['EXPIRED','Hợp đồng hết hạn'],['DUE_SOON','Hợp đồng sắp hết hạn']]);
@@ -2565,9 +2568,9 @@ async function financeContracts(el){
     ? (canEdit?'<button class="primary" id="renew-finance-contracts">Gia hạn nhiều HĐ</button><button class="primary" id="add-finance-contract">Tạo mới</button><button class="upload-action" id="upload-finance-contracts">Upload</button><button class="ghost" id="export-finance-contracts">Excel</button>':'<button class="ghost" id="export-finance-contracts">Excel</button>')
     : (canEdit?'<button class="primary" id="add-finance-contract">Tạo mới</button>':'');
   const summaryMarkup=`<div class="finance-summary contract-summary"><div><b>Số hợp đồng</b><strong>${esc(summary.contract_count||0)}</strong></div><div><b>Tạm tính</b><strong>${money(summary.subtotal)}</strong></div><div><b>Đã thanh toán</b><strong>${money(summary.paid)}</strong></div><div><b>Còn nợ</b><strong>${money(summary.debt)}</strong></div><div><b>Hoàn trả</b><strong>${money(summary.refund)}</strong></div><div><b>Nợ xấu</b><strong>${money(summary.bad_debt)}</strong></div><div><b>Ví CO</b><strong>${money(summary.co_wallet)}</strong></div></div>`;
-  const courseOptions=(await api('/api/courses').then(x=>x.data||[]).catch(()=>[]));
+  const [courseOptions,discounts]=await Promise.all([api('/api/courses').then(x=>x.data||[]).catch(()=>[]),api('/api/generated/screens?route=%2Fcrm%2Fdiscount').then(x=>financeContractDiscounts(x.data?.records||[])).catch(()=>[])]);
   const filterActions=route==='/finance/contract'||route==='/sale/contract'?'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button><button class="ghost" id="finance-contract-filter-clear" type="button">Xóa lọc</button>':'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button>';
-  el.innerHTML=head(route==='/finance/contract'?'Hợp đồng khóa học':'Hợp đồng','',actions)+(route==='/finance/contract'?summaryMarkup:'')+`<div class="filter-strip">${financeContractFilterMarkup(route,courseOptions)}${filterActions}</div>`+dataTable('hợp đồng',cols,list);
+  el.innerHTML=head(route==='/finance/contract'?'Hợp đồng khóa học':'Hợp đồng','',actions)+(route==='/finance/contract'?summaryMarkup:'')+`<div class="filter-strip">${financeContractFilterMarkup(route,courseOptions,discounts)}${filterActions}</div>`+dataTable('hợp đồng',cols,list);
   $('#add-finance-contract')?.addEventListener('click',financeContractModal);
   // Keep the observed contract actions connected to their owned child routes.
   // Upload and renewal remain local contracts; the child screens enforce
@@ -2575,8 +2578,8 @@ async function financeContracts(el){
   $('#upload-finance-contracts')?.addEventListener('click',()=>navigate('/finance/contract/upload'));
   $('#renew-finance-contracts')?.addEventListener('click',()=>navigate('/finance/contract/get_extension_contract'));
   const filterIds=[...el.querySelectorAll('[data-finance-contract-filter]')].map(x=>x.id);
-  const build=v=>{const q=new URLSearchParams();const map=[['q','finance-contract-query'],['date_from','finance-contract-date-from'],['date_to','finance-contract-date-to'],['expiry_from','finance-contract-expiry-from'],['expiry_to','finance-contract-expiry-to'],['contract_status','finance-contract-status-select'],['course_id','finance-contract-course-select'],['branch','finance-contract-branch-filter'],['payment_status','finance-contract-payment-select'],['sales_owner','finance-contract-sale-search'],['creator','finance-contract-creator-search'],['discount','finance-contract-discount-search'],['expired_date_status','finance-contract-expired-filter']];map.forEach(([k,id])=>{if(v[id])q.set(k,/date/.test(k)?parseDisplayDate(v[id]):v[id]);});return q;};
-  $('#export-finance-contracts')?.addEventListener('click',()=>{const q=build(Object.fromEntries(filterIds.map(id=>[id,$(`#${id}`)?.value||''])));downloadCsv('/api/export/finance-contracts?'+q.toString(),'finance-contracts.csv');});
+  const build=v=>{const q=new URLSearchParams();const map=[['q','finance-contract-query'],['date_from','finance-contract-date-from'],['date_to','finance-contract-date-to'],['expiry_from','finance-contract-expiry-from'],['expiry_to','finance-contract-expiry-to'],['contract_status','finance-contract-status-select'],['status_learning','finance-contract-course-status-select'],['course_id','finance-contract-course-select'],['branch','finance-contract-branch-filter'],['payment_status','finance-contract-payment-select'],['sales_owner','finance-contract-sale-search'],['creator','finance-contract-creator-search'],['discount_id','finance-contract-discount-select'],['discount','finance-contract-discount-search'],['expired_date_status','finance-contract-expired-filter']];map.forEach(([k,id])=>{if(v[id])q.set(k,/date/.test(k)?parseDisplayDate(v[id]):v[id]);});return q;};
+  $('#export-finance-contracts')?.addEventListener('click',()=>{const q=build(Object.fromEntries(filterIds.map(id=>{const control=$(`#${id}`);return [id,control?.multiple?[...control.selectedOptions].map(option=>option.value).filter(Boolean).join(','):(control?.value||'')]})));downloadCsv('/api/export/finance-contracts?'+q.toString(),'finance-contracts.csv');});
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   attachServerTableFilters(el,tableId,[...filterIds,'finance-contract-filter-clear','finance-contract-filter-apply'],'/api/finance/contracts',build,'finance-contracts');
   el.onclick=e=>{

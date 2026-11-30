@@ -702,6 +702,8 @@ CREATE TABLE IF NOT EXISTS finance_contracts (
     payment_due_amount REAL CHECK (payment_due_amount IS NULL OR payment_due_amount >= 0),
     payment_note TEXT NOT NULL DEFAULT '',
     discount_code TEXT NOT NULL DEFAULT '',
+    discount_id INTEGER REFERENCES generated_screen_records(id) ON DELETE SET NULL,
+    status_learning INTEGER CHECK (status_learning IS NULL OR status_learning BETWEEN 0 AND 7),
     direct_discount REAL NOT NULL DEFAULT 0 CHECK (direct_discount >= 0),
     total_amount REAL NOT NULL DEFAULT 0 CHECK (total_amount >= 0),
     paid_amount REAL NOT NULL DEFAULT 0 CHECK (paid_amount >= 0),
@@ -1241,6 +1243,8 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "payment_due_amount": "REAL",
             "payment_note": "TEXT NOT NULL DEFAULT ''",
             "discount_code": "TEXT NOT NULL DEFAULT ''",
+            "discount_id": "INTEGER REFERENCES generated_screen_records(id) ON DELETE SET NULL",
+            "status_learning": "INTEGER CHECK (status_learning IS NULL OR status_learning BETWEEN 0 AND 7)",
             "direct_discount": "REAL NOT NULL DEFAULT 0",
         },
         "timetable_sessions": {
@@ -6708,8 +6712,16 @@ class CenterEduService:
         creator: str = "",
         discount: str = "",
         expired_date_status: str = "",
+        status_learning: str = "",
+        discount_id: str = "",
     ) -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
+        def selected_values(raw: str, limit: int = 80) -> List[str]:
+            values = list(dict.fromkeys(clean_text(part, limit) for part in str(raw).split(",") if part.strip()))
+            if len(values) > 20:
+                raise AppError(400, "VALIDATION_ERROR", "too many filter values")
+            return values
+
         sql = (
             "SELECT f.*,s.student_code,s.full_name AS student_name,s.phone AS student_phone,c.code AS class_code,"
             "co.code AS course_code,co.name AS course_name,u.full_name AS created_by_name "
@@ -6723,16 +6735,22 @@ class CenterEduService:
             needle = "%" + clean_text(query, 160) + "%"
             filters.append("(f.contract_code LIKE ? OR s.student_code LIKE ? OR s.full_name LIKE ? OR f.package_name LIKE ? OR f.note LIKE ?)")
             params.extend([needle] * 5)
-        if payment_status:
-            value = clean_text(payment_status, 16).upper()
-            if value not in {"PENDING", "PARTIAL", "PAID", "OVERDUE"}:
+        payment_values = [value.upper() for value in selected_values(payment_status, 16)]
+        if payment_values:
+            if any(value not in {"PENDING", "PARTIAL", "PAID", "OVERDUE", "CANCELLED"} for value in payment_values):
                 raise AppError(400, "VALIDATION_ERROR", "payment_status is invalid")
-            filters.append("f.payment_status=?"); params.append(value)
-        if contract_status:
-            value = clean_text(contract_status, 16).upper()
-            if value not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED"}:
+            filters.append("f.payment_status IN (" + ",".join("?" for _ in payment_values) + ")"); params.extend(payment_values)
+        contract_values = [value.upper() for value in selected_values(contract_status, 32)]
+        if contract_values:
+            if any(value not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED", "REFUNDED", "TRANSFERRED", "WAITING", "ASSIGNED", "PAUSED", "PENDING_APPROVAL"} for value in contract_values):
                 raise AppError(400, "VALIDATION_ERROR", "contract_status is invalid")
-            filters.append("f.contract_status=?"); params.append(value)
+            filters.append("f.contract_status IN (" + ",".join("?" for _ in contract_values) + ")"); params.extend(contract_values)
+        learning_values = selected_values(status_learning, 2)
+        if learning_values:
+            if any(value not in {str(i) for i in range(8)} for value in learning_values):
+                raise AppError(400, "VALIDATION_ERROR", "status_learning is invalid")
+            filters.append("f.status_learning IN (" + ",".join("?" for _ in learning_values) + ")")
+            params.extend(int(value) for value in learning_values)
         if sales_owner:
             filters.append("f.sales_owner LIKE ?"); params.append("%" + clean_text(sales_owner, 120) + "%")
         start, end = self._date_range(date_from, date_to)
@@ -6745,12 +6763,13 @@ class CenterEduService:
             filters.append("f.expiry_date>=?"); params.append(expiry_start)
         if expiry_end:
             filters.append("f.expiry_date<=?"); params.append(expiry_end)
-        if course_id:
+        course_values = selected_values(course_id, 24)
+        if course_values:
             try:
-                parsed_course = int(course_id)
+                parsed_courses = [int(value) for value in course_values]
             except (TypeError, ValueError) as exc:
                 raise AppError(400, "VALIDATION_ERROR", "course_id must be numeric") from exc
-            filters.append("f.course_id=?"); params.append(parsed_course)
+            filters.append("f.course_id IN (" + ",".join("?" for _ in parsed_courses) + ")"); params.extend(parsed_courses)
         # Branch is a single local demo center until the private reference
         # branch dimension is observable.  The filter remains bounded and
         # truthful instead of pretending every contract has a hidden branch.
@@ -6758,9 +6777,18 @@ class CenterEduService:
             return []
         if creator:
             filters.append("u.full_name LIKE ?"); params.append("%" + clean_text(creator, 120) + "%")
-        if discount:
-            filters.append("(f.discount_code LIKE ? OR f.payment_note LIKE ?)")
-            value = "%" + clean_text(discount, 120) + "%"; params.extend([value, value])
+        discount_values = selected_values(discount, 120)
+        if discount_values:
+            filters.append("(" + " OR ".join("(f.discount_code LIKE ? OR f.payment_note LIKE ?)" for _ in discount_values) + ")")
+            for value in discount_values:
+                needle = "%" + value + "%"
+                params.extend([needle, needle])
+        discount_ids = selected_values(discount_id, 16)
+        if discount_ids:
+            if any(not value.isdecimal() or int(value) < 1 for value in discount_ids):
+                raise AppError(400, "VALIDATION_ERROR", "discount_id is invalid")
+            filters.append("f.discount_id IN (" + ",".join("?" for _ in discount_ids) + ")")
+            params.extend(int(value) for value in discount_ids)
         if expired_date_status:
             normalized = clean_text(expired_date_status, 32).lower()
             today = dt.date.today().isoformat()
@@ -6886,7 +6914,20 @@ class CenterEduService:
             "LEFT JOIN users u ON u.id=f.created_by WHERE f.id=?",
             (int(contract_id),),
         ).fetchone()
-        return row_dict(row) or {}
+        result = row_dict(row) or {}
+        if result.get("discount_id"):
+            promotion = self.db.execute(
+                "SELECT data_json FROM generated_screen_records WHERE id=? AND route='/crm/discount'",
+                (result["discount_id"],),
+            ).fetchone()
+            if promotion:
+                try:
+                    data = json.loads(promotion["data_json"])
+                except (TypeError, ValueError):
+                    data = {}
+                if isinstance(data, dict):
+                    result["discount_name"] = data.get("discount_name") or data.get("ten_uu_ai") or data.get("code") or data.get("ma_uu_ai") or ""
+        return result
 
     def _contract_values(self, payload: Dict[str, Any], current: Optional[sqlite3.Row] = None) -> Tuple[Any, ...]:
         def value(name: str, default: Any = "") -> Any:
@@ -6952,6 +6993,18 @@ class CenterEduService:
         payment_due_amount = self._number(value("payment_due_amount"), "payment_due_amount", minimum=0)
         payment_note = clean_text(value("payment_note"), 1000)
         discount_code = clean_text(value("discount_code"), 160)
+        discount_id = foreign_id("discount_id")
+        if discount_id is not None and self.db.execute(
+            "SELECT 1 FROM generated_screen_records WHERE id=? AND route='/crm/discount' AND deleted_at IS NULL",
+            (discount_id,),
+        ).fetchone() is None:
+            raise AppError(400, "VALIDATION_ERROR", "discount_id does not identify an active promotion")
+        learning_raw = value("status_learning", None)
+        status_learning = None
+        if learning_raw not in (None, ""):
+            if str(learning_raw) not in {str(i) for i in range(8)}:
+                raise AppError(400, "VALIDATION_ERROR", "status_learning is invalid")
+            status_learning = int(learning_raw)
         direct_discount = self._number(value("direct_discount", 0), "direct_discount", minimum=0) or 0
         total_input = value("total_amount", None)
         total = self._number(payment_due_amount if total_input in (None, "") and payment_due_amount is not None else (total_input if total_input not in (None, "") else 0), "total_amount", minimum=0)
@@ -6971,6 +7024,7 @@ class CenterEduService:
             payment_note, discount_code, direct_discount, total, paid, debt,
             clean_text(value("sales_owner"), 120), clean_text(value("payment_status") or payment_status, 16).upper(),
             clean_text(value("contract_status") or contract_status, 16).upper(), clean_text(value("note"), 1000),
+            discount_id, status_learning,
         )
 
     def add_finance_contract(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -6978,7 +7032,7 @@ class CenterEduService:
         values = self._contract_values(payload)
         try:
             cur = self.db.execute(
-                "INSERT INTO finance_contracts(contract_code,customer_type,account_id,student_id,class_id,course_id,item_id,package_name,created_date,expiry_date,payment_due_date,payment_due_amount,payment_note,discount_code,direct_discount,total_amount,paid_amount,debt_amount,sales_owner,created_by,payment_status,contract_status,note) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO finance_contracts(contract_code,customer_type,account_id,student_id,class_id,course_id,item_id,package_name,created_date,expiry_date,payment_due_date,payment_due_amount,payment_note,discount_code,direct_discount,total_amount,paid_amount,debt_amount,sales_owner,created_by,payment_status,contract_status,note,discount_id,status_learning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (*values[:19], actor["id"], *values[19:]),
             )
             self.db.commit()
@@ -6993,7 +7047,7 @@ class CenterEduService:
         values = self._contract_values(payload, current)
         try:
             self.db.execute(
-                "UPDATE finance_contracts SET contract_code=?,customer_type=?,account_id=?,student_id=?,class_id=?,course_id=?,item_id=?,package_name=?,created_date=?,expiry_date=?,payment_due_date=?,payment_due_amount=?,payment_note=?,discount_code=?,direct_discount=?,total_amount=?,paid_amount=?,debt_amount=?,sales_owner=?,payment_status=?,contract_status=?,note=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                "UPDATE finance_contracts SET contract_code=?,customer_type=?,account_id=?,student_id=?,class_id=?,course_id=?,item_id=?,package_name=?,created_date=?,expiry_date=?,payment_due_date=?,payment_due_amount=?,payment_note=?,discount_code=?,direct_discount=?,total_amount=?,paid_amount=?,debt_amount=?,sales_owner=?,payment_status=?,contract_status=?,note=?,discount_id=?,status_learning=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
                 (*values, current["id"]),
             )
             self.db.commit()
@@ -9781,10 +9835,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("course_id", [""])[0], params.get("branch", [""])[0],
                     params.get("creator", [""])[0], params.get("discount", [""])[0],
                     params.get("expired_date_status", [""])[0],
+                    params.get("status_learning", [""])[0], params.get("discount_id", [""])[0],
                 )})
             elif path == "/api/finance/contracts/summary":
                 params = parse_qs(parsed.query)
-                keys = ("q", "payment_status", "contract_status", "sales_owner", "date_from", "date_to", "expiry_from", "expiry_to", "course_id", "branch", "creator", "discount", "expired_date_status")
+                keys = ("q", "payment_status", "contract_status", "sales_owner", "date_from", "date_to", "expiry_from", "expiry_to", "course_id", "branch", "creator", "discount", "expired_date_status", "status_learning", "discount_id")
                 values = {key: params.get(key, [""])[0] for key in keys}
                 self.send_json(200, {"ok": True, "data": self.service.finance_contract_summary(user, **values)})
             elif path == "/api/finance/contract/upload/template":
@@ -10130,6 +10185,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("course_id", [""])[0], params.get("branch", [""])[0],
                     params.get("creator", [""])[0], params.get("discount", [""])[0],
                     params.get("expired_date_status", [""])[0],
+                    params.get("status_learning", [""])[0], params.get("discount_id", [""])[0],
                 ))
             elif path == "/api/export/finance-transfers":
                 params = parse_qs(parsed.query)

@@ -2249,7 +2249,7 @@ class CenterEduApiTests(unittest.TestCase):
                 "contract_code": "CTR-RICH-001", "customer_type": "STUDENT", "account_id": students[0]["id"],
                 "student_id": students[0]["id"], "item_id": 1, "created_date": "2026-11-02",
                 "expiry_date": "2027-11-02", "payment_due_date": "2026-12-02", "payment_due_amount": 3000000,
-                "payment_note": "Hẹn đóng", "discount_code": "WELCOME", "direct_discount": 100000,
+                "payment_note": "Hẹn đóng", "discount_code": "DISC_SUMMER", "direct_discount": 100000,
                 "total_amount": 3000000, "paid_amount": 1000000, "sales_owner": "Sale Demo",
                 "payment_status": "PARTIAL", "contract_status": "ACTIVE", "note": "local contract",
             }
@@ -2261,6 +2261,14 @@ class CenterEduApiTests(unittest.TestCase):
             updated_status, updated = admin.request("POST", f"/api/finance/contracts/{created['data']['id']}", {"paid_amount": 3000000, "payment_status": "PAID"})
             self.assertEqual(updated_status, 200)
             self.assertEqual(updated["data"]["debt_amount"], 0)
+            for query in (
+                "discount=DISC_SUMMER", "discount=DISC_FALL%2CDISC_SUMMER",
+                "payment_status=PARTIAL%2CPAID", "contract_status=ACTIVE%2CCOMPLETED",
+            ):
+                with self.subTest(query=query):
+                    status, filtered = admin.request("GET", "/api/finance/contracts?" + query)
+                    self.assertEqual(status, 200, filtered)
+                    self.assertTrue(any(row["id"] == created["data"]["id"] for row in filtered["data"]))
             export_status, headers, body = admin.request_raw("GET", "/api/export/finance-contracts")
             self.assertEqual(export_status, 200)
             self.assertIn("text/csv", headers["Content-Type"])
@@ -2328,6 +2336,55 @@ class CenterEduApiTests(unittest.TestCase):
             self.assertEqual(invalid["error"]["code"], "VALIDATION_ERROR")
         finally:
             os.environ.pop("CENTER_EDU_RICH_DEMO", None)
+
+    def test_contract_learning_status_and_real_promotion_filters(self):
+        admin = ApiClient(self.server)
+        self.assertEqual(admin.request("POST", "/api/auth/login", {
+            "login": "admin", "password": TEST_PASSWORD,
+        })[0], 200)
+        db = self.server.service.db
+        first = db.execute("INSERT INTO generated_screen_records(route,data_json) VALUES(?,?)", (
+            "/crm/discount", json.dumps({"ma_uu_ai": "TEST-A", "ten_uu_ai": "Ưu đãi A"}),
+        )).lastrowid
+        second = db.execute("INSERT INTO generated_screen_records(route,data_json) VALUES(?,?)", (
+            "/crm/discount", json.dumps({"ma_uu_ai": "TEST-B", "ten_uu_ai": "Ưu đãi B"}),
+        )).lastrowid
+        db.commit()
+        payload = {"contract_code": "QA-PROMO-001", "created_date": "2026-11-30",
+                   "total_amount": 100, "paid_amount": 0, "discount_id": first,
+                   "status_learning": 1}
+        status, created = admin.request("POST", "/api/finance/contracts", payload)
+        self.assertEqual(status, 201, created)
+        contract_id = created["data"]["id"]
+        self.assertEqual(created["data"]["discount_id"], first)
+        self.assertEqual(created["data"]["status_learning"], 1)
+        detail_status, detail = admin.request("GET", f"/api/finance/contracts/{contract_id}")
+        self.assertEqual(detail_status, 200)
+        self.assertEqual(detail["data"]["discount_name"], "Ưu đãi A")
+        for query, expected in (
+            (f"discount_id={first}", True), (f"discount_id={second}", False),
+            (f"discount_id={second}%2C{first}", True),
+            ("status_learning=1", True), ("status_learning=0", False),
+            ("status_learning=0%2C1", True),
+        ):
+            with self.subTest(query=query):
+                status, result = admin.request("GET", "/api/finance/contracts?" + query)
+                self.assertEqual(status, 200, result)
+                self.assertEqual(any(row["id"] == contract_id for row in result["data"]), expected)
+        status, summary = admin.request("GET", f"/api/finance/contracts/summary?discount_id={first}&status_learning=1")
+        self.assertEqual(status, 200)
+        self.assertEqual(summary["data"]["contract_count"], 1)
+        status, _, csv = admin.request_raw("GET", f"/api/export/finance-contracts?discount_id={first}&status_learning=1")
+        self.assertEqual(status, 200)
+        self.assertIn(b"QA-PROMO-001", csv)
+        status, updated = admin.request("POST", f"/api/finance/contracts/{contract_id}", {
+            "discount_id": second, "status_learning": 0,
+        })
+        self.assertEqual(status, 200, updated)
+        self.assertEqual(updated["data"]["discount_id"], second)
+        self.assertEqual(updated["data"]["status_learning"], 0)
+        self.assertEqual(admin.request("GET", "/api/finance/contracts?status_learning=8")[0], 400)
+        self.assertEqual(admin.request("POST", f"/api/finance/contracts/{contract_id}", {"discount_id": 999999})[0], 400)
 
     def test_report_engine_v2_catalog_run_export_and_no_fake_rows(self):
         """All observed report routes load; populated routes expose mapped data."""
