@@ -247,6 +247,7 @@ select[multiple] option:checked{background:linear-gradient(0deg,#e8f6fc,#e8f6fc)
 .home-trends{min-width:0;width:100%}
 .home-trends>*{min-width:0;max-width:100%}
 .modal .primary.danger{background:#dc3545;color:#fff}.modal .primary.danger:hover{background:#b42318}
+.potential-branch-hint{display:flex;align-items:center;gap:10px;flex-wrap:wrap;grid-column:1/-1;padding:10px 12px;border:1px solid #f2d59b;border-radius:6px;background:#fff9e8;color:#694812;font-size:13px}.potential-branch-hint .ghost{padding:6px 10px;white-space:nowrap}
 
 /* Report-owned boundaries: wide tables scroll inside their own card on both
    desktop and mobile. Intrinsic table width must never size the outer card. */
