@@ -248,6 +248,8 @@ select[multiple] option:checked{background:linear-gradient(0deg,#e8f6fc,#e8f6fc)
 .home-trends>*{min-width:0;max-width:100%}
 .modal .primary.danger{background:#dc3545;color:#fff}.modal .primary.danger:hover{background:#b42318}
 .potential-branch-hint{display:flex;align-items:center;gap:10px;flex-wrap:wrap;grid-column:1/-1;padding:10px 12px;border:1px solid #f2d59b;border-radius:6px;background:#fff9e8;color:#694812;font-size:13px}.potential-branch-hint .ghost{padding:6px 10px;white-space:nowrap}
+.potential-action-menu{position:fixed;z-index:20;display:grid;min-width:230px;max-height:min(420px,calc(100vh - 16px));overflow:auto;padding:5px;background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 14px 40px rgba(24,35,62,.18)}.potential-action-menu button{display:block;width:100%;padding:9px 11px;background:transparent;color:var(--ink);text-align:left;font-size:13px;border-radius:5px}.potential-action-menu button:hover,.potential-action-menu button:focus-visible{background:#eef1ff;color:var(--primary)}
+.potential-customer-actions{display:flex;flex-direction:column;align-items:flex-start;gap:4px}.potential-action-inline{padding:3px 8px;border:1px solid #c6d7f7;border-radius:5px;background:#eef4ff;color:#2458a8;font-size:12px;font-weight:600;cursor:pointer}.potential-action-inline:hover,.potential-action-inline:focus-visible{background:#dce9ff;outline:2px solid #8aaff0;outline-offset:1px}
 
 /* Report-owned boundaries: wide tables scroll inside their own card on both
    desktop and mobile. Intrinsic table width must never size the outer card. */

@@ -6751,9 +6751,10 @@ class CenterEduService:
             return values
 
         sql = (
-            "SELECT f.*,s.student_code,s.full_name AS student_name,s.phone AS student_phone,c.code AS class_code,"
+            "SELECT f.*,COALESCE(s.student_code,p.customer_code) AS student_code,COALESCE(s.full_name,p.full_name) AS student_name,COALESCE(s.phone,p.phone) AS student_phone,c.code AS class_code,"
             "co.code AS course_code,co.name AS course_name,u.full_name AS created_by_name "
             "FROM finance_contracts f LEFT JOIN students s ON s.id=f.student_id "
+            "LEFT JOIN potential_customers p ON f.customer_type='LEAD' AND p.id=f.account_id "
             "LEFT JOIN classes c ON c.id=f.class_id LEFT JOIN courses co ON co.id=f.course_id "
             "LEFT JOIN users u ON u.id=f.created_by"
         )
@@ -6761,8 +6762,8 @@ class CenterEduService:
         params: List[Any] = []
         if query:
             needle = "%" + clean_text(query, 160) + "%"
-            filters.append("(f.contract_code LIKE ? OR s.student_code LIKE ? OR s.full_name LIKE ? OR f.package_name LIKE ? OR f.note LIKE ?)")
-            params.extend([needle] * 5)
+            filters.append("(f.contract_code LIKE ? OR s.student_code LIKE ? OR s.full_name LIKE ? OR p.customer_code LIKE ? OR p.full_name LIKE ? OR f.package_name LIKE ? OR f.note LIKE ?)")
+            params.extend([needle] * 7)
         payment_values = [value.upper() for value in selected_values(payment_status, 16)]
         if payment_values:
             if any(value not in {"PENDING", "PARTIAL", "PAID", "OVERDUE", "CANCELLED"} for value in payment_values):
@@ -6953,9 +6954,10 @@ class CenterEduService:
     def finance_contract_detail(self, actor: sqlite3.Row, contract_id: Any) -> Dict[str, Any]:
         self._finance_contract(actor, contract_id)
         row = self.db.execute(
-            "SELECT f.*,s.student_code,s.full_name AS student_name,s.phone AS student_phone,c.code AS class_code,"
+            "SELECT f.*,COALESCE(s.student_code,p.customer_code) AS student_code,COALESCE(s.full_name,p.full_name) AS student_name,COALESCE(s.phone,p.phone) AS student_phone,c.code AS class_code,"
             "co.code AS course_code,co.name AS course_name,u.full_name AS created_by_name "
             "FROM finance_contracts f LEFT JOIN students s ON s.id=f.student_id "
+            "LEFT JOIN potential_customers p ON f.customer_type='LEAD' AND p.id=f.account_id "
             "LEFT JOIN classes c ON c.id=f.class_id LEFT JOIN courses co ON co.id=f.course_id "
             "LEFT JOIN users u ON u.id=f.created_by WHERE f.id=?",
             (int(contract_id),),
@@ -6975,7 +6977,7 @@ class CenterEduService:
                     result["discount_name"] = data.get("discount_name") or data.get("ten_uu_ai") or data.get("code") or data.get("ma_uu_ai") or ""
         return result
 
-    def _contract_values(self, payload: Dict[str, Any], current: Optional[sqlite3.Row] = None) -> Tuple[Any, ...]:
+    def _contract_values(self, actor: sqlite3.Row, payload: Dict[str, Any], current: Optional[sqlite3.Row] = None) -> Tuple[Any, ...]:
         def value(name: str, default: Any = "") -> Any:
             if name in payload:
                 return payload[name]
@@ -7015,7 +7017,12 @@ class CenterEduService:
                 raise AppError(400, "VALIDATION_ERROR", "account_id must be numeric") from exc
             if account_id < 1:
                 raise AppError(400, "VALIDATION_ERROR", "account_id must be positive")
-        student_id = foreign_id("student_id") if value("student_id", "") not in (None, "") else account_id
+        if customer_type == "LEAD":
+            if account_id is not None:
+                self._potential_customer(actor, account_id)
+            student_id = None
+        else:
+            student_id = foreign_id("student_id") if value("student_id", "") not in (None, "") else account_id
         if "item_id" in payload:
             item_raw = payload.get("item_id")
         elif current is not None and current["item_id"] is not None:
@@ -7075,7 +7082,7 @@ class CenterEduService:
 
     def add_finance_contract(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
-        values = self._contract_values(payload)
+        values = self._contract_values(actor, payload)
         try:
             cur = self.db.execute(
                 "INSERT INTO finance_contracts(contract_code,customer_type,account_id,student_id,class_id,course_id,item_id,package_name,created_date,expiry_date,payment_due_date,payment_due_amount,payment_note,discount_code,direct_discount,total_amount,paid_amount,debt_amount,sales_owner,created_by,payment_status,contract_status,note,discount_id,status_learning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -7090,7 +7097,7 @@ class CenterEduService:
 
     def update_finance_contract(self, actor: sqlite3.Row, contract_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         current = self._finance_contract(actor, contract_id)
-        values = self._contract_values(payload, current)
+        values = self._contract_values(actor, payload, current)
         try:
             self.db.execute(
                 "UPDATE finance_contracts SET contract_code=?,customer_type=?,account_id=?,student_id=?,class_id=?,course_id=?,item_id=?,package_name=?,created_date=?,expiry_date=?,payment_due_date=?,payment_due_amount=?,payment_note=?,discount_code=?,direct_discount=?,total_amount=?,paid_amount=?,debt_amount=?,sales_owner=?,payment_status=?,contract_status=?,note=?,discount_id=?,status_learning=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
@@ -8905,6 +8912,8 @@ class CenterEduService:
 
     def add_trial_registration(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        lead_id = payload.get("potential_customer_id")
+        lead = self._potential_customer(actor, lead_id) if lead_id not in (None, "") else None
         full_name = clean_text(payload.get("full_name"), 120)
         trial_date = self._date(payload.get("trial_date"), "trial_date")
         if not full_name:
@@ -8913,8 +8922,10 @@ class CenterEduService:
         phone = clean_text(payload.get("phone", ""), 40)
         notes = clean_text(payload.get("notes", ""), 1000)
         cur = self.db.execute("INSERT INTO trial_registrations(full_name,guardian_name,phone,trial_date,notes) VALUES(?,?,?,?,?)", (full_name, guardian, phone, trial_date, notes))
+        if lead is not None:
+            self.db.execute("UPDATE potential_customers SET trial_status='Đã đăng ký học thử',version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?", (lead["id"],))
         self.db.commit()
-        self.audit(actor["id"], "CREATE", "trial_registration", cur.lastrowid, {"trial_date": trial_date})
+        self.audit(actor["id"], "CREATE", "trial_registration", cur.lastrowid, {"trial_date": trial_date, "potential_customer_id": lead["id"] if lead is not None else None})
         return row_dict(self.db.execute("SELECT * FROM trial_registrations WHERE id=?", (cur.lastrowid,)).fetchone()) or {}
 
     def set_enrollment_confirmation(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -8937,14 +8948,18 @@ class CenterEduService:
 
     def add_customer_test(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        lead_id = payload.get("potential_customer_id")
+        lead = self._potential_customer(actor, lead_id) if lead_id not in (None, "") else None
         customer_name = clean_text(payload.get("customer_name"), 120)
         test_date = self._date(payload.get("test_date"), "test_date")
         if not customer_name:
             raise AppError(400, "VALIDATION_ERROR", "customer_name is required")
         score = self._number(payload.get("score"), "score", minimum=0, maximum=10)
         cur = self.db.execute("INSERT INTO customer_tests(customer_name,parent_name,test_date,score,sales_owner,note,status) VALUES(?,?,?,?,?,?,?)", (customer_name, clean_text(payload.get("parent_name", ""), 120), test_date, score, clean_text(payload.get("sales_owner", ""), 120), clean_text(payload.get("note", ""), 1000), "SCORED" if score is not None else "BOOKED"))
+        if lead is not None:
+            self.db.execute("UPDATE potential_customers SET test_appointment=?,test_score=COALESCE(?,test_score),version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?", (test_date, score, lead["id"]))
         self.db.commit()
-        self.audit(actor["id"], "CREATE", "customer_test", cur.lastrowid, {"test_date": test_date})
+        self.audit(actor["id"], "CREATE", "customer_test", cur.lastrowid, {"test_date": test_date, "potential_customer_id": lead["id"] if lead is not None else None})
         return row_dict(self.db.execute("SELECT * FROM customer_tests WHERE id=?", (cur.lastrowid,)).fetchone()) or {}
 
     def add_pending_enrollment(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
