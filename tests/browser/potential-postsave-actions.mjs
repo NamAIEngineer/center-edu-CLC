@@ -20,6 +20,24 @@ const menu = async action => {
   await popup.getByRole('menuitem', { name: action, exact: true }).click();
 };
 const close = async () => { await page.locator('.modal-backdrop .close-modal').last().click(); };
+const assertMenuGeometry = async (width, height) => {
+  await page.setViewportSize({ width, height });
+  await page.locator('#screen table tbody tr .potential-action-inline').first().click();
+  const geometry = await page.evaluate(() => {
+    const menu = document.querySelector('.potential-action-menu').getBoundingClientRect();
+    const trigger = document.querySelector('.potential-action-inline').getBoundingClientRect();
+    const sidebar = document.querySelector('.sidebar').getBoundingClientRect();
+    return { menu: { left: menu.left, right: menu.right, top: menu.top, bottom: menu.bottom },
+      trigger: { top: trigger.top, bottom: trigger.bottom }, sidebarRight: sidebar.right,
+      viewportWidth: innerWidth, viewportHeight: innerHeight };
+  });
+  assert.ok(geometry.menu.left >= geometry.sidebarRight - 1, JSON.stringify(geometry));
+  assert.ok(geometry.menu.right <= geometry.viewportWidth + 1, JSON.stringify(geometry));
+  assert.ok(geometry.menu.top >= 0 && geometry.menu.bottom <= geometry.viewportHeight + 1, JSON.stringify(geometry));
+  assert.ok(geometry.menu.top >= geometry.trigger.bottom - 1 || geometry.menu.bottom <= geometry.trigger.top + 1, JSON.stringify(geometry));
+  await page.getByRole('menuitem', { name: 'Đăng ký học thử' }).waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+};
 try {
   await page.goto(base);
   await page.locator('[name=login]').fill('admin');
@@ -46,6 +64,9 @@ try {
   const actionLabels = await page.getByRole('menu', { name: 'Thao tác với Khách thử sau lưu' }).getByRole('menuitem').allTextContents();
   for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Tạo hợp đồng','Đăng ký chờ lớp','Tạo hóa đơn đóng trước','Lịch sử cuộc gọi','Sửa hồ sơ','Xóa hồ sơ']) assert.ok(actionLabels.includes(expected), expected);
   await page.keyboard.press('Escape');
+  await assertMenuGeometry(848, 650);
+  await assertMenuGeometry(414, 700);
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   await menu('Thêm lịch sử chăm sóc nhanh');
   const care = page.locator('.modal-backdrop').filter({ hasText: 'Ghi nhận chăm sóc' });
@@ -131,12 +152,6 @@ try {
   await menu('Sửa hồ sơ');
   await page.locator('.modal-backdrop').filter({ hasText: 'Sửa khách hàng tiềm năng' }).waitFor();
   await close();
-  await page.setViewportSize({ width: 414, height: 700 });
-  await row.locator('.potential-action-inline').click();
-  await page.getByRole('menuitem', { name: 'Đăng ký học thử' }).waitFor({ state: 'visible' });
-  await page.keyboard.press('Escape');
-  await page.setViewportSize({ width: 1280, height: 800 });
-
   await page.evaluate(async branchId => window.CenterEdu.api('/api/staff', { method: 'POST', body: {
     fullname: 'Sale Post Save QA', username: 'sale_postsave_qa', email: 'sale_postsave_qa@example.test',
     password: 'SalePostSaveTest123', branch_id: branchId, roles: ['Nhân viên sale'],
