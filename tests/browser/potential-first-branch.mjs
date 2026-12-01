@@ -22,6 +22,9 @@ try {
   const customer = page.locator('.modal-backdrop').filter({ hasText: 'Tạo khách hàng tiềm năng' });
   await customer.locator('[name=full_name]').fill('Khách thử chi nhánh đầu tiên');
   await customer.locator('[name=phone]').fill('0900000001');
+  await customer.locator('[name=date_of_birth]').fill('31/03/2023');
+  await customer.locator('[name=source]').fill('MKT');
+  await customer.locator('[name=interested_course]').fill('Kindy');
   assert.equal(await customer.locator('.form-actions .primary').isDisabled(), true);
   assert.match(await customer.locator('.potential-branch-hint').innerText(), /Chưa có chi nhánh/);
   await customer.locator('.potential-create-branch').click();
@@ -32,6 +35,8 @@ try {
   await branch.waitFor({ state: 'detached' });
   assert.equal(await customer.locator('[name=full_name]').inputValue(), 'Khách thử chi nhánh đầu tiên');
   assert.equal(await customer.locator('[name=phone]').inputValue(), '0900000001');
+  assert.equal(await customer.locator('[name=date_of_birth]').inputValue(), '31/03/2023');
+  assert.equal(await customer.locator('[name=interested_course]').inputValue(), 'Kindy');
   assert.equal(await customer.locator('.form-actions .primary').isEnabled(), true);
   const firstBranchId = await customer.locator('[name=branch_id]').last().inputValue();
   assert.ok(firstBranchId);
@@ -41,6 +46,28 @@ try {
   await page.locator('#screen table tbody tr', { hasText: 'Khách thử chi nhánh đầu tiên' }).waitFor();
   const created = await page.evaluate(async () => (await (await fetch('/api/potential-customers')).json()).data);
   assert.equal(created.find(row => row.full_name === 'Khách thử chi nhánh đầu tiên')?.branch_id, Number(firstBranchId));
+  assert.equal(created.find(row => row.full_name === 'Khách thử chi nhánh đầu tiên')?.date_of_birth, '2023-03-31');
+  assert.equal(created.find(row => row.full_name === 'Khách thử chi nhánh đầu tiên')?.source, 'MKT');
+  assert.equal(created.find(row => row.full_name === 'Khách thử chi nhánh đầu tiên')?.interested_course, 'Kindy');
+
+  await page.locator('#add-potential').click();
+  const soleBranchCustomer = page.locator('.modal-backdrop').filter({ hasText: 'Tạo khách hàng tiềm năng' });
+  const soleBranchSelect = soleBranchCustomer.locator('label:has(input[type=hidden][name=branch_id]) select');
+  assert.equal(await soleBranchSelect.inputValue(), firstBranchId);
+  assert.equal(await soleBranchSelect.isDisabled(), true);
+  assert.equal(await soleBranchCustomer.locator('input[type=hidden][name=branch_id]').inputValue(), firstBranchId);
+  await page.setViewportSize({ width: 414, height: 700 });
+  await soleBranchCustomer.locator('[name=full_name]').fill('Khách thử một chi nhánh');
+  await soleBranchCustomer.locator('[name=date_of_birth]').fill('31/03/2023');
+  await soleBranchCustomer.locator('[name=phone]').fill('0390000000');
+  await soleBranchCustomer.locator('[name=source]').fill('MKT');
+  await soleBranchCustomer.locator('[name=interested_course]').fill('Kindy');
+  await soleBranchCustomer.locator('.form-actions .primary').click();
+  await soleBranchCustomer.waitFor({ state: 'detached' });
+  await page.reload({ waitUntil: 'networkidle' });
+  const soleBranchRows = await page.evaluate(async () => (await (await fetch('/api/potential-customers')).json()).data);
+  assert.equal(soleBranchRows.find(row => row.full_name === 'Khách thử một chi nhánh')?.branch_id, Number(firstBranchId));
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   const second = await page.evaluate(async () => (await window.CenterEdu.api('/api/branch-manager/branches', { method: 'POST', body: { code: 'AUDIT-BRANCH-2', name: 'Chi nhánh thử 2' } })).data);
   assert.ok(second?.id);
