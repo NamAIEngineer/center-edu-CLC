@@ -20,13 +20,14 @@ try {
   await page.getByRole('button', { name: 'Thêm mới' }).click();
   await page.waitForURL('**/training/course/create');
   const code = `QA-WIZARD-${Date.now()}`;
-  await page.locator('.course-wizard-panel [name=code]').fill(code);
-  await page.locator('.course-wizard-panel [name=name]').fill('Khóa học thử wizard');
+  await page.locator('.course-wizard-panel [name=name]').fill(code);
   await page.getByRole('button', { name: 'Lưu và tiếp tục' }).click();
   await page.waitForURL(/course_id=\d+&step=1/);
   const courseId = new URL(page.url()).searchParams.get('course_id');
   assert.ok(Number(courseId) > 0);
   await page.reload();
+  await page.getByRole('button', { name: 'Tiếp tục' }).click();
+  await page.waitForURL(/step=2/);
   await page.getByRole('button', { name: 'Thêm kỹ năng' }).click();
   await page.locator('.course-wizard-modal [name=name]').fill('Nghe');
   await page.locator('.course-wizard-modal [name=max_grade]').fill('10');
@@ -37,7 +38,7 @@ try {
   await page.locator('.course-wizard-modal button[type=submit]').click();
   await page.locator('.course-wizard-panel tbody tr').filter({ hasText: 'Nghe hiểu' }).waitFor();
   await page.getByRole('button', { name: 'Tiếp tục' }).click();
-  await page.waitForURL(/step=2/);
+  await page.waitForURL(/step=3/);
   await page.getByRole('button', { name: 'Thêm bài kiểm tra' }).click();
   await page.locator('.course-wizard-modal [name=name]').fill('Đầu khóa');
   await page.locator('.course-wizard-modal [name=session_number]').fill('2');
@@ -54,7 +55,7 @@ try {
   await page.locator('.course-wizard-panel tbody tr').getByRole('button', { name: 'Xóa' }).click();
   await page.getByText('Chưa có bài kiểm tra.').waitFor();
   await page.getByRole('button', { name: 'Quay lại' }).click();
-  await page.waitForURL(/step=1/);
+  await page.waitForURL(/step=2/);
   page.once('dialog', dialog => dialog.accept());
   await page.locator('.course-wizard-panel tbody tr').getByRole('button', { name: 'Xóa' }).click();
   await page.getByText('Chưa có kỹ năng.').waitFor();

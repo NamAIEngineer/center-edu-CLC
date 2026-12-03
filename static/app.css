@@ -592,6 +592,11 @@ textarea {
 .course-wizard-skills input{width:auto}
 .course-wizard-panel .table-wrap{overflow:auto}
 .course-wizard-panel .small-action{margin-right:7px}
+.course-wizard-panel .course-wizard-toolbar{flex-wrap:wrap;justify-content:flex-start}
+.course-wizard-panel .course-wizard-toolbar span{margin-right:auto;overflow-wrap:anywhere}
+.course-wizard-hint{color:#526074;margin:4px 0 18px}
+.course-wizard-modal textarea{min-height:120px;resize:vertical}
+.course-wizard-panel td{white-space:pre-line}
 @media(max-width:640px){.course-wizard-panel{padding:16px}.course-wizard-toolbar{align-items:flex-start;flex-direction:column}.course-wizard-modal .form-grid{grid-template-columns:1fr}}
 .student-template-link{display:inline-flex;align-items:center;text-decoration:none}
 /* Finance bill workflow: keep calculations, schedule and payment methods readable. */
@@ -640,3 +645,24 @@ textarea {
   [data-training-observed-route="/training/event"] .training-observed-filters,
   [data-training-observed-route="/training/absent-v2"] .training-observed-filters{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 }
+.material-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:14px 0}
+.material-toolbar label{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.material-toolbar select,.material-toolbar input{min-height:36px;min-width:180px}
+.material-toolbar input{flex:1;max-width:320px}
+.material-row-actions{white-space:nowrap}
+.material-row-actions button+button{margin-left:6px}
+.attendance-roster-card select{min-width:145px;max-width:230px}
+.training-wizard-weekdays { display: flex; flex-wrap: wrap; gap: 8px 14px; border: 1px solid #dce3ee; border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+.training-wizard-weekdays legend { font-weight: 600; padding: 0 5px; }
+.training-wizard-weekdays label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.training-wizard-schedule-preview { color: #315a9d; margin: 8px 0; }
+.training-wizard-help { margin: 0 0 8px; }
+.training-class-sessions { border-top: 1px solid #e5e8ef; margin-top: 16px; padding-top: 12px; }
+.training-class-sessions h3 { margin: 0 0 10px; }
+.training-class-session-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #edf0f5; padding: 8px 0; }
+.training-class-session-row span { flex: 1 1 260px; }
+.training-class-session-syllabus { color: #345477; }
+.training-class-session-syllabus details { max-width: 520px; white-space: pre-wrap; }
+.training-session-action-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; border: 1px solid #dce3ee; border-radius: 8px; padding: 12px; margin: 10px 0; }
+.training-session-action-form h4 { flex-basis: 100%; margin: 0; }
+.training-session-action-form label { display: grid; gap: 4px; min-width: 130px; }
