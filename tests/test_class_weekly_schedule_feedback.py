@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import AppError, CenterEduService, weekly_session_dates
+from modules.permissions import route_allowed
 
 
 class ClassWeeklyScheduleFeedbackTests(unittest.TestCase):
@@ -57,9 +58,14 @@ class ClassWeeklyScheduleFeedbackTests(unittest.TestCase):
                 self.assertEqual(context.exception.code, "SESSION_NOT_SCHEDULED")
                 added = service.add_timetable(admin, {"class_id": class_id, "session_date": "2026-12-18", "start_time": "18:30", "end_time": "20:00"})
                 self.assertEqual(added["session_number"], 6)
+                self.assertEqual(service.class_detail(class_id, admin)["end_date"], "2026-12-18")
                 self.assertEqual(service.cancel_timetable(admin, added["id"])["status"], "CANCELLED")
+                self.assertEqual(service.class_detail(class_id, admin)["end_date"], "2026-12-16")
                 replacement = service.add_timetable(admin, {"class_id": class_id, "session_number": 6, "session_date": "2026-12-19", "start_time": "18:30", "end_time": "20:00"})
                 self.assertEqual(replacement["session_number"], 6)
+                self.assertEqual(service.class_detail(class_id, admin)["end_date"], "2026-12-19")
+                edited = service.update_class(admin, class_id, {"end_date": "2026-12-31", "version": service.class_detail(class_id, admin)["version"]})
+                self.assertEqual(edited["end_date"], "2026-12-19")
                 with self.assertRaises(AppError) as unavailable:
                     service.add_timetable(admin, {"class_id": class_id, "session_number": 6, "session_date": "2026-12-20", "start_time": "18:30", "end_time": "20:00"})
                 self.assertEqual(unavailable.exception.code, "SESSION_NUMBER_UNAVAILABLE")
@@ -103,6 +109,10 @@ if(body.name!=='Lớp A'||body.code!=='LỚP A'||body.weekly_days.length!==2||bo
 """
         result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_branch_manager_can_reach_class_create_form(self):
+        self.assertTrue(route_allowed("BRANCH_MANAGER", "/training/class/create"))
+        self.assertFalse(route_allowed("BRANCH_MANAGER", "/center/teacher"))
 
     def test_clean_production_mode_database_keeps_weekly_class_after_restart(self):
         with tempfile.TemporaryDirectory(prefix="class-weekly-production-") as root:

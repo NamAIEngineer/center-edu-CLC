@@ -74,6 +74,12 @@ try {
   const detail = page.locator(`[data-class-detail-for="${classroom.id}"]`);
   await detail.getByText('Giáo án buổi 1: Bài chào hỏi').waitFor();
   assert.equal(await detail.locator('.training-class-session-row').count(), 3);
+  await detail.locator('.training-class-lifecycle').getByRole('button', { name: 'Sửa' }).click();
+  const edit = detail.locator('.training-class-edit-form');
+  await edit.waitFor();
+  assert.equal(await edit.locator('[name=end_date]').isEditable(), false);
+  assert.equal(await edit.locator('[name=weekly_days]:not(:disabled)').count(), 0);
+  await edit.getByRole('button', { name: 'Hủy' }).click();
   await detail.getByRole('button', { name: 'Dời buổi' }).first().click();
   const move = detail.locator('.training-session-action-form');
   await move.locator('[name=session_date]').fill('2026-12-03');
@@ -99,6 +105,8 @@ try {
   const finalSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, classroom.id);
   assert.equal(finalSessions.filter(item => item.session_number === 2).length, 2);
   assert.equal(finalSessions.filter(item => item.session_number === 2 && item.status === 'SCHEDULED').length, 1);
+  const finalClass = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}`)).data, classroom.id);
+  assert.equal(finalClass.end_date, '2026-12-10');
   assert.deepEqual(errors, []);
   console.log('PASS course syllabus maps to weekly class; calculated end, reschedule/cancel/replace history, clean browser console');
 } finally {

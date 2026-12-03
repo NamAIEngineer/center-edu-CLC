@@ -5937,6 +5937,12 @@ class CenterEduService:
         schedule = clean_text(payload.get("schedule", current["schedule"]), 160)
         start_date = self._optional_date(payload.get("start_date", current["start_date"]), "start_date")
         end_date = self._optional_date(payload.get("end_date", current["end_date"]), "end_date")
+        active_end = self.db.execute(
+            "SELECT MAX(session_date) FROM timetable_sessions WHERE class_id=? AND status!='CANCELLED'",
+            (current["id"],),
+        ).fetchone()[0]
+        if active_end is not None:
+            end_date = active_end
         if start_date and end_date and end_date < start_date:
             raise AppError(400, "VALIDATION_ERROR", "end_date must be on or after start_date")
         sessions_count = self._integer(payload.get("sessions_count", current["sessions_count"]), "sessions_count", minimum=0)
@@ -6147,6 +6153,18 @@ class CenterEduService:
             (classroom["id"],),
         ).fetchall())
 
+    def _sync_class_end_date(self, class_id: int) -> None:
+        """Keep the expected end date equal to the last active scheduled lesson."""
+        latest = self.db.execute(
+            "SELECT MAX(session_date) FROM timetable_sessions WHERE class_id=? AND status!='CANCELLED'",
+            (class_id,),
+        ).fetchone()[0]
+        self.db.execute(
+            "UPDATE classes SET end_date=?,version=version+1,updated_at=CURRENT_TIMESTAMP "
+            "WHERE id=? AND end_date IS NOT ?",
+            (latest, class_id, latest),
+        )
+
     def cancel_timetable(self, actor: sqlite3.Row, session_id: Any) -> Dict[str, Any]:
         """Cancel a scheduled session without deleting its audit/history."""
         require_role(actor, "ADMIN", "STAFF", "TEACHER", "BRANCH_MANAGER")
@@ -6165,6 +6183,7 @@ class CenterEduService:
                 "UPDATE timetable_sessions SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=?",
                 (parsed_id,),
             )
+            self._sync_class_end_date(int(classroom["id"]))
             self.db.commit()
             self.audit(actor["id"], "CANCEL", "timetable_session", parsed_id, {"class_id": classroom["id"], "session_date": row["session_date"]})
         return row_dict(self.db.execute("SELECT * FROM timetable_sessions WHERE id=?", (parsed_id,)).fetchone()) or {}
@@ -6209,12 +6228,7 @@ class CenterEduService:
             self.audit(actor["id"], "RESCHEDULE", "timetable_session", parsed_id,
                        {"class_id": classroom["id"], "replacement_id": cur.lastrowid,
                         "from": original["session_date"], "to": date}, commit=False)
-            latest = self.db.execute(
-                "SELECT MAX(session_date) FROM timetable_sessions WHERE class_id=? AND status!='CANCELLED'",
-                (classroom["id"],),
-            ).fetchone()[0]
-            if latest:
-                self.db.execute("UPDATE classes SET end_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (latest, classroom["id"]))
+            self._sync_class_end_date(int(classroom["id"]))
             self.db.execute("RELEASE SAVEPOINT reschedule_timetable")
             self.db.commit()
         except sqlite3.IntegrityError as exc:
@@ -9285,8 +9299,10 @@ class CenterEduService:
                 "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,session_date,start_time,end_time,room,teacher_id) VALUES(?,?,?,?,?,?,?,?)",
                 (classroom["id"], next_number, slot["id"] if slot else None, session_date, start_time, end_time, room, teacher_id),
             )
+            self._sync_class_end_date(int(classroom["id"]))
             self.db.commit()
         except sqlite3.IntegrityError as exc:
+            self.db.rollback()
             raise AppError(409, "DUPLICATE_TIMETABLE", "a session already exists at this class/date/time") from exc
         self.audit(actor["id"], "CREATE", "timetable_session", cur.lastrowid, {"class_id": classroom["id"], "session_date": session_date})
         return row_dict(self.db.execute("SELECT * FROM timetable_sessions WHERE id=?", (cur.lastrowid,)).fetchone()) or {}

@@ -466,6 +466,14 @@ function selectedBranchId() {
   return Number.isInteger(branchId) && branchId > 0 ? branchId : null;
 }
 
+function teacherCreateAllowed() {
+  const policy = globalThis.CenterEdu?.state?.policy || {};
+  const routes = policy.allowed_routes || [];
+  const denied = policy.denied_routes || [];
+  return !denied.some(route => route === '*' || route === '/center/teacher' || route === '/center/*')
+    && routes.some(route => route === '*' || route === '/center/teacher' || route === '/center/*');
+}
+
 function trainingActionAllowed(label) {
   const role = String(globalThis.CenterEdu?.state?.user?.role || '').toUpperCase();
   const actions = globalThis.CenterEdu?.state?.policy?.allowed_actions;
@@ -726,10 +734,12 @@ async function renderClassCreate(target, { api } = {}) {
   classPanel.append(classCreateSelect('Giáo viên', 'teacher_id', [{ value: '', label: 'Chưa phân công' }, ...teachers.map((teacher) => ({ value: teacher.id, label: teacher.full_name }))]));
   const teacherHelp = document.createElement('p');
   teacherHelp.className = 'training-wizard-help';
-  const teacherLink = document.createElement('a');
-  teacherLink.href = '/center/teacher';
-  teacherLink.textContent = 'Tạo tài khoản giáo viên';
-  teacherHelp.append(teacherLink);
+  if (teacherCreateAllowed()) {
+    const teacherLink = document.createElement('a');
+    teacherLink.href = '/center/teacher';
+    teacherLink.textContent = 'Tạo tài khoản giáo viên';
+    teacherHelp.append(teacherLink);
+  } else teacherHelp.textContent = 'Cần thêm giáo viên? Liên hệ quản trị viên.';
   classPanel.append(teacherHelp);
   CLASS_CREATE_NUMBER_FIELDS.forEach(([name, label]) => classPanel.append(classCreateInput(label, name, 'number')));
   classPanel.append(classCreateInput('Ngày bắt đầu', 'open_at', 'date'));
@@ -2928,7 +2938,16 @@ function classLifecycleControls(detail, api, refresh) {
     if (detail.teacher_id && ![...teacherSelect.options].some((option) => option.value === String(detail.teacher_id))) teacherSelect.append(new Option(detail.teacher || `#${detail.teacher_id}`, String(detail.teacher_id)));
     teacherSelect.value = detail.teacher_id ? String(detail.teacher_id) : '';
     teacherLabel.append(teacherSelect); form.append(teacherLabel);
-    const teacherLink = document.createElement('a'); teacherLink.href = '/center/teacher'; teacherLink.textContent = 'Tạo tài khoản giáo viên'; form.append(teacherLink);
+    if (teacherCreateAllowed()) {
+      const teacherLink = document.createElement('a'); teacherLink.href = '/center/teacher'; teacherLink.textContent = 'Tạo tài khoản giáo viên'; form.append(teacherLink);
+    } else {
+      const teacherHelp = document.createElement('p'); teacherHelp.textContent = 'Cần thêm giáo viên? Liên hệ quản trị viên.'; form.append(teacherHelp);
+    }
+    let scheduleLocked = true;
+    try {
+      const sessionPayload = await api(`/api/classes/${encodeURIComponent(detail.id)}/sessions`);
+      scheduleLocked = (sessionPayload?.data || []).length > 0;
+    } catch (_error) { /* Keep existing schedule locked if session history cannot be loaded. */ }
     const weekdays = document.createElement('fieldset'); weekdays.className = 'training-wizard-weekdays';
     const legend = document.createElement('legend'); legend.textContent = 'Thứ học hằng tuần'; weekdays.append(legend);
     const savedDays = /^([1-7],)*[1-7]$/.test(String(detail.schedule || '')) ? String(detail.schedule).split(',').map(Number) : [];
@@ -2937,7 +2956,13 @@ function classLifecycleControls(detail, api, refresh) {
     });
     form.append(weekdays);
     const preview = document.createElement('p'); preview.className = 'training-wizard-schedule-preview'; form.append(preview);
+    if (scheduleLocked) {
+      weekdays.querySelectorAll('input').forEach(input => { input.disabled = true; });
+      form.elements.end_date.readOnly = true;
+      preview.textContent = 'Lớp đã có buổi học. Dời hoặc thay thế từng buổi ở phần lịch bên dưới để cập nhật ngày kết thúc dự kiến.';
+    }
     const updateEndDate = (recalculate = true) => {
+      if (scheduleLocked) return;
       const days = [...weekdays.querySelectorAll('input:checked')].map((input) => Number(input.value));
       const dates = weeklyScheduleDates(form.elements.start_date.value, days, Number(form.elements.sessions_count.value));
       if (dates.length) { if (recalculate) form.elements.end_date.value = dates.at(-1); preview.textContent = `Kết thúc dự kiến: ${dates.at(-1)}. Các buổi đã có không tự dời; dùng thao tác Dời buổi bên dưới.`; }
@@ -2951,7 +2976,7 @@ function classLifecycleControls(detail, api, refresh) {
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy';
     const error = document.createElement('p'); error.className = 'form-error'; error.setAttribute('role', 'alert');
     form.append(save, cancel, error); wrap.replaceChildren(form); cancel.onclick = () => wrap.replaceChildren(edit, close, cancelClass);
-    form.onsubmit = async (event) => { event.preventDefault(); error.textContent = ''; try { const body = Object.fromEntries(new FormData(form)); const label = String(body.name_or_code || '').trim(); if (!label || label.length > 32) throw new Error('Tên / mã lớp phải có từ 1 đến 32 ký tự'); delete body.name_or_code; delete body.weekly_days; const changedName = label !== (detail.name || detail.code || ''); body.name = changedName ? label : (detail.name || ''); body.code = changedName ? label.toUpperCase() : detail.code; const days = [...weekdays.querySelectorAll('input:checked')].map((input) => Number(input.value)); Object.assign(body, { course_id: detail.course_id, room: detail.room || '', schedule: days.length ? days.sort((a, b) => a - b).join(',') : (savedDays.length ? '' : detail.schedule || ''), payment_method: detail.payment_method || '', primary_manager: detail.primary_manager || '', secondary_manager: detail.secondary_manager || '', daily_evaluation: detail.daily_evaluation || '', vn_teacher_sessions: detail.vn_teacher_sessions ?? '', foreign_teacher_sessions: detail.foreign_teacher_sessions ?? '', status: detail.status, version: detail.version, updated_at: detail.updated_at, full_body: true }); await api(`/api/classes/${encodeURIComponent(detail.id)}`, { method: 'POST', body }); await refresh(); } catch (err) { error.textContent = err.code === 'CONFLICT' ? 'Lớp đã thay đổi. Hãy tải lại rồi thử lại.' : (err.message || 'Không thể lưu lớp.'); } };
+    form.onsubmit = async (event) => { event.preventDefault(); error.textContent = ''; try { const body = Object.fromEntries(new FormData(form)); const label = String(body.name_or_code || '').trim(); if (!label || label.length > 32) throw new Error('Tên / mã lớp phải có từ 1 đến 32 ký tự'); delete body.name_or_code; delete body.weekly_days; const changedName = label !== (detail.name || detail.code || ''); body.name = changedName ? label : (detail.name || ''); body.code = changedName ? label.toUpperCase() : detail.code; const days = [...weekdays.querySelectorAll('input:checked')].map((input) => Number(input.value)); Object.assign(body, { course_id: detail.course_id, room: detail.room || '', schedule: scheduleLocked ? detail.schedule : (days.length ? days.sort((a, b) => a - b).join(',') : (savedDays.length ? '' : detail.schedule || '')), payment_method: detail.payment_method || '', primary_manager: detail.primary_manager || '', secondary_manager: detail.secondary_manager || '', daily_evaluation: detail.daily_evaluation || '', vn_teacher_sessions: detail.vn_teacher_sessions ?? '', foreign_teacher_sessions: detail.foreign_teacher_sessions ?? '', status: detail.status, version: detail.version, updated_at: detail.updated_at, full_body: true }); await api(`/api/classes/${encodeURIComponent(detail.id)}`, { method: 'POST', body }); await refresh(); } catch (err) { error.textContent = err.code === 'CONFLICT' ? 'Lớp đã thay đổi. Hãy tải lại rồi thử lại.' : (err.message || 'Không thể lưu lớp.'); } };
   });
   const lifecycle = (status, label, endpoint) => {
     const button = document.createElement('button');

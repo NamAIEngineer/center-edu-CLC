@@ -62,7 +62,7 @@ _POLICIES = {
     # In particular, do not expose call-center, finance, setup, teacher, report,
     # or generic generated-screen routes until their row scope is implemented.
     "BRANCH_MANAGER": RolePolicy(
-        ("/", "/dashboard/training", "/change_profile", "/center/student/index", "/training/class"),
+        ("/", "/dashboard/training", "/change_profile", "/center/student/index", "/training/class", "/training/class/create"),
         ("read", "create", "update", "import", "export"),
     ),
 }
