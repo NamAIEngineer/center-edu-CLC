@@ -645,3 +645,10 @@ textarea {
   [data-training-observed-route="/training/event"] .training-observed-filters,
   [data-training-observed-route="/training/absent-v2"] .training-observed-filters{grid-template-columns:repeat(2,minmax(0,1fr))!important}
 }
+.material-toolbar{display:flex;flex-wrap:wrap;align-items:end;gap:12px;margin:14px 0}
+.material-toolbar label{display:flex;flex-direction:column;gap:4px;font-size:13px}
+.material-toolbar select,.material-toolbar input{min-height:36px;min-width:180px}
+.material-toolbar input{flex:1;max-width:320px}
+.material-row-actions{white-space:nowrap}
+.material-row-actions button+button{margin-left:6px}
+.attendance-roster-card select{min-width:145px;max-width:230px}

@@ -2003,19 +2003,175 @@ async function renderAttendanceRoute(target, { api } = {}) {
     try {
       const query = attendanceQueryFromControls(controls);
       const payload = initial && !query ? initialRows : observedRows(await api(`/api/attendance${query ? `?${query}` : ''}`));
-      // Reference attendance exposes filters only. Keep the route surface
-      // table-free until an authoritative table contract is available.
-      target.querySelector('.table-card')?.remove();
+      target.querySelector('.attendance-log-card')?.remove();
+      target.insertBefore(attendanceLogCard(payload), target.querySelector('.attendance-roster-card'));
       status.textContent = payload.length ? '' : 'Chưa có dữ liệu';
     } catch (_error) {
-      target.querySelector('.table-card')?.remove();
+      target.querySelector('.attendance-log-card')?.remove();
       status.textContent = 'Không thể tải dữ liệu điểm danh.'; status.className = 'training-route-status error';
     }
   }
   controls.querySelectorAll('select').forEach((control) => control.addEventListener('change', () => load(false)));
   await load(true);
-  target.append(await attendanceRosterCard(api));
+  target.append(await attendanceRosterCard(api, () => load(false)));
   return true;
+}
+
+const HOMEWORK_COMPLETION_OPTIONS = [
+  ['NONE', 'Chưa hoàn thành'], ['PARTIAL', 'Hoàn thành một phần'], ['COMPLETE', 'Đã hoàn thành'],
+];
+const MATERIAL_CATEGORIES = [
+  ['ENTRANCE', 'Test đầu vào'], ['STARTER', 'Starter'], ['MOVERS', 'Movers'],
+  ['FLYERS', 'Flyers'], ['KET', 'KET'], ['PET', 'PET'], ['IELTS', 'IELTS'], ['OTHER', 'Khác'],
+];
+const MATERIAL_TOPIC_ROUTE = '/training/elearn/topic';
+const MATERIAL_ENTRANCE_ROUTE = '/training/elearn/exam_first_test';
+function homeworkCompletionLabel(value) {
+  return HOMEWORK_COMPLETION_OPTIONS.find(([code]) => code === value)?.[1] || 'Chưa ghi nhận';
+}
+function attendanceLogCard(rows) {
+  const card = document.createElement('div'); card.className = 'table-card attendance-log-card';
+  const title = document.createElement('h2'); title.textContent = `Lịch sử điểm danh (${rows.length})`; card.append(title);
+  const wrap = document.createElement('div'); wrap.className = 'table-wrap';
+  const table = document.createElement('table');
+  const head = document.createElement('thead'); const headRow = document.createElement('tr');
+  ['Ngày', 'Lớp', 'Học viên', 'Điểm danh', 'Bài tập về nhà', 'Ghi chú'].forEach((label) => {
+    const cell = document.createElement('th'); cell.textContent = label; headRow.append(cell);
+  });
+  head.append(headRow); table.append(head);
+  const body = document.createElement('tbody');
+  rows.forEach((row) => {
+    const tr = document.createElement('tr');
+    [row.session_date, row.class_code, row.full_name, ATTENDANCE_STATUS_OPTIONS.find(([code]) => code === row.status)?.[1] || row.status,
+      homeworkCompletionLabel(row.homework_completion), row.note || '—'].forEach((value) => {
+      const cell = document.createElement('td'); cell.textContent = value || '—'; tr.append(cell);
+    });
+    body.append(tr);
+  });
+  if (!rows.length) { const tr = document.createElement('tr'); const cell = document.createElement('td'); cell.colSpan = 6; cell.textContent = 'Chưa có bản ghi điểm danh.'; tr.append(cell); body.append(tr); }
+  table.append(body); wrap.append(table); card.append(wrap); return card;
+}
+
+async function renderMaterialsRoute(target, { api, route } = {}) {
+  target.replaceChildren();
+  const heading = document.createElement('h1'); heading.textContent = 'Tài liệu'; target.append(heading);
+  const intro = document.createElement('p'); intro.textContent = 'Quản lý bộ đề và bài test đầu vào theo cấp độ.'; target.append(intro);
+  const toolbar = document.createElement('div'); toolbar.className = 'material-toolbar';
+  const filterLabel = document.createElement('label'); filterLabel.textContent = 'Danh mục ';
+  const filter = document.createElement('select'); filter.setAttribute('aria-label', 'Lọc danh mục tài liệu');
+  filter.append(new Option('Tất cả', ''));
+  MATERIAL_CATEGORIES.forEach(([code, label]) => filter.append(new Option(label, code)));
+  if (route === MATERIAL_ENTRANCE_ROUTE) filter.value = 'ENTRANCE';
+  filterLabel.append(filter);
+  const search = document.createElement('input'); search.type = 'search'; search.placeholder = 'Tìm tài liệu…'; search.setAttribute('aria-label', 'Tìm tài liệu');
+  const canWrite = ['ADMIN', 'STAFF'].includes(globalThis.CenterEdu?.state?.user?.role);
+  const create = document.createElement('button'); create.type = 'button'; create.className = 'primary'; create.textContent = 'Thêm tài liệu';
+  if (canWrite) toolbar.append(filterLabel, search, create); else toolbar.append(filterLabel, search);
+  target.append(toolbar);
+  const message = document.createElement('p'); message.className = 'training-route-status'; message.setAttribute('role', 'status'); target.append(message);
+  const card = document.createElement('div'); card.className = 'table-card material-list-card'; target.append(card);
+  let records = [];
+  const categoryOf = (row) => {
+    const code = String(row.data?.category || (row.route === MATERIAL_ENTRANCE_ROUTE ? 'ENTRANCE' : 'OTHER')).toUpperCase();
+    return MATERIAL_CATEGORIES.some(([value]) => value === code) ? code : 'OTHER';
+  };
+  const labelOf = (code) => MATERIAL_CATEGORIES.find(([value]) => value === code)?.[1] || 'Khác';
+  const renderList = () => {
+    card.replaceChildren();
+    const term = search.value.trim().toLocaleLowerCase();
+    const shown = records.filter((row) => (!filter.value || categoryOf(row) === filter.value)
+      && (!term || [row.data?.name, row.data?.subject, labelOf(categoryOf(row))].some((value) => String(value || '').toLocaleLowerCase().includes(term))));
+    const count = document.createElement('h2'); count.textContent = `${shown.length} tài liệu`; card.append(count);
+    const wrap = document.createElement('div'); wrap.className = 'table-wrap'; const table = document.createElement('table');
+    const thead = document.createElement('thead'); const head = document.createElement('tr');
+    ['Tên tài liệu', 'Danh mục', 'Môn học', 'Trạng thái', 'Liên kết', ...(canWrite ? ['Thao tác'] : [])].forEach((label) => {
+      const th = document.createElement('th'); th.textContent = label; head.append(th);
+    });
+    thead.append(head); table.append(thead); const tbody = document.createElement('tbody');
+    shown.forEach((row) => {
+      const tr = document.createElement('tr');
+      [row.data?.name || '—', labelOf(categoryOf(row)), row.data?.subject || '—', row.data?.status || '—'].forEach((value) => {
+        const td = document.createElement('td'); td.textContent = value; tr.append(td);
+      });
+      const linkTd = document.createElement('td');
+      const url = String(row.data?.material_url || '');
+      if (/^https?:\/\//i.test(url)) { const link = document.createElement('a'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer'; link.textContent = 'Mở tài liệu'; linkTd.append(link); }
+      else linkTd.textContent = '—'; tr.append(linkTd);
+      if (canWrite) {
+        const actions = document.createElement('td'); actions.className = 'material-row-actions';
+        const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'ghost'; edit.textContent = 'Sửa'; edit.addEventListener('click', () => openEditor(row));
+        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'ghost'; remove.textContent = 'Xóa'; remove.addEventListener('click', () => openDelete(row));
+        actions.append(edit, remove); tr.append(actions);
+      }
+      tbody.append(tr);
+    });
+    if (!shown.length) { const tr = document.createElement('tr'); const td = document.createElement('td'); td.colSpan = canWrite ? 6 : 5; td.textContent = 'Chưa có tài liệu trong danh mục này.'; tr.append(td); tbody.append(tr); }
+    table.append(tbody); wrap.append(table); card.append(wrap);
+  };
+  const load = async () => {
+    message.textContent = 'Đang tải tài liệu…'; message.className = 'training-route-status';
+    try {
+      const [topics, entrance] = await Promise.all([
+        api(`/api/generated/screens?route=${encodeURIComponent(MATERIAL_TOPIC_ROUTE)}`),
+        api(`/api/generated/screens?route=${encodeURIComponent(MATERIAL_ENTRANCE_ROUTE)}`),
+      ]);
+      records = [...(topics.data?.records || []), ...(entrance.data?.records || [])];
+      records.sort((a, b) => b.id - a.id);
+      message.textContent = ''; renderList();
+    } catch (error) { message.textContent = error?.message || 'Không thể tải tài liệu.'; message.className = 'training-route-status error'; card.replaceChildren(); }
+  };
+  const modalField = (form, name, label, value, { required = false, type = 'text', options = null } = {}) => {
+    const wrapper = document.createElement('label'); wrapper.textContent = label;
+    const control = options ? document.createElement('select') : document.createElement('input');
+    control.name = name; control.required = required;
+    if (options) options.forEach(([code, text]) => control.append(new Option(text, code))); else control.type = type;
+    control.value = value || ''; wrapper.append(control); form.append(wrapper); return control;
+  };
+  const openEditor = (row = null) => {
+    const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop material-modal';
+    const panel = document.createElement('div'); panel.className = 'modal'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
+    const title = document.createElement('h2'); title.textContent = row ? 'Sửa tài liệu' : 'Thêm tài liệu'; panel.append(title);
+    const form = document.createElement('form'); form.className = 'form-grid';
+    modalField(form, 'name', 'Tên tài liệu *', row?.data?.name, { required: true });
+    modalField(form, 'category', 'Danh mục *', row ? categoryOf(row) : (filter.value || 'ENTRANCE'), { required: true, options: MATERIAL_CATEGORIES });
+    modalField(form, 'subject', 'Môn học', row?.data?.subject);
+    modalField(form, 'status', 'Trạng thái', row?.data?.status || 'Đang dùng', { options: [['Đang dùng', 'Đang dùng'], ['Tạm dừng', 'Tạm dừng']] });
+    modalField(form, 'material_url', 'Liên kết tài liệu', row?.data?.material_url, { type: 'url' });
+    const error = document.createElement('p'); error.className = 'error'; error.setAttribute('role', 'alert');
+    const actions = document.createElement('div'); actions.className = 'form-actions';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy'; cancel.addEventListener('click', () => backdrop.remove());
+    const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu'; actions.append(cancel, save); form.append(actions, error); panel.append(form); backdrop.append(panel); document.body.append(backdrop);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault(); save.disabled = true; error.textContent = '';
+      const data = { ...(row?.data || {}), ...Object.fromEntries(new FormData(form)) };
+      const sourceRoute = row?.route || (data.category === 'ENTRANCE' ? MATERIAL_ENTRANCE_ROUTE : MATERIAL_TOPIC_ROUTE);
+      const body = { route: sourceRoute, data };
+      if (row) Object.assign(body, { version: row.version, updated_at: row.updated_at, full_body: true });
+      try {
+        await api(row ? `/api/generated/screens/${row.id}` : '/api/generated/screens', { method: 'POST', body });
+        backdrop.remove(); await load();
+      } catch (reason) { error.textContent = reason?.message || 'Không thể lưu tài liệu.'; save.disabled = false; }
+    });
+  };
+  const openDelete = (row) => {
+    const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop material-modal';
+    const panel = document.createElement('div'); panel.className = 'modal'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
+    const title = document.createElement('h2'); title.textContent = 'Xóa tài liệu?'; panel.append(title);
+    const body = document.createElement('p'); body.textContent = `Bạn muốn xóa “${row.data?.name || 'tài liệu'}”?`; panel.append(body);
+    const error = document.createElement('p'); error.className = 'error'; error.setAttribute('role', 'alert');
+    const actions = document.createElement('div'); actions.className = 'form-actions';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy'; cancel.addEventListener('click', () => backdrop.remove());
+    const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'primary'; remove.textContent = 'Xóa'; actions.append(cancel, remove); panel.append(actions, error); backdrop.append(panel); document.body.append(backdrop);
+    remove.addEventListener('click', async () => {
+      remove.disabled = true;
+      try {
+        const query = new URLSearchParams({ route: row.route, version: String(row.version) });
+        await api(`/api/generated/screens/${row.id}?${query}`, { method: 'DELETE' }); backdrop.remove(); await load();
+      } catch (reason) { error.textContent = reason?.message || 'Không thể xóa tài liệu.'; remove.disabled = false; }
+    });
+  };
+  filter.addEventListener('change', renderList); search.addEventListener('input', renderList); create.addEventListener('click', () => openEditor());
+  await load(); return true;
 }
 
 /**
@@ -2024,7 +2180,7 @@ async function renderAttendanceRoute(target, { api } = {}) {
  * then bulk-edit one status per enrolled student against the single
  * `attendance.status` field the backend already has.
  */
-async function attendanceRosterCard(api) {
+async function attendanceRosterCard(api, onSaved = async () => {}) {
   const card = document.createElement('div'); card.className = 'table-card attendance-roster-card';
   const toolbar = document.createElement('div'); toolbar.className = 'table-toolbar';
   const title = document.createElement('h2'); title.textContent = 'Ghi điểm danh theo lớp'; toolbar.append(title);
@@ -2048,7 +2204,9 @@ async function attendanceRosterCard(api) {
     observedRows(await api('/api/classes')).forEach((row) => classSelect.append(new Option(row.name ? `${row.code} — ${row.name}` : row.code, row.id)));
   } catch (_error) { rosterStatus.textContent = 'Không thể tải danh sách lớp.'; rosterStatus.className = 'training-route-status error'; }
   let roster = [];
+  let rosterRequest = 0;
   const loadRoster = async () => {
+    const request = ++rosterRequest;
     saveButton.disabled = true; rosterTable.replaceChildren();
     if (!classSelect.value || !dateInput.value) { rosterStatus.textContent = 'Chọn lớp và ngày để hiển thị danh sách học viên.'; rosterStatus.className = 'training-route-status'; return; }
     rosterStatus.textContent = 'Đang tải danh sách học viên…'; rosterStatus.className = 'training-route-status';
@@ -2057,16 +2215,18 @@ async function attendanceRosterCard(api) {
         api(`/api/classes/${classSelect.value}/students?status=ENROLLED`),
         api(`/api/attendance?class_id=${classSelect.value}&date_from=${dateInput.value}&date_to=${dateInput.value}`),
       ]);
+      if (request !== rosterRequest) return;
       const marks = new Map(observedRows(marksPayload).map((row) => [String(row.student_id), row]));
       roster = observedRows(studentsPayload).map((row) => ({
         student_id: row.student_id, student_code: row.student_code, full_name: row.full_name,
         status: marks.get(String(row.student_id))?.status || 'PRESENT', note: marks.get(String(row.student_id))?.note || '',
+        homework_completion: marks.get(String(row.student_id))?.homework_completion || 'NONE',
       }));
       if (!roster.length) { rosterStatus.textContent = 'Lớp chưa có học viên đang học.'; return; }
       rosterStatus.textContent = '';
       const table = document.createElement('table');
       const thead = document.createElement('thead'); const headRow = document.createElement('tr');
-      ['Mã', 'Học viên', 'Trạng thái', 'Ghi chú'].forEach((label) => { const th = document.createElement('th'); th.textContent = label; headRow.append(th); });
+      ['Mã', 'Học viên', 'Trạng thái', 'Bài tập về nhà', 'Ghi chú'].forEach((label) => { const th = document.createElement('th'); th.textContent = label; headRow.append(th); });
       thead.append(headRow); table.append(thead);
       const tbody = document.createElement('tbody');
       roster.forEach((row, index) => {
@@ -2076,6 +2236,9 @@ async function attendanceRosterCard(api) {
         const statusTd = document.createElement('td'); const statusSelect = document.createElement('select'); statusSelect.dataset.rosterIndex = String(index);
         ATTENDANCE_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.status; statusSelect.append(option); });
         statusTd.append(statusSelect); tr.append(statusTd);
+        const homeworkTd = document.createElement('td'); const homeworkSelect = document.createElement('select'); homeworkSelect.dataset.homeworkIndex = String(index);
+        HOMEWORK_COMPLETION_OPTIONS.forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.homework_completion; homeworkSelect.append(option); });
+        homeworkTd.append(homeworkSelect); tr.append(homeworkTd);
         const noteTd = document.createElement('td'); const noteInput = document.createElement('input'); noteInput.value = row.note; noteInput.dataset.rosterIndex = String(index);
         noteTd.append(noteInput); tr.append(noteTd);
         tbody.append(tr);
@@ -2084,18 +2247,22 @@ async function attendanceRosterCard(api) {
       const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table);
       rosterTable.append(wrap);
       saveButton.disabled = false;
-    } catch (error) { rosterStatus.textContent = error?.message || 'Không thể tải danh sách học viên.'; rosterStatus.className = 'training-route-status error'; }
+    } catch (error) { if (request !== rosterRequest) return; rosterStatus.textContent = error?.message || 'Không thể tải danh sách học viên.'; rosterStatus.className = 'training-route-status error'; }
   };
   classSelect.addEventListener('change', loadRoster);
   dateInput.addEventListener('change', loadRoster);
   saveButton.addEventListener('click', async () => {
     saveButton.disabled = true;
+    rosterStatus.textContent = 'Đang lưu điểm danh…'; rosterStatus.className = 'training-route-status';
     try {
       await Promise.all(roster.map((row, index) => api('/api/attendance', { method: 'POST', body: {
         class_id: classSelect.value, student_id: row.student_id, session_date: dateInput.value,
         status: rosterTable.querySelector(`select[data-roster-index="${index}"]`).value,
+        homework_completion: rosterTable.querySelector(`select[data-homework-index="${index}"]`).value,
         note: rosterTable.querySelector(`input[data-roster-index="${index}"]`).value,
       } })));
+      await loadRoster();
+      await onSaved();
       rosterStatus.textContent = 'Đã lưu điểm danh.'; rosterStatus.className = 'training-route-status';
     } catch (error) { rosterStatus.textContent = error?.message || 'Không thể lưu điểm danh.'; rosterStatus.className = 'training-route-status error'; }
     finally { saveButton.disabled = false; }
@@ -3247,8 +3414,9 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
   if (route === '/training/class') return renderTrainingClassProjection(target, { api });
   if (route === '/training/timetable') return renderTimetableRoute(target, { api });
   if (route === '/training/attendance') return renderAttendanceRoute(target, { api });
+  if (route === MATERIAL_TOPIC_ROUTE || route === MATERIAL_ENTRANCE_ROUTE) return renderMaterialsRoute(target, { api, route });
   if (route === '/training/course') return renderCourseRoute(target, { api });
-  if (route === '/training/daily-evaluation-v2') return renderEvaluationRoute(target, { api });
+  if (route === '/training/daily-evaluation-v2') return renderAttendanceRoute(target, { api });
   if (route === '/training/confirm') return renderConfirmationRoute(target, { api });
   if (route === '/training/test' || route === '/training/homework') return renderAssessmentRoute(target, { api, route });
   // The reference home is scoped to the selected day (today by default).

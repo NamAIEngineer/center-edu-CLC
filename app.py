@@ -507,6 +507,7 @@ CREATE TABLE IF NOT EXISTS attendance (
     student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     session_date TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('PRESENT','ABSENT','LATE','EXCUSED')),
+    homework_completion TEXT NOT NULL DEFAULT '' CHECK (homework_completion IN ('','NONE','PARTIAL','COMPLETE')),
     note TEXT NOT NULL DEFAULT '',
     marked_by INTEGER NOT NULL REFERENCES users(id),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1202,6 +1203,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
     # Add only nullable/defaulted columns; this preserves all existing rows and
     # keeps a restart/recovery safe after the next controlled deployment.
     migrations = {
+        "attendance": {
+            "homework_completion": "TEXT NOT NULL DEFAULT '' CHECK (homework_completion IN ('','NONE','PARTIAL','COMPLETE'))",
+        },
         "courses": {
             "sessions_count": "INTEGER",
             "hours": "REAL",
@@ -2975,6 +2979,18 @@ class CenterEduService:
             ]}} if item.get("route") == "/training/post" else item
             for item in specs
         ]
+        material_fields = [
+            {"name": "name", "label": "Tên tài liệu", "type": "text", "required": True, "source_status": "LOCAL_EXTENSION"},
+            {"name": "category", "label": "Danh mục", "type": "select", "required": False, "source_status": "LOCAL_EXTENSION"},
+            {"name": "subject", "label": "Môn học", "type": "text", "required": False, "source_status": "LOCAL_EXTENSION"},
+            {"name": "status", "label": "Trạng thái", "type": "select", "required": False, "source_status": "LOCAL_EXTENSION"},
+            {"name": "material_url", "label": "Liên kết tài liệu", "type": "url", "required": False, "source_status": "LOCAL_EXTENSION"},
+        ]
+        specs = [
+            {**item, "title": "Tài liệu", "form": {**item.get("form", {}), "fields": material_fields}}
+            if item.get("route") in {"/training/elearn/topic", "/training/elearn/exam_first_test"} else item
+            for item in specs
+        ]
         # The public link and registration count are server-owned values. The
         # observed admin popup edits the form definition, not those columns.
         specs = [
@@ -3294,6 +3310,7 @@ class CenterEduService:
         missing = self._screen_missing_required(spec, data)
         if missing:
             raise AppError(400, "VALIDATION_ERROR", "required fields missing: " + ", ".join(missing))
+        self._validate_material_data(route, data)
         if route == "/crm/event2/index":
             branch_id = self.resolve_branch_id(actor, raw.get("branch_id"))
             if branch_id is None:
@@ -3382,6 +3399,7 @@ class CenterEduService:
         missing = self._screen_missing_required(spec, existing)
         if missing:
             raise AppError(400, "VALIDATION_ERROR", "required fields missing: " + ", ".join(missing))
+        self._validate_material_data(route, existing)
         if route == "/crm/event2/index":
             branch_id = self.resolve_branch_id(actor, existing.get("branch_id"))
             if branch_id is None:
@@ -3421,7 +3439,27 @@ class CenterEduService:
             allowed.add("branch")
         if str(spec.get("route")) == "/crm/event2/index":
             allowed.add("branch_id")
+        if str(spec.get("route")) in {"/training/elearn/topic", "/training/elearn/exam_first_test"}:
+            allowed.update({"category", "material_url"})
         return {item for item in allowed if item and item != "field"}
+
+    @staticmethod
+    def _validate_material_data(route: str, data: Dict[str, Any]) -> None:
+        if route not in {"/training/elearn/topic", "/training/elearn/exam_first_test"}:
+            return
+        if "category" in data:
+            category = clean_text(data["category"], 16).upper()
+            if category not in {"ENTRANCE", "STARTER", "MOVERS", "FLYERS", "KET", "PET", "IELTS", "OTHER"}:
+                raise AppError(400, "VALIDATION_ERROR", "material category is invalid")
+            data["category"] = category
+        if "material_url" in data:
+            url = str(data["material_url"] or "").strip()
+            if len(url) > 2048:
+                raise AppError(400, "VALIDATION_ERROR", "material URL is too long")
+            parsed = urlparse(url)
+            if url and (parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc):
+                raise AppError(400, "VALIDATION_ERROR", "material URL must use HTTP or HTTPS")
+            data["material_url"] = url
 
     @staticmethod
     def _screen_missing_required(spec: Dict[str, Any], data: Dict[str, Any]) -> List[str]:
@@ -6064,7 +6102,7 @@ class CenterEduService:
         date_from: str = "",
         date_to: str = "",
     ) -> List[Dict[str, Any]]:
-        sql = "SELECT a.id,a.class_id,a.student_id,a.session_date,a.status,a.note,a.created_at,s.student_code,s.full_name,c.code AS class_code FROM attendance a JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=a.class_id"
+        sql = "SELECT a.id,a.class_id,a.student_id,a.session_date,a.status,a.homework_completion,a.note,a.created_at,s.student_code,s.full_name,c.code AS class_code FROM attendance a JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=a.class_id"
         params: List[Any] = []
         filters = []
         if class_id:
@@ -9439,10 +9477,20 @@ class CenterEduService:
             raise AppError(403, "FORBIDDEN", "teacher is not assigned to this class")
         if self.db.execute("SELECT 1 FROM enrollments WHERE class_id=? AND student_id=? AND status='ENROLLED'", (class_id, student_id)).fetchone() is None:
             raise AppError(400, "NOT_ENROLLED", "student is not enrolled in this class")
+        prior = self.db.execute(
+            "SELECT homework_completion FROM attendance WHERE class_id=? AND student_id=? AND session_date=?",
+            (class_id, student_id, date),
+        ).fetchone()
+        homework_completion = (
+            clean_text(payload["homework_completion"], 16).upper()
+            if "homework_completion" in payload else (prior["homework_completion"] if prior else "")
+        )
+        if homework_completion not in {"", "NONE", "PARTIAL", "COMPLETE"} or ("homework_completion" in payload and not homework_completion):
+            raise AppError(400, "VALIDATION_ERROR", "homework_completion must be NONE, PARTIAL or COMPLETE")
         self.db.execute(
-            "INSERT INTO attendance(class_id,student_id,session_date,status,note,marked_by) VALUES(?,?,?,?,?,?) "
-            "ON CONFLICT(class_id,student_id,session_date) DO UPDATE SET status=excluded.status,note=excluded.note,marked_by=excluded.marked_by,updated_at=CURRENT_TIMESTAMP",
-            (class_id, student_id, date, status, note, actor["id"]),
+            "INSERT INTO attendance(class_id,student_id,session_date,status,homework_completion,note,marked_by) VALUES(?,?,?,?,?,?,?) "
+            "ON CONFLICT(class_id,student_id,session_date) DO UPDATE SET status=excluded.status,homework_completion=excluded.homework_completion,note=excluded.note,marked_by=excluded.marked_by,updated_at=CURRENT_TIMESTAMP",
+            (class_id, student_id, date, status, homework_completion, note, actor["id"]),
         )
         self.db.commit()
         row = self.db.execute("SELECT * FROM attendance WHERE class_id=? AND student_id=? AND session_date=?", (class_id, student_id, date)).fetchone()
