@@ -1234,9 +1234,6 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "version": "INTEGER NOT NULL DEFAULT 1",
             "status_apply_from": "TEXT",
         },
-        "timetable_sessions": {
-            "session_number": "INTEGER",
-        },
         "students": {
             "identifier": "TEXT NOT NULL DEFAULT ''",
             "english_name": "TEXT NOT NULL DEFAULT ''",
@@ -1300,6 +1297,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
         },
         "timetable_sessions": {
             "session_slot_id": "INTEGER REFERENCES session_slots(id) ON DELETE SET NULL",
+            "session_number": "INTEGER",
         },
         "enrollments": {
             "start_date": "TEXT",

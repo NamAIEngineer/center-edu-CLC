@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
 import subprocess
 import tempfile
 import unittest
@@ -168,6 +169,38 @@ if(body.name!=='Lớp A'||body.code!=='LỚP A'||body.weekly_days.length!==2||bo
                     self.assertEqual([row["session_number"] for row in reopened.class_sessions(admin, class_id)], [1, 2])
                 finally:
                     reopened.close()
+
+    def test_legacy_schema_without_session_number_is_migrated(self):
+        with tempfile.TemporaryDirectory(prefix="class-legacy-column-") as root:
+            path = Path(root) / "legacy.sqlite3"
+            service = CenterEduService(path)
+            try:
+                admin = service.user_by_login("admin")
+                course_id = service.db.execute("SELECT id FROM courses ORDER BY id LIMIT 1").fetchone()[0]
+                result = service.create_class_workflow(admin, {
+                    "course_id": course_id, "code": "LEGACY-COLUMN", "name": "Legacy Column",
+                    "sessions": [
+                        {"session_date": "2026-12-01", "start_time": "09:00", "end_time": "10:00"},
+                        {"session_date": "2026-12-03", "start_time": "09:00", "end_time": "10:00"},
+                    ],
+                })
+                class_id = result["class"]["id"]
+            finally:
+                service.close()
+            legacy = sqlite3.connect(path)
+            try:
+                legacy.execute("ALTER TABLE timetable_sessions DROP COLUMN session_number")
+                legacy.commit()
+                self.assertNotIn("session_number", [row[1] for row in legacy.execute("PRAGMA table_info(timetable_sessions)")])
+            finally:
+                legacy.close()
+            upgraded = CenterEduService(path)
+            try:
+                admin = upgraded.user_by_login("admin")
+                self.assertEqual([row["session_number"] for row in upgraded.class_sessions(admin, class_id)], [1, 2])
+                self.assertEqual(upgraded.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            finally:
+                upgraded.close()
 
 
 if __name__ == "__main__":
