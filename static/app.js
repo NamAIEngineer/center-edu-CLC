@@ -1401,7 +1401,8 @@ async function trainingDashboard(el){
   return overview(el,{title:'Đào tạo dashboard',subtitle:'Theo dõi lịch học, điểm danh và kết quả đào tạo.'});
 }
 async function appManagement(el){
-  const [registrationResponse,studentResponse]=await Promise.all([api('/api/app-registrations'),api('/api/students')]);
+  const scopedQuery=branchQuery().toString();
+  const [registrationResponse,studentResponse]=await Promise.all([api('/api/app-registrations'+(scopedQuery?`?${scopedQuery}`:'')),api('/api/students'+(scopedQuery?`?${scopedQuery}`:''))]);
   const registrations=registrationResponse.data||[], students=studentResponse.data||[];
   const studentOptions=students.map(student=>({value:student.id,label:`${student.student_code} — ${student.full_name}`}));
   const available=students.filter(student=>!registrations.some(registration=>Number(registration.student_id)===Number(student.id)));
@@ -1416,7 +1417,7 @@ async function appManagement(el){
     {name:'note',label:'Ghi chú',value:record.note||'',required:false,wide:true},
     ...(record.id?[{name:'version',type:'hidden',value:record.version}]:[])
   ];
-  const edit=record=>openJsonForm(record?'Sửa đăng ký app':'Thêm đăng ký app',record?`/api/app-registrations/${record.id}`:'/api/app-registrations',fields(record||{}),()=>render());
+  const edit=record=>openJsonForm(record?'Sửa đăng ký app':'Thêm đăng ký app',record?`/api/app-registrations/${record.id}`:'/api/app-registrations',fields(record||{}),()=>render(),appendBranchScope);
   const cols=[
     {label:'Học viên',render:row=>`<strong>${esc(row.full_name)}</strong><small class="table-subline">${esc(row.student_code)} · ${esc(row.phone||'Chưa có SĐT')}</small>`},
     {label:'Phụ huynh',render:row=>esc([row.parent1_name,row.parent1_phone].filter(Boolean).join(' · ')||'—')},

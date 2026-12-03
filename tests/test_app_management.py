@@ -63,6 +63,32 @@ class AppManagementTests(unittest.TestCase):
         self.assertFalse(route_allowed("STAFF", "/center/app-management", ("Nhân viên sale",)))
         self.assertFalse(route_allowed("BRANCH_MANAGER", "/center/app-management"))
 
+    def test_branch_filter_and_student_branch_validation(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="center-edu-app-branch-") as root:
+            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):
+                service = CenterEduService(
+                    Path(root) / "production.sqlite3", production=True,
+                    production_initial_branch_code="APP", production_initial_branch_name="Chi nhánh app",
+                )
+            try:
+                admin = service.user_by_login("admin")
+                branch_id = service.branch_scope(admin)["branches"][0]["id"]
+                student = service.add_student(admin, {
+                    "student_code": "APP-BRANCH-001", "full_name": "Học viên chi nhánh",
+                    "email": "branch@example.test", "branch_id": branch_id,
+                })
+                payload = {"student_id": student["id"], "branch_id": branch_id, "start_date": "2026-12-03", "end_date": "2027-12-03"}
+                service.save_app_registration(admin, payload)
+                self.assertEqual(len(service.app_registrations(admin, branch_id)), 1)
+                with self.assertRaises(AppError) as denied:
+                    service.app_registrations(admin, 999999)
+                self.assertEqual(denied.exception.status, 403)
+                with self.assertRaises(AppError) as invalid_scope:
+                    service.save_app_registration(admin, {**payload, "branch_id": 999999})
+                self.assertEqual(invalid_scope.exception.status, 403)
+            finally:
+                service.close()
+
     def test_http_crud_requires_login_and_preserves_student(self) -> None:
         with tempfile.TemporaryDirectory(prefix="center-edu-app-http-") as root:
             with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):

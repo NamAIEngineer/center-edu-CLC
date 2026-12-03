@@ -3920,13 +3920,18 @@ class CenterEduService:
         ).fetchall()
         return rows_dict(rows)
 
-    def app_registrations(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
+    def app_registrations(self, actor: sqlite3.Row, branch_id: Any = None) -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
         require_staff_group(actor, "Quản lý trung tâm", "Quản lý đào tạo")
+        student_ids = self.scoped_entity_ids(actor, "student", branch_id)
+        if student_ids is not None and not student_ids:
+            return []
+        scope_sql = " AND r.student_id IN (" + ",".join("?" for _ in student_ids) + ")" if student_ids is not None else ""
         return rows_dict(self.db.execute(
             "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone "
             "FROM app_registrations r JOIN students s ON s.id=r.student_id "
-            "WHERE r.deleted_at IS NULL ORDER BY r.id DESC"
+            "WHERE r.deleted_at IS NULL" + scope_sql + " ORDER BY r.id DESC",
+            tuple(sorted(student_ids)) if student_ids is not None else (),
         ).fetchall())
 
     def app_registration_detail(self, actor: sqlite3.Row, registration_id: Any) -> Dict[str, Any]:
@@ -3954,6 +3959,8 @@ class CenterEduService:
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "student_id must be numeric") from exc
         self.student_detail(actor, student_id)
+        if payload.get("branch_id") not in (None, "") and student_id not in self.scoped_entity_ids(actor, "student", payload["branch_id"]):
+            raise AppError(403, "SCOPE_DENIED", "Học viên không thuộc chi nhánh đã chọn")
         start_date = self._date(payload.get("start_date", current["start_date"] if current else None), "start_date")
         end_date = self._date(payload.get("end_date", current["end_date"] if current else None), "end_date")
         if end_date < start_date:
@@ -9823,7 +9830,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("branch_id", [None])[0]
                 )})
             elif path == "/api/app-registrations":
-                self.send_json(200, {"ok": True, "data": self.service.app_registrations(user)})
+                self.send_json(200, {"ok": True, "data": self.service.app_registrations(user, parse_qs(parsed.query).get("branch_id", [None])[0])})
             elif re.fullmatch(r"/api/app-registrations/[^/]+", path):
                 self.send_json(200, {"ok": True, "data": self.service.app_registration_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/students/template":
