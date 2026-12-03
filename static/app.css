@@ -652,3 +652,17 @@ textarea {
 .material-row-actions{white-space:nowrap}
 .material-row-actions button+button{margin-left:6px}
 .attendance-roster-card select{min-width:145px;max-width:230px}
+.training-wizard-weekdays { display: flex; flex-wrap: wrap; gap: 8px 14px; border: 1px solid #dce3ee; border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
+.training-wizard-weekdays legend { font-weight: 600; padding: 0 5px; }
+.training-wizard-weekdays label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.training-wizard-schedule-preview { color: #315a9d; margin: 8px 0; }
+.training-wizard-help { margin: 0 0 8px; }
+.training-class-sessions { border-top: 1px solid #e5e8ef; margin-top: 16px; padding-top: 12px; }
+.training-class-sessions h3 { margin: 0 0 10px; }
+.training-class-session-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; border-bottom: 1px solid #edf0f5; padding: 8px 0; }
+.training-class-session-row span { flex: 1 1 260px; }
+.training-class-session-syllabus { color: #345477; }
+.training-class-session-syllabus details { max-width: 520px; white-space: pre-wrap; }
+.training-session-action-form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; border: 1px solid #dce3ee; border-radius: 8px; padding: 12px; margin: 10px 0; }
+.training-session-action-form h4 { flex-basis: 100%; margin: 0; }
+.training-session-action-form label { display: grid; gap: 4px; min-width: 130px; }

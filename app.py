@@ -518,6 +518,7 @@ CREATE TABLE IF NOT EXISTS attendance (
 CREATE TABLE IF NOT EXISTS timetable_sessions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    session_number INTEGER,
     session_slot_id INTEGER REFERENCES session_slots(id) ON DELETE SET NULL,
     session_date TEXT NOT NULL,
     start_time TEXT NOT NULL,
@@ -1233,6 +1234,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "version": "INTEGER NOT NULL DEFAULT 1",
             "status_apply_from": "TEXT",
         },
+        "timetable_sessions": {
+            "session_number": "INTEGER",
+        },
         "students": {
             "identifier": "TEXT NOT NULL DEFAULT ''",
             "english_name": "TEXT NOT NULL DEFAULT ''",
@@ -1366,6 +1370,26 @@ def connect(db_path: Path) -> sqlite3.Connection:
         for name, declaration in columns.items():
             if name not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+    # Legacy sessions have no lesson ordinal. Assign one deterministically so
+    # existing class histories can join the course syllabus after upgrade.
+    missing_ordinals = db.execute(
+        "SELECT id,class_id FROM timetable_sessions WHERE session_number IS NULL "
+        "ORDER BY class_id,session_date,start_time,id"
+    ).fetchall()
+    next_number: Dict[int, int] = {}
+    for session in missing_ordinals:
+        class_id = int(session["class_id"])
+        if class_id not in next_number:
+            highest = db.execute(
+                "SELECT MAX(session_number) FROM timetable_sessions WHERE class_id=?",
+                (class_id,),
+            ).fetchone()[0]
+            next_number[class_id] = int(highest or 0) + 1
+        db.execute(
+            "UPDATE timetable_sessions SET session_number=? WHERE id=?",
+            (next_number[class_id], session["id"]),
+        )
+        next_number[class_id] += 1
     db.commit()
     return db
 
@@ -1376,6 +1400,33 @@ def row_dict(row: Optional[sqlite3.Row]) -> Optional[Dict[str, Any]]:
 
 def rows_dict(rows: Iterable[sqlite3.Row]) -> List[Dict[str, Any]]:
     return [dict(row) for row in rows]
+
+
+def weekly_session_dates(start_date: str, weekdays: Any, count: int) -> List[str]:
+    """Return the first `count` ISO dates on selected ISO weekdays (Mon=1)."""
+    try:
+        if not isinstance(start_date, str) or len(start_date) != 10:
+            raise ValueError("invalid ISO date")
+        start = dt.date.fromisoformat(start_date)
+    except (TypeError, ValueError) as exc:
+        raise AppError(400, "VALIDATION_ERROR", "start_date must be YYYY-MM-DD") from exc
+    if not isinstance(weekdays, list) or not weekdays or any(
+        isinstance(day, bool) or not isinstance(day, int) or day < 1 or day > 7 for day in weekdays
+    ) or len(set(weekdays)) != len(weekdays):
+        raise AppError(400, "VALIDATION_ERROR", "weekly_days must contain unique weekdays from 1 to 7")
+    if isinstance(count, bool) or not isinstance(count, int) or count < 1 or count > 500:
+        raise AppError(400, "VALIDATION_ERROR", "course sessions_count must be between 1 and 500")
+    selected = set(weekdays)
+    dates: List[str] = []
+    date = start
+    while len(dates) < count:
+        if date.isoweekday() in selected:
+            dates.append(date.isoformat())
+        try:
+            date += dt.timedelta(days=1)
+        except OverflowError as exc:
+            raise AppError(400, "VALIDATION_ERROR", "weekly schedule exceeds supported date range") from exc
+    return dates
 
 
 def production_enabled(explicit: Optional[bool] = None) -> bool:
@@ -5701,6 +5752,28 @@ class CenterEduService:
         student_ids = payload.get("student_ids", [])
         if not isinstance(sessions, list) or not isinstance(student_ids, list):
             raise AppError(400, "VALIDATION_ERROR", "sessions and student_ids must be arrays")
+        if "weekly_days" in payload:
+            if sessions:
+                raise AppError(400, "VALIDATION_ERROR", "weekly_days cannot be combined with explicit sessions")
+            try:
+                course_id = int(payload.get("course_id"))
+            except (TypeError, ValueError) as exc:
+                raise AppError(400, "VALIDATION_ERROR", "course_id is required") from exc
+            course = self.db.execute("SELECT sessions_count FROM courses WHERE id=? AND active=1", (course_id,)).fetchone()
+            if course is None:
+                raise AppError(404, "COURSE_NOT_FOUND", "course not found")
+            start_date = self._date(payload.get("start_date"), "start_date")
+            dates = weekly_session_dates(start_date, payload["weekly_days"], course["sessions_count"])
+            start_time = self._time(payload.get("weekly_start_time"), "weekly_start_time")
+            end_time = self._time(payload.get("weekly_end_time"), "weekly_end_time")
+            if end_time <= start_time:
+                raise AppError(400, "VALIDATION_ERROR", "weekly_end_time must be after weekly_start_time")
+            payload = dict(payload)
+            payload["sessions_count"] = len(dates)
+            payload["end_date"] = dates[-1]
+            payload["schedule"] = ",".join(str(day) for day in sorted(payload["weekly_days"]))
+            sessions = [{"session_date": date, "start_time": start_time, "end_time": end_time,
+                         "room": payload.get("weekly_room", "")} for date in dates]
         if len(student_ids) != len(set(str(value) for value in student_ids)):
             raise AppError(400, "VALIDATION_ERROR", "student_ids must not contain duplicates")
         parsed_students: List[int] = []
@@ -5749,8 +5822,8 @@ class CenterEduService:
                 )
                 try:
                     cur = self.db.execute(
-                        "INSERT INTO timetable_sessions(class_id,session_date,start_time,end_time,room,teacher_id) VALUES(?,?,?,?,?,?)",
-                        (class_id, session_date, start_time, end_time, room, classroom.get("teacher_id")),
+                        "INSERT INTO timetable_sessions(class_id,session_number,session_date,start_time,end_time,room,teacher_id) VALUES(?,?,?,?,?,?,?)",
+                        (class_id, index, session_date, start_time, end_time, room, classroom.get("teacher_id")),
                     )
                 except sqlite3.IntegrityError as exc:
                     raise AppError(409, "DUPLICATE_TIMETABLE", "a session already exists at this class/date/time") from exc
@@ -6046,7 +6119,7 @@ class CenterEduService:
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "timetable id must be numeric") from exc
         row = self.db.execute(
-            "SELECT t.id,t.class_id,t.session_slot_id,t.session_date,t.start_time,t.end_time,t.room,t.teacher_id,t.status,t.created_at,t.updated_at,"
+            "SELECT t.id,t.class_id,t.session_number,t.session_slot_id,t.session_date,t.start_time,t.end_time,t.room,t.teacher_id,t.status,t.created_at,t.updated_at,"
             "c.code AS class_code,co.name AS course_name,u.full_name AS teacher,ss.code AS session_slot_code,ss.name AS session_slot_name "
             "FROM timetable_sessions t JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id "
             "LEFT JOIN users u ON u.id=t.teacher_id LEFT JOIN session_slots ss ON ss.id=t.session_slot_id WHERE t.id=?",
@@ -6065,9 +6138,18 @@ class CenterEduService:
                 raise AppError(403, "FORBIDDEN", "student is not enrolled in this class")
         return row_dict(row) or {}
 
+    def class_sessions(self, actor: sqlite3.Row, class_id: Any) -> List[Dict[str, Any]]:
+        """Return active and cancelled session history for one scoped class."""
+        classroom = self.class_detail(class_id, actor)
+        return rows_dict(self.db.execute(
+            "SELECT id,class_id,session_number,session_slot_id,session_date,start_time,end_time,room,teacher_id,status,created_at,updated_at "
+            "FROM timetable_sessions WHERE class_id=? ORDER BY COALESCE(session_number,999999),session_date,start_time,id",
+            (classroom["id"],),
+        ).fetchall())
+
     def cancel_timetable(self, actor: sqlite3.Row, session_id: Any) -> Dict[str, Any]:
         """Cancel a scheduled session without deleting its audit/history."""
-        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "BRANCH_MANAGER")
         try:
             parsed_id = int(session_id)
         except (TypeError, ValueError) as exc:
@@ -6086,6 +6168,67 @@ class CenterEduService:
             self.db.commit()
             self.audit(actor["id"], "CANCEL", "timetable_session", parsed_id, {"class_id": classroom["id"], "session_date": row["session_date"]})
         return row_dict(self.db.execute("SELECT * FROM timetable_sessions WHERE id=?", (parsed_id,)).fetchone()) or {}
+
+    def reschedule_timetable(self, actor: sqlite3.Row, session_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Keep the cancelled lesson and create its replacement with the same ordinal."""
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "BRANCH_MANAGER")
+        try:
+            parsed_id = int(session_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "timetable id must be numeric") from exc
+        original = self.db.execute("SELECT * FROM timetable_sessions WHERE id=?", (parsed_id,)).fetchone()
+        if original is None:
+            raise AppError(404, "TIMETABLE_NOT_FOUND", "timetable session not found")
+        classroom = self._class_for_actor(actor, original["class_id"])
+        if original["status"] != "SCHEDULED":
+            raise AppError(409, "SESSION_NOT_SCHEDULED", "only scheduled sessions can be moved")
+        date = self._date(payload.get("session_date"), "session_date")
+        start = self._time(payload.get("start_time", original["start_time"]), "start_time")
+        end = self._time(payload.get("end_time", original["end_time"]), "end_time")
+        if end <= start:
+            raise AppError(400, "VALIDATION_ERROR", "end_time must be after start_time")
+        if date == original["session_date"] and start == original["start_time"]:
+            raise AppError(400, "VALIDATION_ERROR", "replacement must use another date or start time")
+        room = clean_text(payload.get("room", original["room"]), 80)
+        self._assert_timetable_conflict(
+            class_id=int(classroom["id"]), teacher_id=original["teacher_id"], room=room,
+            session_date=date, start_time=start, end_time=end, exclude_id=parsed_id,
+        )
+        self.db.execute("SAVEPOINT reschedule_timetable")
+        try:
+            self.db.execute(
+                "UPDATE timetable_sessions SET status='CANCELLED',updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (parsed_id,),
+            )
+            cur = self.db.execute(
+                "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,session_date,start_time,end_time,room,teacher_id) "
+                "VALUES(?,?,?,?,?,?,?,?)",
+                (original["class_id"], original["session_number"], original["session_slot_id"],
+                 date, start, end, room, original["teacher_id"]),
+            )
+            self.audit(actor["id"], "RESCHEDULE", "timetable_session", parsed_id,
+                       {"class_id": classroom["id"], "replacement_id": cur.lastrowid,
+                        "from": original["session_date"], "to": date}, commit=False)
+            latest = self.db.execute(
+                "SELECT MAX(session_date) FROM timetable_sessions WHERE class_id=? AND status!='CANCELLED'",
+                (classroom["id"],),
+            ).fetchone()[0]
+            if latest:
+                self.db.execute("UPDATE classes SET end_date=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (latest, classroom["id"]))
+            self.db.execute("RELEASE SAVEPOINT reschedule_timetable")
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.execute("ROLLBACK TO SAVEPOINT reschedule_timetable")
+            self.db.execute("RELEASE SAVEPOINT reschedule_timetable")
+            raise AppError(409, "DUPLICATE_TIMETABLE", "a session already exists at this class/date/time") from exc
+        except Exception:
+            self.db.execute("ROLLBACK TO SAVEPOINT reschedule_timetable")
+            self.db.execute("RELEASE SAVEPOINT reschedule_timetable")
+            raise
+        return {
+            "cancelled": row_dict(self.db.execute("SELECT * FROM timetable_sessions WHERE id=?", (parsed_id,)).fetchone()),
+            "replacement": row_dict(self.db.execute("SELECT * FROM timetable_sessions WHERE id=?", (cur.lastrowid,)).fetchone()),
+        }
 
     def timetable_week(self, user: sqlite3.Row, week_start: str) -> List[Dict[str, Any]]:
         start = self._date(week_start, "week")
@@ -6371,7 +6514,7 @@ class CenterEduService:
         time_query: str = "",
         status: str = "",
     ) -> List[Dict[str, Any]]:
-        sql = "SELECT t.id,t.teacher_id,t.session_slot_id,t.session_date,t.start_time,t.end_time,t.room,t.status,c.code AS class_code,co.name AS course_name,u.full_name AS teacher,ss.code AS session_slot_code,ss.name AS session_slot_name FROM timetable_sessions t JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id LEFT JOIN users u ON u.id=t.teacher_id LEFT JOIN session_slots ss ON ss.id=t.session_slot_id"
+        sql = "SELECT t.id,t.class_id,t.session_number,t.teacher_id,t.session_slot_id,t.session_date,t.start_time,t.end_time,t.room,t.status,c.code AS class_code,co.name AS course_name,u.full_name AS teacher,ss.code AS session_slot_code,ss.name AS session_slot_name FROM timetable_sessions t JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id LEFT JOIN users u ON u.id=t.teacher_id LEFT JOIN session_slots ss ON ss.id=t.session_slot_id"
         params: List[Any] = []
         filters: List[str] = []
         if session_date:
@@ -9101,7 +9244,7 @@ class CenterEduService:
                 raise AppError(409, "ROOM_SCHEDULE_CONFLICT", "Phòng học đã có buổi học trùng thời gian")
 
     def add_timetable(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
-        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "BRANCH_MANAGER")
         classroom = self._class_for_actor(actor, payload.get("class_id"))
         slot = self._session_slot_for_timetable(payload.get("session_slot_id"))
         session_date = self._date(payload.get("session_date"), "session_date")
@@ -9111,14 +9254,36 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "end_time must be after start_time")
         room = clean_text(payload.get("room", classroom["room"]), 80)
         teacher_id = classroom["teacher_id"]
+        next_number = int(self.db.execute(
+            "SELECT COALESCE(MAX(session_number),0)+1 FROM timetable_sessions WHERE class_id=?",
+            (classroom["id"],),
+        ).fetchone()[0])
+        requested_number = payload.get("session_number")
+        if requested_number not in (None, ""):
+            try:
+                next_number = int(requested_number)
+            except (TypeError, ValueError) as exc:
+                raise AppError(400, "VALIDATION_ERROR", "session_number must be positive") from exc
+            if next_number < 1 or str(requested_number).strip() != str(next_number):
+                raise AppError(400, "VALIDATION_ERROR", "session_number must be positive")
+            cancelled = self.db.execute(
+                "SELECT 1 FROM timetable_sessions WHERE class_id=? AND session_number=? AND status='CANCELLED' LIMIT 1",
+                (classroom["id"], next_number),
+            ).fetchone()
+            active = self.db.execute(
+                "SELECT 1 FROM timetable_sessions WHERE class_id=? AND session_number=? AND status!='CANCELLED' LIMIT 1",
+                (classroom["id"], next_number),
+            ).fetchone()
+            if cancelled is None or active is not None:
+                raise AppError(409, "SESSION_NUMBER_UNAVAILABLE", "lesson number is not available for replacement")
         self._assert_timetable_conflict(
             class_id=int(classroom["id"]), teacher_id=teacher_id, room=room,
             session_date=session_date, start_time=start_time, end_time=end_time,
         )
         try:
             cur = self.db.execute(
-                "INSERT INTO timetable_sessions(class_id,session_slot_id,session_date,start_time,end_time,room,teacher_id) VALUES(?,?,?,?,?,?,?)",
-                (classroom["id"], slot["id"] if slot else None, session_date, start_time, end_time, room, teacher_id),
+                "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,session_date,start_time,end_time,room,teacher_id) VALUES(?,?,?,?,?,?,?,?)",
+                (classroom["id"], next_number, slot["id"] if slot else None, session_date, start_time, end_time, room, teacher_id),
             )
             self.db.commit()
         except sqlite3.IntegrityError as exc:
@@ -10108,6 +10273,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 class_id = path.split("/")[3]
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.class_students(user, class_id, params.get("status", [""])[0])})
+            elif re.fullmatch(r"/api/classes/[^/]+/sessions", path):
+                class_id = path.split("/")[3]
+                self.send_json(200, {"ok": True, "data": self.service.class_sessions(user, class_id)})
             elif re.fullmatch(r"/api/classes/[^/]+/modal-(close|cancel)", path):
                 action = path.rsplit("/", 1)[1].split("-", 1)[1]
                 class_id = path.split("/")[3]
@@ -10892,6 +11060,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.mark_attendance(user, payload)})
             elif path == "/api/timetable":
                 self.send_json(201, {"ok": True, "data": self.service.add_timetable(user, payload)})
+            elif path.startswith("/api/timetable/") and path.endswith("/reschedule"):
+                session_id = path.split("/")[-2]
+                self.send_json(201, {"ok": True, "data": self.service.reschedule_timetable(user, session_id, payload)})
             elif path.startswith("/api/timetable/") and path.endswith("/cancel"):
                 session_id = path.split("/")[-2]
                 self.send_json(200, {"ok": True, "data": self.service.cancel_timetable(user, session_id)})

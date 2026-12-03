@@ -268,7 +268,8 @@ function workflowDate(value, label) {
   if (!text) return '';
   const display = text.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
   const iso = display ? `${display[3]}-${String(display[2]).padStart(2, '0')}-${String(display[1]).padStart(2, '0')}` : text;
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(Date.parse(`${iso}T00:00:00Z`))) throw new Error(`${label} phải là ngày hợp lệ`);
+  const parsed = new Date(`${iso}T00:00:00Z`);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || Number.isNaN(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== iso) throw new Error(`${label} phải là ngày hợp lệ`);
   return iso;
 }
 
@@ -308,7 +309,7 @@ export function classWorkflowPayload(input = {}) {
   const code = String(input.code ?? '').trim().toUpperCase();
   if (!code) throw new Error('Mã lớp là bắt buộc');
   if (code.length > 32) throw new Error('Mã lớp không được dài quá 32 ký tự');
-  const fullname = workflowClassName(input.fullname);
+  const fullname = workflowClassName(input.fullname ?? input.code);
   const payload = { course_id: courseId, code };
   // Branch is an authenticated scope selector, not a free-form class field.
   // Carry it through only when the owning header exposes a selected numeric
@@ -358,7 +359,38 @@ export function classWorkflowPayload(input = {}) {
   const studentIds = Array.isArray(input.student_ids) ? input.student_ids.map(Number) : [];
   if (studentIds.some((id) => !Number.isInteger(id) || id < 1) || new Set(studentIds).size !== studentIds.length) throw new Error('Danh sách học viên không hợp lệ hoặc bị trùng');
   payload.student_ids = studentIds;
+  if (input.weekly_days !== undefined) {
+    const days = input.weekly_days;
+    if (!Array.isArray(days) || !days.length || days.some((day) => !Number.isInteger(Number(day)) || Number(day) < 1 || Number(day) > 7) || new Set(days.map(Number)).size !== days.length) {
+      throw new Error('Hãy chọn thứ học hợp lệ trong tuần');
+    }
+    if (sessions.length) throw new Error('Lịch học hằng tuần không thể lưu cùng buổi nhập riêng');
+    if (!openAt) throw new Error('Hãy chọn ngày bắt đầu');
+    const start = String(input.weekly_start_time ?? '').trim();
+    const end = String(input.weekly_end_time ?? '').trim();
+    if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end) || end <= start) throw new Error('Giờ học hằng tuần không hợp lệ');
+    payload.weekly_days = days.map(Number);
+    payload.weekly_start_time = start;
+    payload.weekly_end_time = end;
+    payload.weekly_room = String(input.weekly_room ?? '').trim();
+  }
   return payload;
+}
+
+export function weeklyScheduleDates(startDate, weekdays, count) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(startDate || '')) || !Array.isArray(weekdays) || !weekdays.length || !Number.isInteger(count) || count < 1 || count > 500) return [];
+  const start = new Date(`${startDate}T00:00:00Z`);
+  if (Number.isNaN(start.getTime()) || start.toISOString().slice(0, 10) !== startDate) return [];
+  const selected = new Set(weekdays.map(Number));
+  if ([...selected].some((day) => !Number.isInteger(day) || day < 1 || day > 7)) return [];
+  const dates = [];
+  const cursor = new Date(start);
+  while (dates.length < count) {
+    const day = cursor.getUTCDay() || 7;
+    if (selected.has(day)) dates.push(cursor.toISOString().slice(0, 10));
+    cursor.setUTCDate(cursor.getUTCDate() + 1);
+  }
+  return dates;
 }
 
 export async function saveClassWorkflow(input, fetcher = fetch) {
@@ -418,6 +450,11 @@ function classCreateFormData(form) {
     end_time: row.querySelector('[name="end_time"]')?.value || '',
     room: row.querySelector('[name="session_room"]')?.value || '',
   })).filter((session) => Object.values(session).some((value) => String(value).trim()));
+  const weekdays = [...form.querySelectorAll('[name="weekly_days"]:checked')].map((node) => Number(node.value));
+  if (weekdays.length) {
+    data.weekly_days = weekdays;
+    data.sessions = [];
+  }
   return data;
 }
 
@@ -608,7 +645,7 @@ function classCreateSessionRow() {
   const row = document.createElement('div');
   row.dataset.wizardSession = '1';
   row.className = 'training-wizard-session';
-  row.append(classCreateInput('Ngày', 'session_date', 'text'));
+  row.append(classCreateInput('Ngày', 'session_date', 'date'));
   row.append(classCreateInput('Giờ bắt đầu', 'start_time', 'time'));
   row.append(classCreateInput('Giờ kết thúc', 'end_time', 'time'));
   row.append(classCreateInput('Phòng học', 'session_room', 'text'));
@@ -670,8 +707,10 @@ async function renderClassCreate(target, { api } = {}) {
 
   const classPanel = document.createElement('section');
   classPanel.className = 'training-wizard-panel';
-  classPanel.append(classCreateInput('Tên lớp', 'fullname'));
-  classPanel.append(classCreateInput('Mã lớp', 'code'));
+  const classNameField = classCreateInput('Tên / mã lớp', 'code');
+  classNameField.querySelector('input').required = true;
+  classNameField.querySelector('input').maxLength = 32;
+  classPanel.append(classNameField);
   classPanel.append(classCreateSelect('Khóa học', 'course_id', courses));
   if (referenceDataLoaded && !courses.length) {
     const notice = document.createElement('p');
@@ -683,9 +722,17 @@ async function renderClassCreate(target, { api } = {}) {
     classPanel.append(notice);
   }
   classPanel.append(classCreateSelect('Giáo viên', 'teacher_id', [{ value: '', label: 'Chưa phân công' }, ...teachers.map((teacher) => ({ value: teacher.id, label: teacher.full_name }))]));
+  const teacherHelp = document.createElement('p');
+  teacherHelp.className = 'training-wizard-help';
+  const teacherLink = document.createElement('a');
+  teacherLink.href = '/center/teacher';
+  teacherLink.textContent = 'Tạo tài khoản giáo viên';
+  teacherHelp.append(teacherLink);
+  classPanel.append(teacherHelp);
   CLASS_CREATE_NUMBER_FIELDS.forEach(([name, label]) => classPanel.append(classCreateInput(label, name, 'number')));
-  classPanel.append(classCreateInput('Ngày bắt đầu', 'open_at', 'text'));
-  classPanel.append(classCreateInput('Ngày kết thúc', 'close_at', 'text'));
+  classPanel.append(classCreateInput('Ngày bắt đầu', 'open_at', 'date'));
+  const endDateField = classCreateInput('Ngày kết thúc dự kiến', 'close_at', 'date');
+  classPanel.append(endDateField);
   classPanel.append(classCreateSelect('Hình thức học phí', 'type_cost', [['0', 'Theo khóa'], ['1', 'Theo buổi'], ['2', 'Theo tháng']].map(([value, label]) => ({ value, label }))));
   classPanel.append(classCreateInput('Ghi chú', 'note', 'textarea'));
   panels.push(classPanel);
@@ -696,7 +743,29 @@ async function renderClassCreate(target, { api } = {}) {
   schedulePanel.hidden = true;
   const sessions = document.createElement('div');
   sessions.className = 'training-wizard-sessions';
-  sessions.append(classCreateSessionRow());
+  const weekly = document.createElement('fieldset');
+  weekly.className = 'training-wizard-weekdays';
+  const legend = document.createElement('legend');
+  legend.textContent = 'Thứ học hằng tuần';
+  weekly.append(legend);
+  [['2', 1], ['3', 2], ['4', 3], ['5', 4], ['6', 5], ['7', 6], ['Chủ nhật', 7]].forEach(([label, day]) => {
+    const option = document.createElement('label');
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox'; checkbox.name = 'weekly_days'; checkbox.value = String(day);
+    option.append(checkbox, document.createTextNode(label === 'Chủ nhật' ? label : `Thứ ${label}`));
+    weekly.append(option);
+  });
+  schedulePanel.append(weekly);
+  schedulePanel.append(classCreateInput('Giờ bắt đầu', 'weekly_start_time', 'time'));
+  schedulePanel.append(classCreateInput('Giờ kết thúc', 'weekly_end_time', 'time'));
+  schedulePanel.append(classCreateInput('Phòng học', 'weekly_room'));
+  const preview = document.createElement('p');
+  preview.className = 'training-wizard-schedule-preview';
+  preview.setAttribute('role', 'status');
+  schedulePanel.append(preview);
+  const manualHeading = document.createElement('p');
+  manualHeading.textContent = 'Hoặc nhập buổi riêng khi chưa có lịch hằng tuần:';
+  schedulePanel.append(manualHeading);
   schedulePanel.append(sessions);
   const addSession = document.createElement('button');
   addSession.type = 'button';
@@ -704,6 +773,37 @@ async function renderClassCreate(target, { api } = {}) {
   addSession.textContent = 'Thêm buổi học';
   addSession.addEventListener('click', () => sessions.append(classCreateSessionRow()));
   schedulePanel.append(addSession);
+  const courseSelect = classPanel.querySelector('[name="course_id"]');
+  const sessionCount = classPanel.querySelector('[name="number_of_session"]');
+  const startDate = classPanel.querySelector('[name="open_at"]');
+  const endDate = endDateField.querySelector('input');
+  const syncCourseCount = () => {
+    const course = courses.find((item) => String(item.id) === courseSelect.value);
+    if (course?.sessions_count != null && Number(course.sessions_count) > 0) {
+      sessionCount.value = String(course.sessions_count);
+      sessionCount.readOnly = true;
+    } else sessionCount.readOnly = false;
+    updatePreview();
+  };
+  const updatePreview = () => {
+    const weekdays = [...weekly.querySelectorAll('input:checked')].map((item) => Number(item.value));
+    const dates = weeklyScheduleDates(startDate.value, weekdays, Number(sessionCount.value));
+    if (dates.length) {
+      endDate.value = dates.at(-1);
+      endDate.readOnly = true;
+      preview.textContent = `${dates.length} buổi: ${dates[0]} → ${dates.at(-1)}. Có thể hủy hoặc dời từng buổi sau khi tạo lớp.`;
+      sessions.hidden = true; addSession.hidden = true; manualHeading.hidden = true;
+    } else {
+      endDate.readOnly = false;
+      preview.textContent = weekdays.length ? 'Chọn khóa học có số buổi và ngày bắt đầu để xem lịch dự kiến.' : 'Chọn thứ học để tự tạo lịch từ số buổi của khóa học.';
+      sessions.hidden = false; addSession.hidden = false; manualHeading.hidden = false;
+    }
+  };
+  courseSelect.addEventListener('change', syncCourseCount);
+  startDate.addEventListener('change', updatePreview);
+  sessionCount.addEventListener('input', updatePreview);
+  weekly.addEventListener('change', updatePreview);
+  syncCourseCount();
   panels.push(schedulePanel);
   form.append(schedulePanel);
 
@@ -843,7 +943,9 @@ export function classListProjection(row = {}) {
     courseName,
     studentCount,
     period,
-    schedule: String(row.schedule ?? ''),
+    schedule: /^([1-7],)*[1-7]$/.test(String(row.schedule ?? ''))
+      ? String(row.schedule).split(',').map((day) => day === '7' ? 'CN' : `Thứ ${Number(day) + 1}`).join(', ')
+      : String(row.schedule ?? ''),
     manager: [row.primary_manager ?? row.manager, row.secondary_manager].filter(Boolean).join(' · '),
     teacher,
     completedSessions: completed,
@@ -2805,20 +2907,49 @@ function classLifecycleControls(detail, api, refresh) {
   const canEdit = ['ADMIN', 'STAFF', 'BRANCH_MANAGER'].includes(String(globalThis.CenterEdu?.state?.user?.role || '').toUpperCase());
   if (!canEdit) return wrap;
   const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action'; edit.textContent = 'Sửa';
-  edit.addEventListener('click', () => {
+  edit.addEventListener('click', async () => {
     const form = document.createElement('form'); form.className = 'training-class-edit-form';
     const fields = [
-      ['name', 'Tên lớp', detail.name || detail.code || ''], ['code', 'Mã lớp', detail.code || ''],
+      ['name_or_code', 'Tên / mã lớp', detail.name || detail.code || ''],
       ['start_date', 'Ngày bắt đầu', detail.start_date || ''], ['end_date', 'Ngày kết thúc', detail.end_date || ''],
       ['sessions_count', 'Số buổi', detail.sessions_count ?? ''], ['hours', 'Số giờ', detail.hours ?? ''],
       ['max_students', 'Sĩ số tối đa', detail.max_students ?? ''], ['notes', 'Ghi chú', detail.notes || ''],
     ];
     fields.forEach(([name, label, value]) => { const item = document.createElement('label'); item.textContent = label; const input = document.createElement(name === 'notes' ? 'textarea' : 'input'); input.name = name; input.value = String(value); if (name.includes('date')) input.type = 'date'; item.append(input); form.append(item); });
+    const teacherLabel = document.createElement('label'); teacherLabel.textContent = 'Giáo viên';
+    const teacherSelect = document.createElement('select'); teacherSelect.name = 'teacher_id';
+    teacherSelect.append(new Option('Chưa phân công', ''));
+    try {
+      const teacherPayload = await api('/api/teachers');
+      (teacherPayload?.data || []).forEach((teacher) => teacherSelect.append(new Option(teacher.full_name, String(teacher.id))));
+    } catch (_error) { /* Existing teacher assignment is retained below. */ }
+    if (detail.teacher_id && ![...teacherSelect.options].some((option) => option.value === String(detail.teacher_id))) teacherSelect.append(new Option(detail.teacher || `#${detail.teacher_id}`, String(detail.teacher_id)));
+    teacherSelect.value = detail.teacher_id ? String(detail.teacher_id) : '';
+    teacherLabel.append(teacherSelect); form.append(teacherLabel);
+    const teacherLink = document.createElement('a'); teacherLink.href = '/center/teacher'; teacherLink.textContent = 'Tạo tài khoản giáo viên'; form.append(teacherLink);
+    const weekdays = document.createElement('fieldset'); weekdays.className = 'training-wizard-weekdays';
+    const legend = document.createElement('legend'); legend.textContent = 'Thứ học hằng tuần'; weekdays.append(legend);
+    const savedDays = /^([1-7],)*[1-7]$/.test(String(detail.schedule || '')) ? String(detail.schedule).split(',').map(Number) : [];
+    [['2', 1], ['3', 2], ['4', 3], ['5', 4], ['6', 5], ['7', 6], ['Chủ nhật', 7]].forEach(([label, day]) => {
+      const item = document.createElement('label'); const input = document.createElement('input'); input.type = 'checkbox'; input.name = 'weekly_days'; input.value = String(day); input.checked = savedDays.includes(day); item.append(input, document.createTextNode(label === 'Chủ nhật' ? label : `Thứ ${label}`)); weekdays.append(item);
+    });
+    form.append(weekdays);
+    const preview = document.createElement('p'); preview.className = 'training-wizard-schedule-preview'; form.append(preview);
+    const updateEndDate = (recalculate = true) => {
+      const days = [...weekdays.querySelectorAll('input:checked')].map((input) => Number(input.value));
+      const dates = weeklyScheduleDates(form.elements.start_date.value, days, Number(form.elements.sessions_count.value));
+      if (dates.length) { if (recalculate) form.elements.end_date.value = dates.at(-1); preview.textContent = `Kết thúc dự kiến: ${dates.at(-1)}. Các buổi đã có không tự dời; dùng thao tác Dời buổi bên dưới.`; }
+      else preview.textContent = days.length ? 'Cần ngày bắt đầu và số buổi để tính ngày kết thúc.' : '';
+    };
+    weekdays.addEventListener('change', updateEndDate);
+    form.elements.start_date.addEventListener('change', updateEndDate);
+    form.elements.sessions_count.addEventListener('input', updateEndDate);
+    updateEndDate(false);
     const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu';
     const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy';
     const error = document.createElement('p'); error.className = 'form-error'; error.setAttribute('role', 'alert');
     form.append(save, cancel, error); wrap.replaceChildren(form); cancel.onclick = () => wrap.replaceChildren(edit, close, cancelClass);
-    form.onsubmit = async (event) => { event.preventDefault(); error.textContent = ''; try { const body = Object.fromEntries(new FormData(form)); Object.assign(body, { course_id: detail.course_id, teacher_id: detail.teacher_id || '', room: detail.room || '', schedule: detail.schedule || '', payment_method: detail.payment_method || '', primary_manager: detail.primary_manager || '', secondary_manager: detail.secondary_manager || '', daily_evaluation: detail.daily_evaluation || '', vn_teacher_sessions: detail.vn_teacher_sessions ?? '', foreign_teacher_sessions: detail.foreign_teacher_sessions ?? '', status: detail.status, version: detail.version, updated_at: detail.updated_at, full_body: true }); await api(`/api/classes/${encodeURIComponent(detail.id)}`, { method: 'POST', body }); await refresh(); } catch (err) { error.textContent = err.code === 'CONFLICT' ? 'Lớp đã thay đổi. Hãy tải lại rồi thử lại.' : (err.message || 'Không thể lưu lớp.'); } };
+    form.onsubmit = async (event) => { event.preventDefault(); error.textContent = ''; try { const body = Object.fromEntries(new FormData(form)); const label = String(body.name_or_code || '').trim(); if (!label || label.length > 32) throw new Error('Tên / mã lớp phải có từ 1 đến 32 ký tự'); delete body.name_or_code; delete body.weekly_days; const changedName = label !== (detail.name || detail.code || ''); body.name = changedName ? label : (detail.name || ''); body.code = changedName ? label.toUpperCase() : detail.code; const days = [...weekdays.querySelectorAll('input:checked')].map((input) => Number(input.value)); Object.assign(body, { course_id: detail.course_id, room: detail.room || '', schedule: days.length ? days.sort((a, b) => a - b).join(',') : (savedDays.length ? '' : detail.schedule || ''), payment_method: detail.payment_method || '', primary_manager: detail.primary_manager || '', secondary_manager: detail.secondary_manager || '', daily_evaluation: detail.daily_evaluation || '', vn_teacher_sessions: detail.vn_teacher_sessions ?? '', foreign_teacher_sessions: detail.foreign_teacher_sessions ?? '', status: detail.status, version: detail.version, updated_at: detail.updated_at, full_body: true }); await api(`/api/classes/${encodeURIComponent(detail.id)}`, { method: 'POST', body }); await refresh(); } catch (err) { error.textContent = err.code === 'CONFLICT' ? 'Lớp đã thay đổi. Hãy tải lại rồi thử lại.' : (err.message || 'Không thể lưu lớp.'); } };
   });
   const lifecycle = (status, label, endpoint) => {
     const button = document.createElement('button');
@@ -2865,6 +2996,87 @@ function classLifecycleControls(detail, api, refresh) {
   const close = lifecycle('COMPLETED', 'Đóng', 'close');
   const cancelClass = lifecycle('CANCELLED', 'Hủy', 'cancel');
   wrap.append(edit, close, cancelClass);
+  return wrap;
+}
+
+async function classSessionControls(detail, api, refresh) {
+  const wrap = document.createElement('section');
+  wrap.className = 'training-class-sessions';
+  const title = document.createElement('h3'); title.textContent = 'Lịch học và lịch sử buổi'; wrap.append(title);
+  let rows;
+  try {
+    const response = await api(`/api/classes/${encodeURIComponent(detail.id)}/sessions`);
+    rows = response?.data || [];
+  } catch (error) {
+    const message = document.createElement('p'); message.className = 'form-error'; message.textContent = error?.message || 'Không tải được lịch học.'; wrap.append(message);
+    return wrap;
+  }
+  let syllabusByNumber = new Map();
+  try {
+    const response = await api(`/api/courses/${encodeURIComponent(detail.course_id)}/syllabus`);
+    syllabusByNumber = new Map((response?.data?.sessions || []).map((item) => [Number(item.session_number), item]));
+  } catch (_error) { /* Older servers can still show the timetable without syllabus data. */ }
+  const canManage = ['ADMIN', 'STAFF', 'BRANCH_MANAGER', 'TEACHER'].includes(String(globalThis.CenterEdu?.state?.user?.role || '').toUpperCase());
+  const feedback = document.createElement('p'); feedback.setAttribute('role', 'alert'); feedback.className = 'form-error'; wrap.append(feedback);
+  const formFor = (heading, row, endpoint, bodyFields) => {
+    wrap.querySelector('.training-session-action-form')?.remove();
+    const form = document.createElement('form'); form.className = 'training-session-action-form';
+    const h = document.createElement('h4'); h.textContent = heading; form.append(h);
+    [['session_date', 'Ngày', 'date', row?.session_date || ''], ['start_time', 'Bắt đầu', 'time', row?.start_time || ''], ['end_time', 'Kết thúc', 'time', row?.end_time || ''], ['room', 'Phòng', 'text', row?.room || detail.room || '']].forEach(([name, label, type, value]) => {
+      const field = document.createElement('label'); field.textContent = label; const input = document.createElement('input'); input.name = name; input.type = type; input.value = value; input.required = name !== 'room'; field.append(input); form.append(field);
+    });
+    const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu buổi';
+    const dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.className = 'ghost'; dismiss.textContent = 'Đóng'; dismiss.onclick = () => form.remove();
+    form.append(save, dismiss);
+    form.onsubmit = async (event) => {
+      event.preventDefault(); feedback.textContent = ''; save.disabled = true;
+      try { await api(endpoint, { method: 'POST', body: { ...Object.fromEntries(new FormData(form)), ...bodyFields } }); await refresh(); }
+      catch (error) { feedback.textContent = error?.message || 'Không lưu được buổi học.'; save.disabled = false; }
+    };
+    wrap.append(form); form.querySelector('[name="session_date"]')?.focus();
+  };
+  if (canManage) {
+    const add = document.createElement('button'); add.type = 'button'; add.className = 'small-action'; add.textContent = 'Thêm buổi học';
+    add.onclick = () => formFor('Thêm buổi học', null, '/api/timetable', { class_id: detail.id }); wrap.append(add);
+  }
+  if (!rows.length) { const empty = document.createElement('p'); empty.textContent = 'Chưa có buổi học.'; wrap.append(empty); }
+  rows.forEach((row) => {
+    const line = document.createElement('div'); line.className = 'training-class-session-row';
+    const label = document.createElement('span'); label.textContent = `Buổi ${row.session_number || '—'} · ${classDateLabel(row.session_date)} · ${row.start_time}–${row.end_time} · ${row.status === 'CANCELLED' ? 'Đã hủy' : row.status === 'COMPLETED' ? 'Hoàn thành' : 'Đã lên lịch'}`; line.append(label);
+    const lesson = syllabusByNumber.get(Number(row.session_number));
+    if (lesson) {
+      const syllabus = document.createElement('span'); syllabus.className = 'training-class-session-syllabus';
+      syllabus.textContent = `Giáo án buổi ${row.session_number}: ${lesson.title || 'Chưa đặt tên'}`;
+      if (lesson.content) {
+        const detail = document.createElement('details');
+        const summary = document.createElement('summary'); summary.textContent = 'Xem nội dung';
+        const content = document.createElement('p'); content.textContent = lesson.content;
+        detail.append(summary, content); syllabus.append(detail);
+      }
+      line.append(syllabus);
+    }
+    if (canManage && row.status === 'SCHEDULED') {
+      const move = document.createElement('button'); move.type = 'button'; move.className = 'small-action'; move.textContent = 'Dời buổi';
+      move.onclick = () => formFor(`Dời buổi ${row.session_number}`, row, `/api/timetable/${encodeURIComponent(row.id)}/reschedule`, {});
+      const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'small-action danger'; cancel.textContent = 'Hủy buổi';
+      cancel.onclick = () => {
+        wrap.querySelector('.training-session-action-form')?.remove();
+        const confirmation = document.createElement('div'); confirmation.className = 'training-session-action-form';
+        confirmation.textContent = `Hủy buổi ${row.session_number} ngày ${classDateLabel(row.session_date)}? Lịch sử vẫn được lưu. `;
+        const yes = document.createElement('button'); yes.type = 'button'; yes.className = 'danger'; yes.textContent = 'Xác nhận hủy';
+        const no = document.createElement('button'); no.type = 'button'; no.className = 'ghost'; no.textContent = 'Không'; no.onclick = () => confirmation.remove();
+        yes.onclick = async () => { yes.disabled = true; feedback.textContent = ''; try { await api(`/api/timetable/${encodeURIComponent(row.id)}/cancel`, { method: 'POST', body: {} }); await refresh(); } catch (error) { feedback.textContent = error?.message || 'Không hủy được buổi học.'; yes.disabled = false; } };
+        confirmation.append(yes, no); wrap.append(confirmation);
+      };
+      line.append(move, cancel);
+    }
+    if (canManage && row.status === 'CANCELLED' && row.session_number && !rows.some((candidate) => candidate.session_number === row.session_number && candidate.status !== 'CANCELLED')) {
+      const replace = document.createElement('button'); replace.type = 'button'; replace.className = 'small-action'; replace.textContent = 'Thay thế buổi';
+      replace.onclick = () => formFor(`Thay thế buổi ${row.session_number}`, { ...row, session_date: '' }, '/api/timetable', { class_id: detail.id, session_number: row.session_number });
+      line.append(replace);
+    }
+    wrap.append(line);
+  });
   return wrap;
 }
 
@@ -2915,6 +3127,9 @@ function appendClassDetailButton(cell, row, api, tableBody, rowElement, columnCo
       });
       detailCell.append(panel);
       detailCell.append(classLifecycleControls(detail, api, async () => {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }));
+      detailCell.append(await classSessionControls(detail, api, async () => {
         window.dispatchEvent(new PopStateEvent('popstate'));
       }));
       const links = document.createElement('p'); links.className = 'training-class-related-routes';
