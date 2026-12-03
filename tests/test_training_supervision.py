@@ -255,7 +255,7 @@ class TrainingSupervisionTests(unittest.TestCase):
             "'/training/class/create'",
             "CLASS_CREATE_STEPS",
             "classWorkflowPayload",
-            "payloadName: 'name'",
+            "payloadName: 'name,code'",
             "assertClassWorkflowName",
             "Tên lớp chưa được hệ thống hỗ trợ lưu",
             "saveClassWorkflow",

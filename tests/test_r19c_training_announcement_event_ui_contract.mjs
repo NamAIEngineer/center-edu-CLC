@@ -17,7 +17,7 @@ for (const marker of [
 assert.match(source, /name = 'branch_id'/);
 assert.match(source, /branchSelect\.required = true/);
 assert.match(source, /document\.querySelector\('#branch-manager-scope select'\)\?\.value/);
-assert.match(source, /new URLSearchParams\(\{ route, \.\.\.\(row\.version/);
+assert.match(source, /new URLSearchParams\(pending \? \{ updated_at: row\.updated_at \|\| '' \} : \{ route, \.\.\.\(row\.version/);
 assert.match(source, /save\.setAttribute\('form', form\.id/);
 assert.match(source, /form\.append\(actions\)/);
 assert.doesNotMatch(source, /panel\.append\(form, error, actions\)/, 'Lưu actions must not sit outside the form');
