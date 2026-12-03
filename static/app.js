@@ -1430,8 +1430,14 @@ async function appManagement(el){
     (students.length?'':`<div class="card empty">Chưa có học viên. <a href="/center/student/index" data-route="/center/student/index">Tạo học viên trước khi đăng ký app</a>.</div>`)+
     dataTable('đăng ký app',cols,registrations);
   el.querySelector('#app-add').onclick=()=>{if(!available.length){toast(students.length?'Tất cả học viên đã có đăng ký app.':'Hãy tạo học viên trước.');return;}edit(null);};
-  el.querySelectorAll('.app-edit').forEach(button=>button.onclick=()=>edit(registrations.find(row=>String(row.id)===button.dataset.id)));
-  el.querySelectorAll('.app-delete').forEach(button=>button.onclick=()=>{const record=registrations.find(row=>String(row.id)===button.dataset.id);confirmDeleteModal({title:'Xóa đăng ký app',name:record.full_name,message:'Bản ghi đăng ký app sẽ được ẩn khỏi danh sách.',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}?version=${record.version}`,{method:'DELETE'});toast('Đã xóa đăng ký app');render();}});});
+  el.onclick=event=>{
+    const button=event.target.closest('.app-edit,.app-delete');
+    if(!button || !el.contains(button)) return;
+    const record=registrations.find(row=>String(row.id)===button.dataset.id);
+    if(!record) return;
+    if(button.classList.contains('app-edit')){edit(record);return;}
+    confirmDeleteModal({title:'Xóa đăng ký app',name:record.full_name,message:'Bản ghi đăng ký app sẽ được ẩn khỏi danh sách.',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}?version=${record.version}`,{method:'DELETE'});toast('Đã xóa đăng ký app');render();}});
+  };
 }
 async function students(el){
   const list=await load('/api/students'+(branchQuery().toString()?`?${branchQuery()}`:''),'students');
