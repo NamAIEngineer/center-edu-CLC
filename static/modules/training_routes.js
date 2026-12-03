@@ -22,21 +22,23 @@ export const CLASS_CREATE_STEPS = Object.freeze([
   { key: 'students', label: 'Học viên' },
 ]);
 export const CLASS_CREATE_FIELDS = Object.freeze([
-  { name: 'fullname', label: 'Tên lớp', type: 'text', payloadName: 'name' },
-  { name: 'code', label: 'Mã lớp', required: true, type: 'text' },
+  { name: 'code', label: 'Tên / mã lớp', required: true, type: 'text', payloadName: 'name,code' },
   { name: 'course_id', label: 'Khóa học', required: true, type: 'select' },
   { name: 'number_of_session', label: 'Số buổi', type: 'number' },
   { name: 'number_of_session_vietnam_teacher', label: 'Số buổi giáo viên Việt', type: 'number' },
   { name: 'number_of_session_foreign_teacher', label: 'Số buổi giáo viên nước ngoài', type: 'number' },
   { name: 'number_of_hours', label: 'Số giờ', type: 'number' },
   { name: 'open_at', label: 'Ngày bắt đầu', type: 'date' },
-  { name: 'close_at', label: 'Ngày kết thúc', type: 'date' },
+  { name: 'close_at', label: 'Ngày kết thúc dự kiến', type: 'date' },
+  { name: 'weekly_days', label: 'Thứ học hằng tuần', type: 'weekday-multiple' },
+  { name: 'weekly_start_time', label: 'Giờ bắt đầu', type: 'time' },
+  { name: 'weekly_end_time', label: 'Giờ kết thúc', type: 'time' },
+  { name: 'weekly_room', label: 'Phòng học', type: 'text' },
   { name: 'type_cost', label: 'Hình thức học phí', type: 'select', options: [['0', 'Theo khóa'], ['1', 'Theo buổi'], ['2', 'Theo tháng']] },
   { name: 'max_student', label: 'Số học viên tối đa', type: 'number' },
   { name: 'max_student_per_session', label: 'Số học viên tối đa mỗi buổi', type: 'number' },
   { name: 'cm_ids[]', label: 'CM chính', type: 'select-multiple', observedOnly: true },
   { name: 'cm_second_ids[]', label: 'CM phụ', type: 'select-multiple', observedOnly: true },
-  { name: 'daily_evaluation_id', label: 'Bài đánh giá hàng ngày', type: 'text', observedOnly: true },
   { name: 'note', label: 'Ghi chú', type: 'textarea' },
   { name: 'room', label: 'Phòng học', type: 'text' },
   { name: 'sessions', label: 'Các buổi học', type: 'array' },
@@ -51,11 +53,11 @@ export const CLASS_CREATE_CONTRACT = Object.freeze({
   source: 'observed DOM + local workflow adapter',
   persistence: 'coordinator-owned classes.name + classes/timetable_sessions/enrollments transaction',
   nameTransport: {
-    input: 'fullname', payload: 'name', maxLength: 160,
-    provenance: 'observed DOM field; coordinator integration key',
-    readback: 'data.class.name must equal the submitted trimmed value',
+    input: 'code', payload: 'name,code', maxLength: 32,
+    provenance: 'customer feedback shared name and code field',
+    readback: 'data.class.name and code derive from the submitted value',
   },
-  unknowns: ['cm_ids[]', 'cm_second_ids[]', 'daily_evaluation_id'],
+  unknowns: ['cm_ids[]', 'cm_second_ids[]'],
 });
 
 export const TRAINING_ROUTE_COLUMNS = Object.freeze({
