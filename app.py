@@ -452,6 +452,24 @@ CREATE TABLE IF NOT EXISTS students (
     version INTEGER NOT NULL DEFAULT 1
 );
 
+CREATE TABLE IF NOT EXISTS app_registrations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE RESTRICT,
+    start_date TEXT NOT NULL,
+    end_date TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'INACTIVE' CHECK (status IN ('ACTIVE','INACTIVE')),
+    fee_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (fee_status IN ('PENDING','PARTIAL','PAID')),
+    fee_amount INTEGER NOT NULL DEFAULT 0 CHECK (fee_amount >= 0),
+    fee_due_date TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    deleted_at TEXT,
+    version INTEGER NOT NULL DEFAULT 1
+);
+CREATE UNIQUE INDEX IF NOT EXISTS app_registrations_student_active_idx
+ON app_registrations(student_id) WHERE deleted_at IS NULL;
+
 CREATE TABLE IF NOT EXISTS enrollments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
@@ -3901,6 +3919,95 @@ class CenterEduService:
             (int(student_id),),
         ).fetchall()
         return rows_dict(rows)
+
+    def app_registrations(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý trung tâm", "Quản lý đào tạo")
+        return rows_dict(self.db.execute(
+            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone "
+            "FROM app_registrations r JOIN students s ON s.id=r.student_id "
+            "WHERE r.deleted_at IS NULL ORDER BY r.id DESC"
+        ).fetchall())
+
+    def app_registration_detail(self, actor: sqlite3.Row, registration_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý trung tâm", "Quản lý đào tạo")
+        try:
+            registration_id = int(registration_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "registration id must be numeric") from exc
+        row = self.db.execute(
+            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone "
+            "FROM app_registrations r JOIN students s ON s.id=r.student_id "
+            "WHERE r.id=? AND r.deleted_at IS NULL", (registration_id,)
+        ).fetchone()
+        if row is None:
+            raise AppError(404, "NOT_FOUND", "app registration not found")
+        return row_dict(row) or {}
+
+    def save_app_registration(self, actor: sqlite3.Row, payload: Dict[str, Any], registration_id: Any = None) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý trung tâm", "Quản lý đào tạo")
+        current = self.app_registration_detail(actor, registration_id) if registration_id is not None else None
+        try:
+            student_id = int(payload.get("student_id", current["student_id"] if current else ""))
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "student_id must be numeric") from exc
+        self.student_detail(actor, student_id)
+        start_date = self._date(payload.get("start_date", current["start_date"] if current else None), "start_date")
+        end_date = self._date(payload.get("end_date", current["end_date"] if current else None), "end_date")
+        if end_date < start_date:
+            raise AppError(400, "VALIDATION_ERROR", "Ngày hết hạn phải sau ngày bắt đầu")
+        status = str(payload.get("status", current["status"] if current else "INACTIVE")).strip().upper()
+        fee_status = str(payload.get("fee_status", current["fee_status"] if current else "PENDING")).strip().upper()
+        if status not in {"ACTIVE", "INACTIVE"} or fee_status not in {"PENDING", "PARTIAL", "PAID"}:
+            raise AppError(400, "VALIDATION_ERROR", "Trạng thái đăng ký hoặc thu phí không hợp lệ")
+        try:
+            fee_amount = int(payload.get("fee_amount", current["fee_amount"] if current else 0))
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "Số tiền phải là số nguyên") from exc
+        if fee_amount < 0:
+            raise AppError(400, "VALIDATION_ERROR", "Số tiền không được âm")
+        fee_due_date = self._optional_date(payload.get("fee_due_date", current["fee_due_date"] if current else None), "fee_due_date")
+        note = clean_text(payload.get("note", current["note"] if current else ""), 1000)
+        try:
+            if current:
+                token = payload.get("version")
+                if token is None or str(token) != str(current["version"]):
+                    raise concurrency_conflict(current)
+                cursor = self.db.execute(
+                    "UPDATE app_registrations SET student_id=?,start_date=?,end_date=?,status=?,fee_status=?,fee_amount=?,fee_due_date=?,note=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND deleted_at IS NULL",
+                    (student_id, start_date, end_date, status, fee_status, fee_amount, fee_due_date, note, current["id"], int(token))
+                )
+                if cursor.rowcount != 1:
+                    raise concurrency_conflict(self.app_registration_detail(actor, current["id"]))
+                saved_id = current["id"]
+            else:
+                cursor = self.db.execute(
+                    "INSERT INTO app_registrations(student_id,start_date,end_date,status,fee_status,fee_amount,fee_due_date,note) VALUES(?,?,?,?,?,?,?,?)",
+                    (student_id, start_date, end_date, status, fee_status, fee_amount, fee_due_date, note)
+                )
+                saved_id = cursor.lastrowid
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.rollback()
+            raise AppError(409, "DUPLICATE_REGISTRATION", "Học viên đã có đăng ký app") from exc
+        self.audit(actor["id"], "UPDATE" if current else "CREATE", "app_registration", saved_id, {"student_id": student_id})
+        return self.app_registration_detail(actor, saved_id)
+
+    def delete_app_registration(self, actor: sqlite3.Row, registration_id: Any, version: Any) -> Dict[str, Any]:
+        current = self.app_registration_detail(actor, registration_id)
+        if version is None or str(version) != str(current["version"]):
+            raise concurrency_conflict(current)
+        cursor = self.db.execute(
+            "UPDATE app_registrations SET deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP,version=version+1 WHERE id=? AND version=? AND deleted_at IS NULL",
+            (current["id"], int(version))
+        )
+        if cursor.rowcount != 1:
+            raise concurrency_conflict(self.app_registration_detail(actor, current["id"]))
+        self.db.commit()
+        self.audit(actor["id"], "DELETE", "app_registration", current["id"], {"student_id": current["student_id"]})
+        return {"id": current["id"], "deleted": True}
 
     def update_student(self, actor: sqlite3.Row, student_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
@@ -9297,6 +9404,7 @@ def require_staff_finance_api(user: sqlite3.Row, path: str) -> None:
 
 
 _STAFF_WRITE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("/api/app-registrations", ("Quản lý trung tâm", "Quản lý đào tạo")),
     ("/api/students", ("Quản lý trung tâm", "Quản lý đào tạo")),
     ("/api/teachers", ("Quản lý trung tâm", "Quản lý đào tạo")),
     ("/api/parents", ("Quản lý trung tâm",)),
@@ -9714,6 +9822,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("referral_source", [""])[0], year_filter, school_filter,
                     params.get("branch_id", [None])[0]
                 )})
+            elif path == "/api/app-registrations":
+                self.send_json(200, {"ok": True, "data": self.service.app_registrations(user)})
+            elif re.fullmatch(r"/api/app-registrations/[^/]+", path):
+                self.send_json(200, {"ok": True, "data": self.service.app_registration_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/students/template":
                 # Template is deliberately local and evidence-scoped. It does
                 # not expose private reference data or claim private API parity.
@@ -10514,6 +10626,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.import_students(user, payload.get("csv"), payload.get("branch_id"))})
             elif path == "/api/students":
                 self.send_json(201, {"ok": True, "data": self.service.add_student(user, payload)})
+            elif path == "/api/app-registrations":
+                self.send_json(201, {"ok": True, "data": self.service.save_app_registration(user, payload)})
+            elif re.fullmatch(r"/api/app-registrations/[^/]+", path):
+                self.send_json(200, {"ok": True, "data": self.service.save_app_registration(user, payload, path.rsplit("/", 1)[1])})
             elif path == "/api/teachers":
                 self.send_json(201, {"ok": True, "data": self.service.add_teacher(user, payload)})
             elif re.fullmatch(r"/api/teachers/[^/]+/password", path):
@@ -10761,6 +10877,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.check_csrf(session)
                 require_staff_finance_api(user, path)
                 require_staff_write_api(user, path)
+                if re.fullmatch(r"/api/app-registrations/[^/]+", path):
+                    params = parse_qs(parsed.query)
+                    self.send_json(200, {"ok": True, "data": self.service.delete_app_registration(user, path.rsplit("/", 1)[1], params.get("version", [None])[0])})
+                    return
                 if path.startswith("/api/potential-customers/"):
                     parts = path.split("/")
                     if len(parts) != 4 or not parts[-1]:

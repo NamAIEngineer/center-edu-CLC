@@ -1,0 +1,100 @@
+"""Registration management on a disposable production-style database."""
+from __future__ import annotations
+
+import os
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app import AppError, CenterEduService, create_server
+from modules.permissions import route_allowed
+from test_app import ApiClient
+
+
+class AppManagementTests(unittest.TestCase):
+    def test_registration_lifecycle_and_restart(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="center-edu-app-registration-") as root:
+            database = Path(root) / "production.sqlite3"
+            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):
+                service = CenterEduService(database, production=True)
+            try:
+                admin = service.user_by_login("admin")
+                service.db.execute(
+                    "INSERT INTO students(student_code,full_name,email,phone) VALUES(?,?,?,?)",
+                    ("APP-001", "Học viên thử", "student@example.test", "0900000000"),
+                )
+                service.db.commit()
+                student_id = service.db.execute("SELECT id FROM students WHERE student_code='APP-001'").fetchone()[0]
+                draft = {"student_id": student_id, "start_date": "2026-12-03", "end_date": "2027-12-03", "fee_amount": 500000}
+                created = service.save_app_registration(admin, draft)
+                self.assertEqual((created["status"], created["fee_status"]), ("INACTIVE", "PENDING"))
+                self.assertEqual(service.app_registrations(admin)[0]["full_name"], "Học viên thử")
+                with self.assertRaises(AppError) as duplicate:
+                    service.save_app_registration(admin, draft)
+                self.assertEqual(duplicate.exception.code, "DUPLICATE_REGISTRATION")
+                with self.assertRaises(AppError) as invalid:
+                    service.save_app_registration(admin, {**draft, "end_date": "2026-01-01"})
+                self.assertEqual(invalid.exception.status, 400)
+                updated = service.save_app_registration(admin, {"status": "ACTIVE", "fee_status": "PAID", "version": created["version"]}, created["id"])
+                self.assertEqual((updated["status"], updated["fee_status"]), ("ACTIVE", "PAID"))
+                with self.assertRaises(AppError) as stale:
+                    service.save_app_registration(admin, {"status": "INACTIVE", "version": created["version"]}, created["id"])
+                self.assertEqual(stale.exception.code, "CONFLICT")
+            finally:
+                service.close()
+            service = CenterEduService(database, production=True)
+            try:
+                admin = service.user_by_login("admin")
+                self.assertEqual(service.app_registrations(admin)[0]["fee_status"], "PAID")
+                removed = service.delete_app_registration(admin, updated["id"], updated["version"])
+                self.assertTrue(removed["deleted"])
+                self.assertEqual(service.app_registrations(admin), [])
+                self.assertEqual(service.db.execute("SELECT COUNT(*) FROM students").fetchone()[0], 1)
+                self.assertEqual(service.save_app_registration(admin, draft)["student_id"], student_id)
+            finally:
+                service.close()
+
+    def test_route_is_visible_only_to_authorized_staff_groups(self) -> None:
+        self.assertTrue(route_allowed("ADMIN", "/center/app-management"))
+        self.assertTrue(route_allowed("STAFF", "/center/app-management", ("Quản lý đào tạo",)))
+        self.assertTrue(route_allowed("STAFF", "/center/app-management", ("Quản lý trung tâm",)))
+        self.assertFalse(route_allowed("STAFF", "/center/app-management", ("Nhân viên sale",)))
+        self.assertFalse(route_allowed("BRANCH_MANAGER", "/center/app-management"))
+
+    def test_http_crud_requires_login_and_preserves_student(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="center-edu-app-http-") as root:
+            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):
+                server = create_server(Path(root) / "production.sqlite3", "127.0.0.1", 0, production=True)
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                client = ApiClient(server)
+                self.assertEqual(client.request("GET", "/api/app-registrations")[0], 401)
+                self.assertEqual(client.request("POST", "/api/auth/login", {"login": "admin", "password": "test-only-password"})[0], 200)
+                server.service.db.execute(
+                    "INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)",
+                    ("APP-HTTP-001", "HTTP thử", "http@example.test"),
+                )
+                server.service.db.commit()
+                student_id = server.service.db.execute("SELECT id FROM students WHERE student_code='APP-HTTP-001'").fetchone()[0]
+                status, response = client.request("POST", "/api/app-registrations", {
+                    "student_id": student_id, "start_date": "2026-12-03", "end_date": "2027-12-03",
+                })
+                self.assertEqual(status, 201, response)
+                record = response["data"]
+                self.assertEqual(client.request("GET", "/api/app-registrations")[1]["data"][0]["id"], record["id"])
+                status, response = client.request("POST", f"/api/app-registrations/{record['id']}", {
+                    "version": record["version"], "status": "ACTIVE",
+                })
+                self.assertEqual(status, 200, response)
+                record = response["data"]
+                self.assertEqual(client.request("DELETE", f"/api/app-registrations/{record['id']}?version=1")[0], 409)
+                self.assertEqual(client.request("DELETE", f"/api/app-registrations/{record['id']}?version={record['version']}")[0], 200)
+                self.assertEqual(client.request("GET", "/api/app-registrations")[1]["data"], [])
+                self.assertEqual(client.request("GET", f"/api/students/{student_id}")[0], 200)
+            finally:
+                server.shutdown()
+                server.server_close()
+                server.service.close()

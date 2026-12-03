@@ -45,6 +45,7 @@ _STAFF_GROUP_ROUTES = {
         "/survey*", "/setup/classroom", "/setup/facility", "/setup/daily-evaluation",
         "/setup/criteria", "/center/holiday/index", "/center/student/index",
         "/center/teacher", "/center/parent/index",
+        "/center/app-management",
     ),
     "Quản lý trung tâm": ("/center/*", "/setup/*", "/tenant/*", "/report/center/*", "/survey*"),
     "Quản lý khách hàng tiềm năng": ("/crm/*", "/dashboard/crm", "/report/crm/*"),
