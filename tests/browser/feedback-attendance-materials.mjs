@@ -38,6 +38,7 @@ try {
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   await page.goto(base);
   await page.locator('[name=login]').fill('admin');
   await page.locator('[name=password]').fill(password);
@@ -94,7 +95,7 @@ try {
   await reloaded.locator('select[data-homework-index="0"]').waitFor();
   assert.equal(await reloaded.locator('select[data-homework-index="0"]').inputValue(), 'PARTIAL');
   assert.deepEqual(errors, []);
-  console.log('PASS material UI create/edit/reload/delete; attendance completion save/reload; nav; no page errors');
+  console.log('PASS material UI create/edit/reload/delete; attendance completion save/reload; nav; no console or page errors');
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');
