@@ -330,6 +330,23 @@ CREATE TABLE IF NOT EXISTS courses (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS course_syllabus_sessions (
+    course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
+    session_number INTEGER NOT NULL CHECK (session_number >= 1),
+    title TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (course_id, session_number)
+);
+
+CREATE TABLE IF NOT EXISTS course_syllabus_documents (
+    course_id INTEGER PRIMARY KEY REFERENCES courses(id) ON DELETE CASCADE,
+    filename TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    file_bytes BLOB NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
 CREATE TABLE IF NOT EXISTS course_skills (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -4996,6 +5013,108 @@ class CenterEduService:
         course = self.course(course_id, actor)
         return self.classes(actor, course_id=course["id"])
 
+    def course_syllabus(self, actor: sqlite3.Row, course_id: Any) -> Dict[str, Any]:
+        course = self.course(course_id, actor)
+        rows = self.db.execute(
+            "SELECT session_number,title,content,updated_at FROM course_syllabus_sessions WHERE course_id=? ORDER BY session_number",
+            (course["id"],),
+        ).fetchall()
+        document = self.db.execute(
+            "SELECT filename,mime_type,length(file_bytes) AS size,updated_at FROM course_syllabus_documents WHERE course_id=?",
+            (course["id"],),
+        ).fetchone()
+        return {"course_id": course["id"], "sessions_count": course["sessions_count"],
+                "sessions": rows_dict(rows), "document": row_dict(document)}
+
+    def save_course_syllabus_session(self, actor: sqlite3.Row, course_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        course = self.course(course_id)
+        number = self._integer(payload.get("session_number"), "session_number", minimum=1)
+        if number is None:
+            raise AppError(400, "VALIDATION_ERROR", "session_number is required")
+        if course["sessions_count"] and number > course["sessions_count"]:
+            raise AppError(400, "VALIDATION_ERROR", "session_number exceeds the course session count")
+        title = clean_text(payload.get("title"), 160)
+        content_value = payload.get("content", "")
+        if not isinstance(content_value, str) or len(content_value) > 4000:
+            raise AppError(400, "VALIDATION_ERROR", "lesson content must be text of at most 4000 characters")
+        content = content_value.strip()
+        if not title:
+            raise AppError(400, "VALIDATION_ERROR", "lesson title is required")
+        self.db.execute(
+            "INSERT INTO course_syllabus_sessions(course_id,session_number,title,content) VALUES(?,?,?,?) "
+            "ON CONFLICT(course_id,session_number) DO UPDATE SET title=excluded.title,content=excluded.content,updated_at=CURRENT_TIMESTAMP",
+            (course["id"], number, title, content),
+        )
+        self.db.commit()
+        self.audit(actor["id"], "UPSERT", "course_syllabus_session", course["id"], {"session_number": number})
+        return self.course_syllabus(actor, course["id"])
+
+    def delete_course_syllabus_session(self, actor: sqlite3.Row, course_id: Any, session_number: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        course = self.course(course_id)
+        number = self._integer(session_number, "session_number", minimum=1)
+        if number is None:
+            raise AppError(400, "VALIDATION_ERROR", "session_number is required")
+        deleted = self.db.execute(
+            "DELETE FROM course_syllabus_sessions WHERE course_id=? AND session_number=?", (course["id"], number)
+        ).rowcount
+        self.db.commit()
+        if not deleted:
+            raise AppError(404, "SYLLABUS_SESSION_NOT_FOUND", "lesson not found")
+        self.audit(actor["id"], "DELETE", "course_syllabus_session", course["id"], {"session_number": number})
+        return {"session_number": number, "deleted": True}
+
+    def save_course_syllabus_document(self, actor: sqlite3.Row, course_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        course = self.course(course_id)
+        filename = Path(str(payload.get("filename", "")).replace("\\", "/")).name
+        filename = clean_text(filename, 120)
+        extension = Path(filename).suffix.lower()
+        allowed = {".pdf": "application/pdf", ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ".csv": "text/csv"}
+        if not filename or extension not in allowed:
+            raise AppError(400, "VALIDATION_ERROR", "syllabus file must be PDF, DOCX, XLSX or CSV")
+        encoded = payload.get("content_base64")
+        if not isinstance(encoded, str) or len(encoded) > 6_700_000:
+            raise AppError(413, "PAYLOAD_TOO_LARGE", "syllabus file must be at most 5 MB")
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "invalid syllabus file encoding") from exc
+        if not raw or len(raw) > 5_000_000:
+            raise AppError(413, "PAYLOAD_TOO_LARGE", "syllabus file must be at most 5 MB")
+        if extension == ".pdf" and not raw.startswith(b"%PDF-"):
+            raise AppError(400, "VALIDATION_ERROR", "invalid PDF file")
+        if extension in {".docx", ".xlsx"} and not raw.startswith(b"PK\x03\x04"):
+            raise AppError(400, "VALIDATION_ERROR", "invalid Office file")
+        self.db.execute(
+            "INSERT INTO course_syllabus_documents(course_id,filename,mime_type,file_bytes) VALUES(?,?,?,?) "
+            "ON CONFLICT(course_id) DO UPDATE SET filename=excluded.filename,mime_type=excluded.mime_type,file_bytes=excluded.file_bytes,updated_at=CURRENT_TIMESTAMP",
+            (course["id"], filename, allowed[extension], raw),
+        )
+        self.db.commit()
+        self.audit(actor["id"], "UPSERT", "course_syllabus_document", course["id"], {"filename": filename, "size": len(raw)})
+        return self.course_syllabus(actor, course["id"])["document"]
+
+    def course_syllabus_document(self, actor: sqlite3.Row, course_id: Any) -> Dict[str, Any]:
+        course = self.course(course_id, actor)
+        row = self.db.execute("SELECT filename,mime_type,file_bytes FROM course_syllabus_documents WHERE course_id=?", (course["id"],)).fetchone()
+        if row is None:
+            raise AppError(404, "SYLLABUS_DOCUMENT_NOT_FOUND", "syllabus document not found")
+        return {"filename": row["filename"], "mime_type": row["mime_type"],
+                "content_base64": base64.b64encode(row["file_bytes"]).decode("ascii")}
+
+    def delete_course_syllabus_document(self, actor: sqlite3.Row, course_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        course = self.course(course_id)
+        deleted = self.db.execute("DELETE FROM course_syllabus_documents WHERE course_id=?", (course["id"],)).rowcount
+        self.db.commit()
+        if not deleted:
+            raise AppError(404, "SYLLABUS_DOCUMENT_NOT_FOUND", "syllabus document not found")
+        self.audit(actor["id"], "DELETE", "course_syllabus_document", course["id"], {})
+        return {"deleted": True}
+
     def course_tests(self, actor: sqlite3.Row, course_id: Any) -> List[Dict[str, Any]]:
         """Return persisted tests for a course within the actor's normal scope."""
         course = self.course(course_id, actor)
@@ -5216,6 +5335,11 @@ class CenterEduService:
         level = clean_text(payload.get("level", current["level"]), 80)
         description = clean_text(payload.get("description", current["description"]), 1000)
         sessions_count = self._integer(payload.get("sessions_count", current["sessions_count"]), "sessions_count", minimum=0)
+        if sessions_count and self.db.execute(
+            "SELECT 1 FROM course_syllabus_sessions WHERE course_id=? AND session_number>? LIMIT 1",
+            (current["id"], sessions_count),
+        ).fetchone():
+            raise AppError(400, "VALIDATION_ERROR", "course session count cannot be less than an existing lesson number")
         hours = self._number(payload.get("hours", current["hours"]), "hours", minimum=0)
         fee_method = clean_text(payload.get("fee_method", current["fee_method"]), 32)
         fee = self._number(payload.get("fee", current["fee"]), "fee", minimum=0)
@@ -5261,6 +5385,16 @@ class CenterEduService:
                 )
                 for link in self.db.execute("SELECT skill_id FROM course_assignment_skills WHERE assignment_id=?", (assignment["id"],)).fetchall():
                     self.db.execute("INSERT INTO course_assignment_skills(assignment_id,skill_id) VALUES(?,?)", (copy.lastrowid, skill_ids[link["skill_id"]]))
+            self.db.execute(
+                "INSERT INTO course_syllabus_sessions(course_id,session_number,title,content) "
+                "SELECT ?,session_number,title,content FROM course_syllabus_sessions WHERE course_id=?",
+                (cur.lastrowid, source["id"]),
+            )
+            self.db.execute(
+                "INSERT INTO course_syllabus_documents(course_id,filename,mime_type,file_bytes) "
+                "SELECT ?,filename,mime_type,file_bytes FROM course_syllabus_documents WHERE course_id=?",
+                (cur.lastrowid, source["id"]),
+            )
             self.db.commit()
         except sqlite3.IntegrityError as exc:
             self.db.rollback()
@@ -9259,8 +9393,8 @@ class CenterEduService:
 
     def add_course(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
-        code = clean_text(payload.get("code"), 32).upper()
         name = clean_text(payload.get("name"), 160)
+        code = clean_text(payload.get("code") or name, 32).upper()
         level = clean_text(payload.get("level", "General"), 80)
         description = clean_text(payload.get("description", ""), 1000)
         sessions_count = self._integer(payload.get("sessions_count"), "sessions_count", minimum=0)
@@ -9554,7 +9688,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 raise AppError(400, "INVALID_CONTENT_LENGTH", "Content-Length must be an integer") from exc
             if length < 0:
                 raise AppError(400, "INVALID_CONTENT_LENGTH", "Content-Length must not be negative")
-            if length > 1_000_000:
+            limit = 7_000_000 if re.fullmatch(r"/api/courses/[^/]+/syllabus/document", urlparse(self.path).path.rstrip("/")) else 1_000_000
+            if length > limit:
                 raise AppError(413, "PAYLOAD_TOO_LARGE", "request body is too large")
             raw = self.rfile.read(length) if length else b"{}"
             value = json.loads(raw.decode("utf-8"))
@@ -9882,6 +10017,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/courses":
                 query = parse_qs(parsed.query).get("q", [""])[0]
                 self.send_json(200, {"ok": True, "data": self.service.courses(query, user)})
+            elif re.fullmatch(r"/api/courses/[^/]+/syllabus", path):
+                self.send_json(200, {"ok": True, "data": self.service.course_syllabus(user, path.split("/")[3])})
+            elif re.fullmatch(r"/api/courses/[^/]+/syllabus/document", path):
+                self.send_json(200, {"ok": True, "data": self.service.course_syllabus_document(user, path.split("/")[3])})
             elif path.startswith("/api/courses/") and path.endswith("/classes"):
                 course_id = path.split("/")[-2]
                 self.send_json(200, {"ok": True, "data": self.service.course_classes(user, course_id)})
@@ -10657,6 +10796,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.update_student(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/courses":
                 self.send_json(201, {"ok": True, "data": self.service.add_course(user, payload)})
+            elif re.fullmatch(r"/api/courses/[^/]+/syllabus/sessions", path):
+                self.send_json(200, {"ok": True, "data": self.service.save_course_syllabus_session(user, path.split("/")[3], payload)})
+            elif re.fullmatch(r"/api/courses/[^/]+/syllabus/document", path):
+                self.send_json(200, {"ok": True, "data": self.service.save_course_syllabus_document(user, path.split("/")[3], payload)})
             elif path == "/api/classrooms":
                 self.send_json(201, {"ok": True, "data": self.service.add_classroom(user, payload)})
             elif path.startswith("/api/classrooms/"):
@@ -10911,6 +11054,13 @@ class RequestHandler(BaseHTTPRequestHandler):
                     return
                 if re.fullmatch(r"/api/course-assignments/[^/]+", path):
                     self.send_json(200, {"ok": True, "data": self.service.delete_course_assignment(user, path.rsplit("/", 1)[1])})
+                    return
+                if re.fullmatch(r"/api/courses/[^/]+/syllabus/sessions/[^/]+", path):
+                    parts = path.split("/")
+                    self.send_json(200, {"ok": True, "data": self.service.delete_course_syllabus_session(user, parts[3], parts[6])})
+                    return
+                if re.fullmatch(r"/api/courses/[^/]+/syllabus/document", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_course_syllabus_document(user, path.split("/")[3])})
                     return
                 if re.fullmatch(r"/api/courses/[^/]+", path):
                     self.send_json(200, {"ok": True, "data": self.service.delete_course(user, path.rsplit("/", 1)[1])})

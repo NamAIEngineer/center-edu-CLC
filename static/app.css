@@ -592,6 +592,11 @@ textarea {
 .course-wizard-skills input{width:auto}
 .course-wizard-panel .table-wrap{overflow:auto}
 .course-wizard-panel .small-action{margin-right:7px}
+.course-wizard-panel .course-wizard-toolbar{flex-wrap:wrap;justify-content:flex-start}
+.course-wizard-panel .course-wizard-toolbar span{margin-right:auto;overflow-wrap:anywhere}
+.course-wizard-hint{color:#526074;margin:4px 0 18px}
+.course-wizard-modal textarea{min-height:120px;resize:vertical}
+.course-wizard-panel td{white-space:pre-line}
 @media(max-width:640px){.course-wizard-panel{padding:16px}.course-wizard-toolbar{align-items:flex-start;flex-direction:column}.course-wizard-modal .form-grid{grid-template-columns:1fr}}
 .student-template-link{display:inline-flex;align-items:center;text-decoration:none}
 /* Finance bill workflow: keep calculations, schedule and payment methods readable. */

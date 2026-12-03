@@ -1922,7 +1922,6 @@ async function courses(el) {
     {label:'Tên khóa',render:x=>`<button class="link-button course-detail" data-id="${x.id}">${esc(x.name)}</button>`},
     {label:'Số buổi / giờ',render:x=>`${x.sessions_count??'—'} / ${x.hours??'—'}`},
     {label:'Học phí',render:x=>x.fee==null?'—':`${Number(x.fee).toLocaleString('vi-VN')} · ${esc(x.fee_method||'')}`},
-    {label:'Đánh giá hàng ngày',render:x=>esc(x.daily_evaluation||'—')},
     {label:'Bài kiểm tra',render:x=>x.test_count==null?'—':esc(x.test_count)},
     {label:'Môn học',render:x=>esc(x.subject||'—')},
     {label:'Trạng thái',render:x=>x.active?'<span class="badge green">Đang mở</span>':'<span class="badge">Tắt</span>'},
@@ -2009,16 +2008,15 @@ async function classroomDetailModal(id){try{const x=(await api(`/api/classrooms/
 async function classroomEditModal(id){try{const x=(await api(`/api/classrooms/${id}`)).data;const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>Chỉnh sửa phòng học</h2><form><div class="form-grid">${classroomFields(x).map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Cập nhật</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api(`/api/classrooms/${id}`,{method:'POST',body:Object.fromEntries(new FormData(e.currentTarget))});wrap.remove();toast('Cập nhật phòng học thành công');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};}catch(err){toast(err.message);}}
 function courseFormMarkup(x={}) {
   const value=(key)=>x[key]===null||x[key]===undefined?'':esc(x[key]);
+  const units=['','Buổi','Khóa','Tháng','Giờ'];if(x.unit&&!units.includes(x.unit))units.push(x.unit);
   return `<div class="form-grid">
-    <label>Mã khóa<input name="code" value="${value('code')}" required></label>
-    <label>Tên khóa<input name="name" value="${value('name')}" required></label>
+    <label>Tên / mã khóa<input name="name" value="${value('name')}" required></label>
     <label>Cấp độ<input name="level" value="${value('level')||'General'}"></label>
     <label>Số buổi học<input name="sessions_count" type="number" min="0" value="${value('sessions_count')}"></label>
     <label>Số giờ học<input name="hours" type="number" min="0" step="0.5" value="${value('hours')}"></label>
     <label>Phương thức thu tiền<select name="fee_method"><option value="">Chưa chọn</option>${['Theo khóa','Theo buổi','Theo tháng'].map(v=>`<option ${x.fee_method===v?'selected':''}>${v}</option>`).join('')}</select></label>
     <label>Số tiền 1 khóa<input name="fee" type="number" min="0" step="1000" value="${value('fee')}"></label>
-    <label>Đánh giá hàng ngày<input name="daily_evaluation" value="${value('daily_evaluation')}" placeholder="Ví dụ: Có / Không"></label>
-    <label>Đơn vị<input name="unit" value="${value('unit')}"></label>
+    <label>Đơn vị<select name="unit">${units.map(unit=>`<option value="${esc(unit)}" ${x.unit===unit?'selected':''}>${esc(unit||'Chưa chọn')}</option>`).join('')}</select></label>
     <label>Môn học<input name="subject" value="${value('subject')}"></label>
     <label class="wide">Mô tả<input name="description" value="${value('description')}"></label>
   </div>`;
@@ -2032,7 +2030,7 @@ function courseModal(){
 async function courseDetailModal(id){
   try {
     const x=(await api(`/api/courses/${id}`)).data, wrap=document.createElement('div'); wrap.className='modal-backdrop';
-    const general=`<div class="detail-grid"><span>Mã khóa</span><b>${esc(x.code)}</b><span>Tên khóa</span><b>${esc(x.name)}</b><span>Số buổi / giờ</span><b>${x.sessions_count??'—'} / ${x.hours??'—'}</b><span>Phương thức thu tiền</span><b>${esc(x.fee_method||'—')}</b><span>Số tiền 1 khóa</span><b>${x.fee==null?'—':Number(x.fee).toLocaleString('vi-VN')}</b><span>Đánh giá hàng ngày</span><b>${esc(x.daily_evaluation||'—')}</b><span>Đơn vị</span><b>${esc(x.unit||'—')}</b><span>Môn học</span><b>${esc(x.subject||'—')}</b><span>Mô tả</span><b>${esc(x.description||'—')}</b></div>`;
+    const general=`<div class="detail-grid"><span>Mã khóa</span><b>${esc(x.code)}</b><span>Tên khóa</span><b>${esc(x.name)}</b><span>Số buổi / giờ</span><b>${x.sessions_count??'—'} / ${x.hours??'—'}</b><span>Phương thức thu tiền</span><b>${esc(x.fee_method||'—')}</b><span>Số tiền 1 khóa</span><b>${x.fee==null?'—':Number(x.fee).toLocaleString('vi-VN')}</b><span>Đơn vị</span><b>${esc(x.unit||'—')}</b><span>Môn học</span><b>${esc(x.subject||'—')}</b><span>Mô tả</span><b>${esc(x.description||'—')}</b></div>`;
     const editAction=['ADMIN','STAFF'].includes(state.user.role)?'<button class="primary course-detail-edit">Sửa</button>':'';
     wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(x.name)}</h2><div class="tab-strip">${['Thông tin chung','Chương trình học','Bộ kỹ năng','Bài kiểm tra','Danh sách lớp'].map((t,i)=>`<button type="button" class="ghost course-tab ${i===0?'active':''}" data-tab="${i}">${t}</button>`).join('')}</div><div class="course-tab-panel">${general}</div><div class="form-actions"><button class="ghost close-modal">Đóng</button>${editAction}</div></div>`;
     document.body.append(wrap); wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
@@ -2041,7 +2039,8 @@ async function courseDetailModal(id){
       const index=Number(tab.dataset.tab);
       wrap.querySelectorAll('.course-tab').forEach(item=>item.classList.toggle('active',item===tab));
       if(index===0){panel.innerHTML=general;return;}
-      if(index===1||index===2){panel.innerHTML='<div class="empty">Chưa có dữ liệu cho tab này.</div>';return;}
+      if(index===1){panel.innerHTML='<div class="empty">Đang tải giáo trình…</div>';try{const syllabus=(await api(`/api/courses/${id}/syllabus`)).data;panel.innerHTML=`<p>${syllabus.document?`Tệp: ${esc(syllabus.document.filename)}`:'Chưa có tệp giáo trình'}</p>${syllabus.sessions.length?`<div class="table-wrap"><table><thead><tr><th>Buổi</th><th>Bài học</th><th>Nội dung</th></tr></thead><tbody>${syllabus.sessions.map(row=>`<tr><td>${row.session_number}</td><td>${esc(row.title)}</td><td>${esc(row.content)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Chưa có bài học.</div>'}<a href="/training/course/create?course_id=${id}&step=1">Quản lý giáo trình</a>`;}catch(err){panel.innerHTML=`<div class="empty error">${esc(err.message)}</div>`;}return;}
+      if(index===2){panel.innerHTML='<div class="empty">Chưa có dữ liệu cho tab này.</div>';return;}
       panel.innerHTML='<div class="empty">Đang tải dữ liệu…</div>';
       try {
         if(index===3){

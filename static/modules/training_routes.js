@@ -65,7 +65,7 @@ export const TRAINING_ROUTE_COLUMNS = Object.freeze({
   '/training/absent-v2': [['no', 'No.'], ['student_name', 'Học viên'], ['session_name', 'Buổi nghỉ'], ['reason', 'Lý do'], ['status', 'Trạng thái'], ['comment', 'Bình luận']],
   '/training/event': [['no', 'No.'], ['views', 'Lượt xem'], ['description', 'Nội dung'], ['sent', 'Đã xem/Đã gửi'], ['status', 'Trạng thái'], ['comment', 'Bình luận'], ['actions', 'Công cụ']],
   '/training/post': [['no', 'No.'], ['class_name', 'Lớp học'], ['content', 'Nội dung'], ['created_by', 'Người tạo'], ['created_at_value', 'Ngày tạo'], ['comment_config', 'Cấu hình bình luận'], ['status', 'Trạng thái'], ['branch', 'Chi nhánh'], ['actions', 'Hành động']],
-  '/training/course': [['no', 'No.'], ['name', 'Tên khóa học'], ['sessions_hours', 'Số buổi / Số giờ'], ['fee_display', 'Học phí'], ['daily_evaluation', 'Bài đánh giá hàng ngày'], ['test_count', 'Bài kiểm tra'], ['subject', 'Môn học'], ['status', 'Trạng thái'], ['actions', 'Hành động']],
+  '/training/course': [['no', 'No.'], ['name', 'Tên khóa học'], ['sessions_hours', 'Số buổi / Số giờ'], ['fee_display', 'Học phí'], ['test_count', 'Bài kiểm tra'], ['subject', 'Môn học'], ['status', 'Trạng thái'], ['actions', 'Hành động']],
   '/training/class': [['no', 'No.'], ['code', 'Lớp học'], ['course_name', 'Khóa học'], ['student_count', 'Học viên (Đang học)'], ['period', 'Thời gian'], ['schedule', 'Lịch học'], ['manager', 'CM'], ['teacher_name', 'Giáo viên'], ['completed_sessions', 'Đã học/Số buổi'], ['actions', 'Hành động']],
   '/training/timetable': [['session_date', 'Ngày'], ['room_session', 'Phòng học Ca học'], ['A01', 'A01'], ['A02', 'A02'], ['c5', 'c5'], ['room_01', 'Phòng 01'], ['room_1', 'Phòng 1'], ['sky_room_teacher', 'phòng học Sky, giáo viên Hà Anh'], ['sky_room_teacher_2', 'phòng học Sky, giáo viên Hà Anh']],
   '/training/attendance': [
@@ -102,20 +102,18 @@ export const TRAINING_RBAC = Object.freeze({
 
 export const COURSE_COLUMNS = Object.freeze([
   ['no', 'No.'], ['name', 'Tên khóa học'], ['sessions_hours', 'Số buổi / Số giờ'],
-  ['fee_display', 'Học phí'], ['daily_evaluation', 'Bài đánh giá hàng ngày'],
+  ['fee_display', 'Học phí'],
   ['test_count', 'Bài kiểm tra'], ['subject', 'Môn học'], ['status', 'Trạng thái'],
   ['actions', 'Hành động'],
 ]);
 
 export const COURSE_FIELDS = Object.freeze([
-  { name: 'code', label: 'Mã khóa', required: true },
-  { name: 'name', label: 'Tên khóa học', required: true },
+  { name: 'name', label: 'Tên / mã khóa học', required: true },
   { name: 'sessions_count', label: 'Số buổi', type: 'number' },
   { name: 'hours', label: 'Số giờ', type: 'number' },
   { name: 'fee_method', label: 'Phương thức thu tiền', type: 'select', options: ['Theo khóa', 'Theo buổi', 'Theo tháng'] },
   { name: 'fee', label: 'Học phí', type: 'number' },
-  { name: 'daily_evaluation', label: 'Bài đánh giá hàng ngày' },
-  { name: 'unit', label: 'Đơn vị' },
+  { name: 'unit', label: 'Đơn vị', type: 'select', options: ['', 'Buổi', 'Khóa', 'Tháng', 'Giờ'] },
   { name: 'subject', label: 'Môn học' },
   { name: 'status', label: 'Trạng thái', type: 'select', options: ['Hoạt động', 'Tạm khóa'] },
   { name: 'description', label: 'Mô tả' },
@@ -1055,6 +1053,9 @@ function courseFormFields(data = {}) {
     control.name = field.name;
     if (field.options) {
       field.options.forEach((option) => control.add(new Option(option, option)));
+      if (data[field.name] && !field.options.includes(String(data[field.name]))) {
+        control.add(new Option(String(data[field.name]), String(data[field.name])));
+      }
       control.value = field.name === 'status'
         ? (data.active === 0 ? 'Tạm khóa' : 'Hoạt động')
         : String(data[field.name] ?? field.options[0]);
@@ -1087,10 +1088,10 @@ function courseWizardModal(title, fields, value, save) {
   const grid = document.createElement('div'); grid.className = 'form-grid';
   fields.forEach(({ name, label, options, type = 'text', required = false }) => {
     const wrap = document.createElement('label'); wrap.textContent = label;
-    const control = options ? document.createElement('select') : document.createElement('input');
+    const control = options ? document.createElement('select') : document.createElement(type === 'textarea' ? 'textarea' : 'input');
     control.name = name;
     if (options) options.forEach(([optionValue, optionLabel]) => control.add(new Option(optionLabel, optionValue)));
-    else { control.type = type; if (type === 'number') control.min = name === 'session_number' ? '1' : '0'; }
+    else if (type !== 'textarea') { control.type = type; if (type === 'number') control.min = name === 'session_number' ? '1' : '0'; }
     control.required = required;
     control.value = String(value?.[name] ?? (options ? options[0]?.[0] : ''));
     wrap.append(control); grid.append(wrap);
@@ -1112,6 +1113,94 @@ function courseWizardModal(title, fields, value, save) {
   form.querySelector('input,select')?.focus();
 }
 
+async function renderCourseSyllabus(panel, courseId, course, api, showError) {
+  const endpoint = `/api/courses/${courseId}/syllabus`;
+  const heading = document.createElement('h2'); heading.textContent = 'Giáo trình theo buổi học';
+  const hint = document.createElement('p'); hint.className = 'course-wizard-hint';
+  hint.textContent = `Nhập nội dung cho từng buổi${course?.sessions_count ? ` (1–${course.sessions_count})` : ''}. Lịch lớp sẽ dùng số buổi này để đối chiếu bài học.`;
+  const documentRow = document.createElement('div'); documentRow.className = 'course-wizard-toolbar';
+  const documentInfo = document.createElement('span');
+  const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.accept = '.pdf,.docx,.xlsx,.csv'; fileInput.hidden = true;
+  const upload = document.createElement('button'); upload.type = 'button'; upload.className = 'ghost'; upload.textContent = 'Tải giáo trình lên';
+  const download = document.createElement('button'); download.type = 'button'; download.className = 'ghost'; download.textContent = 'Tải tệp xuống';
+  const removeDocument = document.createElement('button'); removeDocument.type = 'button'; removeDocument.className = 'ghost'; removeDocument.textContent = 'Xóa tệp';
+  documentRow.append(documentInfo, upload, download, removeDocument, fileInput);
+  const add = document.createElement('button'); add.type = 'button'; add.className = 'primary'; add.textContent = 'Thêm bài học';
+  const list = document.createElement('div');
+  panel.append(heading, hint, documentRow, add, list);
+  const load = async () => {
+    list.textContent = 'Đang tải giáo trình…';
+    const syllabus = (await api(endpoint))?.data;
+    documentInfo.textContent = syllabus?.document ? `${syllabus.document.filename} (${Math.ceil(syllabus.document.size / 1024)} KB)` : 'Chưa có tệp giáo trình';
+    download.hidden = removeDocument.hidden = !syllabus?.document;
+    list.replaceChildren();
+    if (!syllabus?.sessions?.length) {
+      const empty = document.createElement('p'); empty.className = 'course-wizard-empty'; empty.textContent = 'Chưa có bài học. Chọn “Thêm bài học” để nhập nội dung từng buổi.'; list.append(empty); return;
+    }
+    const table = document.createElement('table');
+    const head = document.createElement('thead'); const headRow = document.createElement('tr');
+    ['Buổi', 'Tên bài học', 'Nội dung', 'Công cụ'].forEach((label) => { const cell = document.createElement('th'); cell.textContent = label; headRow.append(cell); }); head.append(headRow); table.append(head);
+    const body = document.createElement('tbody');
+    syllabus.sessions.forEach((lesson) => {
+      const row = document.createElement('tr');
+      [lesson.session_number, lesson.title, lesson.content || '—'].forEach((value) => { const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell); });
+      const actions = document.createElement('td');
+      const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action'; edit.textContent = 'Sửa'; edit.addEventListener('click', () => openEditor(lesson));
+      const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action'; remove.textContent = 'Xóa'; remove.addEventListener('click', async () => {
+        if (!window.confirm(`Xóa bài học buổi ${lesson.session_number}?`)) return;
+        remove.disabled = true; remove.textContent = 'Đang xóa…';
+        try { await api(`${endpoint}/sessions/${lesson.session_number}`, { method: 'DELETE' }); await load(); }
+        catch (reason) { showError(reason); remove.disabled = false; remove.textContent = 'Xóa'; }
+      });
+      actions.append(edit, remove); row.append(actions); body.append(row);
+    });
+    table.append(body); const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table); list.append(wrap);
+  };
+  const openEditor = (lesson = null) => {
+    courseWizardModal(lesson ? `Sửa bài học buổi ${lesson.session_number}` : 'Thêm bài học', [
+      { name: 'session_number', label: 'Buổi thứ', type: 'number', required: true },
+      { name: 'title', label: 'Tên bài học', required: true },
+      { name: 'content', label: 'Nội dung buổi học', type: 'textarea' },
+    ], lesson || { session_number: (course?.sessions_count ? 1 : '') }, async (payload) => {
+      await api(`${endpoint}/sessions`, { method: 'POST', body: payload }); await load();
+    });
+    const number = document.querySelector('.course-wizard-modal [name="session_number"]');
+    if (lesson) number.readOnly = true;
+    if (course?.sessions_count) number.max = String(course.sessions_count);
+  };
+  add.addEventListener('click', () => openEditor());
+  upload.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files?.[0]; if (!file) return;
+    if (file.size > 5_000_000) { showError(new Error('Tệp giáo trình tối đa 5 MB.')); fileInput.value = ''; return; }
+    upload.disabled = true; upload.textContent = 'Đang tải lên…';
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer()); let binary = '';
+      for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+      await api(`${endpoint}/document`, { method: 'POST', body: { filename: file.name, content_base64: btoa(binary) } }); await load();
+    } catch (reason) { showError(reason); }
+    finally { upload.disabled = false; upload.textContent = 'Tải giáo trình lên'; fileInput.value = ''; }
+  });
+  download.addEventListener('click', async () => {
+    download.disabled = true; download.textContent = 'Đang tải…';
+    try {
+      const documentData = (await api(`${endpoint}/document`))?.data;
+      const binary = atob(documentData.content_base64); const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+      const url = URL.createObjectURL(new Blob([bytes], { type: documentData.mime_type }));
+      const link = document.createElement('a'); link.href = url; link.download = documentData.filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+    } catch (reason) { showError(reason); }
+    finally { download.disabled = false; download.textContent = 'Tải tệp xuống'; }
+  });
+  removeDocument.addEventListener('click', async () => {
+    if (!window.confirm('Xóa tệp giáo trình của khóa học này?')) return;
+    removeDocument.disabled = true; removeDocument.textContent = 'Đang xóa…';
+    try { await api(`${endpoint}/document`, { method: 'DELETE' }); await load(); }
+    catch (reason) { showError(reason); }
+    finally { removeDocument.disabled = false; removeDocument.textContent = 'Xóa tệp'; }
+  });
+  try { await load(); } catch (reason) { showError(reason); }
+}
+
 async function renderCourseCreate(target, { api } = {}) {
   if (typeof api !== 'function') return false;
   if (!globalThis.CenterEdu?.state?.policy?.allowed_actions?.includes('create')) {
@@ -1121,7 +1210,7 @@ async function renderCourseCreate(target, { api } = {}) {
   }
   const params = new URLSearchParams(window.location.search);
   let courseId = Number(params.get('course_id')) || null;
-  let step = Math.min(2, Math.max(0, Number(params.get('step')) || 0));
+  let step = Math.min(3, Math.max(0, Number(params.get('step')) || 0));
   let course = null;
   if (courseId) {
     try { course = (await api(`/api/courses/${courseId}`))?.data; }
@@ -1130,7 +1219,7 @@ async function renderCourseCreate(target, { api } = {}) {
   target.replaceChildren();
   const heading = document.createElement('h1'); heading.textContent = courseId ? 'Thiết lập khóa học' : 'Tạo khóa học';
   const tabs = document.createElement('div'); tabs.className = 'training-wizard-steps'; tabs.setAttribute('role', 'tablist');
-  ['Khóa học', 'Bộ kỹ năng', 'Bài kiểm tra'].forEach((label, index) => {
+  ['Khóa học', 'Giáo trình', 'Bộ kỹ năng', 'Bài kiểm tra'].forEach((label, index) => {
     const tab = document.createElement('button'); tab.type = 'button'; tab.className = 'ref-tab';
     tab.setAttribute('role', 'tab'); tab.setAttribute('aria-selected', index === step ? 'true' : 'false');
     tab.textContent = `${index + 1}. ${label}`;
@@ -1145,7 +1234,6 @@ async function renderCourseCreate(target, { api } = {}) {
   if (step === 0) {
     const form = document.createElement('form'); form.className = 'training-create-wizard';
     const grid = courseFormFields(course || {});
-    if (!courseId) grid.querySelector('[name="code"]').value = `COURSE-${Date.now().toString(36).toUpperCase()}`;
     const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu và tiếp tục';
     footer.append(save); form.append(grid, footer); panel.append(form);
     form.addEventListener('submit', async (event) => {
@@ -1159,7 +1247,14 @@ async function renderCourseCreate(target, { api } = {}) {
     });
     return true;
   }
-  const kind = step === 1 ? 'skill' : 'assignment';
+  if (step === 1) {
+    await renderCourseSyllabus(panel, courseId, course, api, showError);
+    const back = document.createElement('button'); back.type = 'button'; back.className = 'ghost'; back.textContent = 'Quay lại'; back.addEventListener('click', () => courseWizardGo(courseId, 0));
+    const next = document.createElement('button'); next.type = 'button'; next.className = 'primary'; next.textContent = 'Tiếp tục'; next.addEventListener('click', () => courseWizardGo(courseId, 2));
+    footer.append(back, next); panel.append(footer);
+    return true;
+  }
+  const kind = step === 2 ? 'skill' : 'assignment';
   const endpoint = `/api/courses/${courseId}/${kind === 'skill' ? 'skills' : 'assignments'}`;
   const childEndpoint = kind === 'skill' ? '/api/course-skills' : '/api/course-assignments';
   const title = document.createElement('h2'); title.textContent = kind === 'skill' ? 'Bộ kỹ năng' : 'Bài kiểm tra';
@@ -1243,8 +1338,8 @@ async function renderCourseCreate(target, { api } = {}) {
   };
   add.addEventListener('click', () => openEditor());
   const back = document.createElement('button'); back.type = 'button'; back.className = 'ghost'; back.textContent = 'Quay lại'; back.addEventListener('click', () => courseWizardGo(courseId, step - 1));
-  const next = document.createElement('button'); next.type = 'button'; next.className = 'primary'; next.textContent = step === 1 ? 'Tiếp tục' : 'Hoàn thành';
-  next.addEventListener('click', () => { if (step === 1) courseWizardGo(courseId, 2); else { window.history.pushState({}, '', '/training/course'); window.dispatchEvent(new PopStateEvent('popstate')); } });
+  const next = document.createElement('button'); next.type = 'button'; next.className = 'primary'; next.textContent = step === 2 ? 'Tiếp tục' : 'Hoàn thành';
+  next.addEventListener('click', () => { if (step === 2) courseWizardGo(courseId, 3); else { window.history.pushState({}, '', '/training/course'); window.dispatchEvent(new PopStateEvent('popstate')); } });
   footer.append(back, next); panel.append(footer); await load();
   return true;
 }
@@ -1327,7 +1422,7 @@ export function courseDetailModal(api, id, onSaved = () => {}) {
     const close = document.createElement('button'); close.type = 'button'; close.className = 'ghost course-modal-close'; close.textContent = 'Đóng';
     actions.append(close);
     if (globalThis.CenterEdu?.state?.policy?.allowed_actions?.includes('update')) {
-      const configure = document.createElement('button'); configure.type = 'button'; configure.className = 'ghost'; configure.textContent = 'Kỹ năng và bài kiểm tra';
+      const configure = document.createElement('button'); configure.type = 'button'; configure.className = 'ghost'; configure.textContent = 'Giáo trình và thiết lập';
       configure.addEventListener('click', () => { modal.remove(); courseWizardGo(id, 1); });
       actions.append(configure);
       const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'primary'; edit.textContent = 'Sửa';
