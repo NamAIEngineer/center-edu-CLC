@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import AppError, CenterEduService, create_server
+from app import AppError, CenterEduService, create_server, password_hash
 from modules.permissions import route_allowed
 from test_app import ApiClient
 
@@ -103,6 +103,14 @@ class AppManagementTests(unittest.TestCase):
                     "INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)",
                     ("APP-HTTP-001", "HTTP thử", "http@example.test"),
                 )
+                for username, role, permissions in (
+                    ("app_teacher", "TEACHER", "[]"),
+                    ("app_sale", "STAFF", '["Nhân viên sale"]'),
+                ):
+                    server.service.db.execute(
+                        "INSERT INTO users(username,email,full_name,password_hash,role,permissions_json) VALUES(?,?,?,?,?,?)",
+                        (username, f"{username}@example.test", username, password_hash("test-only-password"), role, permissions),
+                    )
                 server.service.db.commit()
                 student_id = server.service.db.execute("SELECT id FROM students WHERE student_code='APP-HTTP-001'").fetchone()[0]
                 status, response = client.request("POST", "/api/app-registrations", {
@@ -110,6 +118,13 @@ class AppManagementTests(unittest.TestCase):
                 })
                 self.assertEqual(status, 201, response)
                 record = response["data"]
+                for username in ("app_teacher", "app_sale"):
+                    restricted = ApiClient(server)
+                    self.assertEqual(restricted.request("POST", "/api/auth/login", {"login": username, "password": "test-only-password"})[0], 200)
+                    self.assertEqual(restricted.request("GET", "/api/app-registrations")[0], 403)
+                    self.assertEqual(restricted.request("POST", "/api/app-registrations", {
+                        "student_id": student_id, "start_date": "2026-12-03", "end_date": "2027-12-03",
+                    })[0], 403)
                 self.assertEqual(client.request("GET", "/api/app-registrations")[1]["data"][0]["id"], record["id"])
                 status, response = client.request("POST", f"/api/app-registrations/{record['id']}", {
                     "version": record["version"], "status": "ACTIVE",
