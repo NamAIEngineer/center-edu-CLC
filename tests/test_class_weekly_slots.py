@@ -1,0 +1,231 @@
+"""Two-day class recurrence and atomic edits of future timetable rows."""
+from __future__ import annotations
+
+import datetime as dt
+import tempfile
+import unittest
+from pathlib import Path
+
+from app import AppError, CenterEduService, password_hash, weekly_session_dates
+
+
+def two_slots(first=1, second=3):
+    return [
+        {"weekday": first, "start_time": "18:00", "end_time": "19:30", "room": "QA-ROOM-A"},
+        {"weekday": second, "start_time": "19:00", "end_time": "20:30", "room": "QA-ROOM-B"},
+    ]
+
+
+def vietnam_today():
+    return dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).date()
+
+
+class ClassWeeklySlotsTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.TemporaryDirectory(prefix="class-weekly-slots-")
+        self.path = Path(self.root.name) / "test.sqlite3"
+        self.service = CenterEduService(self.path)
+        self.admin = self.service.user_by_login("admin")
+        self.course_id = self.service.db.execute("SELECT id FROM courses ORDER BY id LIMIT 1").fetchone()[0]
+        self.service.db.execute("UPDATE courses SET sessions_count=8 WHERE id=?", (self.course_id,))
+        self.service.db.commit()
+
+    def tearDown(self):
+        self.service.close()
+        self.root.cleanup()
+
+    def create(self, code="QA-SLOTS", start=None, slots=None, students=None):
+        start = start or (vietnam_today() + dt.timedelta(days=14)).isoformat()
+        return self.service.create_class_workflow(self.admin, {
+            "course_id": self.course_id, "code": code, "name": code,
+            "start_date": start, "weekly_slots": slots or two_slots(),
+            "sessions": [], "student_ids": students or [],
+        })
+
+    def test_create_uses_each_weekdays_time_and_room_and_survives_restart(self):
+        start = (vietnam_today() + dt.timedelta(days=14)).isoformat()
+        created = self.create(start=start)
+        dates = weekly_session_dates(start, [1, 3], 8)
+        self.assertEqual([row["session_date"] for row in created["sessions"]], dates)
+        self.assertEqual([row["session_number"] for row in created["sessions"]], list(range(1, 9)))
+        self.assertEqual(created["class"]["end_date"], dates[-1])
+        self.assertEqual(created["class"]["schedule"], "1,3")
+        for row in created["sessions"]:
+            expected = two_slots()[0 if dt.date.fromisoformat(row["session_date"]).isoweekday() == 1 else 1]
+            self.assertEqual((row["start_time"], row["end_time"], row["room"]),
+                             (expected["start_time"], expected["end_time"], expected["room"]))
+        self.service.close()
+        self.service = CenterEduService(self.path)
+        admin = self.service.user_by_login("admin")
+        self.assertEqual(len(self.service.class_sessions(admin, created["class"]["id"])), 8)
+
+    def test_invalid_slots_and_explicit_sessions_are_atomic(self):
+        before = self.service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0]
+        bad = [two_slots(1, 1), two_slots()[:1],
+               [{**two_slots()[0], "end_time": "17:00"}, two_slots()[1]],
+               [{**two_slots()[0], "weekday": True}, two_slots()[1]]]
+        for index, slots in enumerate(bad):
+            with self.subTest(index=index), self.assertRaises(AppError):
+                self.create(code=f"INVALID-{index}", slots=slots)
+        with self.assertRaises(AppError):
+            self.service.create_class_workflow(self.admin, {
+                "course_id": self.course_id, "code": "MIXED-SCHEDULE", "start_date": "2027-01-01",
+                "weekly_slots": two_slots(), "sessions": [{"session_date": "2027-01-02", "start_time": "18:00", "end_time": "19:30"}],
+            })
+        self.assertEqual(self.service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0], before)
+
+    def test_edit_keeps_past_completed_and_attendance_but_updates_future_with_metadata(self):
+        start = (vietnam_today() - dt.timedelta(days=14)).isoformat()
+        student = self.service.db.execute("SELECT id FROM students WHERE status='ACTIVE' ORDER BY id LIMIT 1").fetchone()[0]
+        created = self.create(code="HISTORY-SLOTS", start=start, students=[student])
+        class_id = created["class"]["id"]
+        first = created["sessions"][0]
+        self.service.db.execute("UPDATE timetable_sessions SET status='COMPLETED' WHERE id=?", (first["id"],))
+        self.service.db.execute(
+            "INSERT INTO attendance(class_id,student_id,session_date,status,marked_by) VALUES(?,?,?,?,?)",
+            (class_id, student, first["session_date"], "PRESENT", self.admin["id"]),
+        )
+        self.service.db.commit()
+        effective = vietnam_today().isoformat()
+        before = self.service.class_sessions(self.admin, class_id)
+        protected = {row["id"]: dict(row) for row in before if row["session_date"] < effective or row["status"] == "COMPLETED"}
+        future = [row for row in before if row["status"] == "SCHEDULED" and row["session_date"] >= effective]
+        changed = self.service.update_class_schedule(self.admin, class_id, {
+            "effective_from": effective, "weekly_slots": two_slots(2, 4),
+            "version": created["class"]["version"],
+            "class_updates": {"name": "History renamed", "code": "HISTORY-SLOTS", "course_id": self.course_id,
+                              "sessions_count": 8, "max_students": 12, "notes": "Lịch mới"},
+        })
+        self.assertEqual(changed["class"]["name"], "History renamed")
+        self.assertEqual(changed["class"]["schedule"], "2,4")
+        self.assertEqual(changed["class"]["max_students"], 12)
+        self.assertEqual(changed["updated_count"], len(future))
+        after = {row["id"]: row for row in changed["sessions"]}
+        for row_id, old in protected.items():
+            self.assertEqual({key: after[row_id][key] for key in ("session_date", "start_time", "end_time", "room", "status")},
+                             {key: old[key] for key in ("session_date", "start_time", "end_time", "room", "status")})
+        expected_dates = weekly_session_dates(effective, [2, 4], len(future))
+        self.assertEqual([after[row["id"]]["session_date"] for row in future], expected_dates)
+        self.assertEqual(changed["class"]["end_date"], max(row["session_date"] for row in after.values() if row["status"] != "CANCELLED"))
+        self.assertEqual(self.service.db.execute("SELECT COUNT(*) FROM attendance WHERE class_id=?", (class_id,)).fetchone()[0], 1)
+        self.service.close()
+        self.service = CenterEduService(self.path)
+        self.assertEqual(self.service.class_detail(class_id, self.service.user_by_login("admin"))["schedule"], "2,4")
+
+    def test_conflict_and_stale_version_leave_class_sessions_and_audit_unchanged(self):
+        start = (vietnam_today() + dt.timedelta(days=21)).isoformat()
+        target = weekly_session_dates(start, [2, 4], 1)[0]
+        created = self.create(code="CONFLICT-SLOTS", start=start)
+        class_id = created["class"]["id"]
+        teacher = self.service.db.execute("SELECT id FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 1").fetchone()[0]
+        self.service.create_class_workflow(self.admin, {
+            "course_id": self.course_id, "code": "BLOCKER-SLOTS", "name": "Blocker", "teacher_id": teacher,
+            "sessions": [{"session_date": target, "start_time": "18:00", "end_time": "19:30", "room": "BLOCKER"}],
+        })
+        before_class = self.service.class_detail(class_id, self.admin)
+        before_sessions = self.service.class_sessions(self.admin, class_id)
+        before_audits = self.service.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+        with self.assertRaises(AppError) as conflict:
+            self.service.update_class_schedule(self.admin, class_id, {
+                "effective_from": start, "weekly_slots": two_slots(2, 4), "version": before_class["version"],
+                "class_updates": {"name": "Must rollback", "teacher_id": teacher},
+            })
+        self.assertEqual(conflict.exception.code, "TEACHER_SCHEDULE_CONFLICT")
+        self.assertEqual(self.service.class_detail(class_id, self.admin), before_class)
+        self.assertEqual(self.service.class_sessions(self.admin, class_id), before_sessions)
+        self.assertEqual(self.service.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], before_audits)
+        with self.assertRaises(AppError) as stale:
+            self.service.update_class_schedule(self.admin, class_id, {
+                "effective_from": start, "weekly_slots": two_slots(2, 4), "version": before_class["version"] + 1,
+            })
+        self.assertEqual(stale.exception.code, "CONFLICT")
+
+    def test_schedule_can_initialize_an_unscheduled_class_and_rejects_missing_token(self):
+        start = (vietnam_today() + dt.timedelta(days=10)).isoformat()
+        classroom = self.service.add_class(self.admin, {
+            "course_id": self.course_id, "code": "NO-LESSONS-YET", "name": "No lessons yet",
+            "start_date": start, "sessions_count": 4,
+        })
+        class_id = classroom["id"]
+        body = {"effective_from": start, "weekly_slots": two_slots(2, 4),
+                "class_updates": {"name": "Now scheduled", "sessions_count": 4}}
+        with self.assertRaises(AppError) as missing:
+            self.service.update_class_schedule(self.admin, class_id, body)
+        self.assertEqual(missing.exception.status, 428)
+        self.assertEqual(self.service.class_sessions(self.admin, class_id), [])
+        result = self.service.update_class_schedule(self.admin, class_id, {**body, "version": classroom["version"]})
+        self.assertEqual(result["updated_count"], 4)
+        self.assertEqual(result["class"]["name"], "Now scheduled")
+        self.assertEqual(result["class"]["end_date"], result["sessions"][-1]["session_date"])
+
+    def test_cancelled_history_unique_collision_rolls_back_every_change(self):
+        start = (vietnam_today() + dt.timedelta(days=21)).isoformat()
+        classroom = self.create(code="CANCELLED-KEY", start=start)["class"]
+        class_id = classroom["id"]
+        target_date = weekly_session_dates(start, [2, 4], 1)[0]
+        historical = self.service.add_timetable(self.admin, {
+            "class_id": class_id, "session_date": target_date,
+            "start_time": "18:00", "end_time": "19:30", "room": "QA-ROOM-A",
+        })
+        self.service.cancel_timetable(self.admin, historical["id"])
+        before_class = self.service.class_detail(class_id, self.admin)
+        before_rows = self.service.class_sessions(self.admin, class_id)
+        before_audits = self.service.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0]
+        with self.assertRaises(AppError) as conflict:
+            self.service.update_class_schedule(self.admin, class_id, {
+                "effective_from": start, "weekly_slots": two_slots(2, 4),
+                "version": before_class["version"], "class_updates": {"name": "Should not persist"},
+            })
+        self.assertEqual(conflict.exception.code, "DUPLICATE_TIMETABLE")
+        self.assertEqual(self.service.class_detail(class_id, self.admin), before_class)
+        self.assertEqual(self.service.class_sessions(self.admin, class_id), before_rows)
+        self.assertEqual(self.service.db.execute("SELECT COUNT(*) FROM audit_events").fetchone()[0], before_audits)
+
+    def test_attendance_and_roles_and_branch_scope(self):
+        start = (vietnam_today() + dt.timedelta(days=21)).isoformat()
+        created = self.create(code="SCOPED-SLOTS", start=start)
+        class_id = created["class"]["id"]
+        future = created["sessions"][0]
+        student = self.service.db.execute("SELECT * FROM users WHERE role='STUDENT' ORDER BY id LIMIT 1").fetchone()
+        payload = {"effective_from": start, "weekly_slots": two_slots(2, 4), "version": created["class"]["version"]}
+        with self.assertRaises(AppError) as forbidden:
+            self.service.update_class_schedule(student, class_id, payload)
+        self.assertEqual(forbidden.exception.status, 403)
+        enrolled_student = self.service.db.execute("SELECT id FROM students WHERE status='ACTIVE' ORDER BY id LIMIT 1").fetchone()[0]
+        self.service.db.execute("INSERT INTO attendance(class_id,student_id,session_date,status,marked_by) VALUES(?,?,?,?,?)",
+                                (class_id, enrolled_student, future["session_date"], "PRESENT", self.admin["id"]))
+        self.service.db.commit()
+        with self.assertRaises(AppError) as marked:
+            self.service.update_class_schedule(self.admin, class_id, payload)
+        self.assertEqual(marked.exception.code, "ATTENDANCE_EXISTS")
+
+        self.service.db.execute("INSERT OR IGNORE INTO bm_branches(id,tenant_id,code,name) VALUES(2,1,'QA-B2','QA Branch Two')")
+        self.service.db.execute(
+            "INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)",
+            ("qa_schedule_manager", "qa-schedule-manager@example.test", "QA schedule manager", password_hash("disposable-test-only"), "BRANCH_MANAGER"),
+        )
+        manager_id = self.service.db.execute("SELECT id FROM users WHERE username='qa_schedule_manager'").fetchone()[0]
+        self.service.db.execute("INSERT INTO bm_user_roles(user_id,tenant_id,role) VALUES(?,?,?)", (manager_id, 1, "BRANCH_MANAGER"))
+        self.service.db.execute("INSERT INTO bm_manager_assignments(tenant_id,branch_id,user_id,role) VALUES(?,?,?,?)", (1, 2, manager_id, "BRANCH_MANAGER"))
+        self.service.db.commit()
+        manager = self.service.user_by_login("qa_schedule_manager")
+        with self.assertRaises(AppError) as cross_branch:
+            self.service.update_class_schedule(manager, class_id, payload)
+        self.assertIn(cross_branch.exception.status, (403, 404))
+        own_class = self.service.add_class(self.admin, {
+            "course_id": self.course_id, "code": "MANAGER-BRANCH-TWO", "name": "Manager branch two",
+            "start_date": start, "sessions_count": 4, "branch_id": 2,
+        })
+        teacher_in_other_branch = self.service.db.execute(
+            "SELECT id FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 1"
+        ).fetchone()[0]
+        with self.assertRaises(AppError) as teacher_scope:
+            self.service.update_class_schedule(manager, own_class["id"], {
+                "effective_from": start, "weekly_slots": two_slots(2, 4), "version": own_class["version"],
+                "class_updates": {"teacher_id": teacher_in_other_branch},
+            })
+        self.assertIn(teacher_scope.exception.status, (403, 404))
+
+
+if __name__ == "__main__":
+    unittest.main()

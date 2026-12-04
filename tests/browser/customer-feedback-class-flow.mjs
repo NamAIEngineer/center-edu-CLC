@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
@@ -42,32 +42,55 @@ try {
   await page.locator('[name=password]').fill(password);
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
-  const course = await page.evaluate(async () => {
+  const setup = await page.evaluate(async () => {
     const created = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'FEEDBACK-UI', name: 'Feedback UI', sessions_count: 3 } })).data;
     await CenterEdu.api(`/api/courses/${created.id}/syllabus/sessions`, { method: 'POST', body: { session_number: 1, title: 'Bài chào hỏi', content: 'Nội dung buổi đầu' } });
-    return created;
+    const branch = (await CenterEdu.api('/api/branch-manager/branches')).data[0];
+    const student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
+      student_code: 'FEEDBACK-STUDENT', full_name: 'Học viên kiểm thử', email: 'class-feedback@example.test', branch_id: branch.id,
+    } })).data;
+    return { course: created, student };
   });
   await page.evaluate(() => navigate('/training/class/create'));
   const form = page.locator('.training-create-wizard');
   await form.waitFor();
   assert.equal(await form.locator('[name=fullname]').count(), 0);
   await form.locator('[name=code]').fill('Lớp phản hồi');
-  await form.locator('[name=course_id]').selectOption(String(course.id));
+  await form.locator('[name=course_id]').selectOption(String(setup.course.id));
   await form.locator('[name=open_at]').fill('2026-12-01');
-  await form.getByRole('tab', { name: '2. Lịch học' }).click();
-  await form.locator('[name=weekly_days][value="1"]').check();
-  await form.locator('[name=weekly_days][value="3"]').check();
-  await form.locator('[name=weekly_start_time]').fill('18:30');
-  await form.locator('[name=weekly_end_time]').fill('20:00');
-  await form.locator('[name=weekly_end_time]').dispatchEvent('change');
-  assert.equal(await form.locator('[name=close_at]').inputValue(), '2026-12-09');
   await form.locator('.training-wizard-actions button[type=submit]').click();
-  await form.locator('.form-success').waitFor();
+  assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).getAttribute('aria-selected'), 'true');
+  const slots = form.locator('[data-weekly-slot]');
+  assert.equal(await slots.count(), 2);
+  await slots.nth(0).locator('[name=weekly_day]').selectOption('1');
+  await slots.nth(0).locator('[name=weekly_start_time]').fill('18:30');
+  await slots.nth(0).locator('[name=weekly_end_time]').fill('20:00');
+  await slots.nth(1).locator('[name=weekly_day]').selectOption('1');
+  await slots.nth(1).locator('[name=weekly_start_time]').fill('17:00');
+  await slots.nth(1).locator('[name=weekly_end_time]').fill('18:30');
+  await form.locator('.training-wizard-actions button[type=submit]').click();
+  await form.getByRole('alert').getByText(/hai thứ khác nhau/i).waitFor();
+  await slots.nth(1).locator('[name=weekly_day]').selectOption('3');
+  await slots.nth(1).locator('[name=weekly_end_time]').dispatchEvent('change');
+  assert.equal(await form.locator('[name=close_at]').inputValue(), '2026-12-09');
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-schedule.png'), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-schedule-mobile.png'), fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  await form.locator('.training-wizard-actions button[type=submit]').click();
+  assert.equal(await form.getByRole('tab', { name: '3. Học viên' }).getAttribute('aria-selected'), 'true');
+  await form.locator(`[name=student_ids][value="${setup.student.id}"]`).check();
+  await form.locator('.training-wizard-actions button[type=submit]').click();
+  await page.waitForURL(/\/training\/class\?study_status=all/);
   const classes = await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data);
   const classroom = classes.find(row => row.code === 'LỚP PHẢN HỒI');
   assert.ok(classroom, 'saved class is missing');
   assert.equal(classroom.end_date, '2026-12-09');
-  await page.goto(`${base}/training/class?study_status=all`);
+  const roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
+  assert.ok(roster.rows.some(item => item.student_id === setup.student.id));
   const row = page.locator('#screen tr').filter({ hasText: /Lớp phản hồi/i }).first();
   await row.waitFor();
   await row.getByRole('button', { name: 'Chi tiết lớp học' }).click();
@@ -78,7 +101,7 @@ try {
   const edit = detail.locator('.training-class-edit-form');
   await edit.waitFor();
   assert.equal(await edit.locator('[name=end_date]').isEditable(), false);
-  assert.equal(await edit.locator('[name=weekly_days]:not(:disabled)').count(), 0);
+  assert.equal(await edit.locator('[name=weekly_day]:not(:disabled)').count(), 2);
   await edit.getByRole('button', { name: 'Hủy' }).click();
   await detail.getByRole('button', { name: 'Dời buổi' }).first().click();
   const move = detail.locator('.training-session-action-form');
@@ -107,8 +130,34 @@ try {
   assert.equal(finalSessions.filter(item => item.session_number === 2 && item.status === 'SCHEDULED').length, 1);
   const finalClass = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}`)).data, classroom.id);
   assert.equal(finalClass.end_date, '2026-12-10');
+  const futureClass = await page.evaluate(async courseId => (await CenterEdu.api('/api/classes/workflow', { method: 'POST', body: {
+    course_id: courseId, code: 'FEEDBACK-FUTURE', name: 'Feedback Future', start_date: '2099-01-01',
+    weekly_slots: [
+      { weekday: 1, start_time: '18:00', end_time: '19:30', room: 'Liverpool' },
+      { weekday: 3, start_time: '17:00', end_time: '18:30', room: 'Chelsea' },
+    ], sessions: [], student_ids: [],
+  } })).data.class, setup.course.id);
+  await page.goto(`${base}/training/class?study_status=all&edit=${futureClass.id}`);
+  const futureEdit = page.locator('.training-class-edit-form');
+  await futureEdit.waitFor();
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-edit.png'), fullPage: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-edit-mobile.png'), fullPage: true });
+    await page.setViewportSize({ width: 1440, height: 900 });
+  }
+  await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_day]').selectOption('2');
+  await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_day]').selectOption('4');
+  await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_start_time]').fill('16:00');
+  await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_end_time]').fill('17:30');
+  await futureEdit.locator('[name=effective_from]').fill('2099-01-01');
+  await futureEdit.getByRole('button', { name: 'Lưu' }).click();
+  await futureEdit.waitFor({ state: 'detached' });
+  const futureSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, futureClass.id);
+  assert.deepEqual(futureSessions.filter(item => item.status === 'SCHEDULED').map(item => new Date(`${item.session_date}T00:00:00Z`).getUTCDay()), [4, 2, 4]);
+  assert.equal(futureSessions.find(item => item.start_time === '16:00')?.room, 'Chelsea');
   assert.deepEqual(errors, []);
-  console.log('PASS course syllabus maps to weekly class; calculated end, reschedule/cancel/replace history, clean browser console');
+  console.log('PASS class create, roster, weekly schedule edit, syllabus, reschedule/cancel/replace history, clean browser console');
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');

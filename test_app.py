@@ -1850,8 +1850,8 @@ class CenterEduApiTests(unittest.TestCase):
         # invoking onConfirm, and the control is wired to the narrow endpoint.
         source = Path(__file__).with_name("static").joinpath("app.js").read_text(encoding="utf-8")
         self.assertIn("delete-cancel", source)
-        self.assertIn("potential-delete", source)
-        self.assertIn("/api/potential-customers/${encodeURIComponent(remove.dataset.id)}", source)
+        self.assertIn("if(action==='delete')return confirmDeleteModal", source)
+        self.assertIn("/api/potential-customers/${encodeURIComponent(id)}", source)
 
         missing_csrf = admin.csrf
         admin.csrf = ""

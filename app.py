@@ -5743,6 +5743,29 @@ class CenterEduService:
     def add_class(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         return self._add_class(actor, payload, commit=True)
 
+    def _validated_weekly_slots(self, value: Any) -> Dict[int, Dict[str, str]]:
+        """Validate the two recurring lessons and index them by ISO weekday."""
+        if not isinstance(value, list) or len(value) != 2:
+            raise AppError(400, "VALIDATION_ERROR", "Chọn đúng hai thứ học trong tuần")
+        slots: Dict[int, Dict[str, str]] = {}
+        for index, item in enumerate(value, start=1):
+            if not isinstance(item, dict):
+                raise AppError(400, "VALIDATION_ERROR", f"Buổi {index} không hợp lệ")
+            if set(item) - {"weekday", "start_time", "end_time", "room"}:
+                raise AppError(400, "VALIDATION_ERROR", f"Buổi {index} có trường không được hỗ trợ")
+            weekday = item.get("weekday")
+            if isinstance(weekday, bool) or not isinstance(weekday, int) or weekday < 1 or weekday > 7 or weekday in slots:
+                raise AppError(400, "VALIDATION_ERROR", "Hai buổi phải chọn hai thứ khác nhau trong tuần")
+            start = self._time(item.get("start_time"), f"weekly_slots[{index}].start_time")
+            end = self._time(item.get("end_time"), f"weekly_slots[{index}].end_time")
+            if end <= start:
+                raise AppError(400, "VALIDATION_ERROR", f"Giờ kết thúc buổi {index} phải sau giờ bắt đầu")
+            room = item.get("room", "")
+            if not isinstance(room, str) or len(room.strip()) > 80:
+                raise AppError(400, "VALIDATION_ERROR", f"Phòng học buổi {index} không hợp lệ")
+            slots[weekday] = {"start_time": start, "end_time": end, "room": room.strip()}
+        return slots
+
     def create_class_workflow(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Create class, timetable and enrollment rows atomically."""
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
@@ -5750,7 +5773,27 @@ class CenterEduService:
         student_ids = payload.get("student_ids", [])
         if not isinstance(sessions, list) or not isinstance(student_ids, list):
             raise AppError(400, "VALIDATION_ERROR", "sessions and student_ids must be arrays")
-        if "weekly_days" in payload:
+        if "weekly_slots" in payload and "weekly_days" in payload:
+            raise AppError(400, "VALIDATION_ERROR", "Chỉ chọn một cách nhập lịch học hằng tuần")
+        if "weekly_slots" in payload:
+            if sessions:
+                raise AppError(400, "VALIDATION_ERROR", "Lịch học hằng tuần không thể lưu cùng buổi nhập riêng")
+            slots = self._validated_weekly_slots(payload["weekly_slots"])
+            try:
+                course_id = int(payload.get("course_id"))
+            except (TypeError, ValueError) as exc:
+                raise AppError(400, "VALIDATION_ERROR", "course_id is required") from exc
+            course = self.db.execute("SELECT sessions_count FROM courses WHERE id=? AND active=1", (course_id,)).fetchone()
+            if course is None:
+                raise AppError(404, "COURSE_NOT_FOUND", "course not found")
+            start_date = self._date(payload.get("start_date"), "start_date")
+            dates = weekly_session_dates(start_date, list(slots), course["sessions_count"])
+            payload = dict(payload)
+            payload["sessions_count"] = len(dates)
+            payload["end_date"] = dates[-1]
+            payload["schedule"] = ",".join(str(day) for day in sorted(slots))
+            sessions = [{"session_date": date, **slots[dt.date.fromisoformat(date).isoweekday()]} for date in dates]
+        elif "weekly_days" in payload:
             if sessions:
                 raise AppError(400, "VALIDATION_ERROR", "weekly_days cannot be combined with explicit sessions")
             try:
@@ -5915,7 +5958,7 @@ class CenterEduService:
             self.branch_store.map_entity(entity="class", entity_id=int(cur.lastrowid), tenant_id=self.branch_actor(actor).tenant_id, branch_id=selected_branch, commit=commit)
         return self.class_detail(cur.lastrowid, actor)
 
-    def update_class(self, actor: sqlite3.Row, class_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def update_class(self, actor: sqlite3.Row, class_id: Any, payload: Dict[str, Any], *, commit: bool = True) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
         current = self.class_detail(class_id, actor)
         version_token, updated_token = check_optimistic_conflict(
@@ -5986,11 +6029,159 @@ class CenterEduService:
             if version_token is not None or updated_token is not None:
                 if cursor.rowcount != 1:
                     raise concurrency_conflict(self.class_detail(current["id"], actor))
-            self.db.commit()
+            if commit:
+                self.db.commit()
         except sqlite3.IntegrityError as exc:
             raise AppError(409, "DUPLICATE_CLASS", "class code must be unique") from exc
-        self.audit(actor["id"], "UPDATE", "class", current["id"], {"code": code})
+        self.audit(actor["id"], "UPDATE", "class", current["id"], {"code": code}, commit=commit)
         return self.class_detail(current["id"], actor)
+
+    def update_class_schedule(self, actor: sqlite3.Row, class_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Atomically edit class metadata and its still-unmarked future lessons."""
+        require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
+        current = self.class_detail(class_id, actor)
+        if "version" not in payload:
+            raise AppError(428, "CONCURRENCY_TOKEN_REQUIRED", "Hãy tải lại lớp trước khi sửa lịch học")
+        version, _ = check_optimistic_conflict(current, {"version": payload["version"]})
+        if version is None:
+            raise AppError(428, "CONCURRENCY_TOKEN_REQUIRED", "Hãy tải lại lớp trước khi sửa lịch học")
+        slots = self._validated_weekly_slots(payload.get("weekly_slots"))
+        effective_from = self._date(payload.get("effective_from"), "effective_from")
+        # The customer-facing date picker uses local Vietnam dates; a VPS in
+        # UTC must not reject the current Vietnam day around midnight.
+        vietnam_today = dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).date().isoformat()
+        if effective_from < vietnam_today:
+            raise AppError(400, "VALIDATION_ERROR", "Ngày áp dụng lịch mới không được ở quá khứ")
+        class_updates = payload.get("class_updates", {})
+        if not isinstance(class_updates, dict):
+            raise AppError(400, "VALIDATION_ERROR", "class_updates must be an object")
+        allowed_updates = {"name", "code", "course_id", "start_date", "sessions_count", "hours",
+                           "max_students", "max_students_per_session", "notes", "teacher_id", "payment_method"}
+        if set(class_updates) - allowed_updates:
+            raise AppError(400, "VALIDATION_ERROR", "class_updates contains unsupported fields")
+        if "course_id" in class_updates:
+            try:
+                requested_course = int(class_updates["course_id"])
+            except (TypeError, ValueError) as exc:
+                raise AppError(400, "VALIDATION_ERROR", "course_id must be numeric") from exc
+            if requested_course != int(current["course_id"]):
+                raise AppError(400, "VALIDATION_ERROR", "Không thể đổi khóa học khi sửa lịch lớp")
+        if class_updates.get("teacher_id") not in (None, ""):
+            try:
+                requested_teacher = int(class_updates["teacher_id"])
+            except (TypeError, ValueError) as exc:
+                raise AppError(400, "VALIDATION_ERROR", "teacher_id must be numeric") from exc
+            if requested_teacher != current["teacher_id"]:
+                self.require_entity_scope(actor, "teacher", requested_teacher)
+        all_rows = self.db.execute(
+            "SELECT * FROM timetable_sessions WHERE class_id=? ORDER BY COALESCE(session_number,999999),session_date,id",
+            (current["id"],),
+        ).fetchall()
+        future = [row for row in all_rows if row["status"] == "SCHEDULED" and row["session_date"] >= effective_from]
+        if all_rows and not future:
+            raise AppError(409, "NO_FUTURE_SESSIONS", "Lớp không còn buổi học tương lai để đổi lịch")
+        existing_count = current["sessions_count"] or sum(row["status"] != "CANCELLED" for row in all_rows)
+        requested_count = self._integer(class_updates.get("sessions_count", existing_count), "sessions_count", minimum=1, maximum=500)
+        if requested_count is None:
+            raise AppError(400, "VALIDATION_ERROR", "Số buổi của lớp là bắt buộc")
+        if all_rows and "sessions_count" in class_updates and requested_count != existing_count:
+            raise AppError(400, "VALIDATION_ERROR", "Không thể đổi số buổi khi lớp đã có lịch; hãy chỉnh từng buổi")
+        requested_start = self._optional_date(class_updates.get("start_date", current["start_date"]), "start_date")
+        future_ids = {row["id"] for row in future}
+        preserved = [row for row in all_rows if row["id"] not in future_ids and row["status"] != "CANCELLED"]
+        if requested_start and preserved and requested_start > min(row["session_date"] for row in preserved):
+            raise AppError(400, "VALIDATION_ERROR", "Ngày bắt đầu phải trước các buổi học đã có")
+        if future:
+            dates = weekly_session_dates(max(effective_from, requested_start or effective_from), list(slots), len(future))
+        else:
+            dates = weekly_session_dates(max(effective_from, requested_start or effective_from), list(slots), requested_count)
+        desired = []
+        for date in dates:
+            desired.append({"session_date": date, **slots[dt.date.fromisoformat(date).isoweekday()]})
+        if future:
+            placeholders = ",".join("?" for _ in future)
+            marked = self.db.execute(
+                f"SELECT 1 FROM attendance WHERE class_id=? AND session_date IN ({placeholders}) LIMIT 1",
+                [current["id"], *[row["session_date"] for row in future]],
+            ).fetchone()
+            if marked is not None:
+                raise AppError(409, "ATTENDANCE_EXISTS", "Không thể đổi lịch buổi đã có điểm danh")
+        desired_dates = sorted({item["session_date"] for item in desired})
+        placeholders = ",".join("?" for _ in desired_dates)
+        if self.db.execute(
+            f"SELECT 1 FROM attendance WHERE class_id=? AND session_date IN ({placeholders}) LIMIT 1",
+            [current["id"], *desired_dates],
+        ).fetchone() is not None:
+            raise AppError(409, "ATTENDANCE_EXISTS", "Lịch mới trùng ngày đã có điểm danh")
+
+        update_payload = {**class_updates, "schedule": ",".join(str(day) for day in sorted(slots)),
+                          "sessions_count": requested_count, "version": version}
+        if not all_rows:
+            update_payload["start_date"] = requested_start or effective_from
+            update_payload["end_date"] = desired[-1]["session_date"]
+        # A SAVEPOINT keeps the class row, every timetable row and audit history
+        # together. Temporary dates break UNIQUE(class_id,date,start_time)
+        # cycles during batch moves and are never committed.
+        self.db.execute("SAVEPOINT update_class_schedule")
+        try:
+            updated_class = self.update_class(actor, current["id"], update_payload, commit=False)
+            teacher_id = updated_class["teacher_id"]
+            if future:
+                temporary_prefix = f"~class-schedule-{current['id']}-{secrets.token_hex(12)}-"
+                for index, row in enumerate(future):
+                    self.db.execute(
+                        "UPDATE timetable_sessions SET session_date=? WHERE id=?",
+                        (f"{temporary_prefix}{index}", row["id"]),
+                    )
+                for row, target in zip(future, desired):
+                    self._assert_timetable_conflict(
+                        class_id=int(current["id"]), teacher_id=teacher_id, room=target["room"],
+                        session_date=target["session_date"], start_time=target["start_time"],
+                        end_time=target["end_time"], exclude_id=int(row["id"]),
+                    )
+                    self.db.execute(
+                        "UPDATE timetable_sessions SET session_date=?,start_time=?,end_time=?,room=?,teacher_id=?,"
+                        "session_slot_id=NULL,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                        (target["session_date"], target["start_time"], target["end_time"],
+                         target["room"], teacher_id, row["id"]),
+                    )
+                    before = {key: row[key] for key in ("session_date", "start_time", "end_time", "room", "teacher_id")}
+                    after = {**target, "teacher_id": teacher_id}
+                    if before != after:
+                        self.audit(actor["id"], "RESCHEDULE", "timetable_session", row["id"],
+                                   {"class_id": current["id"], "before": before, "after": after}, commit=False)
+            else:
+                for number, target in enumerate(desired, start=1):
+                    self._assert_timetable_conflict(
+                        class_id=int(current["id"]), teacher_id=teacher_id, room=target["room"],
+                        session_date=target["session_date"], start_time=target["start_time"],
+                        end_time=target["end_time"],
+                    )
+                    cursor = self.db.execute(
+                        "INSERT INTO timetable_sessions(class_id,session_number,session_date,start_time,end_time,room,teacher_id) "
+                        "VALUES(?,?,?,?,?,?,?)",
+                        (current["id"], number, target["session_date"], target["start_time"],
+                         target["end_time"], target["room"], teacher_id),
+                    )
+                    self.audit(actor["id"], "CREATE", "timetable_session", cursor.lastrowid,
+                               {"class_id": current["id"], "after": target}, commit=False)
+            self._sync_class_end_date(int(current["id"]))
+            self.audit(actor["id"], "UPDATE_SCHEDULE", "class", current["id"],
+                       {"effective_from": effective_from, "weekly_slots": [
+                           {"weekday": weekday, **slots[weekday]} for weekday in sorted(slots)],
+                        "updated_sessions": len(desired)}, commit=False)
+            self.db.execute("RELEASE SAVEPOINT update_class_schedule")
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.execute("ROLLBACK TO SAVEPOINT update_class_schedule")
+            self.db.execute("RELEASE SAVEPOINT update_class_schedule")
+            raise AppError(409, "DUPLICATE_TIMETABLE", "Lịch học mới trùng một buổi đã có") from exc
+        except Exception:
+            self.db.execute("ROLLBACK TO SAVEPOINT update_class_schedule")
+            self.db.execute("RELEASE SAVEPOINT update_class_schedule")
+            raise
+        return {"class": self.class_detail(current["id"], actor),
+                "sessions": self.class_sessions(actor, current["id"]), "updated_count": len(desired)}
 
     def transition_class(self, actor: sqlite3.Row, class_id: Any, target_status: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         """Close or cancel a class with an audited effective date and CAS."""
@@ -11058,6 +11249,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.import_classes(user, text, payload.get("branch_id"))})
             elif path == "/api/classes/workflow":
                 self.send_json(201, {"ok": True, "data": self.service.create_class_workflow(user, payload)})
+            elif re.fullmatch(r"/api/classes/[^/]+/schedule", path):
+                self.send_json(200, {"ok": True, "data": self.service.update_class_schedule(user, path.split("/")[3], payload)})
             elif re.fullmatch(r"/api/classes/[^/]+/enrollments", path):
                 class_id = path.split("/")[3]
                 self.send_json(201, {"ok": True, "data": self.service.enroll_student(user, class_id, payload)})
