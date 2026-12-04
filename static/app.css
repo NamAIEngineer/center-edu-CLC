@@ -655,6 +655,46 @@ textarea {
 .training-wizard-weekdays { display: flex; flex-wrap: wrap; gap: 8px 14px; border: 1px solid #dce3ee; border-radius: 8px; padding: 10px 14px; margin: 10px 0; }
 .training-wizard-weekdays legend { font-weight: 600; padding: 0 5px; }
 .training-wizard-weekdays label { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.training-create-wizard { max-width: 980px; margin: 0 auto 28px; padding: 24px; background: #fff; border: 1px solid #e5e9f2; border-radius: 12px; box-shadow: 0 8px 28px rgba(25,42,75,.06); }
+.training-wizard-steps { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 24px; border-bottom: 1px solid #e4e9f2; padding-bottom: 12px; }
+.training-wizard-steps .ref-tab { width: auto; min-height: 40px; padding: 8px 14px; border-radius: 8px; }
+.training-wizard-steps .ref-tab[aria-selected="true"] { color: #fff; background: #5d55e9; }
+.training-wizard-panel { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 20px; }
+.training-wizard-panel[hidden] { display: none; }
+.training-wizard-panel > h2,.training-wizard-panel > .training-weekly-slots,.training-wizard-panel > .training-wizard-schedule-preview,.training-wizard-panel > .training-wizard-students,.training-wizard-panel > .training-wizard-help,.training-wizard-panel > input[type="search"] { grid-column: 1 / -1; }
+.training-wizard-panel > h2 { margin: 0; font-size: 20px; }
+.training-wizard-field { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 14px; font-weight: 600; color: #31415e; }
+.training-wizard-field input,.training-wizard-field select,.training-wizard-field textarea { width: 100%; min-height: 42px; box-sizing: border-box; border: 1px solid #cfd8e6; border-radius: 7px; padding: 8px 11px; background: #fff; color: #18243b; font: inherit; }
+.training-wizard-field textarea { min-height: 92px; resize: vertical; }
+.training-wizard-field input:focus-visible,.training-wizard-field select:focus-visible,.training-class-edit-form input:focus-visible { outline: 2px solid #5d55e9; outline-offset: 1px; }
+.training-weekly-slots { display: grid; gap: 14px; }
+.training-weekly-slot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; align-items: end; border: 1px solid #dfe5ef; border-radius: 9px; padding: 14px; background: #f8faff; }
+.training-weekly-slot h3 { grid-column: 1 / -1; margin: 0; font-size: 16px; }
+.training-wizard-students { max-height: 320px; overflow: auto; display: grid; gap: 8px; }
+.training-wizard-students label { display: flex; gap: 9px; align-items: center; padding: 8px 10px; border: 1px solid #e0e6ee; border-radius: 7px; }
+.training-wizard-actions { display: flex; justify-content: flex-end; margin-top: 22px; }
+.training-wizard-actions button,.training-class-edit-form button { min-height: 40px; }
+.training-wizard-actions .is-loading::after,.training-class-edit-form .is-loading::after { content: ''; display: inline-block; width: 13px; height: 13px; margin-left: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: training-save-spin .65s linear infinite; }
+@keyframes training-save-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .training-wizard-actions .is-loading::after,.training-class-edit-form .is-loading::after { animation: none; } }
+.training-create-wizard .form-error,.training-create-wizard .form-success { margin: 0 0 14px; padding: 10px 12px; border-radius: 7px; }
+.training-create-wizard .form-error[hidden],.training-create-wizard .form-success[hidden] { display: none; }
+.training-class-detail-cell { text-align: left; padding: 16px !important; }
+.training-class-detail { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 0 0 18px; }
+.training-class-fact { min-width: 0; }
+.training-class-fact dt { color: #65748e; font-size: 12px; font-weight: 600; }
+.training-class-fact dd { margin: 4px 0 0; color: #18243b; font-weight: 600; overflow-wrap: anywhere; }
+.training-class-edit-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; width: 100%; box-sizing: border-box; padding: 18px; border: 1px solid #e0e6ef; border-radius: 9px; background: #fff; text-align: left; }
+.training-class-edit-form > label { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.training-class-edit-form > label input,.training-class-edit-form > label select,.training-class-edit-form > label textarea { width: 100%; min-height: 40px; box-sizing: border-box; }
+.training-class-edit-form > .training-weekly-slots,.training-class-edit-form > .training-wizard-schedule-preview,.training-class-edit-form > .form-error { grid-column: 1 / -1; }
+@media (max-width: 700px) {
+  .training-create-wizard { padding: 16px; }
+  .training-wizard-panel,.training-class-edit-form,.training-weekly-slot { grid-template-columns: 1fr; }
+  .training-class-detail-cell { position: sticky; left: 0; }
+  .training-class-detail-cell > * { width: calc(100vw - 90px); max-width: calc(100vw - 90px); box-sizing: border-box; }
+  .training-class-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .training-wizard-schedule-preview { color: #315a9d; margin: 8px 0; }
 .training-wizard-help { margin: 0 0 8px; }
 .training-class-sessions { border-top: 1px solid #e5e8ef; margin-top: 16px; padding-top: 12px; }

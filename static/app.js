@@ -444,13 +444,17 @@ function buildReferenceNav() {
     navigate(btn.dataset.route, btn.dataset.screen);
   }));
 }
+function closeRouteOverlays() {
+  document.querySelectorAll('.modal-backdrop,.topbar-panel,.notif-panel').forEach(node => node.remove());
+}
 function navigate(route, screen = screenForRoute(route), replace = false) {
+  closeRouteOverlays();
   const normalized = referenceNavPath(route); state.route = normalized; state.screen = screen || screenForRoute(normalized);
   const url = normalized === '/' ? '/' : normalized;
   if (replace) window.history.replaceState({}, '', url); else window.history.pushState({}, '', url);
   buildReferenceNav(); return render();
 }
-window.addEventListener('popstate', () => { state.route = routePath(); state.screen = screenForRoute(state.route); buildReferenceNav(); render(); });
+window.addEventListener('popstate', () => { closeRouteOverlays(); state.route = routePath(); state.screen = screenForRoute(state.route); buildReferenceNav(); render(); });
 $('#sidebar-toggle')?.addEventListener('click', () => {
   const sidebar = $('#sidebar');
   sidebar?.classList.toggle('collapsed');
@@ -1887,7 +1891,7 @@ async function classes(el) {
       <label>Đến ngày<input id="class-start-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label>
       <button class="ghost" id="class-filter-clear" type="button">Xóa lọc</button>
     </div>` + dataTable('lớp',columns,list);
-  $('#add-class')?.addEventListener('click',classModal);
+  $('#add-class')?.addEventListener('click',()=>navigate('/training/class/create'));
   $('#export-classes')?.addEventListener('click',()=>{
     const q=new URLSearchParams();
     const query=$('#class-query')?.value||'', manager=$('#class-manager-filter')?.value||'', teacher=$('#class-teacher-filter')?.value||'', course=$('#class-course-filter')?.value||'', status=$('#class-status-filter')?.value||'', from=$('#class-start-from')?.value||'', to=$('#class-start-to')?.value||'';
@@ -2129,9 +2133,8 @@ async function classDetailModal(id){
   } catch(err){toast(err.message);}
 }
 async function classEditModal(id){
-  const [d,coursesList,teachersList]=await Promise.all([api(`/api/classes/${id}`),state.data.courses?Promise.resolve(state.data.courses):load('/api/courses','courses'),['ADMIN','STAFF'].includes(state.user.role)?(state.data.teachers?Promise.resolve(state.data.teachers):load('/api/teachers','teachers')):Promise.resolve([])]), x=d.data, wrap=document.createElement('div'); wrap.className='modal-backdrop';
-  wrap.innerHTML=`<div class="modal modal-wide"><h2>Sửa lớp học</h2><form>${classFormMarkup(x,coursesList,teachersList)}<div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;
-  document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api(`/api/classes/${id}`,{method:'POST',body:appendBranchScope({...Object.fromEntries(new FormData(e.currentTarget)),version:x.version,updated_at:x.updated_at,full_body:true})});wrap.remove();toast('Đã cập nhật lớp học');render();}catch(err){if(!conflictMessage(err,wrap,()=>classEditModal(id))) wrap.querySelector('.modal-error').textContent=err.message;}};
+  window.history.pushState({}, '', `/training/class?study_status=all&edit=${encodeURIComponent(id)}`);
+  window.dispatchEvent(new PopStateEvent('popstate'));
 }
 function downloadCsv(url, name){const link=document.createElement('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();}
 async function attendance(el){
