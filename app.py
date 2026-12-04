@@ -5877,8 +5877,10 @@ class CenterEduService:
             for student_id in parsed_students:
                 try:
                     cur = self.db.execute(
-                        "INSERT INTO enrollments(class_id,student_id,status) VALUES(?,?,?)",
-                        (class_id, student_id, "ENROLLED"),
+                        "INSERT INTO enrollments(class_id,student_id,status,start_date,sessions_count,schedule) "
+                        "VALUES(?,?,?,?,?,?)",
+                        (class_id, student_id, "ENROLLED", classroom.get("start_date"),
+                         classroom.get("sessions_count"), classroom.get("schedule", "")),
                     )
                 except sqlite3.IntegrityError as exc:
                     raise AppError(409, "DUPLICATE_ENROLLMENT", "student is already enrolled in this class") from exc

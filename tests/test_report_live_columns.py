@@ -1,5 +1,7 @@
 """Stable report headers and populated values observed after demo scripts finish."""
 import tempfile
+import csv
+import io
 import unittest
 from pathlib import Path
 
@@ -7,6 +9,22 @@ from app import CenterEduService
 
 
 class ReportLiveColumnsTests(unittest.TestCase):
+    def test_monthly_revenue_includes_december_in_ui_and_export(self):
+        with tempfile.TemporaryDirectory(prefix="center-edu-report-december-") as root:
+            service = CenterEduService(Path(root) / "center.sqlite3")
+            try:
+                for dimension, expected_count in (("center", 134), ("sale_team", 122), ("sale", 130)):
+                    route = f"/report/finance/revenue_center/by_month/{dimension}/index"
+                    result = service.report_engine_v2.run(route, filters={"year": "2026", "end_month": "12"})
+                    columns = result["columns"]
+                    self.assertEqual(len(columns), expected_count)
+                    self.assertEqual([column["label"] for column in columns].count("Tháng 12"), 1)
+                    csv_header = next(csv.reader(io.StringIO(service.report_engine_v2.export_csv(
+                        route, filters={"year": "2026", "end_month": "12"}))))
+                    self.assertEqual(len(csv_header), expected_count)
+            finally:
+                service.close()
+
     def test_registration_and_pause_reports_use_stable_demo_columns(self):
         with tempfile.TemporaryDirectory(prefix="center-edu-report-columns-") as root:
             service = CenterEduService(Path(root) / "center.sqlite3")

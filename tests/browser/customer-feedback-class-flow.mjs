@@ -58,6 +58,10 @@ try {
   await form.locator('[name=code]').fill('Lớp phản hồi');
   await form.locator('[name=course_id]').selectOption(String(setup.course.id));
   await form.locator('[name=open_at]').fill('2026-12-01');
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-info.png'), fullPage: true });
+  }
   await form.locator('.training-wizard-actions button[type=submit]').click();
   assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).getAttribute('aria-selected'), 'true');
   const slots = form.locator('[data-weekly-slot]');
@@ -77,12 +81,16 @@ try {
     mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-schedule.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-schedule-mobile.png'), fullPage: true });
     await page.setViewportSize({ width: 1440, height: 900 });
   }
   await form.locator('.training-wizard-actions button[type=submit]').click();
   assert.equal(await form.getByRole('tab', { name: '3. Học viên' }).getAttribute('aria-selected'), 'true');
   await form.locator(`[name=student_ids][value="${setup.student.id}"]`).check();
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-students-step.png'), fullPage: true });
+  }
   await form.locator('.training-wizard-actions button[type=submit]').click();
   await page.waitForURL(/\/training\/class\?study_status=all/);
   const classes = await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data);
@@ -91,9 +99,28 @@ try {
   assert.equal(classroom.end_date, '2026-12-09');
   const roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
   assert.ok(roster.rows.some(item => item.student_id === setup.student.id));
+  const enrolled = roster.rows.find(item => item.student_id === setup.student.id);
+  assert.equal(enrolled.start_date, '2026-12-01');
+  assert.equal(enrolled.sessions_count, 3);
+  assert.equal(enrolled.schedule, '1,3');
   const row = page.locator('#screen tr').filter({ hasText: /Lớp phản hồi/i }).first();
   await row.waitFor();
-  await row.getByRole('button', { name: 'Chi tiết lớp học' }).click();
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-list-after-save.png'), fullPage: true });
+  }
+  await row.getByRole('button', { name: 'Học viên' }).click();
+  await page.waitForURL(new RegExp(`/training/class/student/list/${classroom.id}$`));
+  await page.getByText('Học viên kiểm thử').first().waitFor();
+  await page.locator('#breadcrumb').getByText('Học viên lớp LỚP PHẢN HỒI').waitFor();
+  await page.getByText('Thứ 2, Thứ 4').first().waitFor();
+  await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-roster-after-save.png'), fullPage: true });
+  }
+  await page.goto(`${base}/training/class?study_status=all`);
+  const restoredRow = page.locator('#screen tr').filter({ hasText: /Lớp phản hồi/i }).first();
+  await restoredRow.waitFor();
+  await restoredRow.getByRole('button', { name: 'Chi tiết lớp học' }).click();
   const detail = page.locator(`[data-class-detail-for="${classroom.id}"]`);
   await detail.getByText('Giáo án buổi 1: Bài chào hỏi').waitFor();
   assert.equal(await detail.locator('.training-class-session-row').count(), 3);
@@ -143,6 +170,7 @@ try {
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-edit.png'), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(250);
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-edit-mobile.png'), fullPage: true });
     await page.setViewportSize({ width: 1440, height: 900 });
   }
