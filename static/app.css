@@ -672,6 +672,9 @@ textarea {
 .training-weekly-slot h3 { grid-column: 1 / -1; margin: 0; font-size: 16px; }
 .training-wizard-students { max-height: 320px; overflow: auto; display: grid; gap: 8px; }
 .training-wizard-students label { display: flex; gap: 9px; align-items: center; padding: 8px 10px; border: 1px solid #e0e6ee; border-radius: 7px; }
+.training-wizard-students input[type="checkbox"] { flex: 0 0 18px; width: 18px !important; height: 18px; margin: 0; }
+.class-student-roster table { min-width: 880px; table-layout: auto; }
+.class-student-roster th:first-child,.class-student-roster td:first-child { min-width: 130px; }
 .training-wizard-actions { display: flex; justify-content: flex-end; margin-top: 22px; }
 .training-wizard-actions button,.training-class-edit-form button { min-height: 40px; }
 .training-wizard-actions .is-loading::after,.training-class-edit-form .is-loading::after { content: ''; display: inline-block; width: 13px; height: 13px; margin-left: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: training-save-spin .65s linear infinite; }

@@ -60,8 +60,8 @@ function observedFinanceDefaults(route) {
     const pad = value => String(value).padStart(2, '0');
     return { year: String(now.getFullYear()), from_date: `01/01/${now.getFullYear()}`, to_date: `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}` };
   }
-  if (REVENUE_CENTER_MONTH_ROUTES.has(route)) return { year: '2026', start_month: '1', end_month: '11' };
-  if (CLASS_REVENUE_ROUTES.has(route)) return { year: '2026', start_month: '1', end_month: '12' };
+  if (REVENUE_CENTER_MONTH_ROUTES.has(route)) return { year: String(new Date().getFullYear()), start_month: '1', end_month: String(new Date().getMonth() + 1) };
+  if (CLASS_REVENUE_ROUTES.has(route)) return { year: String(new Date().getFullYear()), start_month: '1', end_month: '12' };
   if (route === '/report/finance/inventory_item/index') {
     const now = new Date();
     const pad = value => String(value).padStart(2, '0');
@@ -467,14 +467,14 @@ function repairFinanceControls(screen, filterDefs, activeFilters = {}, route = '
         select.append(node);
       });
       // The local report API's historical year domain stops at 2024, while
-      // the retained reference contract opens these monthly screens at 2026.
-      // Add that observed selectable value at this route-owned boundary; no
+      // the retained reference contract opens these monthly screens at the
+      // current year. Add that selectable value at this route-owned boundary; no
       // row or business data is synthesized.
       if ((REVENUE_CENTER_MONTH_ROUTES.has(route) || CLASS_REVENUE_ROUTES.has(route) || route === '/report/finance/revenue_center') && name === 'year'
-          && ![...select.options].some(option => option.value === '2026' || option.textContent.trim() === 'Năm 2026')) {
+          && ![...select.options].some(option => option.value === String(new Date().getFullYear()))) {
         const node = document.createElement('option');
-        node.value = '2026';
-        node.textContent = 'Năm 2026';
+        node.value = String(new Date().getFullYear());
+        node.textContent = `Năm ${node.value}`;
         select.append(node);
       }
       if (activeFilters[name] != null) {
@@ -546,9 +546,9 @@ function settleRevenueCenterRoute(screen, route, columns = [], activeFilters = {
   const settle = () => {
     const controls = [...screen.querySelectorAll('.filter-strip select')];
     const values = { ...observedFinanceDefaults(route), ...activeFilters };
-    const year = String(values.year || '2026').match(/\d{4}/)?.[0] || '2026';
+    const year = String(values.year || new Date().getFullYear()).match(/\d{4}/)?.[0] || String(new Date().getFullYear());
     const start = String(values.start_month || '1').match(/\d+/)?.[0] || '1';
-    const end = String(values.end_month || '11').match(/\d+/)?.[0] || '11';
+    const end = String(values.end_month || new Date().getMonth() + 1).match(/\d+/)?.[0] || String(new Date().getMonth() + 1);
     const desired = [['year', year, `Năm ${year}`], ['start_month', start, `Tháng ${start}`], ['end_month', end, `Tháng ${end}`]];
     desired.forEach(([name, value, label]) => {
       const select = screen.querySelector(`select[name="${name}"]`) || controls.find(control =>
@@ -605,7 +605,7 @@ function ensureMonthlyRevenueHeader(screen, columns = [], route = '') {
     if (flatMonths) {
       const startSelect = screen.querySelector('select[name="start_month"]');
       const endSelect = screen.querySelector('select[name="end_month"]');
-      const monthNumber = select => Number(String(select?.value || select?.selectedOptions?.[0]?.textContent || '').replace(/[^0-9]/g, '')) || 11;
+      const monthNumber = select => Number(String(select?.value || select?.selectedOptions?.[0]?.textContent || '').replace(/[^0-9]/g, '')) || new Date().getMonth() + 1;
       const startMonth = Math.min(12, Math.max(1, monthNumber(startSelect)));
       const endMonth = Math.min(12, Math.max(startMonth, monthNumber(endSelect)));
       const originalCells = [...headForShape.children];
@@ -770,8 +770,8 @@ function reportRenderer(scope) {
     const tableRoot = screen.querySelector('[data-report-table]');
     repairFinanceControls(screen, filterDefs, requestFilters, presentationRoute);
     if (observedDefaults.year) {
-      const endMonth = CLASS_REVENUE_ROUTES.has(ctx.route) ? '12' : '11';
-      for (const [name, value, label] of [['year', '2026', 'Năm 2026'], ['start_month', '1', 'Tháng 1'], ['end_month', endMonth, `Tháng ${endMonth}`]]) {
+      const endMonth = observedDefaults.end_month || '12';
+      for (const [name, value, label] of [['year', observedDefaults.year, `Năm ${observedDefaults.year}`], ['start_month', '1', 'Tháng 1'], ['end_month', endMonth, `Tháng ${endMonth}`]]) {
         const select = screen.querySelector(`select[name="${name}"]`);
         if (!select) continue;
         const exact = [...select.options].find(option => String(option.value).trim() === value);

@@ -79,6 +79,9 @@ class ClassWeeklySlotsTests(unittest.TestCase):
         student = self.service.db.execute("SELECT id FROM students WHERE status='ACTIVE' ORDER BY id LIMIT 1").fetchone()[0]
         created = self.create(code="HISTORY-SLOTS", start=start, students=[student])
         class_id = created["class"]["id"]
+        enrollment = created["enrollments"][0]
+        self.assertEqual((enrollment["start_date"], enrollment["sessions_count"], enrollment["schedule"]),
+                         (start, 8, "1,3"))
         first = created["sessions"][0]
         self.service.db.execute("UPDATE timetable_sessions SET status='COMPLETED' WHERE id=?", (first["id"],))
         self.service.db.execute(

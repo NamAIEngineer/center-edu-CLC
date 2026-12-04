@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
@@ -27,6 +28,12 @@ DEFAULT_SPEC_PATH = Path(__file__).resolve().parents[1] / "screen_specs" / "refe
 ROUTE_ALIASES = {
     "/report/finance/revenue": "/report/finance/revenue_center",
     "/report/attendance": "/report/training/attendance",
+}
+
+MONTHLY_REVENUE_METRIC_COUNTS = {
+    "/report/finance/revenue_center/by_month/center/index": 10,
+    "/report/finance/revenue_center/by_month/sale_team/index": 9,
+    "/report/finance/revenue_center/by_month/sale/index": 9,
 }
 
 
@@ -101,6 +108,26 @@ class ReportEngine:
             for index, (key, label, _) in enumerate(schedule_week_dates(), start=10):
                 columns[index] = {**columns[index], "key": key, "label": label, "observed_label": label}
             return replace(definition, columns=tuple(columns))
+        if route in MONTHLY_REVENUE_METRIC_COUNTS:
+            columns = list(definition.columns)
+            # The retained reference was captured in November. The report
+            # provider already exposes all twelve months, so complete the
+            # year at this projection boundary for both UI and CSV export.
+            flat_start = next((i for i, column in enumerate(columns)
+                               if column.get("key") == "thang_1"), -1)
+            if flat_start >= 0 and not any(c.get("key") == "thang_12" for c in columns):
+                flat_end = flat_start + 11
+                metric_count = MONTHLY_REVENUE_METRIC_COUNTS[route]
+                if (len(columns) >= flat_end + metric_count * 11
+                        and all(columns[flat_start + i].get("key") == f"thang_{i + 1}" for i in range(11))):
+                    columns.insert(flat_end, {**columns[flat_end - 1], "key": "thang_12",
+                                              "label": "Tháng 12", "observed_label": "Tháng 12"})
+                    last_group = columns[-metric_count:]
+                    suffix = 13 if route.endswith("/sale/index") else 12
+                    for column in last_group:
+                        base = re.sub(r"_\d+$", "", str(column["key"]))
+                        columns.append({**column, "key": f"{base}_{suffix}"})
+                    return replace(definition, columns=tuple(columns))
         return definition
 
     def catalog(self) -> list[dict[str, Any]]:

@@ -1736,11 +1736,15 @@ async function classStudents(el){
     if(['PAUSED','TRANSFERRED'].includes(selected)) return {class:(await api(`/api/classes/${classId}`)).data,rows:[],counts:{}};
     return (await api(`/api/classes/${classId}/students${selected?`?status=${encodeURIComponent(selected)}`:''}`)).data;
   };
+  const enrollmentSchedule=value=>{const text=String(value||'').trim();if(!/^([1-7],)*[1-7]$/.test(text))return text||'—';return text.split(',').map(day=>day==='7'?'Chủ nhật':`Thứ ${Number(day)+1}`).join(', ');};
   const renderPage=async()=>{
     const payload=await loadRows(), classroom=payload.class||{}, rows=payload.rows||[], counts=payload.counts||{};
+    document.title=`Học viên lớp ${classroom.code||""}`.trim();
+    const breadcrumbTitle=document.querySelector("#breadcrumb .breadcrumb-current");
+    if(breadcrumbTitle)breadcrumbTitle.textContent=document.title;
     const tabs=statuses.map(([value,label])=>`<button type="button" class="ref-tab ${selected===value?'active':''}" data-enroll-status="${esc(value)}">${esc(label)}${value?` (${Number(counts[value]||0)})`:''}</button>`).join('');
     const actions=canEdit?'<button type="button" class="primary" id="enroll-student">Ghi danh</button>':'';
-    el.innerHTML=head(`${esc(classroom.code||'Lớp')} : Học viên`,'Danh sách học viên đã ghi danh.',`${actions}<button type="button" class="ghost" id="export-class-students">Excel</button><button type="button" class="ghost" id="class-detail">Chi tiết</button>`)+`<div class="filter-strip enrollment-tabs" role="tablist">${tabs}</div><div class="table-card"><div class="table-wrap"><table><thead><tr><th>Học viên</th><th>Mã học viên</th><th>Ngày bắt đầu học</th><th>Số buổi</th><th>Lịch học</th><th>Trạng thái</th><th>Ghi chú</th><th>Hành động</th></tr></thead><tbody>${rows.length?rows.map(row=>`<tr><td>${esc(row.full_name||'—')}</td><td>${esc(row.student_code||'—')}</td><td>${esc(row.start_date||'—')}</td><td>${row.sessions_count??'—'}</td><td>${esc(row.schedule||'—')}</td><td><span class="badge">${esc(statusLabel(row.status))}</span></td><td>${esc(row.note||'—')}</td><td>${canEdit?`<select class="enrollment-status" data-student-id="${esc(row.student_id)}"><option value="">Thao tác</option><option value="ENROLLED">Đang học</option><option value="DROPPED">Nghỉ học</option><option value="COMPLETED">Đã xong</option></select>`:'—'}</td></tr>`).join(''):'<tr><td colspan="8">Chưa có học viên.</td></tr>'}</tbody></table></div></div>`;
+    el.innerHTML=head(`${esc(classroom.code||'Lớp')} : Học viên`,'Danh sách học viên đã ghi danh.',`${actions}<button type="button" class="ghost" id="export-class-students">Excel</button><button type="button" class="ghost" id="class-detail">Chi tiết</button>`)+`<div class="filter-strip enrollment-tabs" role="tablist">${tabs}</div><div class="table-card"><div class="table-wrap class-student-roster"><table><thead><tr><th>Học viên</th><th>Mã học viên</th><th>Ngày bắt đầu học</th><th>Số buổi</th><th>Lịch học</th><th>Trạng thái</th><th>Ghi chú</th><th>Hành động</th></tr></thead><tbody>${rows.length?rows.map(row=>`<tr><td>${esc(row.full_name||'—')}</td><td>${esc(row.student_code||'—')}</td><td>${esc(formatDateValue(row.start_date))}</td><td>${row.sessions_count??'—'}</td><td>${esc(enrollmentSchedule(row.schedule))}</td><td><span class="badge">${esc(statusLabel(row.status))}</span></td><td>${esc(row.note||'—')}</td><td>${canEdit?`<select class="enrollment-status" data-student-id="${esc(row.student_id)}"><option value="">Thao tác</option><option value="ENROLLED">Đang học</option><option value="DROPPED">Nghỉ học</option><option value="COMPLETED">Đã xong</option></select>`:'—'}</td></tr>`).join(''):'<tr><td colspan="8">Chưa có học viên.</td></tr>'}</tbody></table></div></div>`;
     el.querySelectorAll('[data-enroll-status]').forEach(btn=>btn.onclick=()=>{selected=btn.dataset.enrollStatus||'';renderPage().catch(e=>toast(e.message));});
     el.querySelector('#export-class-students')?.addEventListener('click',()=>{const exportStatus=['ENROLLED','DROPPED','COMPLETED'].includes(selected)?selected:'';downloadCsv(`/api/export/class-students?class_id=${encodeURIComponent(classId)}${exportStatus?`&status=${encodeURIComponent(exportStatus)}`:''}`,'class-students.csv');});
     el.querySelector('#class-detail')?.addEventListener('click',()=>classDetailModal(classId));
@@ -2897,7 +2901,7 @@ function financeItemExportModal(){financeItemVoucherCatalog().then(({items,branc
 async function financeItems(el){
   const canEdit=['ADMIN','STAFF'].includes(state.user.role);
   const contract=window.CenterEdu?.financeItem||{}, tabs=contract.tabs||['Danh mục vật phẩm','Vật phẩm','Phiếu nhập kho','Phiếu xuất kho'];
-  const activeTab=state.financeItemTab||0;
+  const activeTab=state.financeItemTab??1;
   if(activeTab===0){
     const list=await load('/api/finance/items','finance-items');
     const categories=[...new Set(list.map(x=>String(x.category||'').trim()).filter(Boolean))];
