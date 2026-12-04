@@ -143,11 +143,41 @@ export function register(centerEdu = globalThis.CenterEdu) {
     screen.querySelector('#survey-filter-clear')?.addEventListener('click', () => { if (qControl) qControl.value = ''; refresh(); });
     qControl?.addEventListener('input', refresh);
     pageSizeControl?.addEventListener('change', refresh);
-    screen.addEventListener('click', event => { const button = event.target.closest('.survey-open'); if (button) globalThis.surveyBuilderModal?.(button.dataset.surveyId); });
+    screen.addEventListener('click', event => { const button = event.target.closest('.survey-open'); if (button) centerEdu.surveyBuilderModal?.(button.dataset.surveyId); });
     await refresh();
     return true;
   });
-  centerEdu.registerScreen?.(SURVEY_CONTRACT.createRoute, async () => false);
+  centerEdu.registerScreen?.(SURVEY_CONTRACT.createRoute, async (screen, ctx) => {
+    if (!screen || !ctx || typeof ctx.api !== 'function') return false;
+    const go = route => { window.history.pushState({}, '', route); window.dispatchEvent(new PopStateEvent('popstate')); };
+    if (!['ADMIN', 'STAFF'].includes(String(ctx.state?.user?.role || '').toUpperCase())) {
+      screen.innerHTML = '<div class="card empty">Bạn không có quyền tạo khảo sát.</div>';
+      return true;
+    }
+    screen.innerHTML = `<section class="card" style="max-width:760px;padding:24px"><div class="page-head"><h1>Tạo khảo sát</h1></div><form class="form-grid" id="survey-create-form"><label>Tên khảo sát *<input name="name" maxlength="240" required autofocus></label><label>Hạn làm<input name="due_date" type="date"></label><label>Trạng thái<select name="status"><option value="DRAFT">Bản nháp</option><option value="PUBLISHED">Đã phát hành</option><option value="CLOSED">Đã đóng</option></select></label><label class="wide">Mô tả<textarea name="description" maxlength="2000" rows="4"></textarea></label><p class="error wide" role="alert"></p><div class="form-actions wide"><button type="button" class="ghost" data-survey-cancel>Hủy</button><button type="submit" class="primary">Lưu khảo sát</button></div></form></section>`;
+    screen.querySelector('[data-survey-cancel]')?.addEventListener('click', () => go(SURVEY_CONTRACT.route));
+    const form = screen.querySelector('#survey-create-form');
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const values = Object.fromEntries(new FormData(form));
+      const errors = validateSurveyForm(values);
+      const message = form.querySelector('[role="alert"]');
+      if (Object.keys(errors).length) { message.textContent = Object.values(errors)[0]; form.elements[Object.keys(errors)[0]]?.focus(); return; }
+      const submit = form.querySelector('[type="submit"]');
+      submit.disabled = true;
+      submit.textContent = 'Đang lưu…';
+      message.textContent = '';
+      try {
+        await ctx.api('/api/surveys', { method: 'POST', body: normalizeSurveyForm(values) });
+        go(SURVEY_CONTRACT.route);
+      } catch (error) {
+        message.textContent = error?.message || 'Không thể lưu khảo sát.';
+        submit.disabled = false;
+        submit.textContent = 'Lưu khảo sát';
+      }
+    });
+    return true;
+  });
   return { routes, status: "PERSISTENT_LOCAL_CONTRACT" };
 }
 

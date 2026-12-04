@@ -319,11 +319,10 @@ const CONFIGS = {
 export function register(centerEdu = globalThis.CenterEdu) {
   if (!centerEdu) return { routes: Object.keys(CONFIGS) };
   for (const [route, config] of Object.entries(CONFIGS)) {
-    // `/setup/classroom` has a dedicated domain owner in app.js.  Leave the
-    // lane's metadata registration intact, but do not replace its renderer
-    // with the generated-screen projection (which can expose a placeholder
-    // row and routes create actions to the wrong entity).
-    if (route === '/setup/classroom' || route === '/center/teacher' || route === '/center/staff') continue;
+    // Dedicated domain screens own their data and actions. Keep lane metadata,
+    // but do not replace those renderers with generated-screen projections.
+    // In particular the survey create projection has no fields and is blank.
+    if (route === '/setup/classroom' || route === '/center/teacher' || route === '/center/staff' || route === '/survey/create_survey') continue;
     centerEdu.registerScreen?.(route, async (screen) => {
       if (route === '/center/options' || route === '/center/manager/index' || route === '/center/document-permission') return renderCenterSpecial(centerEdu, route, screen);
       // These forms persist through the route-owned domain contract. Keep
