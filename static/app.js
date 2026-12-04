@@ -27,6 +27,7 @@ const state = { user: null, csrf: '', policy: null, language: savedLanguage === 
 const frontendModuleState = { promise: null, loaded: [], errors: [] };
 const screenRenderers = new Map();
 window.CenterEdu = window.CenterEdu || {};
+window.CenterEdu.surveyBuilderModal = surveyBuilderModal;
 window.CenterEdu.screenRenderers = screenRenderers;
 window.CenterEdu.registerScreen = (route, renderFn) => {
   const normalized = String(route || '').split('?')[0] || '/';
