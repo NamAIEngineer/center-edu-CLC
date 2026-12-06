@@ -1,0 +1,425 @@
+{
+  "results": [
+    {
+      "url": "/center/upload_address",
+      "tabs": [
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ học sinh",
+          "active": true
+        },
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng",
+          "active": false
+        }
+      ],
+      "headers": [
+        "No.",
+        "Chi nhánh",
+        "Mã học viên",
+        "Học viên",
+        "Mã định danh",
+        "Tên tiếng anh",
+        "Giới tính",
+        "Ngày sinh",
+        "Tài khoản",
+        "SĐT",
+        "Email",
+        "Tỉnh cũ",
+        "Huyện cũ",
+        "Xã phường",
+        "Tỉnh mới",
+        "Phường xã mới"
+      ],
+      "rows": [
+        [
+          "Không tìm thấy dữ liệu"
+        ]
+      ],
+      "file": null,
+      "save": true,
+      "pageSize": "25",
+      "guide": false,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "label": "student-empty"
+    },
+    {
+      "url": "/center/upload_address",
+      "tabs": [
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ học sinh",
+          "active": true
+        },
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng",
+          "active": false
+        }
+      ],
+      "headers": [
+        "No.",
+        "Chi nhánh",
+        "Mã học viên",
+        "Học viên",
+        "Mã định danh",
+        "Tên tiếng anh",
+        "Giới tính",
+        "Ngày sinh",
+        "Tài khoản",
+        "SĐT",
+        "Email",
+        "Tỉnh cũ",
+        "Huyện cũ",
+        "Xã phường",
+        "Tỉnh mới",
+        "Phường xã mới"
+      ],
+      "rows": [
+        [
+          "1",
+          "Cơ sở QA",
+          "HV-QA-001",
+          "QA Student",
+          "ID-QA-001",
+          "QA",
+          "Nữ",
+          "2012-04-18",
+          "qa_student",
+          "0903000001",
+          "qa@example.test",
+          "Hà Nội",
+          "Đống Đa",
+          "Láng Hạ",
+          "Hà Nội",
+          "Láng"
+        ]
+      ],
+      "file": null,
+      "save": false,
+      "pageSize": "25",
+      "guide": false,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "label": "student-preview"
+    },
+    {
+      "url": "/center/upload_address",
+      "tabs": [
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ học sinh",
+          "active": true
+        },
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng",
+          "active": false
+        }
+      ],
+      "headers": [
+        "No.",
+        "Chi nhánh",
+        "Mã học viên",
+        "Học viên",
+        "Mã định danh",
+        "Tên tiếng anh",
+        "Giới tính",
+        "Ngày sinh",
+        "Tài khoản",
+        "SĐT",
+        "Email",
+        "Tỉnh cũ",
+        "Huyện cũ",
+        "Xã phường",
+        "Tỉnh mới",
+        "Phường xã mới"
+      ],
+      "rows": [
+        [
+          "1",
+          "Cơ sở QA",
+          "HV-QA-001",
+          "QA Student",
+          "ID-QA-001",
+          "QA",
+          "Nữ",
+          "2012-04-18",
+          "qa_student",
+          "0903000001",
+          "qa@example.test",
+          "Hà Nội",
+          "Đống Đa",
+          "Láng Hạ",
+          "Hà Nội",
+          "Láng"
+        ]
+      ],
+      "file": null,
+      "save": true,
+      "pageSize": "25",
+      "guide": false,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "label": "student-reloaded"
+    },
+    {
+      "url": "/center/upload_address/index_customer",
+      "tabs": [
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ học viên",
+          "active": false
+        },
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng",
+          "active": true
+        }
+      ],
+      "headers": [
+        "No.",
+        "Chi nhánh",
+        "Họ tên khách hàng",
+        "Ngày sinh khách hàng",
+        "Giới tính khách hàng",
+        "Mã khách hàng",
+        "Mã định danh",
+        "SĐT",
+        "Email",
+        "Tỉnh cũ",
+        "Huyện cũ",
+        "Xã phường",
+        "Tỉnh mới",
+        "Phường xã mới"
+      ],
+      "rows": [
+        [
+          "Không tìm thấy dữ liệu"
+        ]
+      ],
+      "file": null,
+      "save": true,
+      "pageSize": "25",
+      "guide": false,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "label": "customer-empty"
+    },
+    {
+      "url": "/center/upload_address/index_customer",
+      "tabs": [
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ học viên",
+          "active": false
+        },
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng",
+          "active": true
+        }
+      ],
+      "headers": [
+        "No.",
+        "Chi nhánh",
+        "Họ tên khách hàng",
+        "Ngày sinh khách hàng",
+        "Giới tính khách hàng",
+        "Mã khách hàng",
+        "Mã định danh",
+        "SĐT",
+        "Email",
+        "Tỉnh cũ",
+        "Huyện cũ",
+        "Xã phường",
+        "Tỉnh mới",
+        "Phường xã mới"
+      ],
+      "rows": [
+        [
+          "1",
+          "Cơ sở QA",
+          "QA Prospect",
+          "1995-03-04",
+          "Nữ",
+          "KH-QA-001",
+          "ID-QAC-001",
+          "0903000002",
+          "qa-customer@example.test",
+          "Hà Nội",
+          "Ba Đình",
+          "Liễu Giai",
+          "Hà Nội",
+          "Ngọc Hà"
+        ]
+      ],
+      "file": null,
+      "save": false,
+      "pageSize": "25",
+      "guide": false,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "label": "customer-preview"
+    },
+    {
+      "url": "/center/upload_address/index_customer",
+      "tabs": [
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ học viên",
+          "active": false
+        },
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng",
+          "active": true
+        }
+      ],
+      "headers": [
+        "No.",
+        "Chi nhánh",
+        "Họ tên khách hàng",
+        "Ngày sinh khách hàng",
+        "Giới tính khách hàng",
+        "Mã khách hàng",
+        "Mã định danh",
+        "SĐT",
+        "Email",
+        "Tỉnh cũ",
+        "Huyện cũ",
+        "Xã phường",
+        "Tỉnh mới",
+        "Phường xã mới"
+      ],
+      "rows": [
+        [
+          "1",
+          "Cơ sở QA",
+          "QA Prospect",
+          "1995-03-04",
+          "Nữ",
+          "KH-QA-001",
+          "ID-QAC-001",
+          "0903000002",
+          "qa-customer@example.test",
+          "Hà Nội",
+          "Ba Đình",
+          "Liễu Giai",
+          "Hà Nội",
+          "Ngọc Hà"
+        ]
+      ],
+      "file": null,
+      "save": true,
+      "pageSize": "25",
+      "guide": false,
+      "scrollWidth": 1440,
+      "innerWidth": 1440,
+      "label": "customer-reloaded"
+    },
+    {
+      "url": "/center/upload_address/index_customer",
+      "tabs": [
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ học viên",
+          "active": false
+        },
+        {
+          "text": "Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng",
+          "active": true
+        }
+      ],
+      "headers": [
+        "No.",
+        "Chi nhánh",
+        "Họ tên khách hàng",
+        "Ngày sinh khách hàng",
+        "Giới tính khách hàng",
+        "Mã khách hàng",
+        "Mã định danh",
+        "SĐT",
+        "Email",
+        "Tỉnh cũ",
+        "Huyện cũ",
+        "Xã phường",
+        "Tỉnh mới",
+        "Phường xã mới"
+      ],
+      "rows": [
+        [
+          "1",
+          "Cơ sở QA",
+          "QA Prospect",
+          "1995-03-04",
+          "Nữ",
+          "KH-QA-001",
+          "ID-QAC-001",
+          "0903000002",
+          "qa-customer@example.test",
+          "Hà Nội",
+          "Ba Đình",
+          "Liễu Giai",
+          "Hà Nội",
+          "Ngọc Hà"
+        ]
+      ],
+      "file": null,
+      "save": true,
+      "pageSize": "25",
+      "guide": false,
+      "scrollWidth": 390,
+      "innerWidth": 390,
+      "label": "customer-mobile"
+    }
+  ],
+  "mobile": {
+    "url": "/center/upload_address/index_customer",
+    "tabs": [
+      {
+        "text": "Công cụ chỉnh sửa địa chỉ học viên",
+        "active": false
+      },
+      {
+        "text": "Công cụ chỉnh sửa địa chỉ khách hàng tiềm năng",
+        "active": true
+      }
+    ],
+    "headers": [
+      "No.",
+      "Chi nhánh",
+      "Họ tên khách hàng",
+      "Ngày sinh khách hàng",
+      "Giới tính khách hàng",
+      "Mã khách hàng",
+      "Mã định danh",
+      "SĐT",
+      "Email",
+      "Tỉnh cũ",
+      "Huyện cũ",
+      "Xã phường",
+      "Tỉnh mới",
+      "Phường xã mới"
+    ],
+    "rows": [
+      [
+        "1",
+        "Cơ sở QA",
+        "QA Prospect",
+        "1995-03-04",
+        "Nữ",
+        "KH-QA-001",
+        "ID-QAC-001",
+        "0903000002",
+        "qa-customer@example.test",
+        "Hà Nội",
+        "Ba Đình",
+        "Liễu Giai",
+        "Hà Nội",
+        "Ngọc Hà"
+      ]
+    ],
+    "file": null,
+    "save": true,
+    "pageSize": "25",
+    "guide": false,
+    "scrollWidth": 390,
+    "innerWidth": 390,
+    "label": "customer-mobile"
+  },
+  "errors": [],
+  "cleanup": {
+    "disposableDb": true,
+    "cleanupPending": true
+  }
+}

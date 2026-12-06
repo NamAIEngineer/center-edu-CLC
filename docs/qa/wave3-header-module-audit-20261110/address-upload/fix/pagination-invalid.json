@@ -1,0 +1,18 @@
+{
+  "invalid": {
+    "error": "Cột CSV không được hỗ trợ: Wrong, Headers",
+    "saveDisabled": true,
+    "rows": 1
+  },
+  "first": {
+    "selected": "25",
+    "rows": 25,
+    "summary": "Hiển thị 1 đến 25 của 30 bản ghi"
+  },
+  "second": {
+    "rows": 5,
+    "first": "26\tQA Page\tPAGINATION-QA-25\t\t\tKH-PAGINATION-25\t\t\t\t\t\t\t\t",
+    "summary": "Hiển thị 26 đến 30 của 30 bản ghi"
+  },
+  "remaining": 0
+}
