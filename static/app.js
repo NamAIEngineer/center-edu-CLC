@@ -3342,7 +3342,9 @@ function potentialActionMenu(trigger,customer){
   menu.className='potential-action-menu';
   menu.setAttribute('role','menu');
   menu.setAttribute('aria-label',`Thao tác với ${customer.full_name}`);
-  menu.innerHTML=POTENTIAL_ACTIONS.map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
+  const canManageFinance=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&Array.isArray(state.user.permission_groups)&&state.user.permission_groups.includes('Quản lý tài chính'));
+  const actions=POTENTIAL_ACTIONS.filter(([action])=>canManageFinance||!['contract','bill'].includes(action));
+  menu.innerHTML=actions.map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
   document.body.append(menu);
   const rect=trigger.getBoundingClientRect();
   const contentLeft=document.querySelector('.content')?.getBoundingClientRect().left||0;

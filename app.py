@@ -10151,8 +10151,8 @@ def require_staff_group(user: sqlite3.Row, *groups: str) -> None:
         raise AppError(403, "FORBIDDEN", "permission group is not allowed for this action")
 
 
-def require_staff_finance_api(user: sqlite3.Row, path: str) -> None:
-    """Keep finance-only APIs outside a Sale-only staff session."""
+def require_staff_finance_api(user: sqlite3.Row, path: str, *, write: bool = False) -> None:
+    """Allow Sale to read shared finance records, but keep financial writes privileged."""
     if user["role"] != "STAFF":
         return
     finance_group = "Quản lý tài chính"
@@ -10162,6 +10162,8 @@ def require_staff_finance_api(user: sqlite3.Row, path: str) -> None:
     if path.startswith("/api/finance/"):
         resource = path[len("/api/finance/"):].split("/", 1)[0]
         if resource in shared and "Nhân viên sale" in staff_permission_groups(user):
+            if write and resource in {"bills", "contracts", "contract"}:
+                raise AppError(403, "FORBIDDEN", "finance permission group is required for financial writes")
             return
         raise AppError(403, "FORBIDDEN", "finance permission group is required")
     if path.startswith("/api/export/finance-"):
@@ -11335,7 +11337,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             user, session = self.current_user()
             self.check_csrf(session)
-            require_staff_finance_api(user, path)
+            require_staff_finance_api(user, path, write=True)
             require_staff_write_api(user, path)
             if path == "/api/report-export-settings":
                 self.send_json(200, {"ok": True, "data": self.service.set_report_export(user, payload)})
@@ -11660,7 +11662,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 path = parsed.path.rstrip("/") or "/"
                 user, session = self.current_user()
                 self.check_csrf(session)
-                require_staff_finance_api(user, path)
+                require_staff_finance_api(user, path, write=True)
                 require_staff_write_api(user, path)
                 if re.fullmatch(r"/api/app-registrations/[^/]+", path):
                     params = parse_qs(parsed.query)
