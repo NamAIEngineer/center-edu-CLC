@@ -25,7 +25,7 @@ const ROUTE_PRESENTATION_CLASSES = [
   'w6-statistic-screen', 'w6-support-screen', 'w6-people-screen',
   'upload-address-screen', 'upload-address-customer-screen',
   'w6-center-tool-screen', 'classroom-setup-screen', 'change-profile-screen',
-  'training-evaluations-screen',
+  'training-evaluations-screen', 'training-assessments-screen',
 ];
 const SCREEN_ROUTES = Object.fromEntries(Object.entries(ROUTE_SCREENS).map(([route, screen]) => [screen, route]));
 // K1 deep link: /training/class/detail/{id}
@@ -978,6 +978,11 @@ async function normalizeObservedControls(screen, route) {
   // Daily evaluation owns its API-backed status/class/date filters. The
   // observed attendance-shaped controls belong to a different workflow.
   if (route === '/training/daily-evaluation-v2') return;
+  // Assessment screens own API-backed filters whose OPEN/CLOSED values differ
+  // from the display-only labels in the scraped reference spec. Replacing
+  // those options here makes status filtering impossible and breaks the
+  // rendered filter-to-query contract.
+  if (route === '/training/test' || route === '/training/homework') return;
   // CRM target owns year/scope controls and nested month tables. The generic
   // observed-spec normalizer otherwise replaces its current-year option and
   // resets the selected scope after the route renderer mounts.
@@ -2442,20 +2447,42 @@ async function evaluations(el){
   attachServerTableFilters(el,tableId,['evaluation-class-filter','evaluation-status-filter','evaluation-date-from','evaluation-date-to','evaluation-filter-clear'],'/api/evaluations',v=>{const q=new URLSearchParams();if(v['evaluation-class-filter'])q.set('class',v['evaluation-class-filter']);if(v['evaluation-status-filter'])q.set('status',v['evaluation-status-filter']);if(v['evaluation-date-from'])q.set('date_from',v['evaluation-date-from']);if(v['evaluation-date-to'])q.set('date_to',v['evaluation-date-to']);return q;},'evaluations');
 }
 async function tests(el){
-  const [list,classesList]=await Promise.all([load('/api/tests','tests'),load('/api/classes','classes')]);
-  const canCreate=['ADMIN','STAFF','TEACHER'].includes(state.user.role);
+  el.classList.add('training-assessments-screen');
+  let list,classesList,coursesList;
+  try{[list,classesList,coursesList]=await Promise.all([load('/api/tests','tests'),load('/api/classes','classes'),load('/api/courses','courses')]);}
+  catch(_error){
+    el.innerHTML=head('Kiểm tra','Bài kiểm tra và số kết quả đã nhập.')+'<div class="card empty" role="alert"><p>Không thể tải danh sách bài kiểm tra.</p><button class="ghost" type="button" id="test-retry">Thử lại</button></div>';
+    $('#test-retry')?.addEventListener('click',()=>render());
+    return;
+  }
+  const canCreate=['ADMIN','TEACHER'].includes(state.user.role)||(state.user.role==='STAFF'&&canAction('create'));
+  const hasClasses=classesList.length>0;
+  const canStartClass=!hasClasses&&canCreate&&state.user.role!=='TEACHER';
+  const action=hasClasses&&canCreate?'<button class="primary" id="add-test">Tạo bài kiểm tra</button>':canStartClass?`<button class="primary" id="test-prerequisite">${coursesList.length?'Tạo lớp trước':'Tạo khóa học trước'}</button>`:'';
   const testColumns=[{label:'Ngày',key:'test_date'},{label:'Tên',key:'name'},{label:'Lớp',key:'class_code'},{label:'Điểm tối đa',key:'max_score'},{label:'Trạng thái',key:'status'},{label:'Kết quả',key:'result_count'},{label:'Thao tác',render:x=>`<button class="small-action test-results" data-id="${x.id}">${canCreate?'Nhập / xem':'Xem kết quả'}</button>`}];
-  el.innerHTML=head('Kiểm tra','Bài kiểm tra và số kết quả đã nhập.',canCreate?'<button class="primary" id="add-test">Tạo bài kiểm tra</button>':'')+`<div class="filter-strip"><label>Lớp<select id="test-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="test-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Từ ngày<input id="test-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="test-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="test-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài kiểm tra',testColumns,list);
+  el.innerHTML=head('Kiểm tra','Bài kiểm tra và số kết quả đã nhập.',action)+(!hasClasses?`<div class="card empty assessment-prerequisite" role="status"><p>${canStartClass?'Muốn tạo bài kiểm tra, cần có khóa học và lớp học trước.':'Chưa có lớp được phân công để hiển thị bài kiểm tra.'}</p></div>`:'')+`<div class="filter-strip"><label>Lớp<select id="test-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="test-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Từ ngày<input id="test-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="test-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="test-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài kiểm tra',testColumns,list);
   $('#add-test')?.addEventListener('click',()=>testModal());
+  $('#test-prerequisite')?.addEventListener('click',()=>navigate(coursesList.length?'/training/class/create':'/training/course'));
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   attachServerTableFilters(el,tableId,['test-class-filter','test-status-filter','test-date-from','test-date-to','test-filter-clear'],'/api/tests',v=>{const q=new URLSearchParams();if(v['test-class-filter'])q.set('class',v['test-class-filter']);if(v['test-status-filter'])q.set('status',v['test-status-filter']);if(v['test-date-from'])q.set('date_from',v['test-date-from']);if(v['test-date-to'])q.set('date_to',v['test-date-to']);return q;},'tests');
   el.onclick=e=>{const result=e.target.closest('.test-results');if(result)testResultsModal(result.dataset.id,canCreate);};
 }
 async function homework(el){
-  const [list,classesList]=await Promise.all([load('/api/homework','homework'),load('/api/classes','classes')]);
-  const canCreate=['ADMIN','STAFF','TEACHER'].includes(state.user.role);
-  el.innerHTML=head('Homework','Bài tập theo lớp và hạn nộp.',canCreate?'<button class="primary" id="add-homework">Tạo bài tập</button>':'')+`<div class="filter-strip"><label>Lớp<select id="homework-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="homework-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Hạn từ<input id="homework-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Hạn đến<input id="homework-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="homework-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài tập',[{label:'Hạn nộp',key:'due_date'},{label:'Tiêu đề',key:'title'},{label:'Lớp',key:'class_code'},{label:'Người tạo',key:'created_by_name'},{label:'Trạng thái',key:'status'}],list);
+  el.classList.add('training-assessments-screen');
+  let list,classesList,coursesList;
+  try{[list,classesList,coursesList]=await Promise.all([load('/api/homework','homework'),load('/api/classes','classes'),load('/api/courses','courses')]);}
+  catch(_error){
+    el.innerHTML=head('Homework','Bài tập theo lớp và hạn nộp.')+'<div class="card empty" role="alert"><p>Không thể tải danh sách bài tập.</p><button class="ghost" type="button" id="homework-retry">Thử lại</button></div>';
+    $('#homework-retry')?.addEventListener('click',()=>render());
+    return;
+  }
+  const canCreate=['ADMIN','TEACHER'].includes(state.user.role)||(state.user.role==='STAFF'&&canAction('create'));
+  const hasClasses=classesList.length>0;
+  const canStartClass=!hasClasses&&canCreate&&state.user.role!=='TEACHER';
+  const action=hasClasses&&canCreate?'<button class="primary" id="add-homework">Tạo bài tập</button>':canStartClass?`<button class="primary" id="homework-prerequisite">${coursesList.length?'Tạo lớp trước':'Tạo khóa học trước'}</button>`:'';
+  el.innerHTML=head('Homework','Bài tập theo lớp và hạn nộp.',action)+(!hasClasses?`<div class="card empty assessment-prerequisite" role="status"><p>${canStartClass?'Muốn tạo bài tập, cần có khóa học và lớp học trước.':'Chưa có lớp được phân công để hiển thị bài tập.'}</p></div>`:'')+`<div class="filter-strip"><label>Lớp<select id="homework-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="homework-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Hạn từ<input id="homework-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Hạn đến<input id="homework-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="homework-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài tập',[{label:'Hạn nộp',key:'due_date'},{label:'Tiêu đề',key:'title'},{label:'Lớp',key:'class_code'},{label:'Người tạo',key:'created_by_name'},{label:'Trạng thái',key:'status'}],list);
   $('#add-homework')?.addEventListener('click',()=>homeworkModal());
+  $('#homework-prerequisite')?.addEventListener('click',()=>navigate(coursesList.length?'/training/class/create':'/training/course'));
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   attachServerTableFilters(el,tableId,['homework-class-filter','homework-status-filter','homework-date-from','homework-date-to','homework-filter-clear'],'/api/homework',v=>{const q=new URLSearchParams();if(v['homework-class-filter'])q.set('class',v['homework-class-filter']);if(v['homework-status-filter'])q.set('status',v['homework-status-filter']);if(v['homework-date-from'])q.set('date_from',v['homework-date-from']);if(v['homework-date-to'])q.set('date_to',v['homework-date-to']);return q;},'homework');
 }

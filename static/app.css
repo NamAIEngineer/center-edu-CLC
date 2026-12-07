@@ -763,3 +763,6 @@ textarea {
 .button-spinner{display:inline-block;width:14px;height:14px;margin-right:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:center-edu-spin .65s linear infinite}@keyframes center-edu-spin{to{transform:rotate(360deg)}}
 .training-evaluations-screen .screen-title{display:block;flex:1;min-width:220px}
 .training-evaluations-screen .screen-title h1{margin:0;font-size:18px;font-weight:600}
+.training-assessments-screen .screen-title{display:block;flex:1;min-width:220px}
+.training-assessments-screen .screen-head{justify-content:space-between}
+.training-assessments-screen .screen-title h1{margin:0;font-size:18px;font-weight:600}
