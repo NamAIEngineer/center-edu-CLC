@@ -29,6 +29,7 @@ import secrets
 import sqlite3
 import threading
 import time
+import zipfile
 from decimal import Decimal, InvalidOperation
 from http import HTTPStatus
 from http.cookies import SimpleCookie
@@ -173,6 +174,11 @@ except ImportError:  # pragma: no cover - direct package invocation fallback
     AppointmentRepository = None  # type: ignore[assignment,misc]
 
 try:
+    from modules.crm_routes import CRMRoutesStore
+except ImportError:  # pragma: no cover - direct package invocation fallback
+    CRMRoutesStore = None  # type: ignore[assignment,misc]
+
+try:
     from modules.finance_assessment import FinanceAssessment
 except ImportError:  # pragma: no cover - direct package invocation fallback
     FinanceAssessment = None  # type: ignore[assignment,misc]
@@ -188,9 +194,11 @@ except ImportError:  # pragma: no cover - direct package invocation fallback
     FinancePoints = None  # type: ignore[assignment,misc]
 
 try:
-    from modules.finance_item import ensure_schema as ensure_finance_item_schema, seed as seed_finance_items, list_items as list_finance_items, create_item as create_finance_item, update_item as update_finance_item, export_csv as export_finance_items, list_exports as list_finance_item_exports, create_export as create_finance_item_export, list_inbounds as list_finance_item_inbounds, create_inbound as create_finance_item_inbound
+    from modules.finance_item import ensure_schema as ensure_finance_item_schema, seed as seed_finance_items, list_items as list_finance_items, create_item as create_finance_item, update_item as update_finance_item, export_csv as export_finance_items, list_exports as list_finance_item_exports, create_export as create_finance_item_export, list_inbounds as list_finance_item_inbounds, create_inbound as create_finance_item_inbound, update_inbound as update_finance_item_inbound, delete_inbound as delete_finance_item_inbound, StockConflictError as FinanceItemStockConflictError, list_categories as list_finance_item_categories, create_category as create_finance_item_category, update_category as update_finance_item_category, delete_category as delete_finance_item_category, CategoryInUseError as FinanceItemCategoryInUseError
 except ImportError:  # pragma: no cover - direct package invocation fallback
-    ensure_finance_item_schema = seed_finance_items = list_finance_items = create_finance_item = update_finance_item = export_finance_items = list_finance_item_exports = create_finance_item_export = list_finance_item_inbounds = create_finance_item_inbound = None  # type: ignore[assignment,misc]
+    ensure_finance_item_schema = seed_finance_items = list_finance_items = create_finance_item = update_finance_item = export_finance_items = list_finance_item_exports = create_finance_item_export = list_finance_item_inbounds = create_finance_item_inbound = update_finance_item_inbound = delete_finance_item_inbound = list_finance_item_categories = create_finance_item_category = update_finance_item_category = delete_finance_item_category = None  # type: ignore[assignment,misc]
+    FinanceItemStockConflictError = RuntimeError  # type: ignore[assignment,misc]
+    FinanceItemCategoryInUseError = ValueError  # type: ignore[assignment,misc]
 
 try:
     from modules.finance_debit_item import DebitItemRepository
@@ -346,6 +354,27 @@ CREATE TABLE IF NOT EXISTS course_syllabus_documents (
     file_bytes BLOB NOT NULL,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS course_lecture_plans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    course_id INTEGER NOT NULL,
+    session_number INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL DEFAULT '',
+    homework TEXT NOT NULL DEFAULT '',
+    equipment TEXT NOT NULL DEFAULT '',
+    attachment_name TEXT NOT NULL DEFAULT '',
+    attachment_type TEXT NOT NULL DEFAULT '',
+    attachment_data BLOB,
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    updated_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY(course_id, session_number)
+        REFERENCES course_syllabus_sessions(course_id, session_number) ON DELETE RESTRICT
+);
+CREATE INDEX IF NOT EXISTS idx_course_lecture_plans_course_session
+    ON course_lecture_plans(course_id, session_number, id);
 
 CREATE TABLE IF NOT EXISTS course_skills (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -507,7 +536,11 @@ CREATE TABLE IF NOT EXISTS attendance (
     student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
     session_date TEXT NOT NULL,
     status TEXT NOT NULL CHECK (status IN ('PRESENT','ABSENT','LATE','EXCUSED')),
+    departure_status TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (departure_status IN ('UNKNOWN','RETURNED')),
+    departure_marked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    departure_marked_at TEXT,
     homework_completion TEXT NOT NULL DEFAULT '' CHECK (homework_completion IN ('','NONE','PARTIAL','COMPLETE')),
+    homework_status TEXT NOT NULL DEFAULT 'NOT_MARKED' CHECK (homework_status IN ('NOT_MARKED','NOT_DONE','PARTIAL','COMPLETED')),
     note TEXT NOT NULL DEFAULT '',
     marked_by INTEGER NOT NULL REFERENCES users(id),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -751,7 +784,8 @@ CREATE TABLE IF NOT EXISTS finance_contracts (
     contract_status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (contract_status IN ('ACTIVE','EXPIRED','CANCELLED','COMPLETED','REFUNDED','TRANSFERRED')),
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    version INTEGER NOT NULL DEFAULT 1
 );
 CREATE INDEX IF NOT EXISTS idx_finance_contracts_student ON finance_contracts(student_id, id);
 CREATE INDEX IF NOT EXISTS idx_finance_contracts_status ON finance_contracts(contract_status, payment_status, id);
@@ -1204,8 +1238,15 @@ def connect(db_path: Path) -> sqlite3.Connection:
     # Add only nullable/defaulted columns; this preserves all existing rows and
     # keeps a restart/recovery safe after the next controlled deployment.
     migrations = {
+        "app_registrations": {
+            "fee_invoice_id": "INTEGER REFERENCES finance_bills(id) ON DELETE SET NULL",
+        },
         "attendance": {
             "homework_completion": "TEXT NOT NULL DEFAULT '' CHECK (homework_completion IN ('','NONE','PARTIAL','COMPLETE'))",
+            "homework_status": "TEXT NOT NULL DEFAULT 'NOT_MARKED' CHECK (homework_status IN ('NOT_MARKED','NOT_DONE','PARTIAL','COMPLETED'))",
+            "departure_status": "TEXT NOT NULL DEFAULT 'UNKNOWN' CHECK (departure_status IN ('UNKNOWN','RETURNED'))",
+            "departure_marked_by": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
+            "departure_marked_at": "TEXT",
         },
         "courses": {
             "sessions_count": "INTEGER",
@@ -1294,6 +1335,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "discount_id": "INTEGER REFERENCES generated_screen_records(id) ON DELETE SET NULL",
             "status_learning": "INTEGER CHECK (status_learning IS NULL OR status_learning BETWEEN 0 AND 7)",
             "direct_discount": "REAL NOT NULL DEFAULT 0",
+            "version": "INTEGER NOT NULL DEFAULT 1",
         },
         "timetable_sessions": {
             "session_slot_id": "INTEGER REFERENCES session_slots(id) ON DELETE SET NULL",
@@ -1368,6 +1410,24 @@ def connect(db_path: Path) -> sqlite3.Connection:
         for name, declaration in columns.items():
             if name not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+    # Preserve the canonical legacy homework field while keeping the newer UI
+    # completion values readable. These mappings are additive and idempotent.
+    db.execute(
+        "UPDATE attendance SET homework_completion=CASE homework_status "
+        "WHEN 'NOT_DONE' THEN 'NONE' WHEN 'PARTIAL' THEN 'PARTIAL' "
+        "WHEN 'COMPLETED' THEN 'COMPLETE' ELSE '' END "
+        "WHERE homework_completion='' AND homework_status<>'NOT_MARKED'"
+    )
+    db.execute(
+        "UPDATE attendance SET homework_status=CASE homework_completion "
+        "WHEN 'NONE' THEN 'NOT_DONE' WHEN 'PARTIAL' THEN 'PARTIAL' "
+        "WHEN 'COMPLETE' THEN 'COMPLETED' ELSE 'NOT_MARKED' END "
+        "WHERE homework_status='NOT_MARKED' AND homework_completion<>''"
+    )
+    db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS app_registrations_fee_invoice_idx "
+        "ON app_registrations(fee_invoice_id) WHERE fee_invoice_id IS NOT NULL"
+    )
     # Legacy sessions have no lesson ordinal. Assign one deterministically so
     # existing class histories can join the course syllabus after upgrade.
     missing_ordinals = db.execute(
@@ -2547,7 +2607,7 @@ class CenterEduService:
             note = "Hợp đồng học phí theo lộ trình" if str(row["note"] or "").startswith("Dữ liệu demo") else row["note"]
             new_code = code.replace("DEMO-CONTRACT-", "HD-", 1) if code.startswith("DEMO-CONTRACT-") else code
             if new_code != code or sales != row["sales_owner"] or note != row["note"]:
-                self.db.execute("UPDATE finance_contracts SET contract_code=?,sales_owner=?,note=? WHERE id=?", (new_code, sales, note, row["id"]))
+                self.db.execute("UPDATE finance_contracts SET contract_code=?,sales_owner=?,note=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=?", (new_code, sales, note, row["id"]))
         # Durable references use the same contract code in enrollment records;
         # reconcile only the known synthetic prefix after the contract update.
         for table in ("enrollment_confirmations",):
@@ -3054,7 +3114,54 @@ class CenterEduService:
             if item.get("route") == "/crm/event2/index" else item
             for item in specs
         ]
-        return specs
+        return [self._screen_form_contract(item) for item in specs]
+
+    @staticmethod
+    def _screen_form_contract(spec: Dict[str, Any]) -> Dict[str, Any]:
+        """Expose the localized promotion form as the write API contract."""
+        route = str(spec.get("route") or "")
+        if route != "/crm/discount" or CRMRoutesStore is None:
+            return spec
+        try:
+            contract = CRMRoutesStore.contract(route)
+        except (KeyError, ValueError):
+            return spec
+
+        result = dict(spec)
+        form = dict(spec.get("form") or {})
+        fields: List[Dict[str, Any]] = []
+        for source in contract.get("fields", []):
+            if not isinstance(source, Mapping):
+                continue
+            field = {
+                "name": str(source.get("name") or ""),
+                "label": str(source.get("label") or ""),
+                "type": str(source.get("kind") or "text"),
+                "required": bool(source.get("required")),
+                "options": list(source.get("options") or []),
+                "source_status": "LOCAL_PRODUCT_CONTRACT",
+            }
+            for key in ("default_value", "hint", "multiple", "wide"):
+                if key in source:
+                    field[key] = source[key]
+            if field["type"] == "number":
+                field.update({"min": 0, "step": 1})
+            if field["name"] == "note":
+                field.update({"type": "textarea", "wide": True})
+            fields.append(field)
+
+        for field in fields:
+            if field.get("name") == "item_detail":
+                field["options"] = []
+            elif field.get("name") == "center_name":
+                field["type"] = "center-tree"
+        form["fields"] = fields
+        form["create_title"] = "Tạo ưu đãi"
+        form["edit_title"] = "Cập nhật ưu đãi"
+        result["form"] = form
+        result["api_status"] = "LOCAL_PRODUCT_CONTRACT"
+        result["form_status"] = "LOCAL_PRODUCT_CONTRACT"
+        return result
 
     def _screen_spec(self, actor: sqlite3.Row, route: str) -> Dict[str, Any]:
         spec = next(iter(self.screen_specs(actor, route)), None)
@@ -3281,6 +3388,45 @@ class CenterEduService:
                 if candidate in raw and raw[candidate] not in (None, ""):
                     projected[key] = raw[candidate]
                     break
+        if str(spec.get("route") or "") == "/crm/discount":
+            start_date = str(raw.get("start_date") or "").strip()
+            end_date = str(raw.get("end_date") or "").strip()
+            if start_date or end_date:
+                def date_label(value: str) -> str:
+                    try:
+                        return dt.date.fromisoformat(value[:10]).strftime("%d/%m/%Y")
+                    except ValueError:
+                        return value
+                projected["bat_au_ket_thuc"] = " ".join(
+                    part for part in (
+                        f"Từ {date_label(start_date)}" if start_date else "",
+                        f"Đến {date_label(end_date)}" if end_date else "",
+                    ) if part
+                )
+            discount_type = str(raw.get("discount_type") or "VND")
+            try:
+                discount_value = float(raw.get("discount_value") or 0)
+            except (TypeError, ValueError):
+                discount_value = 0
+            discount_amount = f"{discount_value:,.2f}" if discount_type == "%" else f"{discount_value:,.0f}"
+            gifts = raw.get("item_detail")
+            gift_count = len(gifts) if isinstance(gifts, list) else 0
+            try:
+                gift_value = float(raw.get("total_price_item") or 0)
+            except (TypeError, ValueError):
+                gift_value = 0
+            projected["noi_dung_uu_ai"] = str(raw.get("content") or (
+                f"Giảm {discount_amount} {discount_type} Tặng {gift_count} 🎁 (~{gift_value:,.0f} VND)"
+            ))
+            projected["ma_uu_ai"] = raw.get("code") or raw.get("ma_uu_ai") or ""
+            projected["ten_uu_ai"] = raw.get("name") or raw.get("discount_name") or raw.get("ten_uu_ai") or ""
+            projected["ap_dung"] = raw.get("apply_type") or raw.get("ap_dung") or ""
+            status = str(raw.get("status") or raw.get("status_2") or raw.get("trang_thai") or "Hoạt động")
+            projected["trang_thai"] = {
+                "ACTIVE": "Đang hoạt động", "1": "Đang hoạt động", "Hoạt động": "Đang hoạt động",
+                "INACTIVE": "Tạm khóa", "0": "Tạm khóa", "Đã dừng": "Tạm khóa",
+                "PENDING": "Chờ phê duyệt", "2": "Chờ phê duyệt",
+            }.get(status, status)
         return projected
 
     def _care_reference_options(self, actor: sqlite3.Row, route: str) -> Optional[Dict[str, tuple[str, ...]]]:
@@ -3345,6 +3491,8 @@ class CenterEduService:
         if not isinstance(raw, dict):
             raise AppError(400, "VALIDATION_ERROR", "data must be an object")
         raw = dict(raw)
+        if route == "/crm/discount":
+            raw = self._canonicalize_crm_discount_field_aliases(raw)
         if route in {"/training/announcement", "/training/event"}:
             branch_id = self.resolve_branch_id(actor, raw.get("branch_id"))
             if branch_id is not None:
@@ -3356,6 +3504,8 @@ class CenterEduService:
         data = {key: value for key, value in raw.items() if key in allowed}
         if not data:
             raise AppError(400, "VALIDATION_ERROR", "at least one observed field is required")
+        if route == "/crm/discount":
+            data = self._normalize_crm_discount_data(data)
         missing = self._screen_missing_required(spec, data)
         if missing:
             raise AppError(400, "VALIDATION_ERROR", "required fields missing: " + ", ".join(missing))
@@ -3421,6 +3571,9 @@ class CenterEduService:
         raw = payload.get("data", payload)
         if not isinstance(raw, dict):
             raise AppError(400, "VALIDATION_ERROR", "data must be an object")
+        raw = dict(raw)
+        if route == "/crm/discount":
+            raw = self._canonicalize_crm_discount_field_aliases(raw)
         token_payload = dict(payload)
         token_payload.update(raw)
         version_token, updated_token = check_optimistic_conflict(
@@ -3441,6 +3594,8 @@ class CenterEduService:
         if unknown:
             raise AppError(400, "VALIDATION_ERROR", "unknown fields: " + ", ".join(unknown))
         existing.update({key: value for key, value in raw.items() if key in allowed})
+        if route == "/crm/discount":
+            existing = self._normalize_crm_discount_data(existing)
         if route in {"/training/announcement", "/training/event"}:
             branch_id = self.resolve_branch_id(actor, existing.get("branch_id"))
             if branch_id is not None:
@@ -3521,6 +3676,113 @@ class CenterEduService:
             if name and not str(data.get(name, "")).strip():
                 missing.append(name)
         return sorted(set(missing))
+
+    @staticmethod
+    def _canonicalize_crm_discount_field_aliases(source: Mapping[str, Any]) -> Dict[str, Any]:
+        """Accept observed promotion field names at the same API boundary as local names."""
+        aliases = {
+            "ma_uu_ai": "code",
+            "discount_name": "name",
+            "ten_uu_ai": "name",
+            "sale": "discount_value",
+            "status_2": "status",
+            "trang_thai": "status",
+        }
+        data = dict(source)
+        for alias, canonical in aliases.items():
+            if alias not in data:
+                continue
+            value = data.pop(alias)
+            if canonical in data and str(data[canonical] or "").strip() != str(value or "").strip():
+                raise AppError(400, "VALIDATION_ERROR", f"Giá trị ưu đãi {canonical} bị gửi trùng không khớp")
+            data.setdefault(canonical, value)
+        return data
+
+    def _normalize_crm_discount_data(self, source: Mapping[str, Any]) -> Dict[str, Any]:
+        """Validate and canonicalize promotion data at the API boundary."""
+        def date_value(value: Any, field: str, *, required: bool = False) -> Optional[str]:
+            text = clean_text(value, 80)
+            if not text:
+                if required:
+                    raise AppError(400, "VALIDATION_ERROR", f"{field} là bắt buộc")
+                return None
+            if re.fullmatch(r"\d{2}[-/]\d{2}[-/]\d{4}", text):
+                separator = "/" if "/" in text else "-"
+                try:
+                    text = dt.datetime.strptime(text, f"%d{separator}%m{separator}%Y").date().isoformat()
+                except ValueError as exc:
+                    raise AppError(400, "VALIDATION_ERROR", f"{field} phải là ngày hợp lệ") from exc
+            return self._date(text, field)
+
+        code = clean_text(source.get("code", source.get("ma_uu_ai", "")), 40)
+        if not code:
+            raise AppError(400, "VALIDATION_ERROR", "Mã ưu đãi là bắt buộc")
+        name = clean_text(source.get("name", source.get("discount_name", source.get("ten_uu_ai", ""))), 160)
+        if not name:
+            raise AppError(400, "VALIDATION_ERROR", "Tên ưu đãi là bắt buộc")
+        start_date = date_value(source.get("start_date"), "Ngày bắt đầu", required=True)
+        end_date = date_value(source.get("end_date"), "Ngày kết thúc")
+        if start_date and end_date and end_date < start_date:
+            raise AppError(400, "VALIDATION_ERROR", "Ngày kết thúc phải từ ngày bắt đầu trở đi")
+
+        discount_type = clean_text(source.get("discount_type", "VND"), 8)
+        if discount_type in {"0", "FIXED"}:
+            discount_type = "VND"
+        elif discount_type in {"1", "PERCENT"}:
+            discount_type = "%"
+        if discount_type not in {"VND", "%"}:
+            raise AppError(400, "VALIDATION_ERROR", "Đơn vị giảm không hợp lệ")
+        discount_value = self._number(
+            source.get("discount_value", source.get("sale", 0)) or 0,
+            "Giảm", minimum=0, maximum=100 if discount_type == "%" else None,
+        ) or 0
+
+        raw_gifts = source.get("item_detail", [])
+        if raw_gifts in (None, ""):
+            raw_gifts = []
+        if not isinstance(raw_gifts, list) or len(raw_gifts) > 100:
+            raise AppError(400, "VALIDATION_ERROR", "Danh sách quà tặng không hợp lệ")
+        gift_ids: List[int] = []
+        for raw_id in raw_gifts:
+            try:
+                item_id = int(raw_id)
+            except (TypeError, ValueError) as exc:
+                raise AppError(400, "VALIDATION_ERROR", "Vui lòng chọn quà tặng trong danh mục") from exc
+            if item_id in gift_ids:
+                continue
+            item = self.db.execute("SELECT id,status FROM finance_items WHERE id=?", (item_id,)).fetchone()
+            if item is None:
+                raise AppError(400, "VALIDATION_ERROR", "Một quà tặng không còn trong danh mục")
+            if str(item["status"]) not in {"Hoạt động", "ACTIVE"}:
+                raise AppError(400, "VALIDATION_ERROR", "Chỉ chọn quà tặng đang hoạt động")
+            gift_ids.append(item_id)
+
+        total_price_item = self._integer(source.get("total_price_item", 0) or 0, "Giá trị quà", minimum=0) or 0
+        apply_type = clean_text(source.get("apply_type", "Tất cả gói và khóa"), 80)
+        if apply_type in {"0", "1", "2"}:
+            apply_type = ("Tất cả gói và khóa", "Tất cả gói và khóa học ngoại trừ", "Chỉ gói và khóa cụ thể")[int(apply_type)]
+        if apply_type not in {"Tất cả gói và khóa", "Tất cả gói và khóa học ngoại trừ", "Chỉ gói và khóa cụ thể"}:
+            raise AppError(400, "VALIDATION_ERROR", "Phạm vi áp dụng không hợp lệ")
+
+        status = clean_text(source.get("status", source.get("status_2", "Hoạt động")), 24)
+        status = {
+            "ACTIVE": "Hoạt động", "INACTIVE": "Tạm khóa", "PENDING": "Chờ phê duyệt",
+            "Đang hoạt động": "Hoạt động", "Đã dừng": "Tạm khóa",
+            "1": "Hoạt động", "0": "Tạm khóa", "2": "Chờ phê duyệt",
+        }.get(status, status)
+        if status not in {"Hoạt động", "Tạm khóa", "Chờ phê duyệt"}:
+            raise AppError(400, "VALIDATION_ERROR", "Trạng thái ưu đãi không hợp lệ")
+
+        return {
+            "code": code, "name": name, "start_date": start_date, "end_date": end_date or "",
+            "discount_value": discount_value, "discount_type": discount_type,
+            "item_detail": gift_ids, "total_price_item": total_price_item,
+            "note": clean_text(source.get("note", ""), 1000),
+            "apply_type": apply_type,
+            "field_8": clean_text(source.get("field_8", ""), 500),
+            "center_name": clean_text(source.get("center_name", ""), 160),
+            "status": status,
+        }
 
     @staticmethod
     def _screen_export_allowed(spec: Dict[str, Any]) -> bool:
@@ -3670,14 +3932,46 @@ class CenterEduService:
             return None
         digest = hashlib.sha256(token.encode()).hexdigest()
         row = self.db.execute(
-            "SELECT s.*, u.username,u.email,u.full_name,u.role,u.active FROM sessions s "
+            "SELECT s.*,u.id AS user_id,u.username,u.email,u.full_name,u.role,u.active FROM sessions s "
             "JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1",
             (digest, now()),
         ).fetchone()
         if row:
+            if row["role"] == "STUDENT" and self.student_app_access_error(row["user_id"]):
+                self.db.execute("DELETE FROM sessions WHERE id=?", (row["id"],))
+                self.db.commit()
+                return None
             self.db.execute("UPDATE sessions SET last_seen_at=? WHERE id=?", (now(), row["id"]))
             self.db.commit()
         return row
+
+    def student_app_access_error(self, user_id: Any) -> Optional[str]:
+        """Enforce an explicit app registration while preserving legacy accounts.
+
+        Accounts with no registration keep their existing access. Once a center
+        creates a registration, its activation and inclusive date range become
+        the access switch checked both at login and on every session request.
+        Fee debt remains visible in management; it does not silently lock an
+        account because staff control activation separately.
+        """
+        registration = self.db.execute(
+            "SELECT r.status,r.start_date,r.end_date,r.deleted_at FROM students s "
+            "JOIN app_registrations r ON r.student_id=s.id "
+            "WHERE s.user_id=? ORDER BY r.id DESC LIMIT 1",
+            (int(user_id),),
+        ).fetchone()
+        if registration is None:
+            return None
+        if registration["deleted_at"] is not None:
+            return "Đăng ký app của học viên đã bị hủy. Vui lòng liên hệ trung tâm."
+        today = dt.date.today().isoformat()
+        if registration["status"] != "ACTIVE":
+            return "Tài khoản app của học viên chưa được kích hoạt. Vui lòng liên hệ trung tâm."
+        if registration["start_date"] > today:
+            return "Thời hạn sử dụng app chưa bắt đầu. Vui lòng liên hệ trung tâm."
+        if registration["end_date"] < today:
+            return "Thời hạn sử dụng app đã hết. Vui lòng liên hệ trung tâm."
+        return None
 
     def destroy_session(self, token: str) -> None:
         digest = hashlib.sha256(token.encode()).hexdigest()
@@ -4031,12 +4325,35 @@ class CenterEduService:
         if student_ids is not None and not student_ids:
             return []
         scope_sql = " AND r.student_id IN (" + ",".join("?" for _ in student_ids) + ")" if student_ids is not None else ""
-        return rows_dict(self.db.execute(
-            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone "
+        rows = self.db.execute(
+            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone, "
+            "b.invoice_code AS fee_invoice_code,b.total_amount AS linked_invoice_total, "
+            "b.payment_amount AS linked_invoice_paid, "
+            "(SELECT MIN(d.due_date) FROM finance_bill_due_dates d WHERE d.bill_id=b.id) AS linked_invoice_due_date "
             "FROM app_registrations r JOIN students s ON s.id=r.student_id "
+            "LEFT JOIN finance_bills b ON b.id=r.fee_invoice_id "
             "WHERE r.deleted_at IS NULL" + scope_sql + " ORDER BY r.id DESC",
             tuple(sorted(student_ids)) if student_ids is not None else (),
-        ).fetchall())
+        ).fetchall()
+        return [self._app_registration_summary(row) for row in rows]
+
+    @staticmethod
+    def _app_registration_summary(row: sqlite3.Row) -> Dict[str, Any]:
+        result = dict(row)
+        result["fee_invoice_outstanding"] = None
+        if result.get("fee_invoice_id") is not None:
+            total = int(result.get("linked_invoice_total") or 0)
+            paid = min(total, int(result.get("linked_invoice_paid") or 0))
+            result["fee_amount"] = total
+            result["fee_status"] = "PAID" if total - paid == 0 else ("PARTIAL" if paid else "PENDING")
+            result["fee_due_date"] = result.get("linked_invoice_due_date") or result.get("fee_due_date")
+            result["fee_invoice_outstanding"] = max(0, total - paid)
+        else:
+            result["fee_status"] = "PENDING"
+        result.pop("linked_invoice_total", None)
+        result.pop("linked_invoice_paid", None)
+        result.pop("linked_invoice_due_date", None)
+        return result
 
     def app_registration_detail(self, actor: sqlite3.Row, registration_id: Any) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
@@ -4046,13 +4363,18 @@ class CenterEduService:
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "registration id must be numeric") from exc
         row = self.db.execute(
-            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone "
+            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone, "
+            "b.invoice_code AS fee_invoice_code,b.total_amount AS linked_invoice_total, "
+            "b.payment_amount AS linked_invoice_paid, "
+            "(SELECT MIN(d.due_date) FROM finance_bill_due_dates d WHERE d.bill_id=b.id) AS linked_invoice_due_date "
             "FROM app_registrations r JOIN students s ON s.id=r.student_id "
+            "LEFT JOIN finance_bills b ON b.id=r.fee_invoice_id "
             "WHERE r.id=? AND r.deleted_at IS NULL", (registration_id,)
         ).fetchone()
         if row is None:
             raise AppError(404, "NOT_FOUND", "app registration not found")
-        return row_dict(row) or {}
+        self.require_entity_scope(actor, "student", row["student_id"])
+        return self._app_registration_summary(row)
 
     def save_app_registration(self, actor: sqlite3.Row, payload: Dict[str, Any], registration_id: Any = None) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
@@ -4070,16 +4392,22 @@ class CenterEduService:
         if end_date < start_date:
             raise AppError(400, "VALIDATION_ERROR", "Ngày hết hạn phải sau ngày bắt đầu")
         status = str(payload.get("status", current["status"] if current else "INACTIVE")).strip().upper()
-        fee_status = str(payload.get("fee_status", current["fee_status"] if current else "PENDING")).strip().upper()
+        if current and current.get("fee_invoice_id") and student_id != int(current["student_id"]):
+            raise AppError(409, "LINKED_APP_INVOICE", "Học viên đã liên kết hóa đơn phí app nên không thể đổi hồ sơ")
+        linked_invoice = bool(current and current.get("fee_invoice_id"))
+        requested_fee_status = str(payload.get("fee_status", current["fee_status"] if current else "PENDING")).strip().upper()
+        if not linked_invoice and requested_fee_status != "PENDING":
+            raise AppError(409, "APP_FEE_INVOICE_REQUIRED", "Trạng thái thu phí được đồng bộ từ hóa đơn phí app")
+        fee_status = current["fee_status"] if linked_invoice else "PENDING"
         if status not in {"ACTIVE", "INACTIVE"} or fee_status not in {"PENDING", "PARTIAL", "PAID"}:
             raise AppError(400, "VALIDATION_ERROR", "Trạng thái đăng ký hoặc thu phí không hợp lệ")
         try:
-            fee_amount = int(payload.get("fee_amount", current["fee_amount"] if current else 0))
+            fee_amount = int(current["fee_amount"] if linked_invoice else payload.get("fee_amount", current["fee_amount"] if current else 0))
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "Số tiền phải là số nguyên") from exc
         if fee_amount < 0:
             raise AppError(400, "VALIDATION_ERROR", "Số tiền không được âm")
-        fee_due_date = self._optional_date(payload.get("fee_due_date", current["fee_due_date"] if current else None), "fee_due_date")
+        fee_due_date = current["fee_due_date"] if linked_invoice else self._optional_date(payload.get("fee_due_date", current["fee_due_date"] if current else None), "fee_due_date")
         note = clean_text(payload.get("note", current["note"] if current else ""), 1000)
         try:
             if current:
@@ -4119,6 +4447,60 @@ class CenterEduService:
         self.db.commit()
         self.audit(actor["id"], "DELETE", "app_registration", current["id"], {"student_id": current["student_id"]})
         return {"id": current["id"], "deleted": True}
+
+    def create_app_registration_invoice(self, actor: sqlite3.Row, registration_id: Any) -> Dict[str, Any]:
+        """Create and link one structured app-fee invoice in a single transaction."""
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
+        registration = self.app_registration_detail(actor, registration_id)
+        if registration.get("fee_invoice_id"):
+            return self.finance_bill_detail(actor, registration["fee_invoice_id"])
+        amount = int(registration.get("fee_amount") or 0)
+        if amount <= 0:
+            raise AppError(400, "APP_FEE_REQUIRED", "Nhập số phí đăng ký app trước khi tạo hóa đơn")
+        try:
+            parsed_id = int(registration_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "registration id must be numeric") from exc
+        invoice_code = f"APPFEE-{parsed_id}-{secrets.token_hex(3).upper()}"
+        due_dates = []
+        if registration.get("fee_due_date"):
+            due_dates.append({"due_date": registration["fee_due_date"], "amount": amount, "note": "Phí đăng ký app"})
+        bill_payload = {
+            "invoice_code": invoice_code,
+            "subject": "Phí đăng ký app",
+            "customer_type": "STUDENT",
+            "customer_id": int(registration["student_id"]),
+            "lines": [{"description": "Phí đăng ký app", "quantity": 1, "unit_price": amount, "discount": 0}],
+            "payments": [],
+            "due_dates": due_dates,
+            "confirmation_status": "PENDING",
+            "invoice_date": dt.date.today().isoformat(),
+            "note": f"Phí đăng ký app {registration['start_date']} – {registration['end_date']}",
+        }
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            current = self.app_registration_detail(actor, parsed_id)
+            if current.get("fee_invoice_id"):
+                self.db.rollback()
+                return self.finance_bill_detail(actor, current["fee_invoice_id"])
+            bill = self.add_finance_bill(actor, bill_payload, _commit=False)
+            cursor = self.db.execute(
+                "UPDATE app_registrations SET fee_invoice_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND version=? AND fee_invoice_id IS NULL AND deleted_at IS NULL",
+                (bill["id"], parsed_id, current["version"]),
+            )
+            if cursor.rowcount != 1:
+                raise concurrency_conflict(self.app_registration_detail(actor, parsed_id))
+            self.audit(actor["id"], "LINK", "app_registration_fee_invoice", parsed_id, {"bill_id": bill["id"]}, commit=False)
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.rollback()
+            raise AppError(409, "APP_FEE_INVOICE_CONFLICT", "Không thể liên kết hóa đơn phí app này") from exc
+        except Exception:
+            self.db.rollback()
+            raise
+        return self.finance_bill_detail(actor, bill["id"])
 
     def update_student(self, actor: sqlite3.Row, student_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
@@ -5143,6 +5525,16 @@ class CenterEduService:
         number = self._integer(session_number, "session_number", minimum=1)
         if number is None:
             raise AppError(400, "VALIDATION_ERROR", "session_number is required")
+        linked_plans = int(self.db.execute(
+            "SELECT COUNT(*) FROM course_lecture_plans WHERE course_id=? AND session_number=?",
+            (course["id"], number),
+        ).fetchone()[0])
+        if linked_plans:
+            raise AppError(
+                409,
+                "SYLLABUS_SESSION_HAS_LECTURE_PLAN",
+                "Buổi học đang có giáo án. Hãy xóa giáo án trước khi xóa buổi học.",
+            )
         deleted = self.db.execute(
             "DELETE FROM course_syllabus_sessions WHERE course_id=? AND session_number=?", (course["id"], number)
         ).rowcount
@@ -5201,6 +5593,200 @@ class CenterEduService:
             raise AppError(404, "SYLLABUS_DOCUMENT_NOT_FOUND", "syllabus document not found")
         self.audit(actor["id"], "DELETE", "course_syllabus_document", course["id"], {})
         return {"deleted": True}
+
+    @staticmethod
+    def _course_lecture_text(value: Any, field: str) -> str:
+        text = value if isinstance(value, str) else ("" if value is None else str(value))
+        text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if "\x00" in text or len(text) > 10000:
+            raise AppError(400, "VALIDATION_ERROR", f"{field} must be plain text of at most 10000 characters")
+        return text
+
+    @staticmethod
+    def _course_lecture_attachment_values(
+        payload: Dict[str, Any], current: Optional[sqlite3.Row],
+    ) -> Tuple[str, str, Optional[bytes]]:
+        name = str(current["attachment_name"] or "") if current else ""
+        media_type = str(current["attachment_type"] or "") if current else ""
+        data = bytes(current["attachment_data"]) if current and current["attachment_data"] is not None else None
+        if payload.get("clear_attachment") in (True, 1, "true", "1"):
+            name, media_type, data = "", "", None
+
+        encoded_file = payload.get("attachment_base64")
+        if encoded_file is None:
+            return name, media_type, data
+
+        allowed_types = {
+            ".pdf": "application/pdf",
+            ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+            ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+        }
+        raw_name = payload.get("attachment_name")
+        if not isinstance(raw_name, str):
+            raise AppError(400, "VALIDATION_ERROR", "attachment_name is required")
+        file_name = re.split(r"[\\/]", raw_name)[-1]
+        file_name = re.sub(r"[\x00-\x1f\x7f]", "", file_name).strip()[:200]
+        suffix = Path(file_name).suffix.casefold()
+        detected_type = allowed_types.get(suffix)
+        if not file_name or detected_type is None:
+            raise AppError(400, "VALIDATION_ERROR", "Tệp phải là PDF, DOCX, PPTX, XLSX, PNG, JPG hoặc WEBP")
+        if not isinstance(encoded_file, str):
+            raise AppError(400, "VALIDATION_ERROR", "attachment_base64 is invalid")
+        if len(encoded_file) > 7_100_000:
+            raise AppError(413, "PAYLOAD_TOO_LARGE", "Tệp bài giảng tối đa 5 MiB")
+        try:
+            decoded = base64.b64decode(encoded_file, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "Tệp tải lên không hợp lệ") from exc
+        if not decoded or len(decoded) > 5 * 1024 * 1024:
+            status = 400 if not decoded else 413
+            code = "VALIDATION_ERROR" if not decoded else "PAYLOAD_TOO_LARGE"
+            raise AppError(status, code, "Tệp bài giảng phải lớn hơn 0 và tối đa 5 MiB")
+        signatures = {
+            ".pdf": decoded.startswith(b"%PDF-"),
+            ".png": decoded.startswith(b"\x89PNG\r\n\x1a\n"),
+            ".jpg": decoded.startswith(b"\xff\xd8\xff"),
+            ".jpeg": decoded.startswith(b"\xff\xd8\xff"),
+            ".webp": decoded.startswith(b"RIFF") and decoded[8:12] == b"WEBP",
+            ".docx": decoded.startswith(b"PK\x03\x04"),
+            ".pptx": decoded.startswith(b"PK\x03\x04"),
+            ".xlsx": decoded.startswith(b"PK\x03\x04"),
+        }
+        if not signatures.get(suffix, False):
+            raise AppError(400, "VALIDATION_ERROR", "Nội dung tệp không khớp với phần mở rộng")
+        return file_name, detected_type, decoded
+
+    def course_lecture_plans(self, actor: sqlite3.Row, course_id: Any) -> List[Dict[str, Any]]:
+        self._require_course_lecture_route(actor)
+        course = self.course(course_id, actor)
+        rows = self.db.execute(
+            "SELECT p.id,p.course_id,p.session_number,s.title AS lesson_title,p.title,p.content,p.homework,p.equipment,"
+            "p.attachment_name,p.attachment_type,p.created_at,p.updated_at "
+            "FROM course_lecture_plans p JOIN course_syllabus_sessions s "
+            "ON s.course_id=p.course_id AND s.session_number=p.session_number "
+            "WHERE p.course_id=? ORDER BY p.session_number,p.id",
+            (course["id"],),
+        ).fetchall()
+        return rows_dict(rows)
+
+    def course_lecture_file(self, actor: sqlite3.Row, course_id: Any, lecture_id: Any) -> Dict[str, str]:
+        self._require_course_lecture_route(actor)
+        course = self.course(course_id, actor)
+        parsed_id = self._integer(lecture_id, "lecture id", minimum=1)
+        row = self.db.execute(
+            "SELECT attachment_name,attachment_type,attachment_data FROM course_lecture_plans "
+            "WHERE id=? AND course_id=?",
+            (parsed_id, course["id"]),
+        ).fetchone()
+        if row is None or row["attachment_data"] is None:
+            raise AppError(404, "LECTURE_PLAN_FILE_NOT_FOUND", "Không tìm thấy tệp giáo án")
+        return {
+            "file_name": str(row["attachment_name"]),
+            "file_type": str(row["attachment_type"]),
+            "file_base64": base64.b64encode(bytes(row["attachment_data"])).decode("ascii"),
+        }
+
+    def save_course_lecture_plan(
+        self, actor: sqlite3.Row, course_id: Any, payload: Dict[str, Any], lecture_id: Any = None,
+    ) -> Dict[str, Any]:
+        self._require_course_lecture_route(actor)
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            course = self.course(course_id)
+            current = None
+            if lecture_id is not None:
+                parsed_id = self._integer(lecture_id, "lecture id", minimum=1)
+                current = self.db.execute(
+                    "SELECT * FROM course_lecture_plans WHERE id=? AND course_id=?",
+                    (parsed_id, course["id"]),
+                ).fetchone()
+                if current is None:
+                    raise AppError(404, "LECTURE_PLAN_NOT_FOUND", "Không tìm thấy giáo án")
+
+            number = self._integer(
+                payload.get("session_number", current["session_number"] if current else None),
+                "session_number", minimum=1, maximum=1000,
+            )
+            if number is None:
+                raise AppError(400, "VALIDATION_ERROR", "session_number is required")
+            lesson = self.db.execute(
+                "SELECT title FROM course_syllabus_sessions WHERE course_id=? AND session_number=?",
+                (course["id"], number),
+            ).fetchone()
+            if lesson is None:
+                raise AppError(404, "SYLLABUS_SESSION_NOT_FOUND", "Không tìm thấy buổi học của khóa học này")
+
+            title = clean_text(payload.get("title", current["title"] if current else ""), 160)
+            if not title:
+                raise AppError(400, "VALIDATION_ERROR", "title is required")
+            content = self._course_lecture_text(payload.get("content", current["content"] if current else ""), "content")
+            homework = self._course_lecture_text(payload.get("homework", current["homework"] if current else ""), "homework")
+            equipment = self._course_lecture_text(payload.get("equipment", current["equipment"] if current else ""), "equipment")
+            attachment_name, attachment_type, attachment_data = self._course_lecture_attachment_values(payload, current)
+
+            if current is None:
+                cursor = self.db.execute(
+                    "INSERT INTO course_lecture_plans(course_id,session_number,title,content,homework,equipment,attachment_name,attachment_type,attachment_data,created_by,updated_by) "
+                    "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                    (course["id"], number, title, content, homework, equipment, attachment_name, attachment_type,
+                     attachment_data, actor["id"], actor["id"]),
+                )
+                saved_id, action = int(cursor.lastrowid), "CREATE"
+            else:
+                saved_id, action = int(current["id"]), "UPDATE"
+                self.db.execute(
+                    "UPDATE course_lecture_plans SET session_number=?,title=?,content=?,homework=?,equipment=?,"
+                    "attachment_name=?,attachment_type=?,attachment_data=?,updated_by=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (number, title, content, homework, equipment, attachment_name, attachment_type, attachment_data,
+                     actor["id"], saved_id),
+                )
+            self.audit(actor["id"], action, "course_lecture_plan", saved_id, {
+                "course_id": course["id"], "session_number": number, "title": title,
+                "attachment_name": attachment_name,
+            }, commit=False)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        row = self.db.execute(
+            "SELECT p.id,p.course_id,p.session_number,s.title AS lesson_title,p.title,p.content,p.homework,p.equipment,"
+            "p.attachment_name,p.attachment_type,p.created_at,p.updated_at "
+            "FROM course_lecture_plans p JOIN course_syllabus_sessions s "
+            "ON s.course_id=p.course_id AND s.session_number=p.session_number WHERE p.id=?",
+            (saved_id,),
+        ).fetchone()
+        return row_dict(row) or {}
+
+    def delete_course_lecture_plan(self, actor: sqlite3.Row, course_id: Any, lecture_id: Any) -> Dict[str, Any]:
+        self._require_course_lecture_route(actor)
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            course = self.course(course_id)
+            parsed_id = self._integer(lecture_id, "lecture id", minimum=1)
+            row = self.db.execute(
+                "SELECT id,session_number,title FROM course_lecture_plans WHERE id=? AND course_id=?",
+                (parsed_id, course["id"]),
+            ).fetchone()
+            if row is None:
+                raise AppError(404, "LECTURE_PLAN_NOT_FOUND", "Không tìm thấy giáo án")
+            self.db.execute("DELETE FROM course_lecture_plans WHERE id=? AND course_id=?", (parsed_id, course["id"]))
+            self.audit(actor["id"], "DELETE", "course_lecture_plan", parsed_id, {
+                "course_id": course["id"], "session_number": row["session_number"], "title": row["title"],
+            }, commit=False)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        return {"id": parsed_id, "deleted": True}
+
+    @staticmethod
+    def _require_course_lecture_route(actor: sqlite3.Row) -> None:
+        if not route_allowed(actor["role"], "/training/course", staff_permission_groups(actor)):
+            raise AppError(403, "FORBIDDEN", "route is not available")
 
     def course_tests(self, actor: sqlite3.Row, course_id: Any) -> List[Dict[str, Any]]:
         """Return persisted tests for a course within the actor's normal scope."""
@@ -5542,8 +6128,9 @@ class CenterEduService:
         if start_from and start_to and start_from > start_to:
             raise AppError(400, "VALIDATION_ERROR", "start_from must be before or equal to start_to")
         if user["role"] == "TEACHER":
-            filters.append("c.teacher_id=?")
-            params.append(user["id"])
+            filters.append("(c.teacher_id=? OR EXISTS (SELECT 1 FROM timetable_sessions assigned "
+                           "WHERE assigned.class_id=c.id AND assigned.teacher_id=? AND assigned.status<>'CANCELLED'))")
+            params.extend((user["id"], user["id"]))
         elif user["role"] == "STUDENT":
             filters.append("EXISTS (SELECT 1 FROM enrollments e JOIN students s ON s.id=e.student_id WHERE e.class_id=c.id AND e.status='ENROLLED' AND s.user_id=?)")
             params.append(user["id"])
@@ -5629,7 +6216,10 @@ class CenterEduService:
         ).fetchone()
         if row is None:
             raise AppError(404, "CLASS_NOT_FOUND", "class not found")
-        if actor["role"] == "TEACHER" and row["teacher_id"] != actor["id"]:
+        if actor["role"] == "TEACHER" and row["teacher_id"] != actor["id"] and self.db.execute(
+            "SELECT 1 FROM timetable_sessions WHERE class_id=? AND teacher_id=? AND status<>'CANCELLED' LIMIT 1",
+            (parsed_id, actor["id"]),
+        ).fetchone() is None:
             raise AppError(403, "FORBIDDEN", "teacher is not assigned to this class")
         if actor["role"] == "STUDENT" and self.db.execute(
             "SELECT 1 FROM enrollments e JOIN students s ON s.id=e.student_id "
@@ -5640,10 +6230,13 @@ class CenterEduService:
         self.require_entity_scope(actor, "class", parsed_id)
         return row_dict(row) or {}
 
-    def class_students(self, actor: sqlite3.Row, class_id: Any, status: str = "") -> Dict[str, Any]:
+    def class_students(self, actor: sqlite3.Row, class_id: Any, status: str = "", session_date: str = "") -> Dict[str, Any]:
         """Return enrollment rows and aggregate counts for one visible class."""
         require_role(actor, "ADMIN", "STAFF", "TEACHER", "STUDENT", "BRANCH_MANAGER")
-        classroom = self._class_for_actor(actor, class_id)
+        if actor["role"] == "TEACHER" and session_date:
+            classroom = self._class_for_attendance_actor(actor, class_id, session_date)
+        else:
+            classroom = self._class_for_actor(actor, class_id)
         if actor["role"] == "STUDENT":
             if self.db.execute(
                 "SELECT 1 FROM enrollments e JOIN students s ON s.id=e.student_id WHERE e.class_id=? AND e.student_id IN (SELECT id FROM students WHERE user_id=?) AND e.status='ENROLLED'",
@@ -5673,7 +6266,7 @@ class CenterEduService:
         counts = {key: int(self.db.execute("SELECT COUNT(*) FROM enrollments WHERE class_id=? AND status=?", (classroom["id"], key)).fetchone()[0]) for key in allowed}
         return {"class": self.class_detail(classroom["id"], actor), "rows": rows, "counts": counts}
 
-    def enroll_student(self, actor: sqlite3.Row, class_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def enroll_student(self, actor: sqlite3.Row, class_id: Any, payload: Dict[str, Any], *, commit: bool = True) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
         classroom = self._class_for_actor(actor, class_id)
         try:
@@ -5710,11 +6303,13 @@ class CenterEduService:
                 action = "REENROLL"
             self.audit(actor["id"], action, "enrollment", enrollment_id, {"class_id": classroom["id"], "student_id": student_id}, commit=False)
             self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
-            self.db.commit()
+            if commit:
+                self.db.commit()
         except Exception:
             self.db.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
             self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
-            self.db.rollback()
+            if commit:
+                self.db.rollback()
             raise
         row = self.db.execute("SELECT * FROM enrollments WHERE id=?", (enrollment_id,)).fetchone()
         return row_dict(row) or {}
@@ -6296,10 +6891,13 @@ class CenterEduService:
             parsed_id = int(session_id)
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "timetable id must be numeric") from exc
-        row = self.db.execute("SELECT class_id FROM timetable_sessions WHERE id=?", (parsed_id,)).fetchone()
+        row = self.db.execute("SELECT class_id,session_date FROM timetable_sessions WHERE id=?", (parsed_id,)).fetchone()
         if row is None:
             raise AppError(404, "TIMETABLE_NOT_FOUND", "timetable session not found")
-        self._class_for_actor(actor, row["class_id"])
+        if actor["role"] == "TEACHER":
+            self._class_for_attendance_actor(actor, row["class_id"], row["session_date"])
+        else:
+            self._class_for_actor(actor, row["class_id"])
         students = self.db.execute(
             "SELECT s.id,s.student_code,s.full_name,s.email,s.phone,e.status AS enrollment_status "
             "FROM enrollments e JOIN students s ON s.id=e.student_id "
@@ -6338,11 +6936,16 @@ class CenterEduService:
     def class_sessions(self, actor: sqlite3.Row, class_id: Any) -> List[Dict[str, Any]]:
         """Return active and cancelled session history for one scoped class."""
         classroom = self.class_detail(class_id, actor)
-        return rows_dict(self.db.execute(
+        sql = (
             "SELECT id,class_id,session_number,session_slot_id,session_date,start_time,end_time,room,teacher_id,status,created_at,updated_at "
-            "FROM timetable_sessions WHERE class_id=? ORDER BY COALESCE(session_number,999999),session_date,start_time,id",
-            (classroom["id"],),
-        ).fetchall())
+            "FROM timetable_sessions WHERE class_id=?"
+        )
+        params: List[Any] = [classroom["id"]]
+        if actor["role"] == "TEACHER" and classroom["teacher_id"] != actor["id"]:
+            sql += " AND teacher_id=?"
+            params.append(actor["id"])
+        sql += " ORDER BY COALESCE(session_number,999999),session_date,start_time,id"
+        return rows_dict(self.db.execute(sql, params).fetchall())
 
     def _sync_class_end_date(self, class_id: int) -> None:
         """Keep the expected end date equal to the last active scheduled lesson."""
@@ -6449,8 +7052,9 @@ class CenterEduService:
         status: str = "",
         date_from: str = "",
         date_to: str = "",
+        homework_status: str = "",
     ) -> List[Dict[str, Any]]:
-        sql = "SELECT a.id,a.class_id,a.student_id,a.session_date,a.status,a.homework_completion,a.note,a.created_at,s.student_code,s.full_name,c.code AS class_code FROM attendance a JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=a.class_id"
+        sql = "SELECT a.id,a.class_id,a.student_id,a.session_date,a.status,a.homework_completion,a.homework_status,a.note,a.created_at,s.student_code,s.full_name,c.code AS class_code FROM attendance a JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=a.class_id"
         params: List[Any] = []
         filters = []
         if class_id:
@@ -6462,6 +7066,17 @@ class CenterEduService:
                 raise AppError(400, "VALIDATION_ERROR", "attendance status is invalid")
             filters.append("a.status=?")
             params.append(status)
+        if homework_status:
+            requested = clean_text(homework_status, 20).upper()
+            homework_aliases = {
+                "NOT_MARKED": "NOT_MARKED", "NOT_DONE": "NOT_DONE", "NONE": "NOT_DONE",
+                "PARTIAL": "PARTIAL", "COMPLETED": "COMPLETED", "COMPLETE": "COMPLETED",
+            }
+            canonical = homework_aliases.get(requested)
+            if canonical is None:
+                raise AppError(400, "VALIDATION_ERROR", "homework status is invalid")
+            filters.append("a.homework_status=?")
+            params.append(canonical)
         if date_from:
             filters.append("a.session_date>=?")
             params.append(self._date(date_from, "date_from"))
@@ -6471,8 +7086,10 @@ class CenterEduService:
         if date_from and date_to and date_from > date_to:
             raise AppError(400, "VALIDATION_ERROR", "date_from must be before or equal to date_to")
         if user["role"] == "TEACHER":
-            filters.append("c.teacher_id=?")
-            params.append(user["id"])
+            filters.append("(c.teacher_id=? OR EXISTS (SELECT 1 FROM timetable_sessions t "
+                           "WHERE t.class_id=a.class_id AND t.session_date=a.session_date "
+                           "AND t.teacher_id=? AND t.status<>'CANCELLED'))")
+            params.extend((user["id"], user["id"]))
         elif user["role"] == "STUDENT":
             filters.append("s.user_id=?")
             params.append(user["id"])
@@ -6481,6 +7098,41 @@ class CenterEduService:
             sql += " WHERE " + " AND ".join(filters)
         sql += " ORDER BY a.session_date DESC, a.id DESC LIMIT 200"
         return rows_dict(self.db.execute(sql, params).fetchall())
+
+    def attendance_departure(self, user: sqlite3.Row, class_id: Any, timetable_id: Any) -> List[Dict[str, Any]]:
+        """Return the arrived students for one authorized, non-cancelled class session."""
+        require_role(user, "ADMIN", "STAFF", "TEACHER")
+        if user["role"] == "STAFF":
+            require_staff_group(user, "Quản lý đào tạo", "Đào tạo không ghi danh")
+        if class_id in (None, "") or timetable_id in (None, ""):
+            return []
+        try:
+            parsed_class_id = int(class_id)
+            parsed_timetable_id = int(timetable_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "class_id and timetable_id are required") from exc
+        if parsed_class_id < 1 or parsed_timetable_id < 1:
+            raise AppError(400, "VALIDATION_ERROR", "class_id and timetable_id must be positive")
+        if user["role"] != "TEACHER":
+            self._class_for_actor(user, parsed_class_id)
+        session = self.db.execute(
+            "SELECT id,class_id,session_date,status FROM timetable_sessions WHERE id=? AND class_id=?",
+            (parsed_timetable_id, parsed_class_id),
+        ).fetchone()
+        if session is None:
+            raise AppError(404, "TIMETABLE_NOT_FOUND", "Buổi học không thuộc lớp đã chọn")
+        if session["status"] == "CANCELLED":
+            raise AppError(409, "SESSION_CANCELLED", "Buổi học đã bị hủy")
+        self._class_for_attendance_actor(user, parsed_class_id, session["session_date"])
+        return rows_dict(self.db.execute(
+            "SELECT a.id,a.class_id,a.student_id,a.session_date,a.status,a.departure_status,"
+            "a.departure_marked_at,s.student_code,s.full_name,c.code AS class_code "
+            "FROM attendance a JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=a.class_id "
+            "JOIN enrollments e ON e.class_id=a.class_id AND e.student_id=a.student_id AND e.status='ENROLLED' "
+            "WHERE a.class_id=? AND a.session_date=? AND a.status IN ('PRESENT','LATE') "
+            "ORDER BY s.full_name,s.id LIMIT 500",
+            (parsed_class_id, session["session_date"]),
+        ).fetchall())
 
     def report_attendance(self, user: sqlite3.Row) -> List[Dict[str, Any]]:
         if user["role"] == "STUDENT":
@@ -7253,7 +7905,9 @@ class CenterEduService:
             [(bill_id, *payment) for payment in sections["payments"]],
         )
 
-    def add_finance_bill(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def add_finance_bill(
+        self, actor: sqlite3.Row, payload: Dict[str, Any], *, _commit: bool = True
+    ) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
         if "lines" not in payload and any(key in payload for key in ("payments", "due_dates", "customer_type", "customer_id")):
             raise AppError(400, "VALIDATION_ERROR", "invoice sections require lines")
@@ -7280,14 +7934,18 @@ class CenterEduService:
             )
             if sections:
                 self._replace_finance_bill_sections(cur.lastrowid, sections)
-            self.db.commit()
+            if _commit:
+                self.db.commit()
         except sqlite3.IntegrityError as exc:
             self.db.rollback()
             raise AppError(409, "DUPLICATE_FINANCE_BILL", "invoice_code must be unique") from exc
         except Exception:
             self.db.rollback()
             raise
-        self.audit(actor["id"], "CREATE", "finance_bill", cur.lastrowid, {"invoice_code": invoice_code, "confirmation_status": status})
+        self.audit(
+            actor["id"], "CREATE", "finance_bill", cur.lastrowid,
+            {"invoice_code": invoice_code, "confirmation_status": status}, commit=_commit,
+        )
         return self.finance_bill_detail(actor, cur.lastrowid)
 
     def update_finance_bill(self, actor: sqlite3.Row, bill_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -7302,6 +7960,15 @@ class CenterEduService:
         if not invoice_code or status not in {"PENDING", "CONFIRMED", "REJECTED"}:
             raise AppError(400, "VALIDATION_ERROR", "invoice_code and a valid confirmation_status are required")
         sections = self._finance_bill_sections(actor, payload) if "lines" in payload else None
+        app_registration = self.db.execute(
+            "SELECT id,student_id FROM app_registrations WHERE fee_invoice_id=?",
+            (current["id"],),
+        ).fetchone()
+        if app_registration and sections:
+            if sections["customer_type"] != "STUDENT" or sections["customer_id"] != int(app_registration["student_id"]):
+                raise AppError(409, "LINKED_APP_INVOICE", "Hóa đơn phí app phải giữ đúng học viên đã liên kết")
+            if len(sections["lines"]) != 1 or sections["lines"][0][1] != "Phí đăng ký app":
+                raise AppError(400, "LINKED_APP_INVOICE", "Hóa đơn liên kết chỉ nhận nội dung Phí đăng ký app")
         if sections is None and self.db.execute("SELECT 1 FROM finance_bill_lines WHERE bill_id=? LIMIT 1", (current["id"],)).fetchone() is not None:
             if any(key in payload for key in ("payment_amount", "payment_method", "customer_name", "customer_type", "customer_id", "total_amount")):
                 raise AppError(400, "VALIDATION_ERROR", "structured invoice requires lines and payments when financial fields change")
@@ -7358,6 +8025,19 @@ class CenterEduService:
             self.audit(actor["id"], "CONFIRM", "finance_bill", current["id"], {"confirmation_status": "CONFIRMED"})
         return row_dict(self.db.execute("SELECT * FROM finance_bills WHERE id=?", (current["id"],)).fetchone()) or {}
 
+    @staticmethod
+    def _contract_payment_status(total: Any, paid: Any, debt: Any, due_date: Any, *, today: Optional[str] = None) -> str:
+        """Keep collection status derived from actual receipts and outstanding debt."""
+        total_amount = float(total or 0)
+        paid_amount = float(paid or 0)
+        debt_amount = float(debt or 0)
+        if debt_amount <= 0:
+            return "PAID" if total_amount > 0 else "PENDING"
+        due = str(due_date or "").strip()
+        if due and due < (today or dt.date.today().isoformat()):
+            return "OVERDUE"
+        return "PARTIAL" if paid_amount > 0 else "PENDING"
+
     def finance_contracts(
         self,
         actor: sqlite3.Row,
@@ -7400,9 +8080,16 @@ class CenterEduService:
             params.extend([needle] * 7)
         payment_values = [value.upper() for value in selected_values(payment_status, 16)]
         if payment_values:
-            if any(value not in {"PENDING", "PARTIAL", "PAID", "OVERDUE", "CANCELLED"} for value in payment_values):
+            if any(value not in {"PENDING", "PARTIAL", "PAID", "OVERDUE"} for value in payment_values):
                 raise AppError(400, "VALIDATION_ERROR", "payment_status is invalid")
-            filters.append("f.payment_status IN (" + ",".join("?" for _ in payment_values) + ")"); params.extend(payment_values)
+            today = dt.date.today().isoformat()
+            derived_payment_status = (
+                "CASE WHEN f.debt_amount<=0 THEN CASE WHEN f.total_amount>0 THEN 'PAID' ELSE 'PENDING' END "
+                "WHEN f.payment_due_date IS NOT NULL AND f.payment_due_date<? THEN 'OVERDUE' "
+                "WHEN f.paid_amount>0 THEN 'PARTIAL' ELSE 'PENDING' END"
+            )
+            filters.append(derived_payment_status + " IN (" + ",".join("?" for _ in payment_values) + ")")
+            params.extend([today, *payment_values])
         contract_values = [value.upper() for value in selected_values(contract_status, 32)]
         if contract_values:
             if any(value not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED", "REFUNDED", "TRANSFERRED", "WAITING", "ASSIGNED", "PAUSED", "PENDING_APPROVAL"} for value in contract_values):
@@ -7463,7 +8150,14 @@ class CenterEduService:
         if filters:
             sql += " WHERE " + " AND ".join(filters)
         sql += " ORDER BY f.created_date DESC, f.id DESC"
-        return rows_dict(self.db.execute(sql, params).fetchall())
+        rows = rows_dict(self.db.execute(sql, params).fetchall())
+        today = dt.date.today().isoformat()
+        for row in rows:
+            row["payment_status"] = self._contract_payment_status(
+                row.get("total_amount"), row.get("paid_amount"), row.get("debt_amount"),
+                row.get("payment_due_date"), today=today,
+            )
+        return rows
 
     def finance_contract_summary(self, actor: sqlite3.Row, **filters: Any) -> Dict[str, Any]:
         """Return summary cards from the same filtered contract relation."""
@@ -7549,23 +8243,57 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "from_student_id and to_student_id are required") from exc
         if from_student_id == to_student_id:
             raise AppError(400, "VALIDATION_ERROR", "transfer students must differ")
-        contract_id = payload.get("contract_id")
-        course_id = payload.get("course_id")
-        contract_id = int(contract_id) if contract_id not in (None, "") else None
-        course_id = int(course_id) if course_id not in (None, "") else None
+        try:
+            contract_id = int(payload["contract_id"]) if payload.get("contract_id") not in (None, "") else None
+            course_id = int(payload["course_id"]) if payload.get("course_id") not in (None, "") else None
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "contract_id and course_id must be numeric") from exc
         amount = self._number(payload.get("amount_received", 0), "amount_received", minimum=0) or 0
         status = clean_text(payload.get("status", "PENDING"), 16).upper()
         if status not in {"PENDING", "PROCESSED", "CANCELLED"}:
             raise AppError(400, "VALIDATION_ERROR", "transfer status is invalid")
+        contract = None
+        expected_version = None
+        if contract_id is not None:
+            contract = self._finance_contract(actor, contract_id)
+            expected_version = self._require_finance_contract_version(contract, payload)
+            if contract["student_id"] is None or int(contract["student_id"]) != from_student_id:
+                raise AppError(400, "CONTRACT_STUDENT_MISMATCH", "Hợp đồng không thuộc học viên chuyển nhượng đã chọn")
+            if course_id is not None and contract["course_id"] not in (None, course_id):
+                raise AppError(400, "CONTRACT_COURSE_MISMATCH", "Khóa học không khớp với hợp đồng")
+            if course_id is None:
+                course_id = contract["course_id"]
+        savepoint = "finance_transfer_create"
+        self.db.execute(f"SAVEPOINT {savepoint}")
         try:
             cur = self.db.execute(
                 "INSERT INTO finance_transfers(transfer_code,transfer_date,from_student_id,to_student_id,contract_id,course_id,amount_received,note,status,created_by) VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (code, transfer_date, from_student_id, to_student_id, contract_id, course_id, amount, clean_text(payload.get("note", ""), 1000), status, actor["id"]),
             )
+            if contract is not None:
+                contract_status = "TRANSFERRED" if status == "PROCESSED" else contract["contract_status"]
+                updated = self.db.execute(
+                    "UPDATE finance_contracts SET contract_status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?",
+                    (contract_status, contract["id"], expected_version),
+                )
+                if updated.rowcount != 1:
+                    raise concurrency_conflict(contract)
+                self.audit(actor["id"], "UPDATE", "finance_contract", contract["id"], {
+                    "contract_code": contract["contract_code"], "contract_status": contract_status,
+                }, commit=False)
+            self.audit(actor["id"], "CREATE", "finance_transfer", cur.lastrowid, {"transfer_code": code}, commit=False)
+            self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
             self.db.commit()
         except sqlite3.IntegrityError as exc:
-            self.db.rollback(); raise AppError(409, "DUPLICATE_FINANCE_TRANSFER", "transfer_code must be unique") from exc
-        self.audit(actor["id"], "CREATE", "finance_transfer", cur.lastrowid, {"transfer_code": code})
+            self.db.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self.db.rollback()
+            raise AppError(409, "DUPLICATE_FINANCE_TRANSFER", "transfer_code must be unique") from exc
+        except Exception:
+            self.db.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self.db.rollback()
+            raise
         rows = self.finance_transfers(actor, query=code)
         return next(row for row in rows if row["id"] == cur.lastrowid)
 
@@ -7579,6 +8307,17 @@ class CenterEduService:
         if row is None:
             raise AppError(404, "FINANCE_CONTRACT_NOT_FOUND", "finance contract not found")
         return row
+
+    @staticmethod
+    def _require_finance_contract_version(current: sqlite3.Row, payload: Mapping[str, Any]) -> int:
+        if payload.get("version") in (None, "") and payload.get("updated_at") in (None, ""):
+            raise AppError(
+                428, "CONCURRENCY_TOKEN_REQUIRED",
+                "Cập nhật hợp đồng phải gửi version hoặc updated_at. Hãy tải lại rồi lưu lại.",
+                {"current": dict(current), "retry": "reload"},
+            )
+        check_optimistic_conflict(current, payload)
+        return int(current["version"])
 
     def request_finance_contract_payment(self, actor: sqlite3.Row, contract_id: Any) -> Dict[str, Any]:
         row = self._finance_contract(actor, contract_id)
@@ -7597,6 +8336,10 @@ class CenterEduService:
             (int(contract_id),),
         ).fetchone()
         result = row_dict(row) or {}
+        result["payment_status"] = self._contract_payment_status(
+            result.get("total_amount"), result.get("paid_amount"), result.get("debt_amount"),
+            result.get("payment_due_date"),
+        )
         if result.get("discount_id"):
             promotion = self.db.execute(
                 "SELECT data_json FROM generated_screen_records WHERE id=? AND route='/crm/discount'",
@@ -7699,17 +8442,15 @@ class CenterEduService:
         if paid > total:
             raise AppError(400, "VALIDATION_ERROR", "paid_amount cannot exceed total_amount")
         debt = round(max(0.0, total - paid), 2)
-        payment_status = clean_text(value("payment_status") or ("PAID" if debt == 0 and total else "PARTIAL" if paid else "PENDING"), 16).upper()
+        payment_status = self._contract_payment_status(total, paid, debt, payment_due_date)
         contract_status = clean_text(value("contract_status") or "ACTIVE", 16).upper()
-        if payment_status not in {"PENDING", "PARTIAL", "PAID", "OVERDUE"}:
-            raise AppError(400, "VALIDATION_ERROR", "payment_status is invalid")
         if contract_status not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED", "REFUNDED", "TRANSFERRED"}:
             raise AppError(400, "VALIDATION_ERROR", "contract_status is invalid")
         return (
             code, customer_type, account_id, student_id, foreign_id("class_id"), course_id, item_id,
             clean_text(value("package_name"), 160), created_date, expiry_date, payment_due_date, payment_due_amount,
             payment_note, discount_code, direct_discount, total, paid, debt,
-            clean_text(value("sales_owner"), 120), clean_text(value("payment_status") or payment_status, 16).upper(),
+            clean_text(value("sales_owner"), 120), payment_status,
             clean_text(value("contract_status") or contract_status, 16).upper(), clean_text(value("note"), 1000),
             discount_id, status_learning,
         )
@@ -7731,18 +8472,112 @@ class CenterEduService:
 
     def update_finance_contract(self, actor: sqlite3.Row, contract_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         current = self._finance_contract(actor, contract_id)
+        self._require_finance_contract_version(current, payload)
         values = self._contract_values(actor, payload, current)
         try:
-            self.db.execute(
-                "UPDATE finance_contracts SET contract_code=?,customer_type=?,account_id=?,student_id=?,class_id=?,course_id=?,item_id=?,package_name=?,created_date=?,expiry_date=?,payment_due_date=?,payment_due_amount=?,payment_note=?,discount_code=?,direct_discount=?,total_amount=?,paid_amount=?,debt_amount=?,sales_owner=?,payment_status=?,contract_status=?,note=?,discount_id=?,status_learning=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-                (*values, current["id"]),
+            updated = self.db.execute(
+                "UPDATE finance_contracts SET contract_code=?,customer_type=?,account_id=?,student_id=?,class_id=?,course_id=?,item_id=?,package_name=?,created_date=?,expiry_date=?,payment_due_date=?,payment_due_amount=?,payment_note=?,discount_code=?,direct_discount=?,total_amount=?,paid_amount=?,debt_amount=?,sales_owner=?,payment_status=?,contract_status=?,note=?,discount_id=?,status_learning=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?",
+                (*values, current["id"], current["version"]),
             )
+            if updated.rowcount != 1:
+                self.db.rollback()
+                raise concurrency_conflict(current)
             self.db.commit()
+        except AppError:
+            self.db.rollback()
+            raise
         except sqlite3.IntegrityError as exc:
             self.db.rollback()
             raise AppError(409, "DUPLICATE_FINANCE_CONTRACT", "contract_code must be unique") from exc
         self.audit(actor["id"], "UPDATE", "finance_contract", current["id"], {"contract_code": values[0]})
         return row_dict(self._finance_contract(actor, current["id"])) or {}
+
+    def add_finance_contract_class(self, actor: sqlite3.Row, contract_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Enroll the contract's student and link the contract atomically."""
+        current = self._finance_contract(actor, contract_id)
+        expected_version = self._require_finance_contract_version(current, payload)
+        if current["student_id"] is None:
+            raise AppError(400, "STUDENT_CONTRACT_REQUIRED", "Hợp đồng này chưa liên kết với hồ sơ học viên")
+        try:
+            class_id = int(payload.get("class_id"))
+            course_id = int(payload.get("course_id"))
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "Hãy chọn khóa học và lớp học") from exc
+        classroom = self._class_for_actor(actor, class_id)
+        if int(classroom["course_id"]) != course_id:
+            raise AppError(400, "CLASS_COURSE_MISMATCH", "Lớp học không thuộc khóa học đã chọn")
+        start_date = self._optional_date(payload.get("start_date"), "start_date")
+        savepoint = "finance_contract_add_class"
+        self.db.execute(f"SAVEPOINT {savepoint}")
+        try:
+            enrollment = self.enroll_student(
+                actor, class_id,
+                {"student_id": current["student_id"], "start_date": start_date},
+                commit=False,
+            )
+            updated = self.db.execute(
+                "UPDATE finance_contracts SET course_id=?,class_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?",
+                (course_id, class_id, current["id"], expected_version),
+            )
+            if updated.rowcount != 1:
+                raise concurrency_conflict(current)
+            self.audit(actor["id"], "UPDATE", "finance_contract", current["id"], {
+                "contract_code": current["contract_code"], "class_id": class_id,
+            }, commit=False)
+            self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self.db.commit()
+        except Exception:
+            self.db.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self.db.rollback()
+            raise
+        return {
+            "enrollment": enrollment,
+            "contract": self.finance_contract_detail(actor, current["id"]),
+        }
+
+    def add_finance_contract_refund(self, actor: sqlite3.Row, contract_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Create the linked refund record and update contract state as one write."""
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
+        current = self._finance_contract(actor, contract_id)
+        expected_version = self._require_finance_contract_version(current, payload)
+        detail = self.finance_contract_detail(actor, current["id"])
+        reserve_payload = {key: value for key, value in payload.items() if key not in {"version", "updated_at"}}
+        reserve_payload.update({
+            "student_name": detail.get("student_name") or reserve_payload.get("student_name") or "",
+            "contract_code": current["contract_code"],
+            "course_name": detail.get("package_name") or detail.get("course_name") or "",
+        })
+        savepoint = "finance_contract_refund"
+        self.db.execute(f"SAVEPOINT {savepoint}")
+        try:
+            reserve = self.finance_reserve_store.create(
+                reserve_payload, role=actor["role"], actor=actor["full_name"], commit=False,
+            )
+            contract_status = current["contract_status"]
+            if reserve_payload.get("status") != "Chờ xử lý":
+                contract_status = "REFUNDED"
+            updated = self.db.execute(
+                "UPDATE finance_contracts SET contract_status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?",
+                (contract_status, current["id"], expected_version),
+            )
+            if updated.rowcount != 1:
+                raise concurrency_conflict(current)
+            self.audit(actor["id"], "CREATE", "finance_reserve", reserve["id"], {"reserve_code": reserve["reserve_code"]}, commit=False)
+            self.audit(actor["id"], "UPDATE", "finance_contract", current["id"], {
+                "contract_code": current["contract_code"], "contract_status": contract_status,
+            }, commit=False)
+            self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self.db.commit()
+        except Exception as exc:
+            self.db.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+            self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            self.db.rollback()
+            if isinstance(exc, ValueError):
+                raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
+            raise
+        return {"reserve": reserve, "contract": self.finance_contract_detail(actor, current["id"])}
 
     def finance_spends(
         self, actor: sqlite3.Row, filters: Optional[Dict[str, Any]] = None,
@@ -8023,6 +8858,68 @@ class CenterEduService:
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
 
+    def finance_item_categories(self, actor: sqlite3.Row, params: Dict[str, Any]) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        try:
+            return list_finance_item_categories(self.db, params)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
+
+    def add_finance_item_category(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            category_id = create_finance_item_category(self.db, payload, role=actor["role"])
+            row = self.db.execute("SELECT * FROM finance_item_categories WHERE id=?", (category_id,)).fetchone()
+        except PermissionError as exc:
+            raise AppError(403, "FORBIDDEN", str(exc)) from exc
+        except sqlite3.IntegrityError as exc:
+            raise AppError(409, "DUPLICATE_FINANCE_ITEM_CATEGORY", "Mã hoặc tên danh mục đã tồn tại ở trung tâm này") from exc
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
+        self.audit(actor["id"], "CREATE", "finance_item_category", category_id, {"code": row["code"], "name": row["name"]})
+        return dict(row)
+
+    def update_finance_item_category(self, actor: sqlite3.Row, category_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            parsed_id = int(category_id)
+            current = self.db.execute("SELECT * FROM finance_item_categories WHERE id=?", (parsed_id,)).fetchone()
+            if current is None:
+                raise AppError(404, "FINANCE_ITEM_CATEGORY_NOT_FOUND", "Danh mục không tồn tại")
+            merged = dict(current)
+            merged.update(payload)
+            update_finance_item_category(self.db, parsed_id, merged, role=actor["role"])
+        except PermissionError as exc:
+            raise AppError(403, "FORBIDDEN", str(exc)) from exc
+        except KeyError as exc:
+            raise AppError(404, "FINANCE_ITEM_CATEGORY_NOT_FOUND", str(exc)) from exc
+        except sqlite3.IntegrityError as exc:
+            raise AppError(409, "DUPLICATE_FINANCE_ITEM_CATEGORY", "Mã hoặc tên danh mục đã tồn tại ở trung tâm này") from exc
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
+        row = self.db.execute("SELECT * FROM finance_item_categories WHERE id=?", (parsed_id,)).fetchone()
+        self.audit(actor["id"], "UPDATE", "finance_item_category", parsed_id, {"code": row["code"], "name": row["name"]})
+        return dict(row)
+
+    def delete_finance_item_category(self, actor: sqlite3.Row, category_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            parsed_id = int(category_id)
+            row = self.db.execute("SELECT * FROM finance_item_categories WHERE id=?", (parsed_id,)).fetchone()
+            if row is None:
+                raise AppError(404, "FINANCE_ITEM_CATEGORY_NOT_FOUND", "Danh mục không tồn tại")
+            delete_finance_item_category(self.db, parsed_id, role=actor["role"])
+        except PermissionError as exc:
+            raise AppError(403, "FORBIDDEN", str(exc)) from exc
+        except KeyError as exc:
+            raise AppError(404, "FINANCE_ITEM_CATEGORY_NOT_FOUND", str(exc)) from exc
+        except FinanceItemCategoryInUseError as exc:
+            raise AppError(409, "FINANCE_ITEM_CATEGORY_IN_USE", str(exc)) from exc
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
+        self.audit(actor["id"], "DELETE", "finance_item_category", parsed_id, {"code": row["code"], "name": row["name"]})
+        return {"id": parsed_id, "deleted": True}
+
     def add_finance_item(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
         try:
@@ -8052,6 +8949,8 @@ class CenterEduService:
             current = self.db.execute("SELECT * FROM finance_items WHERE id=?", (parsed_id,)).fetchone()
             if current is None: raise AppError(404, "FINANCE_ITEM_NOT_FOUND", "Vật phẩm không tồn tại")
             merged = dict(current); merged.update(payload)
+            if "category_id" in payload and not payload.get("category_id") and "category" not in payload:
+                merged["category"] = ""
             update_finance_item(self.db, parsed_id, merged, role=actor["role"])
         except PermissionError as exc: raise AppError(403, "FORBIDDEN", str(exc)) from exc
         except (TypeError, ValueError) as exc: raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
@@ -8109,6 +9008,36 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
         self.audit(actor["id"], "CREATE", "finance_item_inbound", inbound_id, {"code": row["code"], "item_id": row["item_id"], "quantity": row["quantity"]})
         return dict(row)
+
+    def update_finance_item_inbound(self, actor: sqlite3.Row, inbound_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            row = update_finance_item_inbound(self.db, int(inbound_id), payload, role=actor["role"])
+        except PermissionError as exc:
+            raise AppError(403, "FORBIDDEN", str(exc)) from exc
+        except KeyError as exc:
+            raise AppError(404, "FINANCE_ITEM_INBOUND_NOT_FOUND", str(exc)) from exc
+        except FinanceItemStockConflictError as exc:
+            raise AppError(409, "FINANCE_ITEM_STOCK_CONFLICT", str(exc)) from exc
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
+        self.audit(actor["id"], "UPDATE", "finance_item_inbound", inbound_id, {"code": row["code"], "item_id": row["item_id"], "quantity": row["quantity"]})
+        return row
+
+    def delete_finance_item_inbound(self, actor: sqlite3.Row, inbound_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN")
+        try:
+            result = delete_finance_item_inbound(self.db, int(inbound_id), role=actor["role"], actor_id=actor["id"])
+        except PermissionError as exc:
+            raise AppError(403, "FORBIDDEN", str(exc)) from exc
+        except KeyError as exc:
+            raise AppError(404, "FINANCE_ITEM_INBOUND_NOT_FOUND", str(exc)) from exc
+        except FinanceItemStockConflictError as exc:
+            raise AppError(409, "FINANCE_ITEM_STOCK_CONFLICT", str(exc)) from exc
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", _validation_text(exc)) from exc
+        self.audit(actor["id"], "DELETE", "finance_item_inbound", inbound_id, result)
+        return result
 
     def finance_debit_items(self, actor: sqlite3.Row, params: Dict[str, Any]) -> Dict[str, Any]:
         try:
@@ -8999,6 +9928,20 @@ class CenterEduService:
 
     def update_potential_customer(self, actor: sqlite3.Row, customer_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         current = self._potential_customer(actor, customer_id)
+        if actor["role"] == "STAFF" and "Quản lý khách hàng tiềm năng" not in staff_permission_groups(actor):
+            requested_owner = clean_text(payload.get("sale_owner", current["sale_owner"]), 120)
+            requested_branch_label = clean_text(payload.get("branch", current["branch"]), 120)
+            raw_branch_id = payload.get("branch_id", current["branch_id"])
+            try:
+                requested_branch_id = int(raw_branch_id) if raw_branch_id not in (None, "") else None
+            except (TypeError, ValueError):
+                requested_branch_id = None
+            if (
+                requested_owner != str(current["sale_owner"] or "")
+                or requested_branch_label != str(current["branch"] or "")
+                or requested_branch_id != current["branch_id"]
+            ):
+                raise AppError(403, "FORBIDDEN", "only CRM managers can reassign a prospect")
         # UI forms mark full replacement explicitly; narrow legacy payloads
         # remain merge-safe PATCH-style writes for compatibility.
         version_token, updated_token = check_optimistic_conflict(current, payload, required_fields=("full_name", "customer_code", "status"))
@@ -9050,6 +9993,119 @@ class CenterEduService:
                 tenant_id=branch_actor.tenant_id, branch_id=next_branch_id,
             )
         return self.potential_customer_detail(actor, current["id"])
+
+    def bulk_transfer_potential_customers(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        """Reassign selected prospects and branch scope as one transaction.
+
+        Prospect care-history rows remain attached because this updates the
+        existing prospect records in place and never replaces their IDs.
+        """
+        require_role(actor, "ADMIN", "STAFF")
+        if actor["role"] == "STAFF":
+            require_staff_group(actor, "Quản lý khách hàng tiềm năng")
+        if not isinstance(payload, dict):
+            raise AppError(400, "VALIDATION_ERROR", "request body must be an object")
+        unknown = sorted(set(payload) - {"ids", "sale_owner", "branch_id"})
+        if unknown:
+            raise AppError(400, "VALIDATION_ERROR", "unknown fields: " + ", ".join(unknown))
+        raw_ids = payload.get("ids")
+        if not isinstance(raw_ids, list) or not raw_ids or len(raw_ids) > 900:
+            raise AppError(400, "VALIDATION_ERROR", "select between 1 and 900 prospects")
+        ids: List[int] = []
+        for value in raw_ids:
+            if isinstance(value, bool) or not re.fullmatch(r"[1-9]\d*", str(value)):
+                raise AppError(400, "VALIDATION_ERROR", "prospect ids must be positive integers")
+            ids.append(int(value))
+        if len(set(ids)) != len(ids):
+            raise AppError(400, "VALIDATION_ERROR", "prospect ids must be unique")
+        owner = clean_text(payload.get("sale_owner"), 120)
+        if not owner:
+            raise AppError(400, "VALIDATION_ERROR", "sale_owner is required")
+
+        requested_branch = payload.get("branch_id")
+        if requested_branch not in (None, ""):
+            if isinstance(requested_branch, bool) or not re.fullmatch(r"[1-9]\d*", str(requested_branch)):
+                raise AppError(400, "VALIDATION_ERROR", "branch_id must be a positive integer")
+            requested_branch = int(requested_branch)
+        else:
+            requested_branch = None
+
+        nested_transaction = self.db.in_transaction
+        savepoint = "bulk_transfer_potential_customers"
+        if nested_transaction:
+            self.db.execute(f"SAVEPOINT {savepoint}")
+        else:
+            self.db.execute("BEGIN IMMEDIATE")
+        try:
+            branch_id = None
+            branch_name = None
+            if requested_branch is not None:
+                branch_id = self.resolve_branch_id(actor, requested_branch)
+                branch = self.db.execute(
+                    "SELECT name FROM bm_branches WHERE id=? AND status='active'",
+                    (branch_id,),
+                ).fetchone()
+                if branch is None:
+                    raise AppError(409, "BRANCH_REQUIRED", "select an active branch before transferring prospects")
+                branch_name = str(branch["name"])
+
+            placeholders = ",".join("?" for _ in ids)
+            current_rows = self.db.execute(
+                f"SELECT id,sale_owner,branch,branch_id FROM potential_customers "
+                f"WHERE deleted_at IS NULL AND id IN ({placeholders})",
+                ids,
+            ).fetchall()
+            by_id = {int(row["id"]): row for row in current_rows}
+            missing = [item for item in ids if item not in by_id]
+            if missing:
+                raise AppError(404, "POTENTIAL_CUSTOMER_NOT_FOUND", "one or more selected prospects are unavailable; nothing was changed")
+
+            branch_actor = self.branch_actor(actor) if branch_id is not None else None
+            for customer_id in ids:
+                current = by_id[customer_id]
+                if branch_id is None:
+                    self.db.execute(
+                        "UPDATE potential_customers SET sale_owner=?,version=version+1,updated_at=CURRENT_TIMESTAMP "
+                        "WHERE id=? AND deleted_at IS NULL",
+                        (owner, customer_id),
+                    )
+                else:
+                    self.db.execute(
+                        "UPDATE potential_customers SET sale_owner=?,branch=?,branch_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP "
+                        "WHERE id=? AND deleted_at IS NULL",
+                        (owner, branch_name, branch_id, customer_id),
+                    )
+                    if branch_actor is not None:
+                        self.branch_store.map_entity(
+                            entity="potential_customer", entity_id=customer_id,
+                            tenant_id=branch_actor.tenant_id, branch_id=branch_id, commit=False,
+                        )
+                self.audit(actor["id"], "BULK_TRANSFER", "potential_customer", customer_id, {
+                    "from_sale_owner": str(current["sale_owner"] or ""),
+                    "to_sale_owner": owner,
+                    "from_branch_id": current["branch_id"],
+                    "to_branch_id": branch_id if branch_id is not None else current["branch_id"],
+                }, commit=False)
+
+            if nested_transaction:
+                self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            else:
+                self.db.commit()
+        except Exception:
+            if nested_transaction:
+                self.db.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            else:
+                self.db.rollback()
+            raise
+        return {
+            "count": len(ids),
+            "ids": ids,
+            "sale_owner": owner,
+            "branch_id": branch_id,
+            "branch": branch_name,
+            "care_history_retained": True,
+        }
 
     def delete_potential_customer(self, actor: sqlite3.Row, customer_id: Any) -> Dict[str, Any]:
         """Soft-delete an active prospect while preserving its care history."""
@@ -9221,6 +10277,32 @@ class CenterEduService:
         # timetable actions as they do on list/create routes.  A numeric class
         # ID is never a scope grant.
         self.require_entity_scope(actor, "class", parsed_id)
+        return classroom
+
+    def _teacher_can_attend_class_on_date(self, teacher_id: int, class_id: int, session_date: str) -> bool:
+        row = self.db.execute(
+            "SELECT c.teacher_id, EXISTS (SELECT 1 FROM timetable_sessions t "
+            "WHERE t.class_id=c.id AND t.session_date=? AND t.teacher_id=? AND t.status<>'CANCELLED') AS assigned_session "
+            "FROM classes c WHERE c.id=?",
+            (session_date, teacher_id, class_id),
+        ).fetchone()
+        return bool(row and (row["teacher_id"] == teacher_id or row["assigned_session"]))
+
+    def _class_for_attendance_actor(self, actor: sqlite3.Row, class_id: Any, session_date: Any) -> sqlite3.Row:
+        """Resolve a class only when the teacher is assigned to this class/date."""
+        if actor["role"] != "TEACHER":
+            return self._class_for_actor(actor, class_id)
+        try:
+            parsed_id = int(class_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "class_id is required") from exc
+        classroom = self.db.execute("SELECT * FROM classes WHERE id=?", (parsed_id,)).fetchone()
+        if classroom is None:
+            raise AppError(404, "CLASS_NOT_FOUND", "class not found")
+        self.require_entity_scope(actor, "class", parsed_id)
+        date = self._date(session_date, "session_date")
+        if not self._teacher_can_attend_class_on_date(int(actor["id"]), parsed_id, date):
+            raise AppError(403, "FORBIDDEN", "Bạn chưa được phân công lớp này vào ngày đã chọn.")
         return classroom
 
     @staticmethod
@@ -9842,31 +10924,95 @@ class CenterEduService:
         note = clean_text(payload.get("note", ""), 500)
         if status not in {"PRESENT", "ABSENT", "LATE", "EXCUSED"}:
             raise AppError(400, "VALIDATION_ERROR", "session_date and a valid status are required")
-        classroom = self.db.execute("SELECT * FROM classes WHERE id=?", (class_id,)).fetchone()
-        if classroom is None:
-            raise AppError(404, "CLASS_NOT_FOUND", "class not found")
-        if actor["role"] == "TEACHER" and classroom["teacher_id"] != actor["id"]:
-            raise AppError(403, "FORBIDDEN", "teacher is not assigned to this class")
+        self._class_for_attendance_actor(actor, class_id, date)
         if self.db.execute("SELECT 1 FROM enrollments WHERE class_id=? AND student_id=? AND status='ENROLLED'", (class_id, student_id)).fetchone() is None:
             raise AppError(400, "NOT_ENROLLED", "student is not enrolled in this class")
         prior = self.db.execute(
-            "SELECT homework_completion FROM attendance WHERE class_id=? AND student_id=? AND session_date=?",
+            "SELECT homework_completion,homework_status FROM attendance WHERE class_id=? AND student_id=? AND session_date=?",
             (class_id, student_id, date),
         ).fetchone()
-        homework_completion = (
-            clean_text(payload["homework_completion"], 16).upper()
-            if "homework_completion" in payload else (prior["homework_completion"] if prior else "")
-        )
-        if homework_completion not in {"", "NONE", "PARTIAL", "COMPLETE"} or ("homework_completion" in payload and not homework_completion):
-            raise AppError(400, "VALIDATION_ERROR", "homework_completion must be NONE, PARTIAL or COMPLETE")
+        completion_to_status = {"": "NOT_MARKED", "NONE": "NOT_DONE", "PARTIAL": "PARTIAL", "COMPLETE": "COMPLETED"}
+        status_to_completion = {value: key for key, value in completion_to_status.items()}
+        if "homework_completion" in payload:
+            homework_completion = clean_text(payload["homework_completion"], 16).upper()
+            if homework_completion not in completion_to_status:
+                raise AppError(400, "VALIDATION_ERROR", "homework_completion must be blank, NONE, PARTIAL or COMPLETE")
+        elif "homework_status" in payload:
+            homework_status = clean_text(payload["homework_status"], 20).upper()
+            if homework_status not in status_to_completion:
+                raise AppError(400, "VALIDATION_ERROR", "homework_status is invalid")
+            homework_completion = status_to_completion[homework_status]
+        else:
+            homework_completion = prior["homework_completion"] if prior else ""
+        homework_status = completion_to_status[homework_completion]
+        if "homework_status" in payload:
+            requested_status = clean_text(payload["homework_status"], 20).upper()
+            if requested_status not in status_to_completion or status_to_completion[requested_status] != homework_completion:
+                raise AppError(400, "VALIDATION_ERROR", "homework fields do not agree")
         self.db.execute(
-            "INSERT INTO attendance(class_id,student_id,session_date,status,homework_completion,note,marked_by) VALUES(?,?,?,?,?,?,?) "
-            "ON CONFLICT(class_id,student_id,session_date) DO UPDATE SET status=excluded.status,homework_completion=excluded.homework_completion,note=excluded.note,marked_by=excluded.marked_by,updated_at=CURRENT_TIMESTAMP",
-            (class_id, student_id, date, status, homework_completion, note, actor["id"]),
+            "INSERT INTO attendance(class_id,student_id,session_date,status,homework_completion,homework_status,note,marked_by) VALUES(?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(class_id,student_id,session_date) DO UPDATE SET status=excluded.status,homework_completion=excluded.homework_completion,homework_status=excluded.homework_status,note=excluded.note,marked_by=excluded.marked_by,"
+            "departure_status=CASE WHEN excluded.status IN ('PRESENT','LATE') THEN attendance.departure_status ELSE 'UNKNOWN' END,"
+            "departure_marked_by=CASE WHEN excluded.status IN ('PRESENT','LATE') THEN attendance.departure_marked_by ELSE NULL END,"
+            "departure_marked_at=CASE WHEN excluded.status IN ('PRESENT','LATE') THEN attendance.departure_marked_at ELSE NULL END,"
+            "updated_at=CURRENT_TIMESTAMP",
+            (class_id, student_id, date, status, homework_completion, homework_status, note, actor["id"]),
         )
         self.db.commit()
         row = self.db.execute("SELECT * FROM attendance WHERE class_id=? AND student_id=? AND session_date=?", (class_id, student_id, date)).fetchone()
         self.audit(actor["id"], "UPSERT", "attendance", row["id"] if row else None, {"class_id": class_id, "student_id": student_id, "session_date": date, "status": status})
+        return row_dict(row) or {}
+
+    def mark_attendance_departure(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        if actor["role"] == "STAFF":
+            require_staff_group(actor, "Quản lý đào tạo", "Đào tạo không ghi danh")
+        try:
+            class_id = int(payload.get("class_id"))
+            timetable_id = int(payload.get("timetable_id"))
+            student_id = int(payload.get("student_id"))
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "class_id, timetable_id and student_id are required") from exc
+        if min(class_id, timetable_id, student_id) < 1:
+            raise AppError(400, "VALIDATION_ERROR", "class_id, timetable_id and student_id must be positive")
+        departure_status = clean_text(payload.get("departure_status"), 16).upper()
+        if departure_status not in {"UNKNOWN", "RETURNED"}:
+            raise AppError(400, "VALIDATION_ERROR", "departure_status must be UNKNOWN or RETURNED")
+        if actor["role"] != "TEACHER":
+            self._class_for_actor(actor, class_id)
+        session = self.db.execute(
+            "SELECT id,class_id,session_date,status FROM timetable_sessions WHERE id=? AND class_id=?",
+            (timetable_id, class_id),
+        ).fetchone()
+        if session is None:
+            raise AppError(404, "TIMETABLE_NOT_FOUND", "Buổi học không thuộc lớp đã chọn")
+        if session["status"] == "CANCELLED":
+            raise AppError(409, "SESSION_CANCELLED", "Buổi học đã bị hủy")
+        self._class_for_attendance_actor(actor, class_id, session["session_date"])
+        attendance = self.db.execute(
+            "SELECT a.id,a.status FROM attendance a JOIN enrollments e "
+            "ON e.class_id=a.class_id AND e.student_id=a.student_id AND e.status='ENROLLED' "
+            "WHERE a.class_id=? AND a.student_id=? AND a.session_date=?",
+            (class_id, student_id, session["session_date"]),
+        ).fetchone()
+        if attendance is None or attendance["status"] not in {"PRESENT", "LATE"}:
+            raise AppError(409, "ATTENDANCE_NOT_ELIGIBLE", "Chỉ học viên đã điểm danh đến mới được điểm danh về")
+        self.db.execute(
+            "UPDATE attendance SET departure_status=?,departure_marked_by=?,"
+            "departure_marked_at=CASE WHEN ?='RETURNED' THEN CURRENT_TIMESTAMP ELSE NULL END,"
+            "updated_at=CURRENT_TIMESTAMP WHERE id=?",
+            (departure_status, actor["id"] if departure_status == "RETURNED" else None, departure_status, attendance["id"]),
+        )
+        self.db.commit()
+        row = self.db.execute(
+            "SELECT a.id,a.class_id,a.student_id,a.session_date,a.status,a.departure_status,"
+            "a.departure_marked_by,a.departure_marked_at,s.student_code,s.full_name,c.code AS class_code "
+            "FROM attendance a JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=a.class_id WHERE a.id=?",
+            (attendance["id"],),
+        ).fetchone()
+        self.audit(actor["id"], "UPDATE", "attendance_departure", attendance["id"], {
+            "class_id": class_id, "timetable_id": timetable_id, "departure_status": departure_status,
+        })
         return row_dict(row) or {}
 
 
@@ -9964,7 +11110,32 @@ def require_staff_finance_api(user: sqlite3.Row, path: str) -> None:
         raise AppError(403, "FORBIDDEN", "finance permission group is required")
 
 
+_STAFF_READ_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("/api/potential-customers/bulk-transfer", ("Quản lý khách hàng tiềm năng",)),
+    ("/api/potential-customers", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
+    ("/api/trial-registrations", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/customer-tests", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/pending-enrollments", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/call-history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
+    ("/api/callcenter/history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
+)
+
+
+def require_staff_read_api(user: sqlite3.Row, path: str) -> None:
+    """Keep CRM and follow-up PII reads aligned with the visible staff groups."""
+    if user["role"] != "STAFF":
+        return
+    for prefix, groups in _STAFF_READ_GROUPS:
+        if path == prefix or path.startswith(prefix + "/"):
+            require_staff_group(user, *groups)
+            return
+
+
 _STAFF_WRITE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("/api/finance/bills", ("Quản lý tài chính",)),
+    ("/api/finance/contracts", ("Quản lý tài chính",)),
+    ("/api/finance/contract-catalog", ("Quản lý tài chính",)),
+    ("/api/finance/contract-discounts", ("Quản lý tài chính",)),
     ("/api/app-registrations", ("Quản lý trung tâm", "Quản lý đào tạo")),
     ("/api/students", ("Quản lý trung tâm", "Quản lý đào tạo")),
     ("/api/teachers", ("Quản lý trung tâm", "Quản lý đào tạo")),
@@ -9990,6 +11161,7 @@ _STAFF_WRITE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("/api/survey-pages", ("Quản lý trung tâm", "Hỗ trợ khách hàng")),
     ("/api/survey-questions", ("Quản lý trung tâm", "Hỗ trợ khách hàng")),
     ("/api/call-history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
+    ("/api/potential-customers/bulk-transfer", ("Quản lý khách hàng tiềm năng",)),
     ("/api/potential-customers", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
     ("/api/sale", ("Nhân viên sale",)),
 )
@@ -10108,7 +11280,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                 raise AppError(400, "INVALID_CONTENT_LENGTH", "Content-Length must be an integer") from exc
             if length < 0:
                 raise AppError(400, "INVALID_CONTENT_LENGTH", "Content-Length must not be negative")
-            limit = 7_000_000 if re.fullmatch(r"/api/courses/[^/]+/syllabus/document", urlparse(self.path).path.rstrip("/")) else 1_000_000
+            request_path = urlparse(self.path).path.rstrip("/")
+            bounded_course_file = (
+                re.fullmatch(r"/api/courses/[^/]+/syllabus/document", request_path)
+                or re.fullmatch(r"/api/courses/[^/]+/lectures(?:/\d+)?", request_path)
+            )
+            limit = 7_100_000 if bounded_course_file else 1_000_000
             if length > limit:
                 raise AppError(413, "PAYLOAD_TOO_LARGE", "request body is too large")
             raw = self.rfile.read(length) if length else b"{}"
@@ -10192,6 +11369,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             user, _ = self.current_user()
             require_staff_finance_api(user, path)
+            require_staff_read_api(user, path)
             if path == "/api/_modules":
                 self.send_json(200, {"ok": True, "data": self.service.frontend_module_names()})
                 return
@@ -10441,6 +11619,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.course_syllabus(user, path.split("/")[3])})
             elif re.fullmatch(r"/api/courses/[^/]+/syllabus/document", path):
                 self.send_json(200, {"ok": True, "data": self.service.course_syllabus_document(user, path.split("/")[3])})
+            elif re.fullmatch(r"/api/courses/[^/]+/lectures", path):
+                self.send_json(200, {"ok": True, "data": self.service.course_lecture_plans(user, path.split("/")[3])})
+            elif re.fullmatch(r"/api/courses/[^/]+/lectures/\d+/file", path):
+                parts = path.split("/")
+                self.send_json(200, {"ok": True, "data": self.service.course_lecture_file(user, parts[3], parts[5])})
             elif path.startswith("/api/courses/") and path.endswith("/classes"):
                 course_id = path.split("/")[-2]
                 self.send_json(200, {"ok": True, "data": self.service.course_classes(user, course_id)})
@@ -10479,7 +11662,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif re.fullmatch(r"/api/classes/[^/]+/students", path):
                 class_id = path.split("/")[3]
                 params = parse_qs(parsed.query)
-                self.send_json(200, {"ok": True, "data": self.service.class_students(user, class_id, params.get("status", [""])[0])})
+                self.send_json(200, {"ok": True, "data": self.service.class_students(
+                    user, class_id, params.get("status", [""])[0], params.get("session_date", [""])[0]
+                )})
             elif re.fullmatch(r"/api/classes/[^/]+/sessions", path):
                 class_id = path.split("/")[3]
                 self.send_json(200, {"ok": True, "data": self.service.class_sessions(user, class_id)})
@@ -10489,6 +11674,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": {"class": self.service.class_detail(class_id, user), "action": action}})
             elif path.startswith("/api/classes/"):
                 self.send_json(200, {"ok": True, "data": self.service.class_detail(path.rsplit("/", 1)[1], user)})
+            elif path == "/api/attendance/departure":
+                params = parse_qs(parsed.query)
+                class_id = params.get("class_id", [""])[0]
+                timetable_id = params.get("timetable_id", [""])[0]
+                self.send_json(200, {"ok": True, "data": self.service.attendance_departure(user, class_id, timetable_id)})
             elif path == "/api/attendance":
                 params = parse_qs(parsed.query)
                 raw = params.get("class_id", [None])[0]
@@ -10507,6 +11697,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("status", [""])[0],
                     params.get("date_from", [""])[0],
                     params.get("date_to", [""])[0],
+                    params.get("homework_status", [""])[0],
                 )})
             elif path == "/api/reports/attendance":
                 if user["role"] == "STAFF" and not route_allowed(user["role"], "/report/training/attendance", staff_permission_groups(user)):
@@ -10758,6 +11949,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 })})
             elif path.startswith("/api/finance/point-rules/"):
                 self.send_json(200, {"ok": True, "data": self.service.finance_point(user, path.rsplit("/", 1)[1])})
+            elif path == "/api/finance/item-categories":
+                params = parse_qs(parsed.query)
+                self.send_json(200, {"ok": True, "data": self.service.finance_item_categories(user, {
+                    "q": params.get("q", [""])[0],
+                })})
             elif path == "/api/finance/items":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.finance_items(user, {
@@ -10768,12 +11964,14 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/finance/item-exports":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.finance_item_exports(user, {
-                    "item_id": params.get("item_id", [""])[0],
+                    key: params.get(key, [""])[0]
+                    for key in ("item_id", "q", "customer_name", "status", "reason", "date_from", "date_to", "date")
                 })})
             elif path == "/api/finance/item-inbounds":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.finance_item_inbounds(user, {
-                    "item_id": params.get("item_id", [""])[0],
+                    key: params.get(key, [""])[0]
+                    for key in ("item_id", "q", "creator_id", "reason", "date_from", "date_to", "date")
                 })})
             elif path == "/api/finance/debit-items":
                 params = parse_qs(parsed.query)
@@ -11116,6 +12314,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 user = self.service.user_by_login(login)
                 if not user or not password_matches(password, user["password_hash"]):
                     raise AppError(401, "INVALID_CREDENTIALS", "invalid login or password")
+                access_error = self.service.student_app_access_error(user["id"]) if user["role"] == "STUDENT" else None
+                if access_error:
+                    raise AppError(403, "APP_ACCESS_UNAVAILABLE", access_error)
                 token, csrf, expiry = self.service.create_session(user["id"])
                 self.service.audit(user["id"], "LOGIN", "session", None, {})
                 secure = "; Secure" if cookie_secure_enabled() else ""
@@ -11197,6 +12398,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_student(user, payload)})
             elif path == "/api/app-registrations":
                 self.send_json(201, {"ok": True, "data": self.service.save_app_registration(user, payload)})
+            elif re.fullmatch(r"/api/app-registrations/[^/]+/invoice", path):
+                self.send_json(201, {"ok": True, "data": self.service.create_app_registration_invoice(user, path.split("/")[-2])})
             elif re.fullmatch(r"/api/app-registrations/[^/]+", path):
                 self.send_json(200, {"ok": True, "data": self.service.save_app_registration(user, payload, path.rsplit("/", 1)[1])})
             elif path == "/api/teachers":
@@ -11223,6 +12426,11 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.save_course_syllabus_session(user, path.split("/")[3], payload)})
             elif re.fullmatch(r"/api/courses/[^/]+/syllabus/document", path):
                 self.send_json(200, {"ok": True, "data": self.service.save_course_syllabus_document(user, path.split("/")[3], payload)})
+            elif re.fullmatch(r"/api/courses/[^/]+/lectures", path):
+                self.send_json(201, {"ok": True, "data": self.service.save_course_lecture_plan(user, path.split("/")[3], payload)})
+            elif re.fullmatch(r"/api/courses/[^/]+/lectures/\d+", path):
+                parts = path.split("/")
+                self.send_json(200, {"ok": True, "data": self.service.save_course_lecture_plan(user, parts[3], payload, parts[5])})
             elif path == "/api/classrooms":
                 self.send_json(201, {"ok": True, "data": self.service.add_classroom(user, payload)})
             elif path.startswith("/api/classrooms/"):
@@ -11265,6 +12473,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.transition_class(user, parts[3], target, payload)})
             elif path.startswith("/api/classes/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_class(user, path.rsplit("/", 1)[1], payload)})
+            elif path == "/api/attendance/departure":
+                self.send_json(200, {"ok": True, "data": self.service.mark_attendance_departure(user, payload)})
             elif path == "/api/attendance":
                 self.send_json(200, {"ok": True, "data": self.service.mark_attendance(user, payload)})
             elif path == "/api/timetable":
@@ -11376,6 +12586,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_point(user, payload)})
             elif path.startswith("/api/finance/point-rules/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_finance_point(user, path.rsplit("/", 1)[1], payload)})
+            elif path == "/api/finance/item-categories":
+                self.send_json(201, {"ok": True, "data": self.service.add_finance_item_category(user, payload)})
+            elif path.startswith("/api/finance/item-categories/"):
+                self.send_json(200, {"ok": True, "data": self.service.update_finance_item_category(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/finance/items":
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_item(user, payload)})
             elif path.startswith("/api/finance/items/"):
@@ -11384,6 +12598,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_item_export(user, payload)})
             elif path == "/api/finance/item-inbounds":
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_item_inbound(user, payload)})
+            elif re.fullmatch(r"/api/finance/item-inbounds/\d+", path):
+                self.send_json(200, {"ok": True, "data": self.service.update_finance_item_inbound(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/finance/debit-items":
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_debit_item(user, payload)})
             elif path.startswith("/api/finance/debit-items/"):
@@ -11392,6 +12608,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_finance_appointment(user, payload)})
             elif path.startswith("/api/finance/appointments/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_finance_appointment(user, path.rsplit("/", 1)[1], payload)})
+            elif path.startswith("/api/finance/contracts/") and path.endswith("/refund"):
+                self.send_json(201, {"ok": True, "data": self.service.add_finance_contract_refund(user, path.split("/")[-2], payload)})
+            elif path.startswith("/api/finance/contracts/") and path.endswith("/add-class"):
+                self.send_json(201, {"ok": True, "data": self.service.add_finance_contract_class(user, path.split("/")[-2], payload)})
             elif path.startswith("/api/finance/contracts/") and path.endswith("/request-payment"):
                 self.send_json(200, {"ok": True, "data": self.service.request_finance_contract_payment(user, path.split("/")[-2])})
             elif path.startswith("/api/finance/contracts/"):
@@ -11424,6 +12644,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_call_record(user, payload)})
             elif path.startswith("/api/call-history/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_call_record(user, path.rsplit("/", 1)[1], payload)})
+            elif path == "/api/potential-customers/bulk-transfer":
+                self.send_json(200, {"ok": True, "data": self.service.bulk_transfer_potential_customers(user, payload)})
             elif path == "/api/potential-customers":
                 self.send_json(201, {"ok": True, "data": self.service.add_potential_customer(user, payload)})
             elif path.startswith("/api/potential-customers/") and path.endswith("/followups"):
@@ -11487,6 +12709,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                     parts = path.split("/")
                     self.send_json(200, {"ok": True, "data": self.service.delete_course_syllabus_session(user, parts[3], parts[6])})
                     return
+                if re.fullmatch(r"/api/courses/[^/]+/lectures/\d+", path):
+                    parts = path.split("/")
+                    self.send_json(200, {"ok": True, "data": self.service.delete_course_lecture_plan(user, parts[3], parts[5])})
+                    return
                 if re.fullmatch(r"/api/courses/[^/]+/syllabus/document", path):
                     self.send_json(200, {"ok": True, "data": self.service.delete_course_syllabus_document(user, path.split("/")[3])})
                     return
@@ -11510,6 +12736,16 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if re.fullmatch(r"/api/finance/reserves/[^/]+", path):
                     self.send_json(200, {"ok": True, "data": self.service.delete_finance_reserve(
                         user, path.rsplit("/", 1)[1], params.get("updated_at", [""])[0],
+                    )})
+                    return
+                if re.fullmatch(r"/api/finance/item-categories/[^/]+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_finance_item_category(
+                        user, path.rsplit("/", 1)[1],
+                    )})
+                    return
+                if re.fullmatch(r"/api/finance/item-inbounds/\d+", path):
+                    self.send_json(200, {"ok": True, "data": self.service.delete_finance_item_inbound(
+                        user, path.rsplit("/", 1)[1],
                     )})
                     return
                 if path.startswith("/api/branch-manager/records/"):

@@ -100,15 +100,18 @@ class FinanceReserve:
         if row is None: raise KeyError("Bảo lưu không tồn tại")
         return self._row(row)
 
-    def create(self, payload: Mapping[str, Any], *, role: str, actor: str) -> dict[str, Any]:
+    def create(self, payload: Mapping[str, Any], *, role: str, actor: str, commit: bool = True) -> dict[str, Any]:
         self._write(role); code=str(payload.get("reserve_code") or "").strip() or f"BL-{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}"; student=str(payload.get("student_name") or "").strip()
         if not student: raise ValueError("Học viên là bắt buộc")
         status=str(payload.get("status") or "Chờ xử lý").strip();
         if status not in STATUSES: raise ValueError("Trạng thái bảo lưu không hợp lệ")
         now=datetime.utcnow().isoformat(timespec="seconds")+"Z"
         try:
-            cur=self.db.execute("INSERT INTO finance_reserves(reserve_code,student_name,reserve_date,amount_or_days,contract_code,course_name,created_by,status,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(code,student,_day(payload.get("reserve_date")),_amount(payload.get("amount_or_days")),str(payload.get("contract_code") or "").strip(),str(payload.get("course_name") or "").strip(),actor,status,str(payload.get("note") or ""),now,now)); self.db.commit()
-        except sqlite3.IntegrityError as exc: self.db.rollback(); raise ValueError("Mã bảo lưu đã tồn tại") from exc
+            cur=self.db.execute("INSERT INTO finance_reserves(reserve_code,student_name,reserve_date,amount_or_days,contract_code,course_name,created_by,status,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",(code,student,_day(payload.get("reserve_date")),_amount(payload.get("amount_or_days")),str(payload.get("contract_code") or "").strip(),str(payload.get("course_name") or "").strip(),actor,status,str(payload.get("note") or ""),now,now))
+            if commit: self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            if commit: self.db.rollback()
+            raise ValueError("Mã bảo lưu đã tồn tại") from exc
         return self.get(cur.lastrowid,role=role)
 
     def update(self, reserve_id: int, payload: Mapping[str, Any], *, role: str, actor: str) -> dict[str, Any]:

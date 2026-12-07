@@ -80,6 +80,12 @@ class StaffPermissionGroupTests(unittest.TestCase):
         for route in ("/finance/spend/index", "/training/class", "/center/staff"):
             with self.subTest(route=route):
                 self.assertEqual(sale.request("GET", f"/api/screen-specs?route={route}")[0], 403)
+        self.assertEqual(sale.request("GET", "/api/finance/bills")[0], 200)
+        self.assertEqual(sale.request("POST", "/api/finance/bills", {})[0], 403)
+        self.assertEqual(sale.request("POST", "/api/finance/bills/1", {})[0], 403)
+        self.assertEqual(sale.request("POST", "/api/finance/bills/1/confirm", {})[0], 403)
+        self.assertEqual(sale.request("POST", "/api/finance/contracts", {})[0], 403)
+        self.assertEqual(sale.request("POST", "/api/finance/contracts/1", {})[0], 403)
         self.assertEqual(sale.request("GET", "/api/finance/spends")[0], 403)
         self.assertEqual(sale.request("GET", "/api/finance/revenues")[0], 403)
         self.assertEqual(sale.request("GET", "/api/staff")[0], 403)
@@ -104,6 +110,10 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "route": "/center/options", "data": {"name": "forbidden"},
         })[0], 403)
         self.assertEqual(sale.request("POST", "/api/classes", {"code": "DENIED-CLASS"})[0], 403)
+        self.assertEqual(sale.request("GET", "/api/attendance/departure")[0], 403)
+        self.assertEqual(sale.request("POST", "/api/attendance/departure", {
+            "class_id": 1, "timetable_id": 1, "student_id": 1, "departure_status": "RETURNED",
+        })[0], 403)
         self.assertEqual(sale.request("POST", "/api/course-skills", {"name": "Denied"})[0], 403)
         self.assertEqual(sale.request("POST", "/api/teachers", {"username": "denied_teacher"})[0], 403)
         self.assertEqual(sale.request("POST", "/api/pending-enrollments", {
@@ -135,6 +145,49 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(training.request("POST", "/api/pending-enrollments", {
             "customer_name": "Denied enrollment",
         })[0], 403)
+
+    def test_crm_and_followup_reads_require_the_matching_staff_group(self) -> None:
+        group_sets = {
+            "ungrouped": [],
+            "sale": ["Nhân viên sale"],
+            "training": ["Quản lý đào tạo"],
+            "potential": ["Quản lý khách hàng tiềm năng"],
+            "support": ["Hỗ trợ khách hàng"],
+        }
+        clients = {}
+        for label, groups in group_sets.items():
+            username = f"crm_read_{label}"
+            status, payload = self.admin.request("POST", "/api/staff", {
+                "fullname": f"CRM Read {label}", "username": username,
+                "email": f"{username}@example.test", "password": "CRMReadPassword123",
+                "branch_id": self.branch_id, "roles": groups,
+            })
+            self.assertEqual(status, 201, payload)
+            client = ApiClient(self.server)
+            self.assertEqual(client.request("POST", "/api/auth/login", {
+                "login": username, "password": "CRMReadPassword123",
+            })[0], 200)
+            clients[label] = client
+
+        endpoints = (
+            "/api/potential-customers",
+            "/api/trial-registrations",
+            "/api/customer-tests",
+            "/api/pending-enrollments",
+            "/api/call-history",
+            "/api/callcenter/history",
+        )
+        allowed = {
+            "ungrouped": set(),
+            "sale": set(endpoints),
+            "training": {"/api/trial-registrations", "/api/customer-tests", "/api/pending-enrollments"},
+            "potential": {"/api/potential-customers", "/api/trial-registrations", "/api/customer-tests", "/api/pending-enrollments"},
+            "support": {"/api/potential-customers", "/api/call-history", "/api/callcenter/history"},
+        }
+        for label, client in clients.items():
+            for endpoint in endpoints:
+                with self.subTest(group=label, endpoint=endpoint):
+                    self.assertEqual(client.request("GET", endpoint)[0], 200 if endpoint in allowed[label] else 403)
 
     def test_center_manager_creates_staff_scoped_to_own_groups(self) -> None:
         status, payload = self.admin.request("POST", "/api/staff", {
@@ -243,6 +296,9 @@ class StaffPermissionGroupTests(unittest.TestCase):
         for route in ("/center/manager/index", "/center/staff", "/center/options", "/finance/spend/index"):
             with self.subTest(route=route):
                 self.assertFalse(route_allowed("STAFF", route, group))
+        self.assertTrue(route_allowed("TEACHER", "/training/attendance/departure"))
+        self.assertTrue(route_allowed("STAFF", "/training/attendance/departure", ("Đào tạo không ghi danh",)))
+        self.assertFalse(route_allowed("STUDENT", "/training/attendance/departure"))
 
 
 if __name__ == "__main__":

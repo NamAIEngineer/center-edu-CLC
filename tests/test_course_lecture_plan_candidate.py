@@ -1,0 +1,262 @@
+"""Linked course lecture plans on an isolated SQLite database."""
+import base64
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app import create_server, password_hash
+from test_app import ApiClient
+
+
+class CourseLecturePlanCandidateTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(prefix="center-edu-lecture-plan-")
+        self.db_path = Path(self.tmp.name) / "candidate.sqlite3"
+        self.env = patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-lecture-plan"})
+        self.env.start()
+        self.start_server()
+        self.admin = ApiClient(self.server)
+        self.assertEqual(self.admin.request("POST", "/api/auth/login", {
+            "login": "admin", "password": "test-lecture-plan",
+        })[0], 200)
+
+    def start_server(self):
+        self.server = create_server(self.db_path, "127.0.0.1", 0, production=True)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+
+    def stop_server(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.server.service.close()
+
+    def tearDown(self):
+        self.stop_server()
+        self.env.stop()
+        self.tmp.cleanup()
+
+    def request(self, method, path, body=None, expected=200, client=None):
+        status, result = (client or self.admin).request(method, path, body)
+        self.assertEqual(status, expected, result)
+        return result.get("data", result.get("error"))
+
+    def create_course_with_session(self, code="LECTURE-PLAN"):
+        course = self.request("POST", "/api/courses", {
+            "code": code, "name": code, "sessions_count": 4,
+        }, 201)
+        course_id = course["id"]
+        self.request("POST", f"/api/courses/{course_id}/syllabus/sessions", {
+            "session_number": 1, "title": "Present Simple", "content": "Review the lesson",
+        })
+        syllabus_pdf = b"%PDF-1.4\noriginal syllabus file"
+        self.request("POST", f"/api/courses/{course_id}/syllabus/document", {
+            "filename": "original.pdf", "content_base64": base64.b64encode(syllabus_pdf).decode(),
+        })
+        return course_id, syllabus_pdf
+
+    def test_linked_plan_crud_file_reload_and_session_delete_guard(self):
+        course_id, syllabus_pdf = self.create_course_with_session()
+        syllabus_url = f"/api/courses/{course_id}/syllabus"
+        plan_url = f"/api/courses/{course_id}/lectures"
+        self.assertEqual(self.request("GET", plan_url), [])
+
+        attachment = b"%PDF-1.7\nlecture notes"
+        plan = self.request("POST", plan_url, {
+            "session_number": 1, "title": "Teacher notes", "content": "Warm up\nPractice",
+            "homework": "Page 10", "equipment": "Whiteboard", "attachment_name": "lesson.pdf",
+            "attachment_base64": base64.b64encode(attachment).decode(),
+        }, 201)
+        self.assertEqual((plan["session_number"], plan["lesson_title"], plan["title"]), (1, "Present Simple", "Teacher notes"))
+        self.assertNotIn("attachment_data", plan)
+        self.assertEqual(self.request("GET", plan_url)[0]["homework"], "Page 10")
+        self.assertEqual(self.request("GET", f"{plan_url}/{plan['id']}/file")["file_name"], "lesson.pdf")
+        self.assertEqual(base64.b64decode(self.request("GET", f"{plan_url}/{plan['id']}/file")["file_base64"]), attachment)
+
+        updated = self.request("POST", f"{plan_url}/{plan['id']}", {
+            "title": "Teacher notes edited", "content": "Updated steps", "homework": "Page 12",
+            "equipment": "Projector", "clear_attachment": True,
+        })
+        self.assertEqual((updated["title"], updated["content"], updated["homework"], updated["equipment"]),
+                         ("Teacher notes edited", "Updated steps", "Page 12", "Projector"))
+        self.assertEqual(updated["attachment_name"], "")
+        self.assertEqual(self.request("DELETE", f"{syllabus_url}/sessions/1", expected=409)["code"],
+                         "SYLLABUS_SESSION_HAS_LECTURE_PLAN")
+        self.assertEqual(self.request("GET", syllabus_url)["sessions"][0]["title"], "Present Simple")
+
+        self.stop_server()
+        self.start_server()
+        self.admin = ApiClient(self.server)
+        self.assertEqual(self.admin.request("POST", "/api/auth/login", {
+            "login": "admin", "password": "test-lecture-plan",
+        })[0], 200)
+        persisted = self.request("GET", plan_url)[0]
+        self.assertEqual((persisted["title"], persisted["homework"]), ("Teacher notes edited", "Page 12"))
+        self.assertEqual(base64.b64decode(self.request("GET", f"{syllabus_url}/document")["content_base64"]), syllabus_pdf)
+        self.request("DELETE", f"{plan_url}/{plan['id']}")
+        self.request("DELETE", f"{syllabus_url}/sessions/1")
+        self.assertEqual(self.request("GET", syllabus_url)["sessions"], [])
+        self.assertEqual(self.request("GET", f"{syllabus_url}/document")["filename"], "original.pdf")
+
+    def test_invalid_plan_and_attachment_inputs_are_rejected(self):
+        course_id, _ = self.create_course_with_session("LECTURE-VALIDATION")
+        plan_url = f"/api/courses/{course_id}/lectures"
+        invalid_inputs = (
+            ({"session_number": 1, "title": ""}, 400, "VALIDATION_ERROR"),
+            ({"session_number": 2, "title": "No lesson link"}, 404, "SYLLABUS_SESSION_NOT_FOUND"),
+            ({"session_number": 1, "title": "Too long", "homework": "x" * 10001}, 400, "VALIDATION_ERROR"),
+            ({"session_number": 1, "title": "Wrong type", "attachment_name": "bad.exe", "attachment_base64": "YWJj"}, 400, "VALIDATION_ERROR"),
+            ({"session_number": 1, "title": "Wrong signature", "attachment_name": "fake.pdf", "attachment_base64": base64.b64encode(b"not a pdf").decode()}, 400, "VALIDATION_ERROR"),
+        )
+        for body, status, code in invalid_inputs:
+            self.assertEqual(self.request("POST", plan_url, body, status)["code"], code)
+
+        maximum_size = 5 * 1024 * 1024
+        maximum_pdf = b"%PDF-" + (b"x" * (maximum_size - len(b"%PDF-")))
+        self.assertEqual(len(maximum_pdf), maximum_size)
+        accepted = self.request("POST", plan_url, {
+            "session_number": 1, "title": "Maximum size", "attachment_name": "maximum.pdf",
+            "attachment_base64": base64.b64encode(maximum_pdf).decode(),
+        }, 201)
+        self.assertEqual(accepted["attachment_name"], "maximum.pdf")
+        self.assertEqual(self.request("GET", plan_url)[0]["title"], "Maximum size")
+
+        oversized = b"%PDF-" + (b"x" * (maximum_size + 1 - len(b"%PDF-")))
+        self.assertEqual(len(oversized), 5 * 1024 * 1024 + 1)
+        self.assertEqual(self.request("POST", plan_url, {
+            "session_number": 1, "title": "Oversized", "attachment_name": "large.pdf",
+            "attachment_base64": base64.b64encode(oversized).decode(),
+        }, 413)["code"], "PAYLOAD_TOO_LARGE")
+        self.assertEqual(len(self.request("GET", plan_url)), 1)
+
+    def test_course_read_scope_and_write_role(self):
+        course_id, _ = self.create_course_with_session("LECTURE-RBAC")
+        scoped_attachment = b"%PDF-1.4\nscoped attachment"
+        plan = self.request("POST", f"/api/courses/{course_id}/lectures", {
+            "session_number": 1, "title": "Scoped plan", "attachment_name": "scope.pdf",
+            "attachment_base64": base64.b64encode(scoped_attachment).decode(),
+        }, 201)
+        branch = self.request("POST", "/api/branch-manager/branches", {
+            "code": "LECTURE-RBAC-B", "name": "Lecture test branch",
+        }, 201)
+        self.request("POST", "/api/teachers", {
+            "full_name": "Lecture Teacher", "username": "lecture_teacher",
+            "email": "lecture_teacher@example.test", "password": "teacher-pass", "branch_id": branch["id"],
+        }, 201)
+        teacher = ApiClient(self.server)
+        self.assertEqual(teacher.request("POST", "/api/auth/login", {
+            "login": "lecture_teacher", "password": "teacher-pass",
+        })[0], 200)
+        self.assertEqual(teacher.request("GET", f"/api/courses/{course_id}/lectures")[0], 404)
+        teacher_id = self.server.service.db.execute(
+            "SELECT id FROM users WHERE username=?", ("lecture_teacher",),
+        ).fetchone()[0]
+        self.server.service.db.execute(
+            "INSERT INTO classes(course_id,code,teacher_id) VALUES(?,?,?)",
+            (course_id, "LECTURE-RBAC-CLASS", teacher_id),
+        )
+        self.server.service.db.commit()
+        self.assertEqual(teacher.request("GET", f"/api/courses/{course_id}/lectures")[0], 200)
+        self.assertEqual(teacher.request("GET", f"/api/courses/{course_id}/lectures/{plan['id']}/file")[0], 200)
+        status, error = teacher.request("POST", f"/api/courses/{course_id}/lectures/{plan['id']}", {"title": "Denied"})
+        self.assertEqual((status, error["error"]["code"]), (403, "FORBIDDEN"))
+
+        # Route access is checked at the API boundary too. Sale-only staff and
+        # branch managers can have valid sessions without course-page access.
+        sale = self.request("POST", "/api/staff", {
+            "fullname": "Lecture Sale", "username": "lecture_sale", "email": "lecture_sale@example.test",
+            "password": "sale-pass", "roles": ["Nhân viên sale"], "branch_id": branch["id"],
+        }, 201)
+        branch_manager = self.request("POST", "/api/staff", {
+            "fullname": "Lecture Branch Manager", "username": "lecture_bm", "email": "lecture_bm@example.test",
+            "password": "branch-pass", "role": "BRANCH_MANAGER", "roles": ["Quản lý trung tâm"],
+            "branch_id": branch["id"],
+        }, 201)
+        for client, login, password in ((ApiClient(self.server), "lecture_sale", "sale-pass"),
+                                       (ApiClient(self.server), "lecture_bm", "branch-pass")):
+            self.assertEqual(client.request("POST", "/api/auth/login", {"login": login, "password": password})[0], 200)
+            self.assertEqual(client.request("GET", f"/api/courses/{course_id}/lectures")[0], 403)
+            self.assertEqual(client.request("GET", f"/api/courses/{course_id}/lectures/{plan['id']}/file")[0], 403)
+
+        training_staff = self.request("POST", "/api/staff", {
+            "fullname": "Lecture Training Staff", "username": "lecture_training", "email": "lecture_training@example.test",
+            "password": "training-pass", "roles": ["Quản lý đào tạo"], "branch_id": branch["id"],
+        }, 201)
+        training_client = ApiClient(self.server)
+        self.assertEqual(training_client.request("POST", "/api/auth/login", {
+            "login": "lecture_training", "password": "training-pass",
+        })[0], 200)
+        self.assertEqual(training_client.request("GET", f"/api/courses/{course_id}/lectures")[0], 200)
+
+        # Students can read only a course with an active enrollment.
+        db = self.server.service.db
+        for username in ("lecture_student", "lecture_student_other"):
+            db.execute("INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)", (
+                username, f"{username}@example.test", username, password_hash("student-pass"), "STUDENT",
+            ))
+            user_id = db.execute("SELECT id FROM users WHERE username=?", (username,)).fetchone()[0]
+            db.execute("INSERT INTO students(user_id,student_code,full_name,email) VALUES(?,?,?,?)", (
+                user_id, username.upper(), username, f"{username}@example.test",
+            ))
+        student_id = db.execute("SELECT id FROM students WHERE student_code='LECTURE_STUDENT'").fetchone()[0]
+        class_id = db.execute("SELECT id FROM classes WHERE code='LECTURE-RBAC-CLASS'").fetchone()[0]
+        db.execute("INSERT INTO enrollments(class_id,student_id,status) VALUES(?,?,'ENROLLED')", (class_id, student_id))
+        db.commit()
+        for username, expected in (("lecture_student", 200), ("lecture_student_other", 404)):
+            client = ApiClient(self.server)
+            self.assertEqual(client.request("POST", "/api/auth/login", {"login": username, "password": "student-pass"})[0], 200)
+            self.assertEqual(client.request("GET", f"/api/courses/{course_id}/lectures")[0], expected)
+            self.assertEqual(client.request("GET", f"/api/courses/{course_id}/lectures/{plan['id']}/file")[0], expected if username == "lecture_student" else 404)
+
+    def test_plan_mutations_roll_back_when_audit_fails(self):
+        course_id, _ = self.create_course_with_session("LECTURE-AUDIT-ROLLBACK")
+        plan_url = f"/api/courses/{course_id}/lectures"
+        actor = self.server.service.db.execute("SELECT * FROM users WHERE username='admin'").fetchone()
+        with patch.object(self.server.service, "audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.server.service.save_course_lecture_plan(actor, course_id, {"session_number": 1, "title": "Not committed"})
+        self.assertFalse(self.server.service.db.in_transaction)
+        self.assertEqual(self.request("GET", plan_url), [])
+
+        plan = self.request("POST", plan_url, {"session_number": 1, "title": "Original"}, 201)
+        with patch.object(self.server.service, "audit", side_effect=RuntimeError("audit unavailable")):
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.server.service.save_course_lecture_plan(actor, course_id, {"title": "Changed"}, plan["id"])
+            with self.assertRaisesRegex(RuntimeError, "audit unavailable"):
+                self.server.service.delete_course_lecture_plan(actor, course_id, plan["id"])
+        persisted = self.request("GET", plan_url)[0]
+        self.assertEqual(persisted["title"], "Original")
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the browser flow")
+    def test_browser_create_edit_reload_download_and_delete(self):
+        script = Path(__file__).parent / "browser" / "course-lecture-plan-candidate.mjs"
+        artifact_dir = Path(__file__).parent.parent / "docs" / "qa" / "course-lecture-plan-candidate-20261207"
+        screenshot = artifact_dir / "lesson-plan-after-edit-reload.png"
+        mobile_screenshot = artifact_dir / "lesson-plan-mobile.png"
+        create_list_screenshot = artifact_dir / "lesson-plan-before-create.png"
+        create_form_screenshot = artifact_dir / "lesson-plan-create-form.png"
+        created_list_screenshot = artifact_dir / "lesson-plan-after-create.png"
+        edit_form_screenshot = artifact_dir / "lesson-plan-edit-form.png"
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        env = os.environ.copy()
+        env.update({
+            "CENTER_EDU_TEST_BASE": f"http://127.0.0.1:{self.server.server_port}",
+            "CENTER_EDU_TEST_PASSWORD": "test-lecture-plan",
+            "CENTER_EDU_TEST_SCREENSHOT": str(screenshot),
+            "CENTER_EDU_TEST_SCREENSHOT_MOBILE": str(mobile_screenshot),
+            "CENTER_EDU_TEST_SCREENSHOT_CREATE_LIST": str(create_list_screenshot),
+            "CENTER_EDU_TEST_SCREENSHOT_CREATE_FORM": str(create_form_screenshot),
+            "CENTER_EDU_TEST_SCREENSHOT_CREATED_LIST": str(created_list_screenshot),
+            "CENTER_EDU_TEST_SCREENSHOT_EDIT_FORM": str(edit_form_screenshot),
+        })
+        result = subprocess.run(
+            [shutil.which("node"), str(script)], cwd=Path(__file__).parent.parent,
+            env=env, text=True, capture_output=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for evidence in (screenshot, mobile_screenshot, create_list_screenshot, create_form_screenshot, created_list_screenshot, edit_form_screenshot):
+            self.assertTrue(evidence.is_file(), evidence)

@@ -76,7 +76,7 @@ try {
   await page.locator('#branch-manager-scope select').selectOption(String(second.id));
   await page.locator('#add-potential').click();
   const secondCustomer = page.locator('.modal-backdrop').filter({ hasText: 'Tạo khách hàng tiềm năng' });
-  assert.equal(await secondCustomer.locator('select[name=branch_id]').inputValue(), '');
+  assert.equal(await secondCustomer.locator('select[name=branch_id]').inputValue(), String(second.id), 'new CRM records should default to the selected in-scope header branch');
   await secondCustomer.locator('[name=full_name]').fill('Khách thử chi nhánh thứ hai');
   await secondCustomer.locator('select[name=branch_id]').selectOption(String(second.id));
   await secondCustomer.locator('.form-actions .primary').click();

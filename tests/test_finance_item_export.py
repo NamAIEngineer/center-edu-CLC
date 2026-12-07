@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import threading
 import unittest
+from urllib.parse import urlencode
 from pathlib import Path
 
 from app import create_server
@@ -52,6 +53,16 @@ class FinanceItemExportTests(unittest.TestCase):
         self.assertEqual(status, 200, listing)
         self.assertEqual(len(listing["data"]), 1)
         self.assertEqual(listing["data"][0]["quantity"], 4)
+        filtered_query = urlencode({
+            "q": "Khách QA", "customer_name": "Khách QA", "status": "Đã xuất kho",
+            "reason": "Bán ra ngoài", "date_from": "2026-11-30", "date_to": "2026-11-30", "date": "2026-11-30",
+        })
+        status, filtered = self.admin.request("GET", f"/api/finance/item-exports?{filtered_query}")
+        self.assertEqual(status, 200, filtered)
+        self.assertEqual([row["export_code"] for row in filtered["data"]], [payload["data"]["export_code"]])
+        status, no_match = self.admin.request("GET", f"/api/finance/item-exports?{urlencode({'date_from': '2026-12-01'})}")
+        self.assertEqual(status, 200, no_match)
+        self.assertEqual(no_match["data"], [])
 
     def test_rejects_quantity_exceeding_stock_and_leaves_quantity_unchanged(self) -> None:
         status, payload = self.admin.request("POST", "/api/finance/item-exports", {

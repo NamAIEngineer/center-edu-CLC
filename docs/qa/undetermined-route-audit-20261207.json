@@ -1,0 +1,1062 @@
+[
+  {
+    "route": "/training/attendance",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Điểm danh",
+    "text": "Điểm danh Điểm danh đến Điểm danh về Chưa có dữ liệu Xem cách bắt đầu Tất cả Có mặt Vắng Đi muộn Có phép Chọn lớp học Chọn buổi học Lịch sử điểm danh (0) Ngày Lớp Học viên Điểm danh Bài tập về nhà Ghi chú Chưa có bản ghi điểm danh. Ghi điểm danh theo lớp Lớp Chọn lớp học Ngày Chọn lớp và ngày để hiển thị danh sách học viên. Lưu điểm danh",
+    "buttons": [
+      "Xem cách bắt đầu",
+      "Lưu điểm danh"
+    ],
+    "inputs": [
+      "attendance_status",
+      "attendance_class",
+      "attendance_session",
+      "Lớp",
+      "Ngày"
+    ],
+    "tabs": [
+      "Điểm danh đến",
+      "Điểm danh về"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/daily-evaluation-v2",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Đánh giá hàng ngày",
+    "text": "Đánh giá hàng ngày Đang học Đã học Tất cả Chọn lớp học Starters 1 AA1 Bimbon Lớp Kind1 Lớp E1 9h-9h30 TA trẻ em 2026 milele test Lớp Test MS Team Test MS Team Chọn buổi học",
+    "buttons": [],
+    "inputs": [
+      "select_status",
+      "select_class",
+      "select_timetable"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/test",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Kiểm tra",
+    "text": "Kiểm tra Đang học Đã học Tất cả Chọn lớp học Starters 1 AA1 Bimbon Lớp Kind1 Lớp E1 9h-9h30 TA trẻ em 2026 milele test Lớp Test MS Team Test MS Team Chọn bài kiểm tra",
+    "buttons": [],
+    "inputs": [
+      "select_status",
+      "filter_2",
+      "filter_3",
+      "Tìm..."
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/homework",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Homework",
+    "text": "Homework Đang học Đã học Tất cả Chọn lớp học Starters 1 AA1 Bimbon Lớp Kind1 Lớp E1 9h-9h30 TA trẻ em 2026 milele test Lớp Test MS Team Test MS Team Chọn buổi học Đã trả bài Chưa trả bài",
+    "buttons": [],
+    "inputs": [
+      "select_status",
+      "select_class",
+      "select_timetable",
+      "select_status_homework"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/elearn/topic",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Tài liệu",
+    "text": "Tài liệu Quản lý bộ đề và bài test đầu vào theo cấp độ. Danh mục Tất cả Test đầu vào Starter Movers Flyers KET PET IELTS Khác Thêm tài liệu 0 tài liệu Tên tài liệu Danh mục Môn học Trạng thái Liên kết Thao tác Chưa có tài liệu trong danh mục này.",
+    "buttons": [
+      "Thêm tài liệu"
+    ],
+    "inputs": [
+      "Lọc danh mục tài liệu",
+      "Tìm tài liệu…"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": {
+      "label": "Thêm tài liệu",
+      "dialog": true,
+      "text": "Thêm tài liệu Tên tài liệu * Danh mục * Test đầu vào Starter Movers Flyers KET PET IELTS Khác Môn học Trạng thái Đang dùng Tạm dừng Liên kết tài liệu Hủy Lưu",
+      "inputs": 5
+    },
+    "errors": []
+  },
+  {
+    "route": "/training/elearn/exam_first_test",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Tài liệu",
+    "text": "Tài liệu Quản lý bộ đề và bài test đầu vào theo cấp độ. Danh mục Tất cả Test đầu vào Starter Movers Flyers KET PET IELTS Khác Thêm tài liệu 0 tài liệu Tên tài liệu Danh mục Môn học Trạng thái Liên kết Thao tác Chưa có tài liệu trong danh mục này.",
+    "buttons": [
+      "Thêm tài liệu"
+    ],
+    "inputs": [
+      "Lọc danh mục tài liệu",
+      "Tìm tài liệu…"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": {
+      "label": "Thêm tài liệu",
+      "dialog": true,
+      "text": "Thêm tài liệu Tên tài liệu * Danh mục * Test đầu vào Starter Movers Flyers KET PET IELTS Khác Môn học Trạng thái Đang dùng Tạm dừng Liên kết tài liệu Hủy Lưu",
+      "inputs": 5
+    },
+    "errors": []
+  },
+  {
+    "route": "/crm/event2/index",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Form Đăng Ký",
+    "text": "Tạo Form Hiển thị 10 25 50 100 bản ghi 10 25 50 100 Form Đăng Ký 0 mục No. Lượt đăng ký Nội dung Trạng thái Đăng ký tối đa Link đăng ký Công cụ Chưa có dữ liệu. Hiển thị 10 25 50 100 ‹ 1 ›",
+    "buttons": [
+      "Tạo Form",
+      "Form Đăng Ký",
+      "‹",
+      "1",
+      "›"
+    ],
+    "inputs": [
+      "Tìm kiếm...",
+      "Hiển thị 10 25 50 100 bản ghi",
+      "Số dòng mỗi trang"
+    ],
+    "tabs": [
+      "Form Đăng Ký"
+    ],
+    "overflow": 0,
+    "addAction": {
+      "label": "Tạo Form",
+      "dialog": true,
+      "text": "Tạo Form Ảnh Mã form Tiêu đề Mô tả Ngày bắt đầu Ngày kết thúc Thời gian bắt đầu đăng ký Thời gian kết thúc đăng ký Đăng ký tối đa Chi phí Kích hoạt Nội dung B I U • 1. 🔗 Hủy Lưu",
+      "inputs": 11
+    },
+    "errors": []
+  },
+  {
+    "route": "/finance/transfer/index",
+    "viewport": 1440,
+    "status": 200,
+    "title": "",
+    "text": "Chuyển nhượng hợp đồng Chuyển nhượng khoản thu vật phẩm Danh sách hợp đồng chênh lệch phí khi chuyển lớp Xuất Excel No. Mã chuyển nhượng Ngày chuyển nhượng Học viên chuyển Hợp đồng Khóa học Học viên nhận Số tiền nhận Ghi chú Action Hiển thị 0 đến 0 của 0 bản ghi",
+    "buttons": [
+      "Chuyển nhượng hợp đồng",
+      "Chuyển nhượng khoản thu vật phẩm",
+      "Danh sách hợp đồng chênh lệch phí khi chuyển lớp",
+      "Xuất Excel"
+    ],
+    "inputs": [
+      "Tìm trong bảng..."
+    ],
+    "tabs": [
+      "Chuyển nhượng hợp đồng",
+      "Chuyển nhượng khoản thu vật phẩm",
+      "Danh sách hợp đồng chênh lệch phí khi chuyển lớp"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/training/daily_evaluation/index",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Báo cáo đánh giá hàng ngày",
+    "text": "Báo cáo đánh giá hàng ngày Cập nhật dữ liệu M CP KP Excel Báo cáo đánh giá hàng ngày Trung tâm CenterOnline - Demo Trung tâm CenterOnline - Demo Danh sách khóa học Danh sách khóa học Chọn lớp học Chọn lớp học Tất cả Tất cả Đang học Bảo lưu Chuyển lớp Đã xong Nghỉ học Chưa học Không có dữ liệu. Xem cách bắt đầu",
+    "buttons": [
+      "Cập nhật dữ liệu",
+      "M",
+      "CP",
+      "KP",
+      "Báo cáo đánh giá hàng ngày",
+      "Xem cách bắt đầu"
+    ],
+    "inputs": [
+      "Trung tâm CenterOnline - Demo",
+      "Danh sách khóa học",
+      "Chọn lớp học",
+      "Ngày bắt đầu",
+      "Ngày kết thúc",
+      "Tất cả"
+    ],
+    "tabs": [
+      "Báo cáo đánh giá hàng ngày"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/training/student_training_v2",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Báo cáo học viên",
+    "text": "Báo cáo học viên Cơ sở Phổ Yên Excel Báo cáo học viên Cơ sở Phổ Yên Cơ sở Phổ Yên Trụ sở chính Trung Tam Center Online Co So 3 DLA Trung tâm ngoại ngữ Hà Ninh Navi Evi 1111 Co so bau bang Cơ sở Bắc Ninh Trung tâm Aplus Trung tâm CenterOnline cơ sở 01 Trung tâm CenterOnline cơ sở 02 Trung tâm CenterOnline Hà Nội Trung tâm CenterOnline - Demo Trung tâm CenterOnline Cơ sở Bắc Giang Chọn học viên Chọn học viên Chọn lớp học Chọn lớp học Không có dữ liệu. Xem cách bắt đầu",
+    "buttons": [
+      "Cơ sở Phổ Yên",
+      "Báo cáo học viên",
+      "Xem cách bắt đầu"
+    ],
+    "inputs": [
+      "Cơ sở Phổ Yên",
+      "Chọn học viên",
+      "Chọn lớp học"
+    ],
+    "tabs": [
+      "Báo cáo học viên"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/training/top_notebook",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Sổ đầu bài",
+    "text": "Sổ đầu bài Chọn trạng thái Excel Sổ đầu bài Trung tâm CenterOnline - Demo Trung tâm CenterOnline - Demo Chọn lớp học Chọn lớp học Chọn trạng thái Chọn trạng thái Tất cả Bảo lưu Đang học Chuyển lớp Đã xong Nghỉ học Chưa học Không có dữ liệu. Xem cách bắt đầu",
+    "buttons": [
+      "Chọn trạng thái",
+      "Sổ đầu bài",
+      "Xem cách bắt đầu"
+    ],
+    "inputs": [
+      "Trung tâm CenterOnline - Demo",
+      "Chọn lớp học",
+      "Tìm trong bảng...",
+      "Từ ngày",
+      "Đến ngày",
+      "Chọn trạng thái"
+    ],
+    "tabs": [
+      "Sổ đầu bài"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/survey/create_survey",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Tạo khảo sát",
+    "text": "Tạo khảo sát Tên khảo sát * Hạn làm Trạng thái Bản nháp Đã phát hành Đã đóng Mô tả Hủy Lưu khảo sát",
+    "buttons": [
+      "Hủy",
+      "Lưu khảo sát"
+    ],
+    "inputs": [
+      "name",
+      "due_date",
+      "status",
+      "description"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/callcenter/staff",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Danh sách nhân viên trực",
+    "text": "Danh sách nhân viên trực Thêm số máy Nhân viên Người gọi Quyền Người tạo Password phone domain Phone Mã nhân viên PhoneID Địa chỉ nhánh Nhánh Không tìm thấy dữ liệu!",
+    "buttons": [
+      "Thêm số máy"
+    ],
+    "inputs": [
+      "Nhân viên"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": {
+      "label": "Thêm số máy",
+      "dialog": false,
+      "text": "Danh sách nhân viên trực Thêm số máy Nhân viên Người gọi Quyền Người tạo Password phone domain Phone Mã nhân viên PhoneID Địa chỉ nhánh Nhánh Không tìm thấy dữ liệu! Thêm mới Nhân viên Nguyễn Ngọc Mai Lê Hoàng Anh Trần Minh Tú Số máy nhánh Đang trực Ghi chú Lưu Hủy",
+      "inputs": 5
+    },
+    "errors": []
+  },
+  {
+    "route": "/callcenter/get-statistic",
+    "viewport": 1440,
+    "status": 200,
+    "title": "",
+    "text": "Thống kê cuộc gọi vào Thống kê cuộc gọi ra Từ ngày: Đến ngày: Xuất exel No. Nhân viên nghe Nhóm sale Trung tâm Tổng cuộc gọi Cuộc gọi thành công cuộc gọi nhỡ Thất bại Không tìm thấy dữ liệu",
+    "buttons": [
+      "Thống kê cuộc gọi vào",
+      "Thống kê cuộc gọi ra",
+      "Xuất exel"
+    ],
+    "inputs": [
+      "Từ ngày",
+      "Đến ngày"
+    ],
+    "tabs": [
+      "Thống kê cuộc gọi vào",
+      "Thống kê cuộc gọi ra"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/callcenter/history",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Lịch sử cuộc gọi",
+    "text": "Lịch sử cuộc gọi Kết quả: 0 No. Số điện thoại Họ tên Quyền Loại cuộc gọi Nhân viên Ghi chú Trạng thái Thời lượng cuộc gọi Ghi âm Thời gian Tất cả Tất cả Học viên Phụ huynh Giáo viên Nhân viên Tiềm năng Cuộc gọi vào Cuộc gọi ra All Nguyễn Ngọc Mai Lê Hoàng Anh Trần Minh Tú Từ ngày: Đến ngày: Không tìm thấy dữ liệu!",
+    "buttons": [],
+    "inputs": [
+      "w6_filter_1",
+      "w6_filter_2",
+      "w6_filter_3",
+      "Cuộc gọi vào",
+      "Cuộc gọi ra",
+      "w6_filter_6",
+      "checkbox",
+      "checkbox",
+      "checkbox",
+      "Từ ngày",
+      "Đến ngày"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/center/manager/index",
+    "viewport": 1440,
+    "status": 200,
+    "title": "⚙ Cơ cấu tổ chức trung tâm",
+    "text": "⚙ Cơ cấu tổ chức trung tâm Chi nhánh trực thuộc tenant hiện tại ＋ Thêm chi nhánh Mã Tên chi nhánh Trạng thái Hành động QA Hoạt động LưuKhóaXóa",
+    "buttons": [
+      "＋ Thêm chi nhánh",
+      "Lưu",
+      "Khóa",
+      "Xóa"
+    ],
+    "inputs": [
+      "Tên chi nhánh QA"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/center/tool/center/index",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Công cụ cho lớp học",
+    "text": "⚙ Công cụ cho lớp học Nhập đường link của lớp Ngày cần khôi phục hủy buổi Hãy chọn ngày mà cần khôi phục hủy buổi Nhấn vào đây để khôi phục buổi hủy Ngày cần bắt đầu đúng Hãy chọn ngày bắt đầu đúng Nhấn vào đây để đổi ngày bắt đầu",
+    "buttons": [
+      "Nhấn vào đây để khôi phục buổi hủy",
+      "Nhấn vào đây để đổi ngày bắt đầu"
+    ],
+    "inputs": [
+      "Nhập đường link của lớp",
+      "Ngày buổi hủy",
+      "Ngày bắt đầu mới"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/center/document-permission",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Phân quyền tài liệu",
+    "text": "Phân quyền tài liệu Chọn khóa học Cập nhật",
+    "buttons": [
+      "Cập nhật"
+    ],
+    "inputs": [
+      "Chọn khóa học",
+      "Tìm kiếm ..."
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/setup/daily-evaluation",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Bài đánh giá",
+    "text": "◆ Bài đánh giá ＋ Tạo Chưa có bài đánh giá Tiêu chí đánh giá Vui lòng chọn bài đánh giá",
+    "buttons": [
+      "＋ Tạo"
+    ],
+    "inputs": [],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/dashboard/crm",
+    "viewport": 1440,
+    "status": 200,
+    "title": "▥ Hợp đồng - Hóa đơn phát sinh hôm nay",
+    "text": "Trang chủ quản lý CRM ▥ Hợp đồng - Hóa đơn phát sinh hôm nay Hợp đồng 0 Tiền hợp đồng 0 VND Hóa đơn 0 ▥ Quản lý kho ( vật phẩm ) Đang phát triển ▣ Thu - Nợ Thu 0 VND Chi 0 VND Ròng 0 VND ♔ Các chương trình ưu đãi đang chạy",
+    "buttons": [
+      "Trang chủ quản lý CRM"
+    ],
+    "inputs": [],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/dashboard/sale",
+    "viewport": 1440,
+    "status": 200,
+    "title": "◷ Lịch hẹn",
+    "text": "Trang chủ SALE Thực thu 0 VND Tháng 12 Hợp đồng 0 Tháng 12 ◷ Lịch hẹn Chọn ngày Hôm nay 1 Tuần 1 Tháng Tổng: 0 Đã xử lý 0 Chưa xử lý 0 Hết hạn 0 ▥ Trong ngày Khách hàng mới 0 Đang chăm sóc 0 Hợp đồng 0 Số tiền thu được 0 VND Kết quả trong tháng Gọi 0 Nhắn tin 0 Gặp trực tiếp 0",
+    "buttons": [
+      "Trang chủ SALE",
+      "Hôm nay",
+      "1 Tuần",
+      "1 Tháng"
+    ],
+    "inputs": [
+      "Chọn ngày",
+      "Chọn ngày"
+    ],
+    "tabs": [
+      "Hôm nay",
+      "1 Tuần",
+      "1 Tháng"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/dashboard/finance",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Hợp đồng - Hóa đơn phát sinh hôm nay",
+    "text": "Trang chủ tài chính Hợp đồng - Hóa đơn phát sinh hôm nay Hợp đồng 0 Tiền hợp đồng 0 VND Hóa đơn 0 Quản lý kho ( vật phẩm ) Đang phát triển Thu - Nợ Thu Chi Ròng Thu 0 VNDChi 0 VNDRòng 0 VND Các chương trình ưu đãi đang chạy Ưu đãi học phí đóng trước Ưu đãi nhập học kỳ thu 2026 Ưu đãi Tung",
+    "buttons": [
+      "Trang chủ tài chính"
+    ],
+    "inputs": [],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/finance/contract_bill_deleted/index",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Thống kê danh sách hợp đồng/hóa đơn bị xóa",
+    "text": "Excel Thống kê danh sách hợp đồng/hóa đơn bị xóa 0 mục Chưa có dữ liệu để hiển thị. Xem cách bắt đầu No. Mã hợp đồng Trung tâm Tên khách hàng Thanh toán/ Còn nợ Trạng thái thanh toán Trạng thái hợp đồng Ghi chú xóa hợp đồng Người xóa Ngày xóa Chưa có dữ liệu. ‹ 1 ›",
+    "buttons": [
+      "Excel",
+      "Thống kê danh sách hợp đồng/hóa đơn bị xóa",
+      "Xem cách bắt đầu",
+      "‹",
+      "1",
+      "›"
+    ],
+    "inputs": [
+      "Tìm trong bảng...",
+      "Trung tâm",
+      "Nhân viên",
+      "Chọn ngày bắt đầu",
+      "Chọn ngày kết thúc"
+    ],
+    "tabs": [
+      "Thống kê danh sách hợp đồng/hóa đơn bị xóa"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/finance/export_item_deleted/index",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Thống kê danh sách phiếu xuất kho vật phẩm bị xóa",
+    "text": "Excel Thống kê danh sách phiếu xuất kho vật phẩm bị xóa 0 mục Chưa có dữ liệu để hiển thị. Xem cách bắt đầu No. Trung tâm Ngày xuất kho Nhân sự Khách hàng Mã hóa đơn Lý do Vật phẩm Số lượng Tổng số lượng Đơn giá Giảm giá Tổng thu Trạng thái Chưa có dữ liệu. ‹ 1 ›",
+    "buttons": [
+      "Excel",
+      "Thống kê danh sách phiếu xuất kho vật phẩm bị xóa",
+      "Xem cách bắt đầu",
+      "‹",
+      "1",
+      "›"
+    ],
+    "inputs": [
+      "Tìm trong bảng...",
+      "Tìm khách hàng",
+      "Chọn ngày bắt đầu xuất kho",
+      "Chọn ngày kết thúc xuất kho"
+    ],
+    "tabs": [
+      "Thống kê danh sách phiếu xuất kho vật phẩm bị xóa"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/attendance",
+    "viewport": 390,
+    "status": 200,
+    "title": "Điểm danh",
+    "text": "Điểm danh Điểm danh đến Điểm danh về Chưa có dữ liệu Xem cách bắt đầu Tất cả Có mặt Vắng Đi muộn Có phép Chọn lớp học Chọn buổi học Lịch sử điểm danh (0) Ngày Lớp Học viên Điểm danh Bài tập về nhà Ghi chú Chưa có bản ghi điểm danh. Ghi điểm danh theo lớp Lớp Chọn lớp học Ngày Chọn lớp và ngày để hiển thị danh sách học viên. Lưu điểm danh",
+    "buttons": [
+      "Xem cách bắt đầu",
+      "Lưu điểm danh"
+    ],
+    "inputs": [
+      "attendance_status",
+      "attendance_class",
+      "attendance_session",
+      "Lớp",
+      "Ngày"
+    ],
+    "tabs": [
+      "Điểm danh đến",
+      "Điểm danh về"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/daily-evaluation-v2",
+    "viewport": 390,
+    "status": 200,
+    "title": "Đánh giá hàng ngày",
+    "text": "Đánh giá hàng ngày Đang học Đã học Tất cả Chọn lớp học Starters 1 AA1 Bimbon Lớp Kind1 Lớp E1 9h-9h30 TA trẻ em 2026 milele test Lớp Test MS Team Test MS Team Chọn buổi học",
+    "buttons": [],
+    "inputs": [
+      "select_status",
+      "select_class",
+      "select_timetable"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/test",
+    "viewport": 390,
+    "status": 200,
+    "title": "Kiểm tra",
+    "text": "Kiểm tra Đang học Đã học Tất cả Chọn lớp học Starters 1 AA1 Bimbon Lớp Kind1 Lớp E1 9h-9h30 TA trẻ em 2026 milele test Lớp Test MS Team Test MS Team Chọn bài kiểm tra",
+    "buttons": [],
+    "inputs": [
+      "select_status",
+      "filter_2",
+      "filter_3",
+      "Tìm..."
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/homework",
+    "viewport": 390,
+    "status": 200,
+    "title": "Homework",
+    "text": "Homework Đang học Đã học Tất cả Chọn lớp học Starters 1 AA1 Bimbon Lớp Kind1 Lớp E1 9h-9h30 TA trẻ em 2026 milele test Lớp Test MS Team Test MS Team Chọn buổi học Đã trả bài Chưa trả bài",
+    "buttons": [],
+    "inputs": [
+      "select_status",
+      "select_class",
+      "select_timetable",
+      "select_status_homework"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/elearn/topic",
+    "viewport": 390,
+    "status": 200,
+    "title": "Tài liệu",
+    "text": "Tài liệu Quản lý bộ đề và bài test đầu vào theo cấp độ. Danh mục Tất cả Test đầu vào Starter Movers Flyers KET PET IELTS Khác Thêm tài liệu 0 tài liệu Tên tài liệu Danh mục Môn học Trạng thái Liên kết Thao tác Chưa có tài liệu trong danh mục này.",
+    "buttons": [
+      "Thêm tài liệu"
+    ],
+    "inputs": [
+      "Lọc danh mục tài liệu",
+      "Tìm tài liệu…"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": {
+      "label": "Thêm tài liệu",
+      "dialog": true,
+      "text": "Thêm tài liệu Tên tài liệu * Danh mục * Test đầu vào Starter Movers Flyers KET PET IELTS Khác Môn học Trạng thái Đang dùng Tạm dừng Liên kết tài liệu Hủy Lưu",
+      "inputs": 5
+    },
+    "errors": []
+  },
+  {
+    "route": "/training/elearn/exam_first_test",
+    "viewport": 390,
+    "status": 200,
+    "title": "Tài liệu",
+    "text": "Tài liệu Quản lý bộ đề và bài test đầu vào theo cấp độ. Danh mục Tất cả Test đầu vào Starter Movers Flyers KET PET IELTS Khác Thêm tài liệu 0 tài liệu Tên tài liệu Danh mục Môn học Trạng thái Liên kết Thao tác Chưa có tài liệu trong danh mục này.",
+    "buttons": [
+      "Thêm tài liệu"
+    ],
+    "inputs": [
+      "Lọc danh mục tài liệu",
+      "Tìm tài liệu…"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": {
+      "label": "Thêm tài liệu",
+      "dialog": true,
+      "text": "Thêm tài liệu Tên tài liệu * Danh mục * Test đầu vào Starter Movers Flyers KET PET IELTS Khác Môn học Trạng thái Đang dùng Tạm dừng Liên kết tài liệu Hủy Lưu",
+      "inputs": 5
+    },
+    "errors": []
+  },
+  {
+    "route": "/crm/event2/index",
+    "viewport": 390,
+    "status": 200,
+    "title": "Form Đăng Ký",
+    "text": "Tạo Form Hiển thị 10 25 50 100 bản ghi 10 25 50 100 Form Đăng Ký 0 mục No. Lượt đăng ký Nội dung Trạng thái Đăng ký tối đa Link đăng ký Công cụ Chưa có dữ liệu. Hiển thị 10 25 50 100 ‹ 1 ›",
+    "buttons": [
+      "Tạo Form",
+      "Form Đăng Ký",
+      "‹",
+      "1",
+      "›"
+    ],
+    "inputs": [
+      "Tìm kiếm...",
+      "Hiển thị 10 25 50 100 bản ghi",
+      "Số dòng mỗi trang"
+    ],
+    "tabs": [
+      "Form Đăng Ký"
+    ],
+    "overflow": 0,
+    "addAction": {
+      "label": "Tạo Form",
+      "dialog": true,
+      "text": "Tạo Form Ảnh Mã form Tiêu đề Mô tả Ngày bắt đầu Ngày kết thúc Thời gian bắt đầu đăng ký Thời gian kết thúc đăng ký Đăng ký tối đa Chi phí Kích hoạt Nội dung B I U • 1. 🔗 Hủy Lưu",
+      "inputs": 11
+    },
+    "errors": []
+  },
+  {
+    "route": "/finance/transfer/index",
+    "viewport": 390,
+    "status": 200,
+    "title": "",
+    "text": "Chuyển nhượng hợp đồng Chuyển nhượng khoản thu vật phẩm Danh sách hợp đồng chênh lệch phí khi chuyển lớp Xuất Excel No. Mã chuyển nhượng Ngày chuyển nhượng Học viên chuyển Hợp đồng Khóa học Học viên nhận Số tiền nhận Ghi chú Action Hiển thị 0 đến 0 của 0 bản ghi",
+    "buttons": [
+      "Chuyển nhượng hợp đồng",
+      "Chuyển nhượng khoản thu vật phẩm",
+      "Danh sách hợp đồng chênh lệch phí khi chuyển lớp",
+      "Xuất Excel"
+    ],
+    "inputs": [
+      "Tìm trong bảng..."
+    ],
+    "tabs": [
+      "Chuyển nhượng hợp đồng",
+      "Chuyển nhượng khoản thu vật phẩm",
+      "Danh sách hợp đồng chênh lệch phí khi chuyển lớp"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/training/daily_evaluation/index",
+    "viewport": 390,
+    "status": 200,
+    "title": "Báo cáo đánh giá hàng ngày",
+    "text": "Báo cáo đánh giá hàng ngày Cập nhật dữ liệu M CP KP Excel Báo cáo đánh giá hàng ngày Trung tâm CenterOnline - Demo Trung tâm CenterOnline - Demo Danh sách khóa học Danh sách khóa học Chọn lớp học Chọn lớp học Tất cả Tất cả Đang học Bảo lưu Chuyển lớp Đã xong Nghỉ học Chưa học Không có dữ liệu. Xem cách bắt đầu",
+    "buttons": [
+      "Cập nhật dữ liệu",
+      "M",
+      "CP",
+      "KP",
+      "Báo cáo đánh giá hàng ngày",
+      "Xem cách bắt đầu"
+    ],
+    "inputs": [
+      "Trung tâm CenterOnline - Demo",
+      "Danh sách khóa học",
+      "Chọn lớp học",
+      "Ngày bắt đầu",
+      "Ngày kết thúc",
+      "Tất cả"
+    ],
+    "tabs": [
+      "Báo cáo đánh giá hàng ngày"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/training/student_training_v2",
+    "viewport": 390,
+    "status": 200,
+    "title": "Báo cáo học viên",
+    "text": "Báo cáo học viên Cơ sở Phổ Yên Excel Báo cáo học viên Cơ sở Phổ Yên Cơ sở Phổ Yên Trụ sở chính Trung Tam Center Online Co So 3 DLA Trung tâm ngoại ngữ Hà Ninh Navi Evi 1111 Co so bau bang Cơ sở Bắc Ninh Trung tâm Aplus Trung tâm CenterOnline cơ sở 01 Trung tâm CenterOnline cơ sở 02 Trung tâm CenterOnline Hà Nội Trung tâm CenterOnline - Demo Trung tâm CenterOnline Cơ sở Bắc Giang Chọn học viên Chọn học viên Chọn lớp học Chọn lớp học Không có dữ liệu. Xem cách bắt đầu",
+    "buttons": [
+      "Cơ sở Phổ Yên",
+      "Báo cáo học viên",
+      "Xem cách bắt đầu"
+    ],
+    "inputs": [
+      "Cơ sở Phổ Yên",
+      "Chọn học viên",
+      "Chọn lớp học"
+    ],
+    "tabs": [
+      "Báo cáo học viên"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/training/top_notebook",
+    "viewport": 390,
+    "status": 200,
+    "title": "Sổ đầu bài",
+    "text": "Sổ đầu bài Chọn trạng thái Excel Sổ đầu bài Trung tâm CenterOnline - Demo Trung tâm CenterOnline - Demo Chọn lớp học Chọn lớp học Chọn trạng thái Chọn trạng thái Tất cả Bảo lưu Đang học Chuyển lớp Đã xong Nghỉ học Chưa học Không có dữ liệu. Xem cách bắt đầu",
+    "buttons": [
+      "Chọn trạng thái",
+      "Sổ đầu bài",
+      "Xem cách bắt đầu"
+    ],
+    "inputs": [
+      "Trung tâm CenterOnline - Demo",
+      "Chọn lớp học",
+      "Tìm trong bảng...",
+      "Từ ngày",
+      "Đến ngày",
+      "Chọn trạng thái"
+    ],
+    "tabs": [
+      "Sổ đầu bài"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/survey/create_survey",
+    "viewport": 390,
+    "status": 200,
+    "title": "Tạo khảo sát",
+    "text": "Tạo khảo sát Tên khảo sát * Hạn làm Trạng thái Bản nháp Đã phát hành Đã đóng Mô tả Hủy Lưu khảo sát",
+    "buttons": [
+      "Hủy",
+      "Lưu khảo sát"
+    ],
+    "inputs": [
+      "name",
+      "due_date",
+      "status",
+      "description"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/callcenter/staff",
+    "viewport": 390,
+    "status": 200,
+    "title": "Danh sách nhân viên trực",
+    "text": "Danh sách nhân viên trực Thêm số máy Nhân viên Người gọi Quyền Người tạo Password phone domain Phone Mã nhân viên PhoneID Địa chỉ nhánh Nhánh Không tìm thấy dữ liệu!",
+    "buttons": [
+      "Thêm số máy"
+    ],
+    "inputs": [
+      "Nhân viên"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": {
+      "label": "Thêm số máy",
+      "dialog": false,
+      "text": "Danh sách nhân viên trực Thêm số máy Nhân viên Người gọi Quyền Người tạo Password phone domain Phone Mã nhân viên PhoneID Địa chỉ nhánh Nhánh Không tìm thấy dữ liệu! Thêm mới Nhân viên Nguyễn Ngọc Mai Lê Hoàng Anh Trần Minh Tú Số máy nhánh Đang trực Ghi chú Lưu Hủy",
+      "inputs": 5
+    },
+    "errors": []
+  },
+  {
+    "route": "/callcenter/get-statistic",
+    "viewport": 390,
+    "status": 200,
+    "title": "",
+    "text": "Thống kê cuộc gọi vào Thống kê cuộc gọi ra Từ ngày: Đến ngày: Xuất exel No. Nhân viên nghe Nhóm sale Trung tâm Tổng cuộc gọi Cuộc gọi thành công cuộc gọi nhỡ Thất bại Không tìm thấy dữ liệu",
+    "buttons": [
+      "Thống kê cuộc gọi vào",
+      "Thống kê cuộc gọi ra",
+      "Xuất exel"
+    ],
+    "inputs": [
+      "Từ ngày",
+      "Đến ngày"
+    ],
+    "tabs": [
+      "Thống kê cuộc gọi vào",
+      "Thống kê cuộc gọi ra"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/callcenter/history",
+    "viewport": 390,
+    "status": 200,
+    "title": "Lịch sử cuộc gọi",
+    "text": "Lịch sử cuộc gọi Kết quả: 0 No. Số điện thoại Họ tên Quyền Loại cuộc gọi Nhân viên Ghi chú Trạng thái Thời lượng cuộc gọi Ghi âm Thời gian Tất cả Tất cả Học viên Phụ huynh Giáo viên Nhân viên Tiềm năng Cuộc gọi vào Cuộc gọi ra All Nguyễn Ngọc Mai Lê Hoàng Anh Trần Minh Tú Từ ngày: Đến ngày: Không tìm thấy dữ liệu!",
+    "buttons": [],
+    "inputs": [
+      "w6_filter_1",
+      "w6_filter_2",
+      "w6_filter_3",
+      "Cuộc gọi vào",
+      "Cuộc gọi ra",
+      "w6_filter_6",
+      "checkbox",
+      "checkbox",
+      "checkbox",
+      "Từ ngày",
+      "Đến ngày"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/center/manager/index",
+    "viewport": 390,
+    "status": 200,
+    "title": "⚙ Cơ cấu tổ chức trung tâm",
+    "text": "⚙ Cơ cấu tổ chức trung tâm Chi nhánh trực thuộc tenant hiện tại ＋ Thêm chi nhánh Mã Tên chi nhánh Trạng thái Hành động QA Hoạt động LưuKhóaXóa",
+    "buttons": [
+      "＋ Thêm chi nhánh",
+      "Lưu",
+      "Khóa",
+      "Xóa"
+    ],
+    "inputs": [
+      "Tên chi nhánh QA"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/center/tool/center/index",
+    "viewport": 390,
+    "status": 200,
+    "title": "Công cụ cho lớp học",
+    "text": "⚙ Công cụ cho lớp học Nhập đường link của lớp Ngày cần khôi phục hủy buổi Hãy chọn ngày mà cần khôi phục hủy buổi Nhấn vào đây để khôi phục buổi hủy Ngày cần bắt đầu đúng Hãy chọn ngày bắt đầu đúng Nhấn vào đây để đổi ngày bắt đầu",
+    "buttons": [
+      "Nhấn vào đây để khôi phục buổi hủy",
+      "Nhấn vào đây để đổi ngày bắt đầu"
+    ],
+    "inputs": [
+      "Nhập đường link của lớp",
+      "Ngày buổi hủy",
+      "Ngày bắt đầu mới"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/center/document-permission",
+    "viewport": 390,
+    "status": 200,
+    "title": "Phân quyền tài liệu",
+    "text": "Phân quyền tài liệu Chọn khóa học Cập nhật",
+    "buttons": [
+      "Cập nhật"
+    ],
+    "inputs": [
+      "Chọn khóa học",
+      "Tìm kiếm ..."
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/setup/daily-evaluation",
+    "viewport": 390,
+    "status": 200,
+    "title": "Bài đánh giá",
+    "text": "◆ Bài đánh giá ＋ Tạo Chưa có bài đánh giá Tiêu chí đánh giá Vui lòng chọn bài đánh giá",
+    "buttons": [
+      "＋ Tạo"
+    ],
+    "inputs": [],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/dashboard/crm",
+    "viewport": 390,
+    "status": 200,
+    "title": "▥ Hợp đồng - Hóa đơn phát sinh hôm nay",
+    "text": "Trang chủ quản lý CRM ▥ Hợp đồng - Hóa đơn phát sinh hôm nay Hợp đồng 0 Tiền hợp đồng 0 VND Hóa đơn 0 ▥ Quản lý kho ( vật phẩm ) Đang phát triển ▣ Thu - Nợ Thu 0 VND Chi 0 VND Ròng 0 VND ♔ Các chương trình ưu đãi đang chạy",
+    "buttons": [
+      "Trang chủ quản lý CRM"
+    ],
+    "inputs": [],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/dashboard/sale",
+    "viewport": 390,
+    "status": 200,
+    "title": "◷ Lịch hẹn",
+    "text": "Trang chủ SALE Thực thu 0 VND Tháng 12 Hợp đồng 0 Tháng 12 ◷ Lịch hẹn Chọn ngày Hôm nay 1 Tuần 1 Tháng Tổng: 0 Đã xử lý 0 Chưa xử lý 0 Hết hạn 0 ▥ Trong ngày Khách hàng mới 0 Đang chăm sóc 0 Hợp đồng 0 Số tiền thu được 0 VND Kết quả trong tháng Gọi 0 Nhắn tin 0 Gặp trực tiếp 0",
+    "buttons": [
+      "Trang chủ SALE",
+      "Hôm nay",
+      "1 Tuần",
+      "1 Tháng"
+    ],
+    "inputs": [
+      "Chọn ngày",
+      "Chọn ngày"
+    ],
+    "tabs": [
+      "Hôm nay",
+      "1 Tuần",
+      "1 Tháng"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/dashboard/finance",
+    "viewport": 390,
+    "status": 200,
+    "title": "Hợp đồng - Hóa đơn phát sinh hôm nay",
+    "text": "Trang chủ tài chính Hợp đồng - Hóa đơn phát sinh hôm nay Hợp đồng 0 Tiền hợp đồng 0 VND Hóa đơn 0 Quản lý kho ( vật phẩm ) Đang phát triển Thu - Nợ Thu Chi Ròng Thu 0 VNDChi 0 VNDRòng 0 VND Các chương trình ưu đãi đang chạy Ưu đãi học phí đóng trước Ưu đãi nhập học kỳ thu 2026 Ưu đãi Tung",
+    "buttons": [
+      "Trang chủ tài chính"
+    ],
+    "inputs": [],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/finance/contract_bill_deleted/index",
+    "viewport": 390,
+    "status": 200,
+    "title": "Thống kê danh sách hợp đồng/hóa đơn bị xóa",
+    "text": "Excel Thống kê danh sách hợp đồng/hóa đơn bị xóa 0 mục Chưa có dữ liệu để hiển thị. Xem cách bắt đầu No. Mã hợp đồng Trung tâm Tên khách hàng Thanh toán/ Còn nợ Trạng thái thanh toán Trạng thái hợp đồng Ghi chú xóa hợp đồng Người xóa Ngày xóa Chưa có dữ liệu. ‹ 1 ›",
+    "buttons": [
+      "Excel",
+      "Thống kê danh sách hợp đồng/hóa đơn bị xóa",
+      "Xem cách bắt đầu",
+      "‹",
+      "1",
+      "›"
+    ],
+    "inputs": [
+      "Tìm trong bảng...",
+      "Trung tâm",
+      "Nhân viên",
+      "Chọn ngày bắt đầu",
+      "Chọn ngày kết thúc"
+    ],
+    "tabs": [
+      "Thống kê danh sách hợp đồng/hóa đơn bị xóa"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/report/finance/export_item_deleted/index",
+    "viewport": 390,
+    "status": 200,
+    "title": "Thống kê danh sách phiếu xuất kho vật phẩm bị xóa",
+    "text": "Excel Thống kê danh sách phiếu xuất kho vật phẩm bị xóa 0 mục Chưa có dữ liệu để hiển thị. Xem cách bắt đầu No. Trung tâm Ngày xuất kho Nhân sự Khách hàng Mã hóa đơn Lý do Vật phẩm Số lượng Tổng số lượng Đơn giá Giảm giá Tổng thu Trạng thái Chưa có dữ liệu. ‹ 1 ›",
+    "buttons": [
+      "Excel",
+      "Thống kê danh sách phiếu xuất kho vật phẩm bị xóa",
+      "Xem cách bắt đầu",
+      "‹",
+      "1",
+      "›"
+    ],
+    "inputs": [
+      "Tìm trong bảng...",
+      "Tìm khách hàng",
+      "Chọn ngày bắt đầu xuất kho",
+      "Chọn ngày kết thúc xuất kho"
+    ],
+    "tabs": [
+      "Thống kê danh sách phiếu xuất kho vật phẩm bị xóa"
+    ],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  }
+]

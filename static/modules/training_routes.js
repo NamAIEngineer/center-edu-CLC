@@ -7,11 +7,23 @@
 export const TRAINING_ROUTES = Object.freeze([
   '/', '/dashboard/training', '/training/announcement', '/training/absent-v2',
   '/training/event', '/training/post', '/training/course', '/training/course/create', '/training/class',
+  '/training/course/detail/:id', '/training/course/curriculum/info/:id',
+  '/training/course/curriculum/lecture/:id', '/training/course/skill/info/:id',
+  '/training/course/assignment/info/:id', '/training/course/classes/:id',
   '/training/class/create',
-  '/training/timetable', '/training/timetable-teacher', '/training/attendance', '/training/daily-evaluation-v2',
+  '/training/timetable', '/training/timetable-teacher', '/training/attendance', '/training/attendance/departure', '/training/daily-evaluation-v2',
   '/training/test', '/training/homework', '/training/elearn/topic',
   '/training/elearn/exam_first_test', '/training/class_enroll_trail_wait',
   '/training/confirm', '/training/customer_test', '/training/pending_enrollment/index',
+]);
+
+const COURSE_DRILLDOWN_ROUTES = Object.freeze([
+  '/training/course/detail/:id',
+  '/training/course/curriculum/info/:id',
+  '/training/course/curriculum/lecture/:id',
+  '/training/course/skill/info/:id',
+  '/training/course/assignment/info/:id',
+  '/training/course/classes/:id',
 ]);
 
 export const CLASS_CREATE_ROUTE = '/training/class/create';
@@ -22,21 +34,25 @@ export const CLASS_CREATE_STEPS = Object.freeze([
   { key: 'students', label: 'Học viên' },
 ]);
 export const CLASS_CREATE_FIELDS = Object.freeze([
-  { name: 'code', label: 'Tên / mã lớp', required: true, type: 'text', payloadName: 'name,code' },
+  { name: 'name', label: 'Tên lớp', required: true, type: 'text', payloadName: 'name' },
+  { name: 'code', label: 'Mã lớp', required: true, type: 'text', payloadName: 'code' },
   { name: 'course_id', label: 'Khóa học', required: true, type: 'select' },
-  { name: 'number_of_session', label: 'Số buổi', type: 'number' },
+  { name: 'number_of_session', label: 'Số buổi', type: 'number', required: true },
   { name: 'number_of_session_vietnam_teacher', label: 'Số buổi giáo viên Việt', type: 'number' },
   { name: 'number_of_session_foreign_teacher', label: 'Số buổi giáo viên nước ngoài', type: 'number' },
   { name: 'number_of_hours', label: 'Số giờ', type: 'number' },
-  { name: 'open_at', label: 'Ngày bắt đầu', type: 'date' },
+  { name: 'open_at', label: 'Ngày bắt đầu', type: 'date', required: true },
   { name: 'close_at', label: 'Ngày kết thúc dự kiến', type: 'date' },
   { name: 'weekly_days', label: 'Thứ học hằng tuần', type: 'weekday-multiple' },
   { name: 'weekly_start_time', label: 'Giờ bắt đầu', type: 'time' },
   { name: 'weekly_end_time', label: 'Giờ kết thúc', type: 'time' },
   { name: 'weekly_room', label: 'Phòng học', type: 'text' },
-  { name: 'type_cost', label: 'Hình thức học phí', type: 'select', options: [['0', 'Theo khóa'], ['1', 'Theo buổi'], ['2', 'Theo tháng']] },
+  { name: 'type_cost', label: 'Hình thức học phí', type: 'radio', required: true, options: [['0', 'Theo khóa'], ['1', 'Theo buổi'], ['2', 'Theo tháng']] },
   { name: 'max_student', label: 'Số học viên tối đa', type: 'number' },
   { name: 'max_student_per_session', label: 'Số học viên tối đa mỗi buổi', type: 'number' },
+  { name: 'primary_manager', label: 'CM chính', type: 'text' },
+  { name: 'secondary_manager', label: 'CM phụ', type: 'text' },
+  { name: 'daily_evaluation', label: 'Đánh giá hằng ngày', type: 'select' },
   { name: 'cm_ids[]', label: 'CM chính', type: 'select-multiple', observedOnly: true },
   { name: 'cm_second_ids[]', label: 'CM phụ', type: 'select-multiple', observedOnly: true },
   { name: 'note', label: 'Ghi chú', type: 'textarea' },
@@ -53,9 +69,9 @@ export const CLASS_CREATE_CONTRACT = Object.freeze({
   source: 'observed DOM + local workflow adapter',
   persistence: 'coordinator-owned classes.name + classes/timetable_sessions/enrollments transaction',
   nameTransport: {
-    input: 'code', payload: 'name,code', maxLength: 32,
-    provenance: 'customer feedback shared name and code field',
-    readback: 'data.class.name and code derive from the submitted value',
+    input: 'name + code', payload: 'name,code', maxLength: 160,
+    provenance: 'live demo create form shows separate name and code fields',
+    readback: 'data.class.name and code retain their submitted values',
   },
   unknowns: ['cm_ids[]', 'cm_second_ids[]'],
 });
@@ -205,6 +221,7 @@ const OBSERVED_FILTERS = Object.freeze({
     { kind: 'select', name: 'attendance_status', options: ['Tất cả', 'Có mặt', 'Vắng', 'Đi muộn', 'Có phép'] },
     { kind: 'select', name: 'attendance_class', options: ['Chọn lớp học', 'TA-NEN-TANG-01', 'TA-GIAO-TIEP-02'] },
     { kind: 'select', name: 'attendance_session', options: ['Chọn buổi học', '03/11/2026'] },
+    { kind: 'select', name: 'attendance_homework', options: ['Tất cả tình trạng bài tập', 'Chưa ghi nhận', 'Chưa hoàn thành', 'Hoàn thành một phần', 'Đã hoàn thành'] },
   ],
   '/training/test': [
     { kind: 'select', options: ['Đang học', 'Đã học', 'Tất cả'] },
@@ -253,7 +270,7 @@ const OBSERVED_FILTERS = Object.freeze({
 
 const OBSERVED_NO_TABLE_ROUTES = new Set([
   '/training/daily-evaluation-v2', '/training/test',
-  '/training/homework', '/training/elearn/topic', '/training/elearn/exam_first_test',
+  '/training/homework', '/training/elearn/topic', '/training/elearn/exam_first_test', '/training/attendance/departure',
 ]);
 
 const CLASS_CREATE_NUMBER_FIELDS = Object.freeze([
@@ -308,10 +325,11 @@ export function classWorkflowPayload(input = {}) {
   if (!input || typeof input !== 'object') throw new Error('Dữ liệu tạo lớp không hợp lệ');
   const courseId = Number(input.course_id);
   if (!Number.isInteger(courseId) || courseId < 1) throw new Error('Khóa học là bắt buộc');
-  const code = String(input.code ?? '').trim().toUpperCase();
+  const requestedName = input.fullname || input.name || input.code;
+  const code = String(input.code ?? '').trim().toUpperCase() || String(requestedName ?? '').trim().toUpperCase();
   if (!code) throw new Error('Mã lớp là bắt buộc');
   if (code.length > 32) throw new Error('Mã lớp không được dài quá 32 ký tự');
-  const fullname = workflowClassName(input.fullname ?? input.code);
+  const fullname = workflowClassName(requestedName);
   const payload = { course_id: courseId, code };
   // Branch is an authenticated scope selector, not a free-form class field.
   // Carry it through only when the owning header exposes a selected numeric
@@ -340,7 +358,9 @@ export function classWorkflowPayload(input = {}) {
   if (payment !== undefined && payment !== null && String(payment).trim() !== '') {
     payload.payment_method = ({ 0: 'Theo khóa', 1: 'Theo buổi', 2: 'Theo tháng' })[String(payment)] || String(payment).trim();
   }
-  [['room', 'room'], ['note', 'notes'], ['notes', 'notes'], ['status', 'status'], ['teacher_id', 'teacher_id']].forEach(([source, name]) => {
+  [['room', 'room'], ['note', 'notes'], ['notes', 'notes'], ['primary_manager', 'primary_manager'],
+    ['secondary_manager', 'secondary_manager'], ['daily_evaluation', 'daily_evaluation'],
+    ['status', 'status'], ['teacher_id', 'teacher_id']].forEach(([source, name]) => {
     if (input[source] !== undefined && input[source] !== null && String(input[source]).trim() !== '') {
       if (name === 'teacher_id') {
         const teacherId = Number(input[source]);
@@ -425,11 +445,11 @@ export async function saveClassWorkflow(input, fetcher = fetch) {
   return assertClassWorkflowName(result, payload.name);
 }
 
-function classCreateInput(label, name, type = 'text', value = '') {
+function classCreateInput(label, name, type = 'text', value = '', required = false) {
   const wrap = document.createElement('label');
   wrap.className = 'training-wizard-field';
   const caption = document.createElement('span');
-  caption.textContent = label;
+  caption.textContent = required ? `${label} *` : label;
   wrap.append(caption);
   const input = type === 'textarea' ? document.createElement('textarea') : document.createElement('input');
   input.name = name;
@@ -437,21 +457,23 @@ function classCreateInput(label, name, type = 'text', value = '') {
   else {
     input.type = type;
     input.value = value;
-    if (type === 'number') input.min = '0';
+    if (type === 'number') input.min = required ? '1' : '0';
   }
+  input.required = required;
   wrap.append(input);
   return wrap;
 }
 
-function classCreateSelect(label, name, options = [], multiple = false) {
+function classCreateSelect(label, name, options = [], multiple = false, required = false) {
   const wrap = document.createElement('label');
   wrap.className = 'training-wizard-field';
   const caption = document.createElement('span');
-  caption.textContent = label;
+  caption.textContent = required ? `${label} *` : label;
   wrap.append(caption);
   const select = document.createElement('select');
   select.name = name;
   select.multiple = multiple;
+  select.required = required;
   options.forEach((option) => {
     const item = document.createElement('option');
     item.value = option.value ?? option.id ?? option;
@@ -460,6 +482,36 @@ function classCreateSelect(label, name, options = [], multiple = false) {
   });
   wrap.append(select);
   return wrap;
+}
+
+function classCreateRadioGroup(label, name, options = [], value = '', required = false) {
+  const field = document.createElement('fieldset');
+  field.className = 'training-wizard-field training-wizard-radio-group';
+  const legend = document.createElement('legend');
+  legend.textContent = required ? `${label} *` : label;
+  field.append(legend);
+  const choices = document.createElement('div');
+  choices.className = 'training-wizard-radio-options';
+  options.forEach((option, index) => {
+    const row = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = name;
+    input.value = String(option.value ?? option[0] ?? '');
+    input.checked = String(value || options[0]?.value || options[0]?.[0] || '') === input.value;
+    input.required = required && index === 0;
+    row.append(input, document.createTextNode(` ${option.label ?? option[1] ?? option}`));
+    choices.append(row);
+  });
+  field.append(choices);
+  return field;
+}
+
+function generatedClassCode(name) {
+  const slug = String(name || 'LOP').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, '-').replace(/^-|-$/g, '') || 'LOP';
+  const suffix = `${Date.now().toString(36).slice(-5)}${Math.random().toString(36).slice(2, 5)}`.toUpperCase();
+  return `${slug.slice(0, 32 - suffix.length - 1)}-${suffix}`;
 }
 
 function classCreateFormData(form) {
@@ -706,15 +758,36 @@ function classWeeklySlotRow(number, values = {}) {
 async function renderClassCreate(target, { api } = {}) {
   if (typeof api !== 'function') return false;
   let courses = [], students = [], teachers = [], referenceDataLoaded = false;
+  target.replaceChildren();
+  const loadingHeading = document.createElement('h1');
+  loadingHeading.textContent = 'Tạo lớp học';
+  const referenceStatus = document.createElement('p');
+  referenceStatus.className = 'training-wizard-help';
+  referenceStatus.setAttribute('role', 'status');
+  referenceStatus.textContent = 'Đang tải khóa học, học viên và giáo viên…';
+  target.append(loadingHeading, referenceStatus);
   try {
     const [coursePayload, studentPayload, teacherPayload] = await Promise.all([api('/api/courses'), api('/api/students'), api('/api/teachers')]);
     courses = coursePayload?.data || [];
     students = studentPayload?.data || [];
     teachers = teacherPayload?.data || [];
     referenceDataLoaded = true;
-  } catch (_error) {
-    // Keep the wizard usable for a read-only empty state; the submit action
-    // will still surface the host's authenticated API error.
+  } catch {
+    referenceStatus.className = 'form-error training-class-reference-error';
+    referenceStatus.setAttribute('role', 'alert');
+    referenceStatus.textContent = 'Không thể tải dữ liệu cần thiết để tạo lớp. Hãy kiểm tra kết nối hoặc quyền truy cập rồi thử lại.';
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.className = 'primary training-class-reference-retry';
+    retry.textContent = 'Thử tải lại';
+    retry.addEventListener('click', () => {
+      retry.disabled = true;
+      retry.classList.add('is-loading');
+      retry.textContent = 'Đang tải lại…';
+      renderClassCreate(target, { api });
+    });
+    target.append(retry);
+    return true;
   }
   target.replaceChildren();
   const heading = document.createElement('h1');
@@ -740,7 +813,12 @@ async function renderClassCreate(target, { api } = {}) {
     currentStep = index;
     error.hidden = true;
     panels.forEach((panel, panelIndex) => { panel.hidden = panelIndex !== index; });
-    stepButtons.forEach((button, buttonIndex) => button.setAttribute('aria-selected', buttonIndex === index ? 'true' : 'false'));
+    stepButtons.forEach((button, buttonIndex) => {
+      button.setAttribute('aria-selected', buttonIndex === index ? 'true' : 'false');
+      button.dataset.state = buttonIndex < index ? 'complete' : buttonIndex === index ? 'active' : 'upcoming';
+      button.disabled = buttonIndex > index;
+      button.setAttribute('aria-disabled', String(button.disabled));
+    });
     if (save) save.textContent = ['Tiếp: Lịch học', 'Tiếp: Học viên', 'Lưu lớp và xem danh sách'][index];
     if (back) back.hidden = index === 0;
   };
@@ -751,7 +829,8 @@ async function renderClassCreate(target, { api } = {}) {
     button.setAttribute('role', 'tab');
     button.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
     button.textContent = `${index + 1}. ${step.label}`;
-    button.addEventListener('click', () => showStep(index));
+    button.dataset.step = String(index + 1);
+    button.addEventListener('click', () => { if (index <= currentStep) showStep(index); });
     steps.append(button);
     stepButtons.push(button);
   });
@@ -759,11 +838,29 @@ async function renderClassCreate(target, { api } = {}) {
 
   const classPanel = document.createElement('section');
   classPanel.className = 'training-wizard-panel';
-  const classNameField = classCreateInput('Tên / mã lớp', 'code');
-  classNameField.querySelector('input').required = true;
-  classNameField.querySelector('input').maxLength = 32;
+  const centerField = classCreateInput('Trung tâm', 'center_label');
+  const centerInput = centerField.querySelector('input');
+  centerInput.value = document.querySelector('.center-selector span:nth-child(2)')?.textContent?.trim() || 'Trung tâm CenterOnline - Demo';
+  centerInput.readOnly = true;
+  centerInput.setAttribute('aria-readonly', 'true');
+  classPanel.append(centerField);
+  classPanel.append(classCreateSelect('Khóa học', 'course_id', courses, false, true));
+  const classNameField = classCreateInput('Tên lớp', 'name', 'text', '', true);
+  const classNameInput = classNameField.querySelector('input');
+  classNameInput.required = true;
+  classNameInput.maxLength = 160;
   classPanel.append(classNameField);
-  classPanel.append(classCreateSelect('Khóa học', 'course_id', courses));
+  const classCodeField = classCreateInput('Mã lớp', 'code', 'text', '', true);
+  const classCodeInput = classCodeField.querySelector('input');
+  classCodeInput.required = true;
+  classCodeInput.maxLength = 32;
+  classCodeInput.placeholder = 'Tự tạo từ tên lớp; có thể sửa';
+  let classCodeEdited = false;
+  classCodeInput.addEventListener('input', () => { classCodeEdited = true; });
+  classNameInput.addEventListener('input', () => {
+    if (!classCodeEdited) classCodeInput.value = classNameInput.value.trim() ? generatedClassCode(classNameInput.value) : '';
+  });
+  classPanel.append(classCodeField);
   if (referenceDataLoaded && !courses.length) {
     const notice = document.createElement('p');
     notice.textContent = 'Cần tạo khóa học trước khi tạo lớp. ';
@@ -773,7 +870,7 @@ async function renderClassCreate(target, { api } = {}) {
     notice.append(link);
     classPanel.append(notice);
   }
-  classPanel.append(classCreateSelect('Giáo viên', 'teacher_id', [{ value: '', label: 'Chưa phân công' }, ...teachers.map((teacher) => ({ value: teacher.id, label: teacher.full_name }))]));
+  const teacherField = classCreateSelect('Giáo viên', 'teacher_id', [{ value: '', label: 'Chưa phân công' }, ...teachers.map((teacher) => ({ value: teacher.id, label: teacher.full_name }))]);
   const teacherHelp = document.createElement('p');
   teacherHelp.className = 'training-wizard-help';
   if (teacherCreateAllowed()) {
@@ -782,12 +879,20 @@ async function renderClassCreate(target, { api } = {}) {
     teacherLink.textContent = 'Tạo tài khoản giáo viên';
     teacherHelp.append(teacherLink);
   } else teacherHelp.textContent = 'Cần thêm giáo viên? Liên hệ quản trị viên.';
-  classPanel.append(teacherHelp);
-  CLASS_CREATE_NUMBER_FIELDS.forEach(([name, label]) => classPanel.append(classCreateInput(label, name, 'number')));
-  classPanel.append(classCreateInput('Ngày bắt đầu', 'open_at', 'date'));
+  CLASS_CREATE_NUMBER_FIELDS.slice(0, 4).forEach(([name, label]) => classPanel.append(classCreateInput(label, name, 'number', '', name === 'number_of_session')));
+  classPanel.append(classCreateInput('Ngày bắt đầu', 'open_at', 'date', '', true));
   const endDateField = classCreateInput('Ngày kết thúc dự kiến', 'close_at', 'date');
   classPanel.append(endDateField);
-  classPanel.append(classCreateSelect('Hình thức học phí', 'type_cost', [['0', 'Theo khóa'], ['1', 'Theo buổi'], ['2', 'Theo tháng']].map(([value, label]) => ({ value, label }))));
+  const paymentOptions = [['0', 'Theo khóa'], ['1', 'Theo buổi'], ['2', 'Theo tháng']].map(([value, label]) => ({ value, label }));
+  classPanel.append(classCreateRadioGroup('Hình thức học phí', 'type_cost', paymentOptions, '0', true));
+  const evaluationOptions = [...new Set(courses.map((course) => String(course.daily_evaluation || '').trim()).filter(Boolean))]
+    .map((value) => ({ value, label: value }));
+  const evaluationSelect = classCreateSelect('Đánh giá hằng ngày', 'daily_evaluation', [{ value: '', label: 'Chọn bài đánh giá' }, ...evaluationOptions]);
+  classPanel.append(evaluationSelect);
+  classPanel.append(teacherField, teacherHelp);
+  CLASS_CREATE_NUMBER_FIELDS.slice(4).forEach(([name, label]) => classPanel.append(classCreateInput(label, name, 'number')));
+  classPanel.append(classCreateInput('CM chính', 'primary_manager'));
+  classPanel.append(classCreateInput('CM phụ', 'secondary_manager'));
   classPanel.append(classCreateInput('Ghi chú', 'note', 'textarea'));
   panels.push(classPanel);
   form.append(classPanel);
@@ -808,6 +913,8 @@ async function renderClassCreate(target, { api } = {}) {
   schedulePanel.append(preview);
   const courseSelect = classPanel.querySelector('[name="course_id"]');
   const sessionCount = classPanel.querySelector('[name="number_of_session"]');
+  const paymentRadios = [...classPanel.querySelectorAll('[name="type_cost"]')];
+  const evaluationSelectControl = evaluationSelect.querySelector('select');
   const startDate = classPanel.querySelector('[name="open_at"]');
   const endDate = endDateField.querySelector('input');
   const syncCourseCount = () => {
@@ -816,6 +923,11 @@ async function renderClassCreate(target, { api } = {}) {
       sessionCount.value = String(course.sessions_count);
       sessionCount.readOnly = true;
     } else sessionCount.readOnly = false;
+    const feeMethod = String(course?.fee_method || '').trim().toLowerCase();
+    const paymentValue = ({ '0': '0', '1': '1', '2': '2', 'theo khóa': '0', 'theo buổi': '1', 'theo tháng': '2' })[feeMethod];
+    if (paymentValue) paymentRadios.forEach((radio) => { radio.checked = radio.value === paymentValue; });
+    evaluationSelectControl.value = course?.daily_evaluation && evaluationOptions.some((option) => option.value === course.daily_evaluation)
+      ? course.daily_evaluation : '';
     updatePreview();
   };
   const updatePreview = () => {
@@ -894,15 +1006,25 @@ async function renderClassCreate(target, { api } = {}) {
   save.textContent = 'Tiếp: Lịch học';
   footer.append(save);
   form.append(footer);
+  const clearValidationFeedback = () => {
+    if (error.hidden) return;
+    error.textContent = '';
+    error.hidden = true;
+  };
+  form.addEventListener('input', clearValidationFeedback);
+  form.addEventListener('change', clearValidationFeedback);
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     error.hidden = true;
     try {
       const formData = classCreateFormData(form);
       if (currentStep === 0) {
-        if (!String(formData.code || '').trim()) throw new Error('Hãy nhập tên / mã lớp');
+        if (!String(formData.name || '').trim()) throw new Error('Hãy nhập tên lớp');
+        if (!String(formData.code || '').trim()) throw new Error('Hãy nhập mã lớp');
         if (!String(formData.course_id || '').trim()) throw new Error('Hãy chọn khóa học');
+        if (!String(formData.number_of_session || '').trim() || Number(formData.number_of_session) < 1) throw new Error('Hãy nhập số buổi học hợp lệ');
         if (!String(formData.open_at || '').trim()) throw new Error('Hãy chọn ngày bắt đầu');
+        if (!String(formData.type_cost || '').trim()) throw new Error('Hãy chọn hình thức học phí');
         showStep(1);
         return;
       }
@@ -929,6 +1051,8 @@ async function renderClassCreate(target, { api } = {}) {
         } else {
           error.textContent = 'Hãy chọn chi nhánh ở đầu trang trước khi tạo lớp.';
         }
+      } else if (reason?.code === 'DUPLICATE_CLASS') {
+        error.textContent = 'Mã lớp này đã được sử dụng. Hãy sửa mã lớp rồi lưu lại.';
       } else {
         error.textContent = reason?.message || 'Không thể tạo lớp';
       }
@@ -937,6 +1061,7 @@ async function renderClassCreate(target, { api } = {}) {
       save.textContent = ['Tiếp: Lịch học', 'Tiếp: Học viên', 'Lưu lớp và xem danh sách'][currentStep];
     }
   });
+  showStep(0);
   target.append(form);
   return true;
 }
@@ -1269,26 +1394,66 @@ function courseWizardModal(title, fields, value, save) {
   form.querySelector('input,select')?.focus();
 }
 
-async function renderCourseSyllabus(panel, courseId, course, api, showError) {
+async function renderCourseSyllabus(panel, courseId, course, api, showError, {
+  showViewTabs = true, showPlans = true, initialView = 'lessons', titleText = '', onBack = null,
+} = {}) {
   const endpoint = `/api/courses/${courseId}/syllabus`;
-  const heading = document.createElement('h2'); heading.textContent = 'Giáo trình theo buổi học';
+  const heading = document.createElement('h2'); heading.textContent = titleText || 'Giáo trình theo buổi học';
   const hint = document.createElement('p'); hint.className = 'course-wizard-hint';
   hint.textContent = `Nhập nội dung cho từng buổi${course?.sessions_count ? ` (1–${course.sessions_count})` : ''}. Lịch lớp sẽ dùng số buổi này để đối chiếu bài học.`;
+  hint.style.gridColumn = '1 / -1';
   const documentRow = document.createElement('div'); documentRow.className = 'course-wizard-toolbar';
   const documentInfo = document.createElement('span');
   const fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.accept = '.pdf,.docx,.xlsx,.csv'; fileInput.hidden = true;
   const upload = document.createElement('button'); upload.type = 'button'; upload.className = 'ghost'; upload.textContent = 'Tải giáo trình lên';
   const download = document.createElement('button'); download.type = 'button'; download.className = 'ghost'; download.textContent = 'Tải tệp xuống';
   const removeDocument = document.createElement('button'); removeDocument.type = 'button'; removeDocument.className = 'ghost'; removeDocument.textContent = 'Xóa tệp';
+  documentRow.style.gridColumn = '1 / -1';
   documentRow.append(documentInfo, upload, download, removeDocument, fileInput);
   const add = document.createElement('button'); add.type = 'button'; add.className = 'primary'; add.textContent = 'Thêm bài học';
+  add.style.gridColumn = '1 / -1';
   const list = document.createElement('div');
-  panel.append(heading, hint, documentRow, add, list);
+  list.style.gridColumn = '1 / -1';
+  const viewTabs = document.createElement('div'); viewTabs.className = 'training-wizard-steps course-syllabus-view-tabs'; viewTabs.setAttribute('role', 'tablist');
+  viewTabs.style.gridColumn = '1 / -1';
+  const lessonTab = document.createElement('button'); lessonTab.type = 'button'; lessonTab.className = 'ref-tab'; lessonTab.setAttribute('role', 'tab'); lessonTab.setAttribute('aria-selected', 'true'); lessonTab.textContent = 'Giáo trình';
+  const planTab = document.createElement('button'); planTab.type = 'button'; planTab.className = 'ref-tab'; planTab.setAttribute('role', 'tab'); planTab.setAttribute('aria-selected', 'false'); planTab.textContent = 'Giáo án';
+  viewTabs.append(lessonTab, planTab);
+  const planPanel = document.createElement('div'); planPanel.className = 'course-lecture-plan-panel'; planPanel.style.gridColumn = '1 / -1'; planPanel.hidden = true;
+  if (!document.querySelector('#course-lecture-plan-style')) {
+    const style = document.createElement('style'); style.id = 'course-lecture-plan-style';
+    style.textContent = '.course-lecture-plan-panel{min-width:0;width:100%}.course-lecture-plan-panel .course-wizard-toolbar{display:flex;justify-content:flex-end;margin:0 0 12px}.course-lecture-plan-scroll{max-width:100%;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}.course-lecture-plan-scroll table{min-width:1100px}.course-lecture-plan-scroll th:first-child,.course-lecture-plan-scroll td:first-child{width:140px;min-width:140px;text-align:left}.course-lecture-plan-scroll td:last-child{min-width:174px}.course-lecture-plan-scroll td:last-child .small-action{display:inline-block;margin:0 5px 4px 0;white-space:nowrap}.course-lecture-scroll-hint{display:none}@media(max-width:640px){.course-lecture-scroll-hint{display:block;margin:4px 0 8px;font-size:12px;color:#667085}.course-lecture-plan-scroll table{min-width:1050px}}';
+    style.textContent += '.course-lecture-plan-scroll th,.course-lecture-plan-scroll td{border:1px solid #e4e8f0;padding:12px 14px;vertical-align:top}.course-lecture-plan-scroll th{background:#fff;font-weight:600}';
+    style.textContent += '.course-lecture-plan-controls{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;width:100%}.course-lecture-plan-controls .course-lecture-plan-search{width:min(280px,100%);min-width:180px;margin-right:auto}.course-lecture-plan-controls input[type=search]{box-sizing:border-box}.course-lecture-plan-controls [hidden]{display:none!important}';
+    style.textContent += '.course-lecture-clear-file{display:flex;align-items:center;gap:8px;font-weight:500}.course-lecture-clear-file input{width:16px;height:16px;margin:0;flex:none}';
+    style.textContent += '@media(max-width:640px){#breadcrumb{white-space:nowrap;overflow-x:auto;max-width:100%}.course-lecture-plan-panel .course-lecture-plan-controls{flex-direction:row;align-items:center;justify-content:flex-start;gap:6px}.course-lecture-plan-controls .course-lecture-plan-search{flex:1 1 100%;width:100%;min-width:0;margin:0}.course-lecture-plan-controls>button{flex:0 0 auto;padding:8px 10px}}';
+    document.head.append(style);
+  }
+  panel.append(heading, hint, viewTabs, documentRow, add, list, planPanel);
+  viewTabs.hidden = !showViewTabs || !showPlans;
+  const canManage = (globalThis.CenterEdu?.state?.policy?.allowed_actions || []).some((action) => ['create', 'update', 'delete'].includes(action));
+  add.hidden = !canManage;
+  upload.hidden = !canManage;
+  removeDocument.hidden = true;
+  const selectView = (view) => {
+    const showingPlans = view === 'plans';
+    heading.textContent = showingPlans ? 'Giáo án theo buổi học' : 'Giáo trình theo buổi học';
+    hint.hidden = showingPlans;
+    documentRow.hidden = showingPlans;
+    add.hidden = showingPlans;
+    list.hidden = showingPlans;
+    planPanel.hidden = !showingPlans;
+    lessonTab.setAttribute('aria-selected', showingPlans ? 'false' : 'true');
+    planTab.setAttribute('aria-selected', showingPlans ? 'true' : 'false');
+    if (showingPlans) void loadPlans();
+  };
+  lessonTab.addEventListener('click', () => selectView('lessons'));
+  planTab.addEventListener('click', () => selectView('plans'));
   const load = async () => {
     list.textContent = 'Đang tải giáo trình…';
     const syllabus = (await api(endpoint))?.data;
     documentInfo.textContent = syllabus?.document ? `${syllabus.document.filename} (${Math.ceil(syllabus.document.size / 1024)} KB)` : 'Chưa có tệp giáo trình';
-    download.hidden = removeDocument.hidden = !syllabus?.document;
+    download.hidden = !syllabus?.document; removeDocument.hidden = !canManage || !syllabus?.document;
     list.replaceChildren();
     if (!syllabus?.sessions?.length) {
       const empty = document.createElement('p'); empty.className = 'course-wizard-empty'; empty.textContent = 'Chưa có bài học. Chọn “Thêm bài học” để nhập nội dung từng buổi.'; list.append(empty); return;
@@ -1301,6 +1466,7 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError) {
       const row = document.createElement('tr');
       [lesson.session_number, lesson.title, lesson.content || '—'].forEach((value) => { const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell); });
       const actions = document.createElement('td');
+      if (canManage) {
       const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action'; edit.textContent = 'Sửa'; edit.addEventListener('click', () => openEditor(lesson));
       const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action'; remove.textContent = 'Xóa'; remove.addEventListener('click', async () => {
         if (!window.confirm(`Xóa bài học buổi ${lesson.session_number}?`)) return;
@@ -1308,7 +1474,9 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError) {
         try { await api(`${endpoint}/sessions/${lesson.session_number}`, { method: 'DELETE' }); await load(); }
         catch (reason) { showError(reason); remove.disabled = false; remove.textContent = 'Xóa'; }
       });
-      actions.append(edit, remove); row.append(actions); body.append(row);
+      actions.append(edit, remove);
+      }
+      row.append(actions); body.append(row);
     });
     table.append(body); const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table); list.append(wrap);
   };
@@ -1323,6 +1491,170 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError) {
     const number = document.querySelector('.course-wizard-modal [name="session_number"]');
     if (lesson) number.readOnly = true;
     if (course?.sessions_count) number.max = String(course.sessions_count);
+  };
+  const loadPlans = async () => {
+    planPanel.replaceChildren();
+    const status = document.createElement('p'); status.className = 'training-route-status'; status.setAttribute('role', 'status'); status.textContent = 'Đang tải giáo án…'; planPanel.append(status);
+    try {
+      const [syllabusResult, planResult] = await Promise.all([
+        api(endpoint), api(`/api/courses/${encodeURIComponent(courseId)}/lectures`),
+      ]);
+      const lessons = syllabusResult?.data?.sessions || [];
+      const plans = planResult?.data || [];
+      const toolbar = document.createElement('div'); toolbar.className = 'course-wizard-toolbar course-lecture-plan-controls';
+      const backToCurriculum = document.createElement('button'); backToCurriculum.type = 'button'; backToCurriculum.className = 'ghost'; backToCurriculum.textContent = 'Chương trình học';
+      backToCurriculum.hidden = typeof onBack !== 'function';
+      if (typeof onBack === 'function') backToCurriculum.addEventListener('click', onBack);
+      const addPlan = document.createElement('button'); addPlan.type = 'button'; addPlan.className = 'primary'; addPlan.textContent = 'Thêm giáo án'; addPlan.disabled = lessons.length === 0;
+      addPlan.hidden = !canManage;
+      addPlan.title = lessons.length ? '' : 'Hãy thêm buổi học trong Giáo trình trước.';
+      addPlan.addEventListener('click', () => openPlanEditor(lessons, null));
+      const documentFileInput = document.createElement('input'); documentFileInput.type = 'file'; documentFileInput.accept = '.pdf,.docx,.xlsx,.csv'; documentFileInput.hidden = true;
+      const downloadDocument = document.createElement('button'); downloadDocument.type = 'button'; downloadDocument.className = 'ghost'; downloadDocument.textContent = 'Tài liệu';
+      downloadDocument.hidden = !syllabusResult?.data?.document;
+      downloadDocument.addEventListener('click', async () => {
+        downloadDocument.disabled = true; downloadDocument.textContent = 'Đang tải…';
+        try {
+          const fileData = (await api(`${endpoint}/document`))?.data;
+          const binary = atob(fileData.content_base64); const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+          const url = URL.createObjectURL(new Blob([bytes], { type: fileData.mime_type })); const link = document.createElement('a'); link.href = url; link.download = fileData.filename; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+        } catch (reason) { showError(reason); }
+        finally { downloadDocument.disabled = false; downloadDocument.textContent = 'Tài liệu'; }
+      });
+      const uploadDocument = document.createElement('button'); uploadDocument.type = 'button'; uploadDocument.className = 'ghost'; uploadDocument.textContent = 'Tải lên'; uploadDocument.hidden = !canManage;
+      uploadDocument.addEventListener('click', () => documentFileInput.click());
+      documentFileInput.addEventListener('change', async () => {
+        const file = documentFileInput.files?.[0]; if (!file) return;
+        if (file.size > 5 * 1024 * 1024) { showError(new Error('Tệp tài liệu tối đa 5 MiB.')); documentFileInput.value = ''; return; }
+        uploadDocument.disabled = true; uploadDocument.textContent = 'Đang tải…';
+        try {
+          const bytes = new Uint8Array(await file.arrayBuffer()); let binary = '';
+          for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+          await api(`${endpoint}/document`, { method: 'POST', body: { filename: file.name, content_base64: btoa(binary) } }); await loadPlans();
+        } catch (reason) { showError(reason); }
+        finally { uploadDocument.disabled = false; uploadDocument.textContent = 'Tải lên'; documentFileInput.value = ''; }
+      });
+      const exportRows = document.createElement('button'); exportRows.type = 'button'; exportRows.className = 'ghost'; exportRows.textContent = 'Excel'; exportRows.hidden = !(globalThis.CenterEdu?.state?.policy?.allowed_actions || []).includes('export');
+      const search = document.createElement('input'); search.type = 'search'; search.className = 'course-lecture-plan-search'; search.placeholder = 'Tìm kiếm…'; search.setAttribute('aria-label', 'Tìm kiếm giáo án');
+      toolbar.append(search, backToCurriculum, downloadDocument, uploadDocument, exportRows, addPlan, documentFileInput);
+      planPanel.replaceChildren(toolbar);
+      if (!lessons.length) {
+        const empty = document.createElement('p'); empty.className = 'course-wizard-empty'; empty.textContent = 'Chưa có buổi học để liên kết. Thêm buổi học trong Chương trình học trước.'; planPanel.append(empty); return;
+      }
+      const scrollHint = document.createElement('p'); scrollHint.className = 'course-lecture-scroll-hint'; scrollHint.setAttribute('role', 'note'); scrollHint.textContent = 'Vuốt ngang bảng để xem đủ nội dung và thao tác.'; planPanel.append(scrollHint);
+      const table = document.createElement('table');
+      const head = document.createElement('thead'); const headRow = document.createElement('tr');
+      ['No.', 'Tên bài giảng', 'Nội dung', 'Bài tập', 'Trang/thiết bị', 'File bài giảng', 'Hành động'].forEach((label) => { const cell = document.createElement('th'); cell.textContent = label; headRow.append(cell); }); head.append(headRow); table.append(head);
+      const body = document.createElement('tbody');
+      const tableRows = lessons.flatMap((lesson) => {
+        const linkedPlans = plans.filter((plan) => Number(plan.session_number) === Number(lesson.session_number));
+        return linkedPlans.length ? linkedPlans.map((plan) => ({ lesson, plan })) : [{ lesson, plan: null }];
+      });
+      const csvValue = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
+      exportRows.addEventListener('click', () => {
+        const values = [['No.', 'Tên bài giảng', 'Nội dung', 'Bài tập', 'Trang/thiết bị', 'File bài giảng'], ...tableRows.map(({ lesson, plan }) => [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || ''])];
+        const blob = new Blob(['\ufeff', values.map((row) => row.map(csvValue).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+        const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `giao-an-${courseId}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      });
+      const showPlan = (plan, lesson) => {
+        const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop';
+        const dialog = document.createElement('div'); dialog.className = 'modal modal-wide'; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
+        const title = document.createElement('h2'); title.textContent = plan?.title || `Bài ${lesson.session_number} · ${lesson.title}`; dialog.append(title);
+        [['Nội dung', plan?.content], ['Bài tập', plan?.homework], ['Trang/thiết bị', plan?.equipment], ['File bài giảng', plan?.attachment_name]].forEach(([label, value]) => { const section = document.createElement('section'); const heading = document.createElement('h3'); heading.textContent = label; const text = document.createElement('p'); text.textContent = value || '—'; section.append(heading, text); dialog.append(section); });
+        const actions = document.createElement('div'); actions.className = 'form-actions'; const close = document.createElement('button'); close.type = 'button'; close.className = 'primary'; close.textContent = 'Đóng'; close.addEventListener('click', () => backdrop.remove()); actions.append(close); dialog.append(actions); backdrop.append(dialog); document.body.append(backdrop);
+      };
+      const renderRows = () => {
+        body.replaceChildren();
+        const needle = search.value.trim().toLocaleLowerCase();
+        tableRows.filter(({ lesson, plan }) => [lesson.session_number, lesson.title, plan?.title, plan?.content, plan?.homework, plan?.equipment, plan?.attachment_name].some((value) => String(value ?? '').toLocaleLowerCase().includes(needle))).forEach(({ lesson, plan }) => {
+          const row = document.createElement('tr');
+          [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || ''].forEach((value) => { const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell); });
+          const actions = document.createElement('td');
+          const view = document.createElement('button'); view.type = 'button'; view.className = 'small-action'; view.textContent = 'Xem'; view.disabled = !plan; view.addEventListener('click', () => showPlan(plan, lesson)); actions.append(view);
+          if (plan?.attachment_name) {
+            const downloadPlan = document.createElement('button'); downloadPlan.type = 'button'; downloadPlan.className = 'small-action'; downloadPlan.textContent = 'Tải tệp';
+            downloadPlan.addEventListener('click', async () => {
+              downloadPlan.disabled = true; downloadPlan.textContent = 'Đang tải…';
+              try {
+                const fileData = (await api(`/api/courses/${encodeURIComponent(courseId)}/lectures/${encodeURIComponent(plan.id)}/file`))?.data;
+                const binary = atob(fileData.file_base64); const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+                const url = URL.createObjectURL(new Blob([bytes], { type: fileData.file_type })); const link = document.createElement('a'); link.href = url; link.download = fileData.file_name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+              } catch (reason) { showError(reason); }
+              finally { downloadPlan.disabled = false; downloadPlan.textContent = 'Tải tệp'; }
+            }); actions.append(downloadPlan);
+          }
+          if (canManage) {
+            const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action'; edit.textContent = 'Sửa'; edit.addEventListener('click', () => openPlanEditor(lessons, plan, lesson.session_number)); actions.append(edit);
+            if (plan) {
+              const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action'; remove.textContent = 'Xóa';
+              remove.addEventListener('click', async () => {
+                if (!window.confirm(`Xóa giáo án “${plan.title}” của buổi ${plan.session_number}?`)) return;
+                remove.disabled = true; remove.textContent = 'Đang xóa…';
+                try { await api(`/api/courses/${encodeURIComponent(courseId)}/lectures/${encodeURIComponent(plan.id)}`, { method: 'DELETE' }); await loadPlans(); }
+                catch (reason) { showError(reason); remove.disabled = false; remove.textContent = 'Xóa'; }
+              }); actions.append(remove);
+            }
+          }
+          row.append(actions); body.append(row);
+        });
+      };
+      search.addEventListener('input', renderRows); renderRows();
+      table.append(body); const wrap = document.createElement('div'); wrap.className = 'table-wrap course-lecture-plan-scroll'; wrap.append(table); planPanel.append(wrap);
+    } catch (reason) {
+      planPanel.replaceChildren(); const error = document.createElement('p'); error.className = 'error'; error.setAttribute('role', 'alert'); error.textContent = reason?.message || 'Không thể tải giáo án.'; planPanel.append(error);
+    }
+  };
+  const openPlanEditor = (lessons, plan = null, selectedSessionNumber = null) => {
+    if (!lessons.length) return;
+    const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop';
+    const form = document.createElement('form'); form.className = 'modal modal-wide course-lecture-plan-modal'; form.setAttribute('role', 'dialog'); form.setAttribute('aria-modal', 'true');
+    const title = document.createElement('h2'); title.textContent = plan ? 'Sửa giáo án' : 'Thêm giáo án'; form.append(title);
+    const grid = document.createElement('div'); grid.className = 'form-grid';
+    const lessonLabel = document.createElement('label'); lessonLabel.append(document.createTextNode('Buổi học liên kết *'));
+    const lessonSelect = document.createElement('select'); lessonSelect.name = 'session_number'; lessonSelect.required = true;
+    lessons.forEach((lesson) => lessonSelect.add(new Option(`Buổi ${lesson.session_number} · ${lesson.title}`, String(lesson.session_number))));
+    if (plan) lessonSelect.value = String(plan.session_number); else if (selectedSessionNumber != null) lessonSelect.value = String(selectedSessionNumber); lessonLabel.append(lessonSelect); grid.append(lessonLabel);
+    const field = (labelText, name, value, type = 'text') => {
+      const label = document.createElement('label'); label.append(document.createTextNode(labelText));
+      const input = document.createElement(type === 'textarea' ? 'textarea' : 'input'); input.name = name;
+      if (type === 'textarea') { input.rows = 4; input.maxLength = 10000; } else input.type = type;
+      if (value != null) input.value = String(value); label.append(input); grid.append(label); return input;
+    };
+    const planTitle = field('Tên giáo án *', 'title', plan?.title || ''); planTitle.required = true; planTitle.maxLength = 160;
+    field('Nội dung bài giảng', 'content', plan?.content || '', 'textarea');
+    field('Bài tập về nhà', 'homework', plan?.homework || '', 'textarea');
+    field('Trang/thiết bị', 'equipment', plan?.equipment || '', 'textarea');
+    const file = field('Tệp đính kèm (tối đa 5 MiB)', 'attachment', '', 'file'); file.accept = '.pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.webp';
+    const fileNote = document.createElement('small'); fileNote.className = 'muted'; fileNote.textContent = plan?.attachment_name ? `Tệp hiện tại: ${plan.attachment_name}` : 'Có thể bỏ trống.'; file.closest('label').append(fileNote);
+    file.addEventListener('change', () => { const selected = file.files?.[0]; if (selected && selected.size > 5 * 1024 * 1024) { file.value = ''; fileNote.textContent = 'Tệp vượt quá giới hạn 5 MiB.'; } else if (selected) fileNote.textContent = `Tệp mới: ${selected.name}`; });
+    let clearFile = null;
+    if (plan?.attachment_name) {
+      const clearLabel = document.createElement('label'); clearLabel.className = 'wide course-lecture-clear-file'; clearFile = document.createElement('input'); clearFile.type = 'checkbox'; clearFile.name = 'clear_attachment'; clearFile.value = 'true';
+      clearLabel.append(clearFile, document.createTextNode(' Xóa tệp hiện tại khi lưu')); grid.append(clearLabel);
+    }
+    const error = document.createElement('p'); error.className = 'form-error'; error.setAttribute('role', 'alert'); error.hidden = true;
+    const actions = document.createElement('div'); actions.className = 'form-actions';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy'; cancel.addEventListener('click', () => backdrop.remove());
+    const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu giáo án'; actions.append(cancel, save);
+    form.append(grid, error, actions); backdrop.append(form); document.body.append(backdrop);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault(); if (!form.reportValidity()) return;
+      save.disabled = true; save.textContent = 'Đang lưu…'; error.hidden = true;
+      try {
+        const payload = Object.fromEntries(new FormData(form));
+        delete payload.attachment; delete payload.clear_attachment;
+        const selected = file.files?.[0];
+        if (selected) {
+          if (selected.size > 5 * 1024 * 1024) throw new Error('Tệp giáo án tối đa 5 MiB.');
+          const bytes = new Uint8Array(await selected.arrayBuffer()); let binary = '';
+          for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+          payload.attachment_name = selected.name; payload.attachment_base64 = btoa(binary);
+        } else if (clearFile?.checked) payload.clear_attachment = true;
+        const path = `/api/courses/${encodeURIComponent(courseId)}/lectures${plan ? `/${encodeURIComponent(plan.id)}` : ''}`;
+        await api(path, { method: 'POST', body: payload }); backdrop.remove(); await loadPlans();
+      } catch (reason) { error.textContent = reason?.message || 'Không thể lưu giáo án.'; error.hidden = false; save.disabled = false; save.textContent = 'Lưu giáo án'; }
+    });
+    lessonSelect.focus();
   };
   add.addEventListener('click', () => openEditor());
   upload.addEventListener('click', () => fileInput.click());
@@ -1354,7 +1686,18 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError) {
     catch (reason) { showError(reason); }
     finally { removeDocument.disabled = false; removeDocument.textContent = 'Xóa tệp'; }
   });
-  try { await load(); } catch (reason) { showError(reason); }
+  if (!showPlans) {
+    documentRow.hidden = false;
+    planPanel.hidden = true;
+  }
+  if (initialView === 'plans') {
+    heading.textContent = titleText || 'Giá án';
+    hint.hidden = true; documentRow.hidden = true; add.hidden = true; list.hidden = true;
+    planPanel.hidden = false;
+    try { await loadPlans(); } catch (reason) { showError(reason); }
+  } else {
+    try { await load(); } catch (reason) { showError(reason); }
+  }
 }
 
 async function renderCourseCreate(target, { api } = {}) {
@@ -1497,6 +1840,150 @@ async function renderCourseCreate(target, { api } = {}) {
   const next = document.createElement('button'); next.type = 'button'; next.className = 'primary'; next.textContent = step === 2 ? 'Tiếp tục' : 'Hoàn thành';
   next.addEventListener('click', () => { if (step === 2) courseWizardGo(courseId, 3); else { window.history.pushState({}, '', '/training/course'); window.dispatchEvent(new PopStateEvent('popstate')); } });
   footer.append(back, next); panel.append(footer); await load();
+  return true;
+}
+
+function courseDrilldownInfo(route) {
+  const match = String(route || '').match(/^\/training\/course\/(detail|curriculum\/info|curriculum\/lecture|skill\/info|assignment\/info|classes)\/(\d+)$/);
+  if (!match) return null;
+  return { section: match[1], id: Number(match[2]) };
+}
+
+function courseDrilldownGo(path) {
+  window.history.pushState({}, '', path);
+  window.dispatchEvent(new PopStateEvent('popstate'));
+}
+
+function courseDrilldownStyle() {
+  if (document.querySelector('#course-drilldown-style')) return;
+  const style = document.createElement('style'); style.id = 'course-drilldown-style';
+  style.textContent = '.course-drilldown{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box}.course-drilldown-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 18px}.course-drilldown-header h1{margin:0}.course-drilldown-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;min-width:0;margin:0 0 18px;border-bottom:1px solid #dce2eb}.course-drilldown-tabs .ref-tab{white-space:nowrap}.course-drilldown-tabs .ref-tab[aria-current="page"]{color:#5145df;border-bottom:2px solid #5145df}.course-drilldown-panel{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box}.course-drilldown-panel>h2{margin-top:0}.course-drilldown-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;width:100%;margin:0 0 18px}.course-drilldown-summary>div{display:grid;grid-template-columns:minmax(130px,1fr) 2fr;gap:8px;padding:10px 12px;border:1px solid #e4e8f0;border-radius:8px;min-width:0}.course-drilldown-summary b{overflow-wrap:anywhere}.course-drilldown-panel .table-wrap,.course-drilldown-panel .course-lecture-plan-scroll{width:100%;max-width:100%;min-width:0}.course-drilldown-panel table{width:100%}.course-drilldown-route-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;width:100%;margin:0 0 12px}@media(max-width:640px){.course-drilldown-summary{grid-template-columns:minmax(0,1fr)}.course-drilldown-summary>div{grid-template-columns:minmax(110px,1fr) 1.4fr}.course-drilldown-tabs{gap:4px}.course-drilldown-tabs .ref-tab{padding:8px 9px;font-size:13px}}';
+  document.head.append(style);
+}
+
+function appendCourseDrilldownTable(panel, headers, rows, emptyText) {
+  if (!rows.length) {
+    const empty = document.createElement('p'); empty.className = 'course-wizard-empty'; empty.setAttribute('role', 'status'); empty.textContent = emptyText; panel.append(empty); return;
+  }
+  const table = document.createElement('table');
+  const head = document.createElement('thead'); const headRow = document.createElement('tr');
+  headers.forEach(([, label]) => { const cell = document.createElement('th'); cell.textContent = label; headRow.append(cell); });
+  head.append(headRow); table.append(head);
+  const body = document.createElement('tbody');
+  rows.forEach((row) => {
+    const tr = document.createElement('tr');
+    headers.forEach(([key]) => { const td = document.createElement('td'); const value = row[key]; td.textContent = Array.isArray(value) ? value.join(', ') : String(value ?? '—'); tr.append(td); });
+    body.append(tr);
+  });
+  table.append(body); const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table); panel.append(wrap);
+}
+
+async function renderCourseDrilldown(target, { api, route } = {}) {
+  if (typeof api !== 'function') return false;
+  const info = courseDrilldownInfo(route);
+  if (!info) return false;
+  courseDrilldownStyle();
+  target.classList.add('course-drilldown');
+  target.replaceChildren();
+  const routeMap = [
+    ['Chương trình học', `/training/course/curriculum/info/${info.id}`, 'curriculum/info'],
+    ['Bộ kỹ năng', `/training/course/skill/info/${info.id}`, 'skill/info'],
+    ['Bài kiểm tra', `/training/course/assignment/info/${info.id}`, 'assignment/info'],
+    ['Danh sách lớp', `/training/course/classes/${info.id}`, 'classes'],
+  ];
+  const header = document.createElement('div'); header.className = 'course-drilldown-header';
+  const heading = document.createElement('h1'); heading.textContent = 'Thông tin khóa học'; header.append(heading);
+  const tabs = document.createElement('nav'); tabs.className = 'course-drilldown-tabs'; tabs.setAttribute('aria-label', 'Các mục của khóa học');
+  const currentTab = info.section === 'curriculum/lecture' ? 'curriculum/info' : info.section;
+  routeMap.forEach(([label, path, section]) => {
+    const tab = document.createElement('button'); tab.type = 'button'; tab.className = 'ref-tab'; tab.textContent = label;
+    if (section === currentTab) tab.setAttribute('aria-current', 'page');
+    tab.addEventListener('click', () => courseDrilldownGo(path)); tabs.append(tab);
+  });
+  const panel = document.createElement('section'); panel.className = 'course-drilldown-panel';
+  target.append(header, tabs, panel);
+  const showError = (reason) => { panel.replaceChildren(); const message = document.createElement('p'); message.className = 'error'; message.setAttribute('role', 'alert'); message.textContent = reason?.message || 'Không thể tải thông tin khóa học.'; panel.append(message); };
+  let course;
+  try { course = (await api(`/api/courses/${encodeURIComponent(info.id)}`))?.data; }
+  catch (reason) { showError(reason); return true; }
+  const courseName = String(course?.name || course?.code || 'Thông tin khóa học');
+  heading.textContent = info.section === 'curriculum/lecture' ? `Giáo án - ${courseName}` : courseName;
+
+  const breadcrumb = document.getElementById('breadcrumb');
+  if (breadcrumb) {
+    breadcrumb.replaceChildren();
+    const crumbs = [
+      ['/', 'Trang chủ'], ['/training/course', 'Danh sách khóa học'],
+      [`/training/course/detail/${info.id}`, courseName],
+    ];
+    if (info.section === 'curriculum/lecture') crumbs.push([`/training/course/curriculum/info/${info.id}`, 'Chương trình học']);
+    const current = info.section === 'curriculum/lecture' ? 'Giáo án'
+      : info.section === 'curriculum/info' ? 'Chương trình học'
+        : info.section === 'skill/info' ? 'Bộ kỹ năng'
+          : info.section === 'assignment/info' ? 'Bài kiểm tra'
+            : info.section === 'classes' ? 'Danh sách lớp' : 'Thông tin khóa học';
+    crumbs.forEach(([href, label], index) => {
+      if (index) breadcrumb.append(document.createTextNode(' - '));
+      const link = document.createElement('a'); link.href = href; link.textContent = label; breadcrumb.append(link);
+    });
+    breadcrumb.append(document.createTextNode(' - '));
+    const currentLabel = document.createElement('span'); currentLabel.className = 'breadcrumb-current'; currentLabel.textContent = current; breadcrumb.append(currentLabel);
+  }
+
+  if (info.section === 'detail') {
+    const fields = [
+      ['Mã khóa học', course.code], ['Tên khóa học', course.name], ['Số buổi', course.sessions_count],
+      ['Số giờ', course.hours], ['Phương thức thu tiền', course.fee_method],
+      ['Học phí', course.fee == null ? '' : `${Number(course.fee).toLocaleString('vi-VN')} VND`],
+      ['Môn học', course.subject], ['Trạng thái', course.status || (course.active ? 'Hoạt động' : 'Tạm khóa')],
+    ];
+    const grid = document.createElement('div'); grid.className = 'course-drilldown-summary';
+    fields.forEach(([label, value]) => { const item = document.createElement('div'); const caption = document.createElement('span'); caption.textContent = label; const text = document.createElement('b'); text.textContent = String(value ?? '—'); item.append(caption, text); grid.append(item); });
+    panel.append(grid);
+    if (globalThis.CenterEdu?.state?.policy?.allowed_actions?.includes('update')) {
+      const configure = document.createElement('button'); configure.type = 'button'; configure.className = 'primary'; configure.textContent = 'Thiết lập khóa học';
+      configure.addEventListener('click', () => courseWizardGo(info.id, 0)); panel.append(configure);
+    }
+    return true;
+  }
+
+  if (info.section === 'curriculum/info') {
+    const actions = document.createElement('div'); actions.className = 'course-drilldown-route-actions';
+    const lecture = document.createElement('button'); lecture.type = 'button'; lecture.className = 'primary'; lecture.textContent = 'Giáo án';
+    lecture.addEventListener('click', () => courseDrilldownGo(`/training/course/curriculum/lecture/${info.id}`)); actions.append(lecture); panel.append(actions);
+    await renderCourseSyllabus(panel, info.id, course, api, showError, { showViewTabs: false, showPlans: false, titleText: 'Chương trình học' });
+    return true;
+  }
+
+  if (info.section === 'curriculum/lecture') {
+    await renderCourseSyllabus(panel, info.id, course, api, showError, {
+      showViewTabs: false, initialView: 'plans', titleText: 'Giáo án',
+      onBack: () => courseDrilldownGo(`/training/course/curriculum/info/${info.id}`),
+    });
+    return true;
+  }
+
+  try {
+    if (info.section === 'skill/info') {
+      const rows = (await api(`/api/courses/${encodeURIComponent(info.id)}/skills`))?.data || [];
+      const title = document.createElement('h2'); title.textContent = 'Bộ kỹ năng'; panel.append(title);
+      appendCourseDrilldownTable(panel, [['name', 'Tên kỹ năng'], ['assessment_type', 'Loại đánh giá'], ['max_grade', 'Điểm tối đa'], ['active', 'Trạng thái']], rows.map((row) => ({ ...row, active: row.active ? 'Hoạt động' : 'Tạm khóa' })), 'Chưa có bộ kỹ năng trong khóa học này.');
+      if (globalThis.CenterEdu?.state?.policy?.allowed_actions?.includes('update')) {
+        const configure = document.createElement('button'); configure.type = 'button'; configure.className = 'primary'; configure.textContent = 'Mở thiết lập kỹ năng'; configure.addEventListener('click', () => courseWizardGo(info.id, 2)); panel.append(configure);
+      }
+    } else if (info.section === 'assignment/info') {
+      const rows = (await api(`/api/courses/${encodeURIComponent(info.id)}/assignments`))?.data || [];
+      const title = document.createElement('h2'); title.textContent = 'Bài kiểm tra'; panel.append(title);
+      appendCourseDrilldownTable(panel, [['name', 'Tên bài kiểm tra'], ['skill_names', 'Kỹ năng'], ['session_number', 'Buổi'], ['active', 'Trạng thái']], rows.map((row) => ({ ...row, active: row.active ? 'Hoạt động' : 'Tạm khóa' })), 'Chưa có bài kiểm tra trong khóa học này.');
+      if (globalThis.CenterEdu?.state?.policy?.allowed_actions?.includes('update')) {
+        const configure = document.createElement('button'); configure.type = 'button'; configure.className = 'primary'; configure.textContent = 'Mở thiết lập bài kiểm tra'; configure.addEventListener('click', () => courseWizardGo(info.id, 3)); panel.append(configure);
+      }
+    } else if (info.section === 'classes') {
+      const rows = (await api(`/api/courses/${encodeURIComponent(info.id)}/classes`))?.data || [];
+      const title = document.createElement('h2'); title.textContent = 'Danh sách lớp'; panel.append(title);
+      appendCourseDrilldownTable(panel, [['code', 'Mã lớp'], ['name', 'Tên lớp'], ['teacher_name', 'Giáo viên'], ['start_date', 'Ngày bắt đầu'], ['end_date', 'Ngày kết thúc'], ['status', 'Trạng thái']], rows, 'Khóa học này chưa có lớp.');
+    }
+  } catch (reason) { showError(reason); }
   return true;
 }
 
@@ -2115,9 +2602,11 @@ export function attendanceQueryFromControls(controls) {
   const status = String(controls?.querySelector('select[name="attendance_status"]')?.value ?? '').trim();
   const classId = String(controls?.querySelector('select[name="attendance_class"]')?.value ?? '').trim();
   const sessionDate = String(controls?.querySelector('select[name="attendance_session"]')?.value ?? '').trim();
+  const homeworkStatus = String(controls?.querySelector('select[name="attendance_homework"]')?.value ?? '').trim();
   if (status) params.set('status', status);
   if (classId) params.set('class_id', classId);
   if (sessionDate) { params.set('date_from', sessionDate); params.set('date_to', sessionDate); }
+  if (homeworkStatus) params.set('homework_status', homeworkStatus);
   return params.toString();
 }
 
@@ -2139,11 +2628,13 @@ function attendanceControlValues(controls, rows) {
   attendanceSelectOptions(controls.querySelector('select[name="attendance_status"]'), ATTENDANCE_STATUS_OPTIONS);
   attendanceSelectOptions(controls.querySelector('select[name="attendance_class"]'), classOptions);
   attendanceSelectOptions(controls.querySelector('select[name="attendance_session"]'), sessionOptions);
+  attendanceSelectOptions(controls.querySelector('select[name="attendance_homework"]'), HOMEWORK_STATUS_OPTIONS);
 }
 
 async function renderAttendanceRoute(target, { api } = {}) {
   target.replaceChildren();
   const heading = document.createElement('h1'); heading.textContent = 'Điểm danh'; target.append(heading);
+  target.append(attendanceRouteTabs('/training/attendance'));
   const status = document.createElement('p'); status.className = 'training-route-status'; status.setAttribute('role', 'status'); status.textContent = 'Đang tải dữ liệu…'; target.append(status);
   const controls = observedControls('/training/attendance'); target.append(controls);
   let initialRows = [];
@@ -2173,8 +2664,204 @@ async function renderAttendanceRoute(target, { api } = {}) {
   return true;
 }
 
-const HOMEWORK_COMPLETION_OPTIONS = [
-  ['NONE', 'Chưa hoàn thành'], ['PARTIAL', 'Hoàn thành một phần'], ['COMPLETE', 'Đã hoàn thành'],
+function attendanceRouteTabs(activeRoute) {
+  const tabs = document.createElement('nav');
+  tabs.className = 'ref-tabs attendance-route-tabs';
+  tabs.setAttribute('role', 'tablist');
+  tabs.setAttribute('aria-label', 'Các bước điểm danh');
+  [
+    ['/training/attendance', 'Điểm danh đến'],
+    ['/training/attendance/departure', 'Điểm danh về'],
+  ].forEach(([route, label]) => {
+    const link = document.createElement('a');
+    link.className = `ref-tab${route === activeRoute ? ' active' : ''}`;
+    link.href = route;
+    link.setAttribute('role', 'tab');
+    link.setAttribute('aria-selected', route === activeRoute ? 'true' : 'false');
+    link.textContent = label;
+    tabs.append(link);
+  });
+  return tabs;
+}
+
+const DEPARTURE_STATUS_LABELS = Object.freeze({ UNKNOWN: 'Chưa xác định', RETURNED: 'Học sinh đã về' });
+
+async function renderAttendanceDepartureRoute(target, { api } = {}) {
+  target.replaceChildren();
+  target.dataset.trainingObservedRoute = '/training/attendance/departure';
+  const heading = document.createElement('h1'); heading.textContent = 'Điểm danh'; target.append(heading);
+  target.append(attendanceRouteTabs('/training/attendance/departure'));
+
+  const card = document.createElement('section'); card.className = 'table-card attendance-departure-card';
+  const toolbar = document.createElement('div'); toolbar.className = 'attendance-departure-filters';
+  const classLabel = document.createElement('label'); classLabel.textContent = 'Lớp học';
+  const classSelect = document.createElement('select'); classSelect.setAttribute('aria-label', 'Lớp học');
+  classSelect.append(new Option('Chọn lớp học', '')); classLabel.append(classSelect);
+  const sessionLabel = document.createElement('label'); sessionLabel.textContent = 'Buổi học';
+  const sessionSelect = document.createElement('select'); sessionSelect.setAttribute('aria-label', 'Buổi học'); sessionSelect.disabled = true;
+  sessionSelect.append(new Option('Chọn buổi học', '')); sessionLabel.append(sessionSelect);
+  toolbar.append(classLabel, sessionLabel);
+  const status = document.createElement('p'); status.className = 'training-route-status'; status.setAttribute('role', 'status');
+  status.textContent = 'Chọn lớp học và buổi học để xem học viên đã điểm danh đến.';
+  const tableHost = document.createElement('div'); tableHost.className = 'attendance-departure-table';
+  card.append(toolbar, status, tableHost); target.append(card);
+
+  const user = globalThis.CenterEdu?.state?.user;
+  const canManage = ['ADMIN', 'STAFF', 'TEACHER'].includes(user?.role);
+  let requestNumber = 0;
+  let eligibleRows = [];
+  try {
+    const classes = observedRows(await api('/api/classes'));
+    classes.forEach((row) => classSelect.append(new Option(
+      row.name ? `${row.code} — ${row.name}` : row.code,
+      String(row.id),
+    )));
+    if (!classes.length) status.textContent = 'Chưa có lớp học được phân công để điểm danh.';
+  } catch (error) {
+    status.textContent = error?.message || 'Không thể tải danh sách lớp học.';
+    status.className = 'training-route-status error';
+    return true;
+  }
+
+  const renderRows = () => {
+    tableHost.replaceChildren();
+    if (!eligibleRows.length) return;
+    const wrap = document.createElement('div'); wrap.className = 'table-wrap';
+    const table = document.createElement('table');
+    const head = document.createElement('thead'); const headRow = document.createElement('tr');
+    ['No.', 'Mã học viên', 'Học viên', 'Điểm danh đến', 'Điểm danh về', ...(canManage ? ['Thao tác'] : [])].forEach((label) => {
+      const th = document.createElement('th'); th.textContent = label; headRow.append(th);
+    });
+    head.append(headRow); table.append(head);
+    const body = document.createElement('tbody');
+    eligibleRows.forEach((row, index) => {
+      const tr = document.createElement('tr');
+      [String(index + 1), row.student_code || '—', row.full_name || '—',
+        ATTENDANCE_STATUS_OPTIONS.find(([code]) => code === row.status)?.[1] || row.status,
+        DEPARTURE_STATUS_LABELS[row.departure_status] || DEPARTURE_STATUS_LABELS.UNKNOWN,
+      ].forEach((value) => { const td = document.createElement('td'); td.textContent = value; tr.append(td); });
+      if (canManage) {
+        const actionCell = document.createElement('td');
+        const action = document.createElement('button'); action.type = 'button'; action.className = 'small-action';
+        action.textContent = row.departure_status === 'RETURNED' ? 'Cập nhật' : 'Điểm danh';
+        action.setAttribute('aria-label', `${action.textContent} về: ${row.full_name || row.student_code}`);
+        action.addEventListener('click', () => openDepartureEditor(row, action));
+        actionCell.append(action); tr.append(actionCell);
+      }
+      body.append(tr);
+    });
+    table.append(body); wrap.append(table); tableHost.append(wrap);
+  };
+
+  const loadRows = async () => {
+    const currentRequest = ++requestNumber;
+    eligibleRows = []; tableHost.replaceChildren();
+    if (!classSelect.value || !sessionSelect.value) {
+      status.textContent = 'Chọn lớp học và buổi học để xem học viên đã điểm danh đến.';
+      status.className = 'training-route-status'; return;
+    }
+    status.textContent = 'Đang tải danh sách học viên…'; status.className = 'training-route-status';
+    try {
+      const payload = await api(`/api/attendance/departure?class_id=${encodeURIComponent(classSelect.value)}&timetable_id=${encodeURIComponent(sessionSelect.value)}`);
+      if (currentRequest !== requestNumber) return;
+      eligibleRows = observedRows(payload);
+      renderRows();
+      status.textContent = eligibleRows.length
+        ? `${eligibleRows.length} học viên đã điểm danh đến.`
+        : 'Buổi học này chưa có học viên được điểm danh đến.';
+      status.className = 'training-route-status';
+    } catch (error) {
+      if (currentRequest !== requestNumber) return;
+      status.textContent = error?.message || 'Không thể tải danh sách điểm danh về.';
+      status.className = 'training-route-status error';
+    }
+  };
+
+  const loadSessions = async () => {
+    sessionSelect.replaceChildren(new Option('Đang tải buổi học…', ''));
+    sessionSelect.disabled = true;
+    eligibleRows = []; tableHost.replaceChildren();
+    if (!classSelect.value) {
+      sessionSelect.replaceChildren(new Option('Chọn buổi học', ''));
+      status.textContent = 'Chọn lớp học và buổi học để xem học viên đã điểm danh đến.';
+      return;
+    }
+    status.textContent = 'Đang tải lịch học…'; status.className = 'training-route-status';
+    try {
+      const sessions = observedRows(await api(`/api/classes/${encodeURIComponent(classSelect.value)}/sessions`))
+        .filter((session) => session.status !== 'CANCELLED');
+      sessionSelect.replaceChildren(new Option('Chọn buổi học', ''));
+      sessions.forEach((session) => {
+        const [year, month, day] = String(session.session_date || '').slice(0, 10).split('-');
+        const date = year && month && day ? `${day}/${month}/${year}` : session.session_date;
+        const time = [session.start_time, session.end_time].filter(Boolean).join('–');
+        const label = [date, time, session.room].filter(Boolean).join(' · ');
+        sessionSelect.append(new Option(label, String(session.id)));
+      });
+      sessionSelect.disabled = false;
+      status.textContent = sessions.length ? 'Chọn buổi học để xem học viên đã điểm danh đến.' : 'Lớp này chưa có buổi học khả dụng.';
+      status.className = 'training-route-status';
+    } catch (error) {
+      sessionSelect.replaceChildren(new Option('Chọn buổi học', ''));
+      status.textContent = error?.message || 'Không thể tải lịch học.';
+      status.className = 'training-route-status error';
+    }
+  };
+
+  function openDepartureEditor(row, trigger) {
+    const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop attendance-departure-modal-backdrop';
+    const panel = document.createElement('section'); panel.className = 'modal'; panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
+    const title = document.createElement('h2'); title.id = 'attendance-departure-dialog-title'; title.textContent = 'Điểm danh về'; panel.setAttribute('aria-labelledby', title.id); panel.append(title);
+    const student = document.createElement('p'); student.className = 'attendance-departure-student'; student.textContent = `${row.student_code || ''} · ${row.full_name || ''}`.replace(/^ · | · $/g, ''); panel.append(student);
+    const form = document.createElement('form');
+    const fieldset = document.createElement('fieldset'); fieldset.className = 'training-departure-options';
+    const legend = document.createElement('legend'); legend.className = 'radio-group-label'; legend.textContent = 'Trạng thái'; fieldset.append(legend);
+    [['RETURNED', 'Học sinh đã về'], ['UNKNOWN', 'Chưa xác định']].forEach(([value, label]) => {
+      const option = document.createElement('label'); option.className = 'radio-option';
+      const input = document.createElement('input'); input.type = 'radio'; input.name = 'departure_status'; input.value = value;
+      input.checked = (row.departure_status || 'UNKNOWN') === value;
+      option.append(input, document.createTextNode(label)); fieldset.append(option);
+    });
+    form.append(fieldset);
+    const error = document.createElement('p'); error.className = 'error'; error.setAttribute('role', 'alert'); form.append(error);
+    const actions = document.createElement('div'); actions.className = 'form-actions';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy';
+    const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu'; actions.append(cancel, save); form.append(actions);
+    panel.append(form); backdrop.append(panel); document.body.append(backdrop);
+    const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey); trigger.focus(); };
+    const onKey = (event) => { if (event.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    cancel.addEventListener('click', close);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault(); error.textContent = '';
+      const selected = form.querySelector('input[name="departure_status"]:checked')?.value;
+      if (!selected) { error.textContent = 'Chọn trạng thái điểm danh về.'; return; }
+      save.disabled = true; save.setAttribute('aria-busy', 'true');
+      save.innerHTML = '<span class="button-spinner" aria-hidden="true"></span>Đang lưu…';
+      try {
+        const payload = await api('/api/attendance/departure', { method: 'POST', body: {
+          class_id: classSelect.value, timetable_id: sessionSelect.value,
+          student_id: row.student_id, departure_status: selected,
+        } });
+        Object.assign(row, payload?.data || payload);
+        close(); renderRows();
+        status.textContent = 'Đã lưu điểm danh về.'; status.className = 'training-route-status';
+      } catch (reason) {
+        error.textContent = reason?.message || 'Không thể lưu điểm danh về.';
+        save.disabled = false; save.removeAttribute('aria-busy'); save.textContent = 'Lưu';
+      }
+    });
+    form.querySelector('input:checked')?.focus();
+  }
+
+  classSelect.addEventListener('change', loadSessions);
+  sessionSelect.addEventListener('change', loadRows);
+  return true;
+}
+
+const HOMEWORK_STATUS_OPTIONS = [
+  ['', 'Tất cả tình trạng bài tập'], ['NOT_MARKED', 'Chưa ghi nhận'], ['NOT_DONE', 'Chưa hoàn thành'],
+  ['PARTIAL', 'Hoàn thành một phần'], ['COMPLETED', 'Đã hoàn thành'],
 ];
 const MATERIAL_CATEGORIES = [
   ['ENTRANCE', 'Test đầu vào'], ['STARTER', 'Starter'], ['MOVERS', 'Movers'],
@@ -2183,7 +2870,8 @@ const MATERIAL_CATEGORIES = [
 const MATERIAL_TOPIC_ROUTE = '/training/elearn/topic';
 const MATERIAL_ENTRANCE_ROUTE = '/training/elearn/exam_first_test';
 function homeworkCompletionLabel(value) {
-  return HOMEWORK_COMPLETION_OPTIONS.find(([code]) => code === value)?.[1] || 'Chưa ghi nhận';
+  const canonical = ({ NONE: 'NOT_DONE', COMPLETE: 'COMPLETED', '': 'NOT_MARKED' })[value] || value || 'NOT_MARKED';
+  return HOMEWORK_STATUS_OPTIONS.find(([code]) => code === canonical)?.[1] || 'Chưa ghi nhận';
 }
 function attendanceLogCard(rows) {
   const card = document.createElement('div'); card.className = 'table-card attendance-log-card';
@@ -2199,7 +2887,7 @@ function attendanceLogCard(rows) {
   rows.forEach((row) => {
     const tr = document.createElement('tr');
     [row.session_date, row.class_code, row.full_name, ATTENDANCE_STATUS_OPTIONS.find(([code]) => code === row.status)?.[1] || row.status,
-      homeworkCompletionLabel(row.homework_completion), row.note || '—'].forEach((value) => {
+      homeworkCompletionLabel(row.homework_status ?? row.homework_completion), row.note || '—'].forEach((value) => {
       const cell = document.createElement('td'); cell.textContent = value || '—'; tr.append(cell);
     });
     body.append(tr);
@@ -2347,7 +3035,7 @@ async function attendanceRosterCard(api, onSaved = async () => {}) {
   classLabel.append(classSelect);
   const dateLabel = document.createElement('label'); dateLabel.textContent = 'Ngày';
   const dateInput = document.createElement('input'); dateInput.type = 'date'; dateInput.setAttribute('aria-label', 'Ngày');
-  dateInput.value = new Date().toISOString().slice(0, 10);
+  dateInput.value = localIsoDate(new Date());
   dateLabel.append(dateInput);
   controls.append(classLabel, dateLabel);
   const rosterStatus = document.createElement('p'); rosterStatus.className = 'training-route-status'; rosterStatus.setAttribute('role', 'status');
@@ -2358,17 +3046,17 @@ async function attendanceRosterCard(api, onSaved = async () => {}) {
   card.append(toolbar, body);
   try {
     observedRows(await api('/api/classes')).forEach((row) => classSelect.append(new Option(row.name ? `${row.code} — ${row.name}` : row.code, row.id)));
-  } catch (_error) { rosterStatus.textContent = 'Không thể tải danh sách lớp.'; rosterStatus.className = 'training-route-status error'; }
+  } catch (_error) { rosterStatus.textContent = 'Không thể tải danh sách lớp.'; rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert'); }
   let roster = [];
   let rosterRequest = 0;
   const loadRoster = async () => {
     const request = ++rosterRequest;
-    saveButton.disabled = true; rosterTable.replaceChildren();
+    saveButton.disabled = true; rosterTable.replaceChildren(); rosterStatus.setAttribute('role', 'status');
     if (!classSelect.value || !dateInput.value) { rosterStatus.textContent = 'Chọn lớp và ngày để hiển thị danh sách học viên.'; rosterStatus.className = 'training-route-status'; return; }
     rosterStatus.textContent = 'Đang tải danh sách học viên…'; rosterStatus.className = 'training-route-status';
     try {
       const [studentsPayload, marksPayload] = await Promise.all([
-        api(`/api/classes/${classSelect.value}/students?status=ENROLLED`),
+        api(`/api/classes/${encodeURIComponent(classSelect.value)}/students?${new URLSearchParams({ status: 'ENROLLED', session_date: dateInput.value })}`),
         api(`/api/attendance?class_id=${classSelect.value}&date_from=${dateInput.value}&date_to=${dateInput.value}`),
       ]);
       if (request !== rosterRequest) return;
@@ -2376,7 +3064,7 @@ async function attendanceRosterCard(api, onSaved = async () => {}) {
       roster = observedRows(studentsPayload).map((row) => ({
         student_id: row.student_id, student_code: row.student_code, full_name: row.full_name,
         status: marks.get(String(row.student_id))?.status || 'PRESENT', note: marks.get(String(row.student_id))?.note || '',
-        homework_completion: marks.get(String(row.student_id))?.homework_completion || 'NONE',
+        homework_status: marks.get(String(row.student_id))?.homework_status || 'NOT_MARKED',
       }));
       if (!roster.length) { rosterStatus.textContent = 'Lớp chưa có học viên đang học.'; return; }
       rosterStatus.textContent = '';
@@ -2393,7 +3081,7 @@ async function attendanceRosterCard(api, onSaved = async () => {}) {
         ATTENDANCE_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.status; statusSelect.append(option); });
         statusTd.append(statusSelect); tr.append(statusTd);
         const homeworkTd = document.createElement('td'); const homeworkSelect = document.createElement('select'); homeworkSelect.dataset.homeworkIndex = String(index);
-        HOMEWORK_COMPLETION_OPTIONS.forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.homework_completion; homeworkSelect.append(option); });
+        HOMEWORK_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.homework_status; homeworkSelect.append(option); });
         homeworkTd.append(homeworkSelect); tr.append(homeworkTd);
         const noteTd = document.createElement('td'); const noteInput = document.createElement('input'); noteInput.value = row.note; noteInput.dataset.rosterIndex = String(index);
         noteTd.append(noteInput); tr.append(noteTd);
@@ -2403,24 +3091,25 @@ async function attendanceRosterCard(api, onSaved = async () => {}) {
       const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table);
       rosterTable.append(wrap);
       saveButton.disabled = false;
-    } catch (error) { if (request !== rosterRequest) return; rosterStatus.textContent = error?.message || 'Không thể tải danh sách học viên.'; rosterStatus.className = 'training-route-status error'; }
+    } catch (error) { if (request !== rosterRequest) return; rosterStatus.textContent = error?.message || 'Không thể tải danh sách học viên.'; rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert'); }
   };
   classSelect.addEventListener('change', loadRoster);
   dateInput.addEventListener('change', loadRoster);
   saveButton.addEventListener('click', async () => {
     saveButton.disabled = true;
+    rosterStatus.setAttribute('role', 'status');
     rosterStatus.textContent = 'Đang lưu điểm danh…'; rosterStatus.className = 'training-route-status';
     try {
       await Promise.all(roster.map((row, index) => api('/api/attendance', { method: 'POST', body: {
         class_id: classSelect.value, student_id: row.student_id, session_date: dateInput.value,
         status: rosterTable.querySelector(`select[data-roster-index="${index}"]`).value,
-        homework_completion: rosterTable.querySelector(`select[data-homework-index="${index}"]`).value,
+        homework_status: rosterTable.querySelector(`select[data-homework-index="${index}"]`).value,
         note: rosterTable.querySelector(`input[data-roster-index="${index}"]`).value,
       } })));
       await loadRoster();
       await onSaved();
       rosterStatus.textContent = 'Đã lưu điểm danh.'; rosterStatus.className = 'training-route-status';
-    } catch (error) { rosterStatus.textContent = error?.message || 'Không thể lưu điểm danh.'; rosterStatus.className = 'training-route-status error'; }
+    } catch (error) { rosterStatus.textContent = error?.message || 'Không thể lưu điểm danh.'; rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert'); }
     finally { saveButton.disabled = false; }
   });
   return card;
@@ -2475,7 +3164,7 @@ function observedTable(route, columns, rows, state = {}) {
         const allowed = globalThis.CenterEdu?.state?.policy?.allowed_actions || [];
         if (allowed.includes('update')) { const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action pending-edit'; edit.dataset.action = 'edit'; edit.textContent = 'Sửa'; td.append(edit); }
         if (allowed.includes('delete')) { const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action pending-delete'; remove.dataset.action = 'delete'; remove.dataset.id = String(row.id); remove.dataset.updatedAt = String(row.updated_at || ''); remove.textContent = 'Xóa'; td.append(remove); }
-      } else if (route === '/training/course' && key === 'name' && row?.id) { const button = document.createElement('button'); button.type = 'button'; button.className = 'link-button course-detail'; button.dataset.id = String(row.id); button.textContent = value; td.append(button); } else if (route === '/training/course' && key === 'actions' && row?.id) { const detail = document.createElement('button'); detail.type = 'button'; detail.className = 'small-action course-detail'; detail.dataset.id = String(row.id); detail.textContent = 'Chi tiết'; td.append(detail); const actions = globalThis.CenterEdu?.state?.policy?.allowed_actions || []; if (actions.includes('create')) { const duplicate = document.createElement('button'); duplicate.type = 'button'; duplicate.className = 'small-action course-duplicate'; duplicate.dataset.id = String(row.id); duplicate.textContent = 'Nhân bản'; td.append(duplicate); } if (actions.includes('delete')) { const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action course-delete'; remove.dataset.id = String(row.id); remove.dataset.name = String(row.name || ''); remove.textContent = 'Xóa'; td.append(remove); } } else td.textContent = value;
+      } else if (route === '/training/course' && key === 'name' && row?.id) { const button = document.createElement('button'); button.type = 'button'; button.className = 'link-button course-open-page'; button.dataset.id = String(row.id); button.textContent = value; td.append(button); } else if (route === '/training/course' && key === 'actions' && row?.id) { const detail = document.createElement('button'); detail.type = 'button'; detail.className = 'small-action course-detail'; detail.dataset.id = String(row.id); detail.textContent = 'Chi tiết'; td.append(detail); const actions = globalThis.CenterEdu?.state?.policy?.allowed_actions || []; if (actions.includes('create')) { const duplicate = document.createElement('button'); duplicate.type = 'button'; duplicate.className = 'small-action course-duplicate'; duplicate.dataset.id = String(row.id); duplicate.textContent = 'Nhân bản'; td.append(duplicate); } if (actions.includes('delete')) { const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action course-delete'; remove.dataset.id = String(row.id); remove.dataset.name = String(row.name || ''); remove.textContent = 'Xóa'; td.append(remove); } } else td.textContent = value;
       tr.append(td);
     });
     tbody.append(tr);
@@ -2838,10 +3527,14 @@ export function enrichClassRows(rows, timetableRows) {
   const byCode = new Map();
   timetableRows.forEach((session) => {
     const code = String(session?.class_code ?? '').trim();
-    if (!code) return;
+    if (!code || String(session?.status ?? '').toUpperCase() === 'CANCELLED') return;
     const current = byCode.get(code) || { schedules: [], teachers: [] };
-    const schedule = [session.session_date, session.start_time && session.end_time
-      ? `${session.start_time}-${session.end_time}` : session.start_time].filter(Boolean).join(' ');
+    const dateMatch = String(session.session_date ?? '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    const day = dateMatch
+      ? ['CN', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'][new Date(Date.UTC(Number(dateMatch[1]), Number(dateMatch[2]) - 1, Number(dateMatch[3]))).getUTCDay()]
+      : '';
+    const time = session.start_time && session.end_time ? `${session.start_time} - ${session.end_time}` : session.start_time || '';
+    const schedule = [time, day].filter(Boolean).join(' ');
     if (schedule && !current.schedules.includes(schedule)) current.schedules.push(schedule);
     const teacher = session.teacher || session.teacher_name;
     if (teacher && !current.teachers.includes(String(teacher))) current.teachers.push(String(teacher));
@@ -2852,7 +3545,7 @@ export function enrichClassRows(rows, timetableRows) {
     if (!meta) return row;
     return {
       ...row,
-      schedule: String(row.schedule ?? '').trim() || meta.schedules.join(' · '),
+      schedule: meta.schedules.join(' · ') || String(row.schedule ?? '').trim(),
       teacher: String(row.teacher ?? '').trim() || meta.teachers.join(' · '),
     };
   });
@@ -3651,6 +4344,7 @@ export async function renderCourseRoute(target, { api } = {}) {
   const renderRows = (rows, error = false) => {
     target.querySelector('.table-card')?.remove();
     target.append(courseRowsTable(rows, { error }));
+    target.querySelectorAll('.course-open-page').forEach((button) => button.addEventListener('click', () => courseDrilldownGo(`/training/course/curriculum/info/${encodeURIComponent(button.dataset.id)}`)));
     target.querySelectorAll('.course-detail').forEach((button) => button.addEventListener('click', () => courseDetailModal(api, button.dataset.id, load)));
     target.querySelectorAll('.course-duplicate').forEach((button) => button.addEventListener('click', async () => { try { await api(`/api/courses/${encodeURIComponent(button.dataset.id)}/duplicate`, { method: 'POST', body: {} }); await load(); } catch (_error) { status.textContent = 'Không thể nhân bản khóa học.'; status.className = 'training-route-status error'; } }));
     target.querySelectorAll('.course-delete').forEach((button) => button.addEventListener('click', async () => {
@@ -3758,9 +4452,10 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
   if (route === '/training/class') return renderTrainingClassProjection(target, { api });
   if (route === '/training/timetable') return renderTimetableRoute(target, { api });
   if (route === '/training/attendance') return renderAttendanceRoute(target, { api });
+  if (route === '/training/attendance/departure') return renderAttendanceDepartureRoute(target, { api });
   if (route === MATERIAL_TOPIC_ROUTE || route === MATERIAL_ENTRANCE_ROUTE) return renderMaterialsRoute(target, { api, route });
   if (route === '/training/course') return renderCourseRoute(target, { api });
-  if (route === '/training/daily-evaluation-v2') return renderAttendanceRoute(target, { api });
+  if (route === '/training/daily-evaluation-v2') return renderEvaluationRoute(target, { api });
   if (route === '/training/confirm') return renderConfirmationRoute(target, { api });
   if (route === '/training/test' || route === '/training/homework') return renderAssessmentRoute(target, { api, route });
   // The reference home is scoped to the selected day (today by default).
@@ -4030,6 +4725,7 @@ export function register(centerEdu = globalThis.CenterEdu) {
   TRAINING_ROUTES.forEach((route) => {
     const renderer = route === CLASS_CREATE_ROUTE ? renderClassCreate
       : route === COURSE_CREATE_ROUTE ? renderCourseCreate
+      : COURSE_DRILLDOWN_ROUTES.includes(route) ? renderCourseDrilldown
       : route === '/training/timetable-teacher' ? renderTeacherTimetableRoute
       : (OBSERVED_FILTERS[route] || OBSERVED_NO_TABLE_ROUTES.has(route))
       ? renderObservedTrainingRoute

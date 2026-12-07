@@ -17,12 +17,19 @@ try {
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
   const suffix = Date.now();
-  await page.evaluate(async suffix => api('/api/branch-manager/branches', {method:'POST', body:{code:`FORM-BR-${suffix}`,name:'Form Test Center'}}), suffix);
+  const branch = await page.evaluate(async suffix => (await api('/api/branch-manager/branches', {method:'POST', body:{code:`FORM-BR-${suffix}`,name:'Form Test Center'}})).data, suffix);
+  // The form inherits the currently selected branch. Reload so the new branch
+  // appears in the header selector, then choose it explicitly before creation.
+  await page.reload();
+  await page.locator('#main-view:not([hidden])').waitFor();
+  await page.locator('#branch-manager-scope select').selectOption(String(branch.id));
   const courseId = await page.evaluate(async suffix => (await api('/api/courses', {method:'POST', body:{code:`FORM-${suffix}`,name:`English Form ${suffix}`}})).data.id, suffix);
   await page.evaluate(() => navigate('/crm/event2/index'));
   await page.getByRole('button', {name:'Tạo Form'}).first().click();
   const modal = page.locator('.modal-backdrop');
   await modal.getByRole('heading', {name:'Tạo Form'}).waitFor();
+  const branchField = modal.locator('[name=branch_id]');
+  if (await branchField.count()) assert.equal(await branchField.inputValue(), String(branch.id), 'the form should inherit the selected branch');
   await modal.locator('[name=fullname]').fill(`Form test ${suffix}`);
   await modal.locator('[name=description]').fill('Tư vấn khóa học');
   await modal.locator('[name=start_at]').fill('2026-11-01');

@@ -37,13 +37,39 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
+  const capture = async (filename, fullPage = true) => {
+    if (!process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) return;
+    await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+    mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, filename), fullPage });
+  };
   await page.goto(base);
   await page.locator('[name=login]').fill('admin');
   await page.locator('[name=password]').fill(password);
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
+  await page.waitForFunction(() => !document.querySelector('#branch-manager-scope')?.hidden);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileHeader = await page.evaluate(() => ({
+    documentWidth: document.documentElement.scrollWidth,
+    branchScope: (() => {
+      const element = document.querySelector('#branch-manager-scope');
+      const rect = element.getBoundingClientRect();
+      return { hidden: element.hidden, left: rect.left, right: rect.right, width: rect.width };
+    })(),
+    actions: [...document.querySelector('.topbar-actions').children].map(element => {
+      const rect = element.getBoundingClientRect();
+      return { label: element.getAttribute('aria-label') || element.title || element.className, left: rect.left, right: rect.right };
+    }),
+  }));
+  assert.equal(mobileHeader.documentWidth, 390, `mobile shell must not overflow: ${JSON.stringify(mobileHeader)}`);
+  assert.equal(mobileHeader.branchScope.hidden, false);
+  assert.ok(mobileHeader.branchScope.left >= 0 && mobileHeader.branchScope.right <= 390, `branch selector is clipped: ${JSON.stringify(mobileHeader.branchScope)}`);
+  assert.ok(mobileHeader.actions.every(item => item.left >= 0 && item.right <= 390), `header actions are clipped: ${JSON.stringify(mobileHeader.actions)}`);
+  await capture('class-mobile-header.png');
+  await page.setViewportSize({ width: 1440, height: 900 });
   const setup = await page.evaluate(async () => {
-    const created = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'FEEDBACK-UI', name: 'Feedback UI', sessions_count: 3 } })).data;
+    const created = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'FEEDBACK-UI', name: 'Feedback UI', sessions_count: 3, fee_method: 'Theo khóa', daily_evaluation: 'Đánh giá chuẩn' } })).data;
     await CenterEdu.api(`/api/courses/${created.id}/syllabus/sessions`, { method: 'POST', body: { session_number: 1, title: 'Bài chào hỏi', content: 'Nội dung buổi đầu' } });
     const branch = (await CenterEdu.api('/api/branch-manager/branches')).data[0];
     const student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
@@ -51,17 +77,65 @@ try {
     } })).data;
     return { course: created, student };
   });
+  let failCourseRead = true;
+  await page.route('**/api/courses', async route => {
+    if (route.request().method() === 'GET' && failCourseRead) {
+      failCourseRead = false;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { message: 'Danh sách khóa học tạm thời không tải được' } }) });
+      return;
+    }
+    await route.continue();
+  });
   await page.evaluate(() => navigate('/training/class/create'));
+  const loadError = page.locator('.training-class-reference-error');
+  await loadError.waitFor();
+  assert.match(await loadError.innerText(), /Không thể tải dữ liệu cần thiết để tạo lớp/);
+  assert.doesNotMatch(await loadError.innerText(), /failed to fetch/i);
+  assert.equal(await page.locator('.training-create-wizard').count(), 0, 'do not show an empty class form when required references failed');
+  await capture('class-reference-load-error.png');
+  await page.unroute('**/api/courses');
+  await page.getByRole('button', { name: 'Thử tải lại' }).click();
   const form = page.locator('.training-create-wizard');
   await form.waitFor();
+  await capture('class-reference-load-recovered.png');
   assert.equal(await form.locator('[name=fullname]').count(), 0);
-  await form.locator('[name=code]').fill('Lớp phản hồi');
+  assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).isDisabled(), true, 'future steps cannot be opened before completing the current step');
+  await form.locator('[name=name]').fill('Lớp phản hồi');
+  const classCode = await form.locator('[name=code]').inputValue();
+  assert.match(classCode, /^LOP-PHAN-HOI-[A-Z0-9]+$/, 'class code should be prefilled and distinct from the class name');
+  assert.match(await form.locator('.training-wizard-field:has([name="name"])').innerText(), /\*/);
+  assert.equal(await form.locator('[name=center_label]').isDisabled(), false);
+  assert.equal(await form.locator('[name=center_label]').isEditable(), false);
+  await form.locator('[name=primary_manager]').fill('CM kiểm thử chính');
+  await form.locator('[name=secondary_manager]').fill('CM kiểm thử phụ');
   await form.locator('[name=course_id]').selectOption(String(setup.course.id));
+  assert.equal(await form.locator('[name=daily_evaluation]').evaluate(node => node.tagName), 'SELECT');
+  assert.equal(await form.locator('[name=daily_evaluation]').inputValue(), 'Đánh giá chuẩn');
+  assert.equal(await form.locator('[name=type_cost][value="0"]').isChecked(), true);
   await form.locator('[name=open_at]').fill('2026-12-01');
-  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-    mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
-    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-info.png'), fullPage: true });
-  }
+  await form.locator('[name=open_at]').evaluate(node => node.blur());
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await page.waitForTimeout(250);
+  const mobileForm = await page.evaluate(() => ({
+    documentWidth: document.documentElement.scrollWidth,
+    scrollY: window.scrollY,
+    form: (() => { const rect = document.querySelector('.training-create-wizard').getBoundingClientRect(); return { left: rect.left, right: rect.right }; })(),
+    steps: [...document.querySelectorAll('.training-wizard-steps [role="tab"]')].map(node => {
+      const rect = node.getBoundingClientRect();
+      return { text: node.textContent, left: rect.left, right: rect.right, hidden: node.hidden, selected: node.getAttribute('aria-selected') };
+    }),
+  }));
+  assert.equal(mobileForm.documentWidth, 390, `class create page must not overflow on mobile: ${JSON.stringify(mobileForm)}`);
+  assert.equal(mobileForm.scrollY, 0, 'mobile screenshot should show the top of the form');
+  assert.ok(mobileForm.form.left >= 0 && mobileForm.form.right <= 390, `class create form is clipped on mobile: ${JSON.stringify(mobileForm.form)}`);
+  assert.equal(mobileForm.steps.length, 3);
+  assert.equal(mobileForm.steps.filter(step => step.selected === 'true').length, 1);
+  await capture('class-mobile-create-step.png', false);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await capture('class-info-viewport.png', false);
+  await capture('class-info.png');
   await form.locator('.training-wizard-actions button[type=submit]').click();
   assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).getAttribute('aria-selected'), 'true');
   const slots = form.locator('[data-weekly-slot]');
@@ -75,27 +149,43 @@ try {
   await form.locator('.training-wizard-actions button[type=submit]').click();
   await form.getByRole('alert').getByText(/hai thứ khác nhau/i).waitFor();
   await slots.nth(1).locator('[name=weekly_day]').selectOption('3');
+  assert.equal(await form.getByRole('alert').isHidden(), true, 'correcting the duplicate weekday should clear stale feedback');
   await slots.nth(1).locator('[name=weekly_end_time]').dispatchEvent('change');
   assert.equal(await form.locator('[name=close_at]').inputValue(), '2026-12-09');
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-    mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
-    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-schedule.png'), fullPage: true });
+    await capture('class-schedule.png');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(250);
-    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-schedule-mobile.png'), fullPage: true });
+    await capture('class-schedule-mobile.png');
     await page.setViewportSize({ width: 1440, height: 900 });
   }
   await form.locator('.training-wizard-actions button[type=submit]').click();
   assert.equal(await form.getByRole('tab', { name: '3. Học viên' }).getAttribute('aria-selected'), 'true');
   await form.locator(`[name=student_ids][value="${setup.student.id}"]`).check();
-  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-students-step.png'), fullPage: true });
-  }
+  await capture('class-students-step.png');
+  let rejectDuplicateOnce = true;
+  await page.route('**/api/classes/workflow', async route => {
+    if (route.request().method() === 'POST' && rejectDuplicateOnce) {
+      rejectDuplicateOnce = false;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'DUPLICATE_CLASS', message: 'class code must be unique' } }) });
+      return;
+    }
+    await route.continue();
+  });
+  await form.locator('.training-wizard-actions button[type=submit]').click();
+  await form.getByRole('alert').getByText('Mã lớp này đã được sử dụng. Hãy sửa mã lớp rồi lưu lại.').waitFor();
+  assert.doesNotMatch(await form.getByRole('alert').innerText(), /class code must be unique/i);
+  await capture('class-duplicate-code-error.png');
+  await page.unroute('**/api/classes/workflow');
   await form.locator('.training-wizard-actions button[type=submit]').click();
   await page.waitForURL(/\/training\/class\?study_status=all/);
   const classes = await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data);
-  const classroom = classes.find(row => row.code === 'LỚP PHẢN HỒI');
+  const classroom = classes.find(row => row.code === classCode);
   assert.ok(classroom, 'saved class is missing');
+  assert.equal(classroom.name, 'Lớp phản hồi');
+  assert.equal(classroom.primary_manager, 'CM kiểm thử chính');
+  assert.equal(classroom.secondary_manager, 'CM kiểm thử phụ');
+  assert.equal(classroom.daily_evaluation, 'Đánh giá chuẩn');
   assert.equal(classroom.end_date, '2026-12-09');
   const roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
   assert.ok(roster.rows.some(item => item.student_id === setup.student.id));
@@ -105,18 +195,17 @@ try {
   assert.equal(enrolled.schedule, '1,3');
   const row = page.locator('#screen tr').filter({ hasText: /Lớp phản hồi/i }).first();
   await row.waitFor();
-  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-list-after-save.png'), fullPage: true });
-  }
+  const weeklySchedule = await row.locator('td').nth(5).innerText();
+  assert.match(weeklySchedule, /18:30 - 20:00 Thứ 2/);
+  assert.match(weeklySchedule, /17:00 - 18:30 Thứ 4/);
+  await capture('class-list-after-save.png');
   await row.getByRole('button', { name: 'Học viên' }).click();
   await page.waitForURL(new RegExp(`/training/class/student/list/${classroom.id}$`));
   await page.getByText('Học viên kiểm thử').first().waitFor();
-  await page.locator('#breadcrumb').getByText('Học viên lớp LỚP PHẢN HỒI').waitFor();
+  await page.locator('#breadcrumb').getByText(`Học viên lớp ${classCode}`).waitFor();
   await page.getByText('Thứ 2, Thứ 4').first().waitFor();
   await page.locator('.request-feedback').waitFor({ state: 'hidden' });
-  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-roster-after-save.png'), fullPage: true });
-  }
+  await capture('class-roster-after-save.png');
   await page.goto(`${base}/training/class?study_status=all`);
   const restoredRow = page.locator('#screen tr').filter({ hasText: /Lớp phản hồi/i }).first();
   await restoredRow.waitFor();
@@ -168,10 +257,10 @@ try {
   const futureEdit = page.locator('.training-class-edit-form');
   await futureEdit.waitFor();
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-edit.png'), fullPage: true });
+    await capture('class-edit.png');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(250);
-    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-edit-mobile.png'), fullPage: true });
+    await capture('class-edit-mobile.png');
     await page.setViewportSize({ width: 1440, height: 900 });
   }
   await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_day]').selectOption('2');

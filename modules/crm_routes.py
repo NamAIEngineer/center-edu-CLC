@@ -45,7 +45,7 @@ FORM_VALUE_ALIASES: dict[str, dict[str, dict[str, str]]] = {
     "/crm/discount": {
         "discount_type": {"0": "VND", "1": "%"},
         "apply_type": {"0": "Tất cả gói và khóa", "1": "Tất cả gói và khóa học ngoại trừ", "2": "Chỉ gói và khóa cụ thể"},
-        "status": {"1": "Đang hoạt động", "0": "Đã dừng"},
+        "status": {"1": "Hoạt động", "0": "Tạm khóa", "2": "Chờ phê duyệt", "Đang hoạt động": "Hoạt động", "Đã dừng": "Tạm khóa", "PENDING": "Chờ phê duyệt"},
     },
     "/crm/packet": {
         "type_reduce": {"0": "VND", "1": "%"},
@@ -54,8 +54,28 @@ FORM_VALUE_ALIASES: dict[str, dict[str, dict[str, str]]] = {
 }
 
 
-def _field(name: str, label: str, *, required: bool = False, kind: str = "text", options: tuple[str, ...] = ()) -> dict[str, Any]:
-    return {"name": name, "label": label, "required": required, "kind": kind, "options": list(options)}
+def _field(
+    name: str,
+    label: str,
+    *,
+    required: bool = False,
+    kind: str = "text",
+    options: tuple[str, ...] = (),
+    default_value: Any = None,
+    hint: str = "",
+    multiple: bool = False,
+    wide: bool = False,
+) -> dict[str, Any]:
+    field = {"name": name, "label": label, "required": required, "kind": kind, "options": list(options)}
+    if default_value is not None:
+        field["default_value"] = default_value
+    if hint:
+        field["hint"] = hint
+    if multiple:
+        field["multiple"] = True
+    if wide:
+        field["wide"] = True
+    return field
 
 
 ROUTE_CONTRACTS: dict[str, dict[str, Any]] = {
@@ -141,7 +161,21 @@ ROUTE_CONTRACTS: dict[str, dict[str, Any]] = {
         "title": "Ưu đãi - Khuyến mãi", "resource": "discounts",
         "columns": ["Mã ưu đãi", "Tên ưu đãi", "Bắt đầu - kết thúc", "Nội dung ưu đãi", "Áp dụng", "Trạng thái", "Công cụ"],
         "filters": [_field("query", "Tìm trong bảng..."), _field("page_size", "Số bản ghi", kind="select", options=("5", "10", "25", "50"))],
-        "actions": ["Excel", "Tạo ưu đãi"], "fields": [_field("code", "Mã ưu đãi", required=True), _field("name", "Tên ưu đãi", required=True), _field("start_date", "Ngày bắt đầu", required=True, kind="date"), _field("end_date", "Ngày kết thúc", kind="date"), _field("discount_type", "Loại giảm", required=True, options=("VND", "%")), _field("discount_value", "Mức giảm", required=True, kind="number"), _field("content", "Nội dung ưu đãi"), _field("apply_type", "Áp dụng", required=True, options=("Tất cả gói và khóa", "Tất cả gói và khóa học ngoại trừ", "Chỉ gói và khóa cụ thể")), _field("status", "Trạng thái", required=True, options=("Đang hoạt động", "Đã dừng")), _field("note", "Ghi chú")],
+        "actions": ["Excel", "Tạo ưu đãi"], "fields": [
+            _field("code", "Mã ưu đãi", required=True),
+            _field("name", "Tên ưu đãi", required=True),
+            _field("start_date", "Ngày bắt đầu", required=True, kind="date"),
+            _field("end_date", "Ngày kết thúc", kind="date"),
+            _field("discount_value", "Giảm", kind="number", default_value=0),
+            _field("discount_type", "Loại giảm", kind="select", options=("VND", "%"), default_value="VND"),
+            _field("item_detail", "Quà tặng", kind="select-multiple", multiple=True),
+            _field("total_price_item", "Giá trị quà", kind="number", default_value=0),
+            _field("note", "Ghi chú", kind="textarea", wide=True),
+            _field("apply_type", "Áp dụng", kind="select", options=("Tất cả gói và khóa", "Tất cả gói và khóa học ngoại trừ", "Chỉ gói và khóa cụ thể"), default_value="Tất cả gói và khóa"),
+            _field("field_8", "Dùng chung"),
+            _field("center_name", "Trung tâm áp dụng", kind="center-tree", options=("Trung tâm CenterOnline - Demo",), default_value="Trung tâm CenterOnline - Demo", hint="Nếu không chọn, ưu đãi sẽ áp dụng tại trung tâm hiện tại."),
+            _field("status", "Trạng thái", kind="radio", options=("Hoạt động", "Tạm khóa", "Chờ phê duyệt"), default_value="Hoạt động"),
+        ],
     },
     "/crm/packet": {
         "title": "Gói học phí", "resource": "packets",
@@ -456,7 +490,7 @@ class CRMRoutesStore:
             elif spec.get("kind") == "number": value = _number(value, spec["label"], required=bool(spec.get("required")))
             else: value = str(value or "").strip()
             options = spec.get("options") or []
-            if options and value not in options: raise ValueError(f"{spec['label']} không hợp lệ")
+            if options and value not in (None, "") and value not in options: raise ValueError(f"{spec['label']} không hợp lệ")
             if value not in (None, ""): normalized[name] = value
         return normalized
 

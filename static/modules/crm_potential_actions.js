@@ -1,49 +1,88 @@
-/* Persisted bulk reassignment for the CRM potential-customer screen. */
+/* Persisted bulk reassignment for the CRM and Sale potential-customer screens. */
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
+function transferErrorMessage(error) {
+  if (error?.status === 403) return 'Bạn không có quyền chuyển khách hàng.';
+  if (error?.status === 404) return 'Một số hồ sơ không còn khả dụng. Danh sách chưa được thay đổi; hãy tải lại và chọn lại.';
+  if (error?.status === 409) return 'Chi nhánh không còn hoạt động hoặc không thuộc phạm vi của bạn.';
+  if (error?.status === 400) return 'Thông tin chuyển chưa hợp lệ. Kiểm tra hồ sơ, nhân viên sale và chi nhánh rồi thử lại.';
+  return 'Không thể kết nối để chuyển khách hàng. Kiểm tra mạng và thử lại.';
+}
+
 async function transferModal(centerEdu) {
-  const {data = []} = await centerEdu.api('/api/potential-customers');
-  const staffPayload = await centerEdu.api('/api/generated/screens?route=%2Fcenter%2Fstaff').catch(() => null);
-  const staff = (staffPayload?.data?.records || []).map(row => row.data?.fullname || row.data?.full_name || row.data?.name).filter(Boolean);
-  const owners = [...new Set([...staff, ...data.map(row => row.sale_owner).filter(Boolean)])];
-  const branches = [...new Set(data.map(row => row.branch).filter(Boolean))];
-  const wrap = document.createElement('div'); wrap.className = 'modal-backdrop';
-  wrap.innerHTML = `<div class="modal modal-wide potential-transfer-modal" role="dialog" aria-modal="true" aria-labelledby="potential-transfer-title"><h2 id="potential-transfer-title">Chuyển khách hàng</h2><form><div class="potential-transfer-lists"><label>Danh sách khách hàng (${data.length})<input type="search" placeholder="Tìm kiếm..." data-transfer-search><select multiple size="10" aria-label="Danh sách khách hàng" data-transfer-source>${data.map(row => `<option value="${esc(row.id)}">${esc(row.full_name)} (${esc(row.customer_code)})</option>`).join('')}</select></label><div class="potential-transfer-list-actions"><button type="button" class="ghost" data-transfer-add>Thêm ›</button><button type="button" class="ghost" data-transfer-remove>‹ Bỏ</button></div><label>Khách hàng được chọn <span data-transfer-count>0 / 900</span><select multiple size="10" aria-label="Khách hàng được chọn" data-transfer-selected></select></label></div><div class="form-grid"><label>Chi nhánh<input name="branch" list="potential-transfer-branches" placeholder="Chọn chi nhánh"><datalist id="potential-transfer-branches">${branches.map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist></label><label>Nhân viên sale<input name="sale_owner" list="potential-transfer-owners" placeholder="Chọn nhân viên sale" required><datalist id="potential-transfer-owners">${owners.map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary" data-transfer-save disabled>Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+  const [customerPayload, staffPayload, scopePayload] = await Promise.all([
+    centerEdu.api('/api/potential-customers'),
+    centerEdu.api('/api/generated/screens?route=%2Fcenter%2Fstaff').catch(() => null),
+    centerEdu.api('/api/branch-manager/scope'),
+  ]);
+  const data = customerPayload.data || [];
+  const staff = (staffPayload?.data?.records || [])
+    .map(row => row.data?.fullname || row.data?.full_name || row.data?.name)
+    .filter(Boolean);
+  const owners = [...new Set([...staff, ...data.map(row => row.sale_owner).filter(Boolean)])].sort((a,b) => a.localeCompare(b, 'vi'));
+  const branches = (scopePayload.data?.branches || [])
+    .filter(branch => String(branch.status || 'active').toLowerCase() === 'active')
+    .map(branch => ({ id: String(branch.id), name: String(branch.name || branch.code || branch.id) }));
+  const wrap = document.createElement('div');
+  wrap.className = 'modal-backdrop';
+  wrap.innerHTML = `<div class="modal modal-wide potential-transfer-modal" role="dialog" aria-modal="true" aria-labelledby="potential-transfer-title"><h2 id="potential-transfer-title">Chuyển khách hàng</h2><p class="muted">Chọn hồ sơ, nhân viên sale phụ trách và chi nhánh cần chuyển đến.</p><form><div class="potential-transfer-lists"><label>Danh sách khách hàng (${data.length})<input type="search" placeholder="Tìm theo tên hoặc mã khách hàng" data-transfer-search><select multiple size="10" aria-label="Danh sách khách hàng" data-transfer-source>${data.map(row => `<option value="${esc(row.id)}">${esc(row.full_name)} (${esc(row.customer_code)})</option>`).join('')}</select></label><div class="potential-transfer-list-actions"><button type="button" class="ghost" data-transfer-add>Thêm ›</button><button type="button" class="ghost" data-transfer-remove>‹ Bỏ</button></div><label>Hồ sơ sẽ chuyển <span data-transfer-count>0 / 900</span><select multiple size="10" aria-label="Hồ sơ sẽ chuyển" data-transfer-selected></select></label></div><div class="form-grid"><label>Chi nhánh<select name="branch_id"><option value="">Giữ nguyên chi nhánh</option>${branches.map(branch => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('')}</select></label><label>Nhân viên sale phụ trách<input name="sale_owner" list="potential-transfer-owners" autocomplete="off" placeholder="Chọn hoặc nhập tên nhân viên" required><datalist id="potential-transfer-owners">${owners.map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary" data-transfer-save disabled>Lưu thay đổi</button></div><p class="error modal-error" role="alert" aria-live="polite"></p></form></div>`;
   document.body.append(wrap);
-  const source = wrap.querySelector('[data-transfer-source]'), selected = wrap.querySelector('[data-transfer-selected]');
-  const save = wrap.querySelector('[data-transfer-save]'), error = wrap.querySelector('.modal-error');
-  const updateCount = () => { wrap.querySelector('[data-transfer-count]').textContent = `${selected.options.length} / 900`; save.disabled = selected.options.length === 0; };
+  const form = wrap.querySelector('form');
+  const source = wrap.querySelector('[data-transfer-source]');
+  const selected = wrap.querySelector('[data-transfer-selected]');
+  const save = wrap.querySelector('[data-transfer-save]');
+  const error = wrap.querySelector('.modal-error');
+  const updateCount = () => {
+    wrap.querySelector('[data-transfer-count]').textContent = `${selected.options.length} / 900`;
+    save.disabled = selected.options.length === 0;
+  };
   wrap.querySelector('[data-transfer-search]').addEventListener('input', event => {
     const needle = event.target.value.toLocaleLowerCase('vi');
     [...source.options].forEach(option => { option.hidden = !option.text.toLocaleLowerCase('vi').includes(needle); });
   });
-  wrap.querySelector('[data-transfer-add]').onclick = () => {
+  wrap.querySelector('[data-transfer-add]').addEventListener('click', () => {
     const options = [...source.selectedOptions].filter(option => !option.hidden);
     if (selected.options.length + options.length > 900) { error.textContent = 'Chỉ chọn tối đa 900 khách hàng.'; return; }
-    options.forEach(option => { option.selected = false; selected.append(option); }); updateCount();
-  };
-  wrap.querySelector('[data-transfer-remove]').onclick = () => { [...selected.selectedOptions].forEach(option => { option.selected = false; source.append(option); }); updateCount(); };
-  const close = () => wrap.remove(); wrap.querySelector('.close-modal').onclick = close;
-  wrap.querySelector('form').onsubmit = async event => {
-    event.preventDefault(); const values = new FormData(event.currentTarget);
-    const owner = String(values.get('sale_owner') || '').trim(), branch = String(values.get('branch') || '').trim();
-    if (!owner || !selected.options.length) return;
-    save.disabled = true; error.textContent = '';
+    options.forEach(option => { option.selected = false; selected.append(option); });
+    error.textContent = '';
+    updateCount();
+  });
+  wrap.querySelector('[data-transfer-remove]').addEventListener('click', () => {
+    [...selected.selectedOptions].forEach(option => { option.selected = false; source.append(option); });
+    updateCount();
+  });
+  const close = () => wrap.remove();
+  wrap.querySelector('.close-modal').addEventListener('click', close);
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const values = new FormData(form);
+    const owner = String(values.get('sale_owner') || '').trim();
+    const ids = [...selected.options].map(option => Number(option.value));
+    if (!owner || !ids.length) return;
+    const payload = { ids, sale_owner: owner };
+    const branchId = String(values.get('branch_id') || '').trim();
+    if (branchId) payload.branch_id = Number(branchId);
+    const originalSave = save.innerHTML;
+    error.textContent = '';
     wrap.querySelectorAll('button,input,select').forEach(node => { node.disabled = true; });
-    let completed = 0;
+    save.classList.add('is-loading');
+    save.setAttribute('aria-busy', 'true');
+    save.innerHTML = '<span class="button-spinner" aria-hidden="true"></span>Đang chuyển…';
     try {
-      for (const option of [...selected.options]) {
-        await centerEdu.api(`/api/potential-customers/${encodeURIComponent(option.value)}`, {method:'POST', body:{sale_owner:owner, ...(branch ? {branch} : {})}});
-        option.remove(); completed += 1;
-      }
+      const result = await centerEdu.api('/api/potential-customers/bulk-transfer', { method: 'POST', body: payload });
       close();
+      centerEdu.toast?.(`Đã chuyển ${result.data?.count ?? ids.length} khách hàng.`);
       window.history.replaceState({}, '', location.pathname + location.search);
       window.dispatchEvent(new PopStateEvent('popstate'));
     } catch (failure) {
-      wrap.querySelectorAll('button,input,select').forEach(node => { node.disabled = false; }); updateCount();
-      error.textContent = `${completed ? `Đã chuyển ${completed} khách hàng. ` : ''}${failure.message}`;
+      wrap.querySelectorAll('button,input,select').forEach(node => { node.disabled = false; });
+      save.classList.remove('is-loading');
+      save.removeAttribute('aria-busy');
+      save.innerHTML = originalSave;
+      updateCount();
+      error.textContent = transferErrorMessage(failure);
     }
-  };
+  });
   wrap.querySelector('[data-transfer-search]').focus();
 }
 
@@ -55,9 +94,19 @@ export function register(centerEdu = globalThis.CenterEdu) {
     const button = event.target.closest('.transfer-potential');
     if (!button) return;
     event.preventDefault();
-    try { await transferModal(centerEdu); } catch (failure) { console.error('[center-edu] potential transfer failed', failure); }
+    const stopLoading = (() => {
+      if (button.disabled) return () => {};
+      const original = button.innerHTML;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.innerHTML = '<span class="button-spinner" aria-hidden="true"></span>Đang tải…';
+      return () => { button.disabled = false; button.removeAttribute('aria-busy'); button.innerHTML = original; };
+    })();
+    try { await transferModal(centerEdu); }
+    catch (failure) { centerEdu.toast?.(transferErrorMessage(failure)); }
+    finally { stopLoading(); }
   });
   const style = document.createElement('style');
-  style.textContent = '.potential-transfer-modal{width:min(1050px,94vw)}.potential-transfer-lists{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:20px;margin-bottom:24px}.potential-transfer-lists select{width:100%;min-width:0;border:1px solid #ebedf2;border-radius:3px;padding:6px;background:white;color:#575962}.potential-transfer-lists input{height:35px;border-radius:3px}.potential-transfer-list-actions{display:flex;flex-direction:column;justify-content:center;gap:10px}.potential-transfer-lists label{min-width:0;font-weight:400}.potential-transfer-modal .form-grid input{height:35px;border-radius:3px}.potential-transfer-modal .form-grid label{font-weight:400}@media(max-width:650px){.potential-transfer-lists{grid-template-columns:minmax(0,1fr)}.potential-transfer-list-actions{flex-direction:row}.potential-transfer-lists select{height:140px}}';
+  style.textContent = '.potential-transfer-modal{width:min(1050px,94vw);max-height:min(90vh,900px);overflow:auto}.potential-transfer-lists{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:20px;margin-bottom:24px}.potential-transfer-lists select{width:100%;min-width:0;border:1px solid #ebedf2;border-radius:3px;padding:6px;background:white;color:#575962}.potential-transfer-lists input{height:35px;border-radius:4px}.potential-transfer-list-actions{display:flex;flex-direction:column;justify-content:center;gap:10px}.potential-transfer-lists label{min-width:0;font-weight:400}.potential-transfer-modal .form-grid select,.potential-transfer-modal .form-grid input{height:38px;border-radius:4px}.potential-transfer-modal .form-grid label{font-weight:400}@media(max-width:650px){.potential-transfer-modal{width:min(94vw,520px);padding:18px;max-height:92vh}.potential-transfer-lists{grid-template-columns:minmax(0,1fr);gap:10px}.potential-transfer-list-actions{flex-direction:row}.potential-transfer-lists select{height:140px}.potential-transfer-modal .form-actions{flex-wrap:wrap}}@media(prefers-reduced-motion:reduce){.potential-transfer-modal .button-spinner{animation:none}}';
   document.head.append(style);
 }

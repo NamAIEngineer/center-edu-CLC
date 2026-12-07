@@ -16,11 +16,16 @@ try {
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
   await page.evaluate(() => navigate('/center/student/index'));
-  const prompt = page.locator('#screen .empty-data-prompt .empty-data-trigger');
-  await prompt.waitFor();
-  const box = await prompt.boundingBox();
-  assert.ok(box && box.x >= 0 && box.x + box.width <= 390, `Prompt is off screen: ${JSON.stringify(box)}`);
-  await prompt.click();
-  await page.locator('.modal-backdrop').first().waitFor();
-  console.log('PASS empty data CTA is visible and opens entry form at 390px');
+  await page.waitForFunction(() => location.pathname === '/center/student/index' && document.querySelector('#screen .screen-head'));
+  assert.doesNotMatch(await page.locator('#screen').innerText(), /nhập dữ liệu để thử/i);
+  const create = page.locator('#add-student');
+  await create.waitFor({ state: 'visible' });
+  const box = await create.boundingBox();
+  assert.ok(box && box.x >= 0 && box.x + box.width <= 390, `Create action is off screen: ${JSON.stringify(box)}`);
+  await create.click();
+  const dialog = page.getByRole('heading', { name: 'Thêm học viên' });
+  await dialog.waitFor({ state: 'visible' });
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+  assert.equal(overflow, false, 'student screen should not overflow horizontally on mobile');
+  console.log('PASS empty student state has a real create action at 390px and does not show demo test-data copy');
 } finally { await browser.close(); }

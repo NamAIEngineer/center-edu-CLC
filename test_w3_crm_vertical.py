@@ -144,7 +144,7 @@ class W3CRMVerticalTests(unittest.TestCase):
         )
         self.assertEqual(discount["name"], "Ưu đãi mùa đông")
         self.assertEqual(discount["discount_type"], "VND")
-        self.assertEqual(discount["status"], "Đang hoạt động")
+        self.assertEqual(discount["status"], "Hoạt động")
         self.assertEqual(route_store.summary("/crm/discount", role="STAFF")["record_count"], 1)
 
 

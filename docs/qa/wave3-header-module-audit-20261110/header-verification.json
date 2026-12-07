@@ -1,0 +1,22 @@
+{
+  "captured_at": "2026-12-07T00:52:09.522Z",
+  "base": "http://127.0.0.1:57710",
+  "viewport": [
+    1440,
+    900
+  ],
+  "checks": [
+    "13 notification tabs: persisted rows, selected state, badge",
+    "DB calendar count, sorted rows, exact appointment detail",
+    "single panel, toggle, Escape, outside click",
+    "missed 1h/24h bounds, future/connected exclusion, repeated tabs, callback, invalid dial",
+    "global search from searchable screen opens correct student detail",
+    "support modal route",
+    "language real 303 route, return route, cookie, reload, visible English shell, invalid locale, local redirect",
+    "appointment API failure is explicit, badge unknown",
+    "notification panel fits 390px viewport",
+    "no page errors"
+  ],
+  "errors": [],
+  "reference": "LOGIN_ONLY_AUTH_UNAVAILABLE"
+}

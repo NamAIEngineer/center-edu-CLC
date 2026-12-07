@@ -57,7 +57,10 @@ _ENROLLMENT_ROUTES = ("/training/pending_enrollment/*", "/training/class_enroll_
 _POLICIES = {
     "ADMIN": RolePolicy(("*",), ("read", "create", "update", "delete", "import", "export")),
     "TEACHER": RolePolicy(_READ_COMMON, ("read",)),
-    "STUDENT": RolePolicy(("/", "/dashboard/training", "/change_profile", "/training/*"), ("read",)),
+    "STUDENT": RolePolicy(
+        ("/", "/dashboard/training", "/change_profile", "/training/*"),
+        ("read",), ("/training/attendance/departure",),
+    ),
     # Branch managers receive only the screens whose backend scope is proven.
     # In particular, do not expose call-center, finance, setup, teacher, report,
     # or generic generated-screen routes until their row scope is implemented.

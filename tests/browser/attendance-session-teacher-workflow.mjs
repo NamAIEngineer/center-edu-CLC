@@ -1,0 +1,206 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import net from 'node:net';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const dir = mkdtempSync(join(tmpdir(), 'center-edu-a10-session-teacher-'));
+const dbPath = join(dir, 'test.sqlite3');
+const password = 'a10-session-teacher-disposable';
+const timezoneId = 'Asia/Ho_Chi_Minh';
+const localDate = (date, offsetDays = 0) => {
+  const formatter = new Intl.DateTimeFormat('en', { timeZone: timezoneId, year: 'numeric', month: '2-digit', day: '2-digit' });
+  const parts = Object.fromEntries(formatter.formatToParts(date).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+  const shifted = new Date(Date.UTC(Number(parts.year), Number(parts.month) - 1, Number(parts.day) + offsetDays, 12));
+  const result = Object.fromEntries(formatter.formatToParts(shifted).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+  return `${result.year}-${result.month}-${result.day}`;
+};
+const referenceNow = new Date();
+const assignedDate = localDate(referenceNow);
+const cancelledDate = localDate(referenceNow, 1);
+const outsideDate = localDate(referenceNow, 2);
+const captureDir = process.env.CENTER_EDU_VISUAL_CAPTURE_DIR;
+if (captureDir) mkdirSync(captureDir, { recursive: true });
+const probe = net.createServer();
+await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+const port = probe.address().port;
+await new Promise(resolve => probe.close(resolve));
+const base = `http://127.0.0.1:${port}`;
+const server = spawn('python3', ['app.py', '--host', '127.0.0.1', '--port', String(port), '--db', dbPath, '--production-bootstrap'], {
+  cwd: process.cwd(),
+  env: { ...process.env, CENTER_EDU_ADMIN_PASSWORD: password, CENTER_EDU_INITIAL_BRANCH_CODE: 'A10', CENTER_EDU_INITIAL_BRANCH_NAME: 'A10 QA' },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let output = '';
+server.stdout.on('data', chunk => { output += String(chunk); });
+server.stderr.on('data', chunk => { output += String(chunk); });
+let browser;
+try {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (server.exitCode !== null) throw new Error(`Server exited: ${output}`);
+    try { if ((await fetch(base)).status === 200) break; } catch { /* server starting */ }
+    await new Promise(resolve => setTimeout(resolve, 100));
+    if (attempt === 99) throw new Error(`Server did not start: ${output}`);
+  }
+  browser = await chromium.launch({ headless: true });
+  const errors = [];
+  const failedApiResponses = [];
+  const observePage = page => {
+    page.on('pageerror', error => errors.push(error.message));
+    page.on('console', message => {
+      if (message.type() === 'error' && !/Failed to load resource: the server responded with a status of 403 \(Forbidden\)/.test(message.text())) errors.push(message.text());
+    });
+    page.on('response', response => {
+      const url = new URL(response.url());
+      if (url.pathname.startsWith('/api/') && response.status() >= 400) failedApiResponses.push({ status: response.status(), url: url.href });
+    });
+  };
+  const admin = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  observePage(admin);
+  const login = async (page, username) => {
+    await page.goto(base);
+    await page.locator('[name=login]').fill(username);
+    await page.locator('[name=password]').fill(password);
+    await page.locator('button[type=submit]').click();
+    await page.locator('#main-view:not([hidden])').waitFor();
+  };
+  const api = (page, path, options = {}) => page.evaluate(({ path, options }) => CenterEdu.api(path, options), { path, options });
+
+  await login(admin, 'admin');
+  const primary = (await api(admin, '/api/teachers', { method: 'POST', body: {
+    full_name: 'A10 Giáo viên chính', username: 'a10_primary', email: 'a10-primary@example.test', password,
+  } })).data;
+  const assigned = (await api(admin, '/api/teachers', { method: 'POST', body: {
+    full_name: 'A10 Giáo viên buổi học', username: 'a10_session', email: 'a10-session@example.test', password,
+  } })).data;
+  const course = (await api(admin, '/api/courses', { method: 'POST', body: {
+    code: 'A10-SESSION-TEACHER', name: 'A10 kiểm tra điểm danh', sessions_count: 2,
+  } })).data;
+  const branch = (await api(admin, '/api/branch-manager/branches')).data[0];
+  assert.ok(branch?.id, 'production-bootstrap must create the QA branch');
+  const student = (await api(admin, '/api/students', { method: 'POST', body: {
+    student_code: 'A10-SESSION-STUDENT', full_name: 'A10 Học viên điểm danh',
+    email: 'a10-session-student@example.test', phone: '0900000010', branch_id: branch.id,
+  } })).data;
+  const classroom = (await api(admin, '/api/classes', { method: 'POST', body: {
+    course_id: course.id, code: 'A10-SESSION-CLASS', name: 'Lớp kiểm tra giáo viên theo buổi',
+    status: 'OPEN', teacher_id: primary.id,
+  } })).data;
+  await api(admin, `/api/classes/${classroom.id}/enrollments`, { method: 'POST', body: { student_id: student.id } });
+  const assignedSession = (await api(admin, '/api/timetable', { method: 'POST', body: {
+    class_id: classroom.id, session_date: assignedDate, start_time: '09:00', end_time: '10:00', room: 'A10 Room',
+  } })).data;
+  const cancelledSession = (await api(admin, '/api/timetable', { method: 'POST', body: {
+    class_id: classroom.id, session_date: cancelledDate, start_time: '09:00', end_time: '10:00', room: 'A10 Room',
+  } })).data;
+  await api(admin, `/api/timetable/${cancelledSession.id}/cancel`, { method: 'POST', body: {} });
+  execFileSync('python3', ['-c',
+    'import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.execute("UPDATE timetable_sessions SET teacher_id=? WHERE id=?", (int(sys.argv[2]), int(sys.argv[3]))); db.commit(); db.close()',
+    dbPath, String(assigned.id), String(assignedSession.id),
+  ], { stdio: 'ignore' });
+
+  const teacher = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'vi-VN', timezoneId });
+  observePage(teacher);
+  const screenshot = async name => {
+    if (!captureDir) return;
+    await teacher.locator('.request-feedback').waitFor({ state: 'hidden' }).catch(() => {});
+    await teacher.screenshot({ path: join(captureDir, name), fullPage: true });
+  };
+  await login(teacher, 'a10_session');
+  await teacher.evaluate(() => navigate('/training/attendance'));
+  const rosterCard = teacher.locator('.attendance-roster-card');
+  await rosterCard.waitFor({ state: 'visible' });
+  assert.equal(await rosterCard.count(), 1, 'attendance route renders one roster card after login navigation');
+  const classSelect = rosterCard.locator('select[aria-label="Lớp"]');
+  const dateInput = rosterCard.locator('input[aria-label="Ngày"]');
+  assert.equal(await dateInput.inputValue(), assignedDate, 'the default attendance day uses the browser local calendar date');
+  await classSelect.selectOption(String(classroom.id));
+  await rosterCard.getByText(student.full_name).waitFor();
+  await screenshot('01-session-teacher-roster.png');
+  await rosterCard.locator('select[data-roster-index="0"]').selectOption('PRESENT');
+  await rosterCard.locator('select[data-homework-index="0"]').selectOption('PARTIAL');
+  await rosterCard.locator('input[data-roster-index="0"]').fill('A10 homework check');
+  await rosterCard.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  await rosterCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
+  await screenshot('02-session-teacher-saved.png');
+
+  await teacher.reload();
+  await teacher.locator('#main-view:not([hidden])').waitFor();
+  const reloadedCard = teacher.locator('.attendance-roster-card');
+  await reloadedCard.waitFor({ state: 'visible' });
+  assert.equal(await reloadedCard.count(), 1, 'attendance route renders once after reload');
+  await reloadedCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
+  assert.equal(await reloadedCard.locator('input[aria-label="Ngày"]').inputValue(), assignedDate);
+  await reloadedCard.getByText(student.full_name).waitFor();
+  assert.equal(await reloadedCard.locator('select[data-roster-index="0"]').inputValue(), 'PRESENT');
+  assert.equal(await reloadedCard.locator('select[data-homework-index="0"]').inputValue(), 'PARTIAL');
+  assert.equal(await reloadedCard.locator('input[data-roster-index="0"]').inputValue(), 'A10 homework check');
+  const homeworkFilter = teacher.locator('#screen select[name="attendance_homework"]');
+  await homeworkFilter.selectOption('PARTIAL');
+  await teacher.locator('.attendance-log-card').getByText(student.full_name).waitFor();
+  await screenshot('03-homework-filter-after-reload.png');
+
+  await teacher.evaluate(() => navigate('/training/attendance/departure'));
+  const departureCard = teacher.locator('.attendance-departure-card');
+  const departureClass = departureCard.locator('select[aria-label="Lớp học"]');
+  const departureSession = departureCard.locator('select[aria-label="Buổi học"]');
+  await departureClass.selectOption(String(classroom.id));
+  await departureSession.selectOption(String(assignedSession.id));
+  const departureRow = teacher.locator('.attendance-departure-table tbody tr').filter({ hasText: student.full_name });
+  await departureRow.waitFor();
+  assert.equal(await departureSession.locator(`option[value="${cancelledSession.id}"]`).count(), 0, 'cancelled sessions are excluded');
+  await screenshot('04-departure-assigned-session.png');
+  await departureRow.getByRole('button', { name: new RegExp(`Điểm danh về: ${student.full_name}`) }).click();
+  const departureDialog = teacher.getByRole('dialog', { name: 'Điểm danh về' });
+  await departureDialog.getByLabel('Học sinh đã về').check();
+  await departureDialog.getByRole('button', { name: 'Lưu' }).click();
+  await departureCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh về.' }).waitFor();
+  await screenshot('05-departure-saved.png');
+  await teacher.reload();
+  await teacher.locator('#main-view:not([hidden])').waitFor();
+  const departureAfterReload = teacher.locator('.attendance-departure-card');
+  await departureAfterReload.waitFor({ state: 'visible' });
+  assert.equal(await departureAfterReload.count(), 1, 'departure route renders once after reload');
+  await departureAfterReload.locator('select[aria-label="Lớp học"]').selectOption(String(classroom.id));
+  await departureAfterReload.locator('select[aria-label="Buổi học"]').selectOption(String(assignedSession.id));
+  await teacher.locator('.attendance-departure-table tbody tr').filter({ hasText: 'Học sinh đã về' }).waitFor();
+
+  await teacher.evaluate(() => navigate('/training/attendance'));
+  const deniedCard = teacher.locator('.attendance-roster-card');
+  await deniedCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
+  await deniedCard.locator('input[aria-label="Ngày"]').fill(outsideDate);
+  await deniedCard.getByRole('alert').filter({ hasText: 'Bạn chưa được phân công lớp này vào ngày đã chọn.' }).waitFor();
+  assert.equal(await deniedCard.getByRole('button', { name: 'Lưu điểm danh' }).isDisabled(), true);
+  await screenshot('06-unassigned-date-denied.png');
+
+  const primaryPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  observePage(primaryPage);
+  await login(primaryPage, 'a10_primary');
+  await primaryPage.evaluate(() => navigate('/training/attendance'));
+  const primaryCard = primaryPage.locator('.attendance-roster-card');
+  await primaryCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
+  await primaryCard.locator('input[aria-label="Ngày"]').fill(outsideDate);
+  await primaryCard.getByText(student.full_name).waitFor();
+  await primaryCard.locator('select[data-roster-index="0"]').selectOption('LATE');
+  await primaryCard.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  await primaryCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
+
+  const expectedForbidden = failedApiResponses.filter(({ status, url }) => {
+    const responseUrl = new URL(url);
+    return status === 403 && responseUrl.pathname === `/api/classes/${classroom.id}/students`
+      && responseUrl.searchParams.get('session_date') === outsideDate;
+  });
+  assert.ok(expectedForbidden.length > 0, 'the selected out-of-assignment date must be rejected by the API');
+  assert.deepEqual(failedApiResponses, expectedForbidden, 'only the intentionally forbidden roster request may fail');
+  assert.deepEqual(errors, [], 'unexpected browser errors');
+  console.log('PASS A10 session teacher can mark only assigned date, homework filter/reload and departure persist; class teacher retains class-wide access');
+} finally {
+  if (browser) await browser.close();
+  server.kill('SIGTERM');
+  rmSync(dir, { recursive: true, force: true });
+}

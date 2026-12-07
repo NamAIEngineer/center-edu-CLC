@@ -1,18 +1,28 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const base = process.env.CENTER_EDU_TEST_BASE;
 const password = process.env.CENTER_EDU_TEST_PASSWORD;
 if (!base || !password || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw new Error('Use a disposable local database');
+const evidence = process.env.CENTER_EDU_EVIDENCE_DIR || join(process.cwd(), 'docs/qa/crm-postsave-actions-20261207/screenshots');
+mkdirSync(evidence, { recursive: true });
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.setDefaultTimeout(10000);
 const errors=[];
 page.on('pageerror', error => errors.push(error.message));
+page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 const get = path => page.evaluate(async path => (await (await fetch(path)).json()).data, path);
+const capture = async (target, name) => {
+  await target.locator('#request-feedback').waitFor({ state: 'hidden' }).catch(() => {});
+  await target.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 5000 }).catch(() => {});
+  await target.screenshot({ path: join(evidence, name), fullPage: true });
+};
 const menu = async action => {
   const row = page.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).first();
   await row.locator('.potential-action-inline').click();
@@ -46,9 +56,28 @@ try {
   await page.locator('#branch-first-setup').waitFor();
   const branch = await page.evaluate(async () => (await window.CenterEdu.api('/api/branch-manager/branches', { method: 'POST', body: { code: 'POSTSAVE-1', name: 'Chi nhánh thử' } })).data);
   assert.ok(branch.id);
+  const secondBranch = await page.evaluate(async () => (await window.CenterEdu.api('/api/branch-manager/branches', { method: 'POST', body: { code: 'POSTSAVE-2', name: 'Chi nhánh thử 2' } })).data);
+  assert.ok(secondBranch.id);
   await page.goto(`${base}/crm/potential/index`, { waitUntil: 'networkidle' });
+  const selectedBranchId = await page.locator('#branch-manager-scope select').inputValue();
+  assert.equal(selectedBranchId, String(branch.id), 'the header branch selection should be available for CRM writes');
   await page.locator('#add-potential').click();
   const create = page.locator('.modal-backdrop').filter({ hasText: 'Tạo khách hàng tiềm năng' });
+  assert.equal(await create.locator('[name=branch_id]').inputValue(), selectedBranchId, 'new CRM records should default to the selected header branch when multiple branches exist');
+  await capture(page, '00-create-potential-selected-branch.png');
+  const createDialog = create.locator('.modal');
+  await createDialog.evaluate(dialog => { dialog.scrollTop = dialog.scrollHeight; });
+  const createDialogMetrics = await createDialog.evaluate(dialog => ({
+    clientHeight: dialog.clientHeight,
+    scrollHeight: dialog.scrollHeight,
+    scrollTop: dialog.scrollTop,
+    bounds: { top: dialog.getBoundingClientRect().top, bottom: dialog.getBoundingClientRect().bottom },
+  }));
+  assert.ok(createDialogMetrics.scrollHeight > createDialogMetrics.clientHeight, 'the long CRM form should scroll inside its dialog');
+  assert.ok(createDialogMetrics.scrollTop > 0, 'the dialog should allow reaching its footer');
+  const createSaveBounds = await create.locator('.form-actions .primary').boundingBox();
+  assert.ok(createSaveBounds && createSaveBounds.y >= createDialogMetrics.bounds.top && createSaveBounds.y + createSaveBounds.height <= createDialogMetrics.bounds.bottom, 'the save action should be reachable inside the dialog');
+  await capture(page, '00b-create-potential-save-visible.png');
   await create.locator('[name=full_name]').fill('Khách thử sau lưu');
   await create.locator('[name=phone]').fill('0900000002');
   await create.locator('[name=sale_owner]').fill('Sale Post Save QA');
@@ -63,6 +92,7 @@ try {
   await row.locator('.potential-action-inline').click();
   const actionLabels = await page.getByRole('menu', { name: 'Thao tác với Khách thử sau lưu' }).getByRole('menuitem').allTextContents();
   for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Tạo hợp đồng','Đăng ký chờ lớp','Tạo hóa đơn đóng trước','Lịch sử cuộc gọi','Sửa hồ sơ','Xóa hồ sơ']) assert.ok(actionLabels.includes(expected), expected);
+  await capture(page, '01-admin-post-save-actions.png');
   await page.keyboard.press('Escape');
   await assertMenuGeometry(848, 650);
   await assertMenuGeometry(414, 700);
@@ -71,6 +101,7 @@ try {
   await menu('Thêm lịch sử chăm sóc nhanh');
   const care = page.locator('.modal-backdrop').filter({ hasText: 'Ghi nhận chăm sóc' });
   await care.locator('[name=note]').fill('Đã gọi tư vấn');
+  await capture(page, '02-admin-care-form.png');
   await care.locator('.form-actions .primary').click();
   await care.waitFor({ state: 'detached' });
   await menu('Lịch sử chăm sóc');
@@ -81,6 +112,7 @@ try {
   const trial = page.locator('.modal-backdrop').filter({ hasText: 'Tạo đăng ký học thử' });
   assert.equal(await trial.locator('[name=potential_customer_id]').inputValue(), String(lead.id));
   await trial.locator('[name=trial_date]').fill('05/12/2026');
+  await capture(page, '03-trial-enrollment-form.png');
   await trial.locator('.form-actions .primary').click();
   await trial.waitFor({ state: 'detached' });
   assert.equal((await get('/api/potential-customers')).find(x => x.id === lead.id).trial_status, 'Đã đăng ký học thử');
@@ -89,6 +121,7 @@ try {
   const appointment = page.locator('.modal-backdrop').filter({ hasText: 'Tạo lịch hẹn test' });
   assert.equal(await appointment.locator('[name=potential_customer_id]').inputValue(), String(lead.id));
   await appointment.locator('[name=test_date]').fill('06/12/2026');
+  await capture(page, '04-test-appointment-form.png');
   await appointment.locator('.form-actions .primary').click();
   await appointment.waitFor({ state: 'detached' });
   assert.equal((await get('/api/potential-customers')).find(x => x.id === lead.id).test_appointment, '2026-12-06');
@@ -96,6 +129,7 @@ try {
   await menu('Thêm điểm test');
   const score = page.locator('.modal-backdrop').filter({ hasText: 'Thêm điểm test' });
   await score.locator('[name=test_score]').fill('8.5');
+  await capture(page, '05-test-score-form.png');
   await score.locator('.form-actions .primary').click();
   await score.waitFor({ state: 'detached' });
   assert.equal((await get('/api/potential-customers')).find(x => x.id === lead.id).test_score, 8.5);
@@ -109,6 +143,7 @@ try {
   await menu('Đăng ký chờ lớp');
   const pending = page.locator('.modal-backdrop').filter({ hasText: 'Tạo đăng ký chờ lớp' });
   assert.equal(await pending.locator('[name=customer_name]').inputValue(), 'Khách thử sau lưu');
+  await capture(page, '06-pending-class-form.png');
   await pending.locator('.form-actions .primary').click();
   await pending.waitFor({ state: 'detached' });
   assert.ok((await get('/api/pending-enrollments')).some(x => x.customer_name === 'Khách thử sau lưu'));
@@ -119,6 +154,7 @@ try {
   assert.equal(await contract.locator('[name=account_id]').inputValue(), String(lead.id));
   await contract.locator('[name=contract_code]').fill('POSTSAVE-CONTRACT-1');
   await contract.locator('[name=created_date]').fill('01/12/2026');
+  await capture(page, '07-contract-form.png');
   await contract.locator('.form-actions .primary').click();
   await contract.waitFor({ state: 'detached' });
   const savedContract = (await get('/api/finance/contracts')).find(x => x.contract_code === 'POSTSAVE-CONTRACT-1');
@@ -131,6 +167,7 @@ try {
   await bill.locator('[name=invoice_code]').fill('POSTSAVE-BILL-1');
   await bill.locator('.bill-description').first().fill('Học phí thử');
   await bill.locator('.bill-price').first().fill('100000');
+  await capture(page, '08-prepaid-invoice-form.png');
   await bill.getByRole('button', { name: 'Tạo hóa đơn', exact: true }).click();
   await bill.waitFor({ state: 'detached' });
   const savedBill = (await get('/api/finance/bills')).find(x => x.invoice_code === 'POSTSAVE-BILL-1');
@@ -139,6 +176,7 @@ try {
 
   await menu('Lịch sử cuộc gọi');
   const calls = page.locator('.modal-backdrop').filter({ hasText: 'Lịch sử cuộc gọi' });
+  await capture(page, '09-admin-call-history.png');
   await calls.getByRole('button', { name: 'Ghi log cuộc gọi' }).click();
   const call = page.locator('.modal-backdrop').filter({ hasText: 'Ghi log cuộc gọi' });
   assert.equal(await call.locator('[name=potential_customer_id]').inputValue(), String(lead.id));
@@ -162,32 +200,48 @@ try {
   await salePage.locator('[name=password]').fill('SalePostSaveTest123');
   await salePage.locator('button[type=submit]').click();
   await salePage.goto(`${base}/sale/potential/index`, { waitUntil: 'networkidle' });
-  const saleRow = salePage.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).first();
+  await salePage.locator('#add-potential').click();
+  const saleCreate = salePage.locator('.modal-backdrop').filter({ hasText: 'Tạo khách hàng tiềm năng' });
+  await saleCreate.locator('[name=full_name]').fill('Khách Sale tự tạo');
+  await saleCreate.locator('[name=phone]').fill('0900000003');
+  await saleCreate.locator('[name=sale_owner]').fill('Sale Post Save QA');
+  assert.ok(await saleCreate.locator('[name=branch_id]').inputValue(), 'Sale create form should receive a valid branch default');
+  await capture(salePage, '10-sale-create-customer-form.png');
+  await saleCreate.locator('.form-actions .primary').click();
+  await saleCreate.waitFor({ state: 'detached' });
+  await salePage.reload({ waitUntil: 'networkidle' });
+  const saleLead = (await salePage.evaluate(async () => (await window.CenterEdu.api('/api/potential-customers?scope=sale')).data)).find(x => x.full_name === 'Khách Sale tự tạo');
+  assert.ok(saleLead?.id, 'Sale-created lead should persist after reload');
+  const saleRow = salePage.locator('#screen table tbody tr', { hasText: 'Khách Sale tự tạo' }).first();
   await saleRow.locator('.potential-action-inline').click();
-  await salePage.getByRole('menuitem', { name: 'Tạo hợp đồng' }).click();
-  const saleContract = salePage.locator('.modal-backdrop').filter({ hasText: 'Tạo hợp đồng' });
-  await saleContract.locator('[name=contract_code]').fill('POSTSAVE-SALE-CONTRACT-1');
-  await saleContract.locator('[name=created_date]').fill('01/12/2026');
-  await saleContract.locator('.form-actions .primary').click();
-  await saleContract.waitFor({ state: 'detached' });
-  assert.equal((await get('/api/finance/contracts')).find(x => x.contract_code === 'POSTSAVE-SALE-CONTRACT-1')?.account_id, lead.id);
+  const saleMenu = salePage.getByRole('menu', { name: 'Thao tác với Khách Sale tự tạo' });
+  const saleActions = await saleMenu.getByRole('menuitem').allTextContents();
+  for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Đăng ký chờ lớp','Lịch sử cuộc gọi','Sửa hồ sơ','Xóa hồ sơ']) assert.ok(saleActions.includes(expected), `Sale CRM action missing: ${expected}`);
+  assert.equal(saleActions.includes('Tạo hợp đồng'), false, 'Sale cannot create contracts without a higher permission group');
+  assert.equal(saleActions.includes('Tạo hóa đơn đóng trước'), false, 'Sale cannot create invoices without a higher permission group');
+  await capture(salePage, '11-sale-created-customer-actions.png');
+  await salePage.keyboard.press('Escape');
   await saleRow.locator('.potential-action-inline').click();
   await salePage.getByRole('menuitem', { name: 'Thêm lịch sử chăm sóc nhanh' }).click();
   const saleCare = salePage.locator('.modal-backdrop').filter({ hasText: 'Ghi nhận chăm sóc' });
   await saleCare.locator('[name=note]').fill('Sale đã chăm sóc');
+  await capture(salePage, '12-sale-created-customer-care-form.png');
   await saleCare.locator('.form-actions .primary').click();
   await saleCare.waitFor({ state: 'detached' });
+  const saleDetail = await salePage.evaluate(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data, saleLead.id);
+  assert.ok(saleDetail.followups.some(row => row.note === 'Sale đã chăm sóc'), 'Sale care action should persist on the record they created');
   await salePage.close();
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal((await get('/api/potential-customers')).find(x => x.id === lead.id).test_score, 8.5);
   await menu('Xóa hồ sơ');
   const deletion = page.getByRole('dialog', { name: 'Xác nhận xóa khách hàng tiềm năng' });
+  await capture(page, '12-delete-confirmation.png');
   await deletion.getByRole('button', { name: 'Xóa' }).click();
   await deletion.waitFor({ state: 'detached' });
   assert.equal((await get('/api/potential-customers')).some(x => x.id === lead.id), false);
   assert.equal((await get('/api/finance/contracts')).find(x => x.contract_code === 'POSTSAVE-CONTRACT-1')?.student_name, 'Khách thử sau lưu');
   assert.deepEqual(errors, []);
-  console.log('PASS CRM lead post-save actions and persisted follow-up, trial, test, score, pending, contract, bill, call');
+  console.log(JSON.stringify({status:'PASS',scope:'CRM lead post-save actions',checks:['selected branch defaults in the multi-branch create form','long create form scrolls to a reachable save action','admin CRUD and follow-up workflows','Sale creates and reloads a lead, then performs care from its action menu','contract and invoice actions are restricted from Sale','care, trial, test, score, pending and call persistence','lead deletion preserves independent contract history'],screenshots:['00-create-potential-selected-branch.png','00b-create-potential-save-visible.png','01-admin-post-save-actions.png','02-admin-care-form.png','03-trial-enrollment-form.png','04-test-appointment-form.png','05-test-score-form.png','06-pending-class-form.png','07-contract-form.png','08-prepaid-invoice-form.png','09-admin-call-history.png','10-sale-create-customer-form.png','11-sale-created-customer-actions.png','12-sale-created-customer-care-form.png','12-delete-confirmation.png']}));
 } finally {
   await browser.close();
 }

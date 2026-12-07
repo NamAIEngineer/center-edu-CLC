@@ -1,0 +1,32 @@
+# CRM actions after creating a lead
+
+Date: 2026-12-07  
+Scope: lead action menu, follow-up flow, class-trial/test steps, and role-specific finance actions.  
+Environment: local loopback app with a new production-bootstrap SQLite database in a temporary directory; the browser run removed the database and sidecars after completion.
+
+## Findings and fixes
+
+The browser pass exposed two gaps in the create path. With multiple branches, the CRM form showed the required branch field as “Chọn chi nhánh” even when a branch was already selected in the app header; the form now defaults to the selected, in-scope header branch. The long dialog also needs internal scrolling to reach its footer; regression checks confirm the Save button is reachable at an 800-pixel viewport height.
+
+A Sale-only staff account also saw **Tạo hợp đồng** in the lead action menu even though the finance API correctly returned 403 for Sale writes. The menu now gates contract and invoice actions on access to their finance routes. Server authorization remains authoritative.
+
+## Browser result
+
+`tests/browser/potential-postsave-actions.mjs` passed through the UI. It created a second branch to exercise the multi-branch case, asserted that the CRM form inherited the selected header branch, and verified the dialog scroll reaches the Save button. It then created a lead, reloaded the page, and created and checked follow-up history, trial enrollment, test appointment, score, pending-class enrollment, contract, prepaid invoice, and call log. It verified that deleting the lead did not delete the independent contract history.
+
+The test then logged in as a Sale-only staff account, created a lead through the UI, reloaded the page, and opened that lead's action menu. The menu offers CRM, care, trial, test, pending-class, edit, and delete actions; contract and invoice actions are absent. The Sale user saved a care entry on the lead they had just created and the detail API confirmed it persisted. There were no browser page or console errors.
+
+## Screenshots
+
+- `screenshots/00-create-potential-selected-branch.png` — new lead form inherits the selected header branch.
+- `screenshots/00b-create-potential-save-visible.png` — dialog scrolled to its reachable Save action.
+- `screenshots/01-admin-post-save-actions.png` — admin action menu with finance actions.
+- `screenshots/02-admin-care-form.png`, `03-trial-enrollment-form.png`, `04-test-appointment-form.png`, `05-test-score-form.png`, and `06-pending-class-form.png` — CRM follow-up forms.
+- `screenshots/07-contract-form.png` and `08-prepaid-invoice-form.png` — finance actions available to admin.
+- `screenshots/09-admin-call-history.png` — call history.
+- `screenshots/10-sale-create-customer-form.png`, `11-sale-created-customer-actions.png`, and `12-sale-created-customer-care-form.png` — Sale can create a lead, find its post-save actions after reload, and save a care entry; no contract or invoice actions are shown.
+- `screenshots/12-delete-confirmation.png` — lead deletion confirmation.
+
+## Limits
+
+This verifies the affected admin and Sale-only lead workflows locally. It does not prove full permission parity for every role or full CRUD parity across all app routes. The change is in the integration worktree and has not been pushed or deployed. No workspace database or demo data was touched.

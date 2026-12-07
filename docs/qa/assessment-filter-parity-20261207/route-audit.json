@@ -1,0 +1,108 @@
+[
+  {
+    "route": "/training/daily-evaluation-v2",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Đánh giá hàng ngày",
+    "text": "Đánh giá hàng ngày Đang học Đã học Tất cả Chọn lớp học TA-NEN-TANG-01 TA-GIAO-TIEP-02 Chọn buổi học 03/11/2026",
+    "buttons": [],
+    "inputs": [
+      "select-one",
+      "select-one",
+      "select-one"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/test",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Kiểm tra",
+    "text": "Kiểm tra Đang học Đã học Tất cả Chọn lớp học TA-NEN-TANG-01 TA-GIAO-TIEP-02 Chọn bài kiểm tra Bài kiểm tra giữa khóa",
+    "buttons": [],
+    "inputs": [
+      "select-one",
+      "select-one",
+      "select-one",
+      "Tìm..."
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/homework",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Homework",
+    "text": "Homework Đang học Đã học Tất cả Chọn lớp học TA-NEN-TANG-01 TA-GIAO-TIEP-02 Chọn buổi học Buổi 1 · 03/11/2026 Đã trả bài Chưa trả bài",
+    "buttons": [],
+    "inputs": [
+      "select-one",
+      "select-one",
+      "select-one",
+      "select-one"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/daily-evaluation-v2",
+    "viewport": 390,
+    "status": 200,
+    "title": "Đánh giá hàng ngày",
+    "text": "Đánh giá hàng ngày Đang học Đã học Tất cả Chọn lớp học TA-NEN-TANG-01 TA-GIAO-TIEP-02 Chọn buổi học 03/11/2026",
+    "buttons": [],
+    "inputs": [
+      "select-one",
+      "select-one",
+      "select-one"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/test",
+    "viewport": 390,
+    "status": 200,
+    "title": "Kiểm tra",
+    "text": "Kiểm tra Đang học Đã học Tất cả Chọn lớp học TA-NEN-TANG-01 TA-GIAO-TIEP-02 Chọn bài kiểm tra Bài kiểm tra giữa khóa",
+    "buttons": [],
+    "inputs": [
+      "select-one",
+      "select-one",
+      "select-one",
+      "Tìm..."
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/training/homework",
+    "viewport": 390,
+    "status": 200,
+    "title": "Homework",
+    "text": "Homework Đang học Đã học Tất cả Chọn lớp học TA-NEN-TANG-01 TA-GIAO-TIEP-02 Chọn buổi học Buổi 1 · 03/11/2026 Đã trả bài Chưa trả bài",
+    "buttons": [],
+    "inputs": [
+      "select-one",
+      "select-one",
+      "select-one",
+      "select-one"
+    ],
+    "tabs": [],
+    "overflow": 0,
+    "addAction": null,
+    "errors": []
+  }
+]

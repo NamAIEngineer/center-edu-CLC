@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
@@ -19,24 +21,102 @@ try {
   await page.locator('[name=password]').fill(password);
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
-  const routes = await page.evaluate(() => Object.values(window.CENTER_EDU_REFERENCE_NAV).flat().map(item => item.route));
-  assert.equal(new Set(routes).size, 136, 'reference navigation route count');
+  const allRoutes = await page.evaluate(() => Object.values(window.CENTER_EDU_REFERENCE_NAV).flat().map(item => item.route));
+  assert.equal(new Set(allRoutes).size, 137, 'reference navigation route count');
+  await page.evaluate(target => navigate(target), '/crm/discount');
+  await page.waitForTimeout(250);
+  await page.evaluate(() => {
+    const table = document.querySelector('#screen .table-wrap');
+    const legacyPrompt = document.createElement('div');
+    legacyPrompt.className = 'empty-data-prompt';
+    legacyPrompt.setAttribute('role', 'status');
+    legacyPrompt.innerHTML = 'Chưa có dữ liệu để hiển thị. <button type="button" class="empty-data-trigger">Nhập dữ liệu để thử</button>';
+    table?.before(legacyPrompt);
+  });
+  await page.waitForFunction(() => !/nhập dữ liệu để thử/i.test(document.querySelector('#screen')?.innerText || ''));
+  assert.equal(await page.locator('#screen .empty-data-trigger').count(), 0, 'legacy test-data prompts are removed when real create actions already exist');
+  const requestedRoutes = (process.env.CENTER_EDU_TEST_ROUTES || '').split(',').map(value => value.trim()).filter(Boolean);
+  const routes = requestedRoutes.length ? allRoutes.filter(route => requestedRoutes.includes(route)) : allRoutes;
+  if (requestedRoutes.length) assert.equal(routes.length, requestedRoutes.length, 'all requested routes must exist in the navigation');
   const missing = [], dead = [];
   let empty = 0;
+  let emptyGuideScreenshotRoute = null;
+
+  // Route-specific styles live on the persistent #screen node. Verify that
+  // changing away from each specially styled route restores the next page's
+  // real heading and create action.
+  const transitions = [
+    { from: '/callcenter/get-statistic', to: '/center/student/index', action: '#add-student' },
+    { from: '/cso/support', to: '/center/teacher', action: '#add-teacher' },
+    { from: '/training/timetable', to: '/center/staff', action: '#add-staff' },
+  ];
+  for (const transition of transitions) {
+    assert.ok(allRoutes.includes(transition.from) && allRoutes.includes(transition.to), `transition routes exist: ${transition.from} -> ${transition.to}`);
+    await page.evaluate(target => navigate(target), transition.from);
+    await page.waitForTimeout(100);
+    await page.evaluate(target => navigate(target), transition.to);
+    await page.waitForTimeout(250);
+    const visible = await page.evaluate(action => ({
+      heading: document.querySelector('#screen .screen-head')?.getClientRects().length > 0,
+      action: document.querySelector(`#screen ${action}`)?.getClientRects().length > 0,
+    }), transition.action);
+    assert.deepEqual(visible, { heading: true, action: true }, `route styles must not hide actions after ${transition.from} -> ${transition.to}`);
+    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, `transition-${transition.to.slice(1).replaceAll('/', '-')}.png`), fullPage: true });
+    }
+  }
+
   for (const route of routes) {
     await page.evaluate(target => navigate(target), route);
-    await page.waitForTimeout(35);
+    // Let the route renderer and the browser's first layout pass complete
+    // before checking which real action is visible on the empty screen.
+    await page.waitForTimeout(250);
     const state = await page.evaluate(() => {
       const screen = document.querySelector('#screen');
       const markers = [...screen.querySelectorAll('td.empty,[data-report-table-body] .empty,div.empty,[role="status"]')]
         .filter(node => /^(chưa có dữ liệu|không có dữ liệu)/i.test(String(node.textContent || '').trim()));
-      return { route: location.pathname, empty: markers.length, cta: screen.querySelectorAll('.empty-data-trigger').length };
+      return {
+        route: location.pathname,
+        heading: screen.querySelector('h1,h2,h3')?.textContent?.trim() || '',
+        breadcrumb: document.querySelector('#breadcrumb .breadcrumb-current')?.textContent?.trim() || '',
+        empty: markers.length,
+        cta: screen.querySelectorAll('.empty-data-trigger').length,
+        legacyTestCopy: /nhập dữ liệu để thử/i.test(screen.innerText),
+        createActionIndex: [...screen.querySelectorAll('button')].findIndex(button =>
+          !button.closest('.modal,.reference-tabs,[role="tablist"]') &&
+          !button.classList.contains('empty-data-trigger') && !button.disabled &&
+          button.getClientRects().length > 0 &&
+          /^(thêm|tạo|ghi điểm danh|ghi log|nhập dữ liệu)/i.test(String(button.textContent || '').trim().replace(/^\+\s*/, ''))),
+        visibleButtons: [...screen.querySelectorAll('button')].filter(button => button.getClientRects().length > 0).map(button => ({ id: button.id, text: button.textContent.trim() })),
+        attendanceLog: !!screen.querySelector('.attendance-log-card'),
+      };
     });
     assert.equal(state.route, route, 'navigation route');
+    assert.equal(state.legacyTestCopy, false, 'customer screens must not expose the old test-data prompt');
+    if (route === '/training/daily-evaluation-v2') {
+      assert.equal(state.heading, 'Đánh giá hàng ngày');
+      assert.equal(state.breadcrumb, 'Đánh giá hàng ngày');
+      assert.equal(state.attendanceLog, false, 'daily evaluation route must not render the attendance log');
+      if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+        mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+        await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-filter-screen.png'), fullPage: true });
+      }
+    }
     if (!state.empty) continue;
     empty++;
-    if (!state.cta) { missing.push(route); continue; }
-    try { await page.locator('#screen .empty-data-trigger').first().click(); }
+    if (!emptyGuideScreenshotRoute && process.env.CENTER_EDU_VISUAL_CAPTURE_DIR && state.cta) {
+      const guideLabel = await page.locator('#screen .empty-data-trigger').first().innerText();
+      assert.equal(guideLabel, 'Xem cách bắt đầu', 'customer-facing empty state should offer a clear getting-started guide');
+      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-guide.png'), fullPage: true });
+      emptyGuideScreenshotRoute = route;
+    }
+    if (!state.cta && state.createActionIndex < 0) { missing.push({ route, visibleButtons: state.visibleButtons }); continue; }
+    try {
+      if (state.createActionIndex >= 0) await page.locator('#screen button').nth(state.createActionIndex).click();
+      else await page.locator('#screen .empty-data-trigger').first().click();
+    }
     catch (error) { throw new Error(`Empty-state entry failed on ${route}: ${error.message}`, { cause: error }); }
     await page.waitForTimeout(70);
     const opened = await page.evaluate(before => ({
@@ -46,10 +126,11 @@ try {
     if (!opened.dialog && !opened.routeChanged) dead.push(route);
     await page.keyboard.press('Escape');
   }
+  if (missing.length) console.log(`Missing first actions: ${JSON.stringify(missing)}`);
   assert.deepEqual(missing, [], 'empty screens without an input path');
   assert.deepEqual(dead, [], 'input buttons without a response');
   assert.deepEqual(pageErrors, [], 'browser JavaScript errors');
-  console.log(`PASS ${routes.length} routes; ${empty} empty screens with working entry; 0 page errors`);
+  console.log(`PASS ${routes.length} routes; ${empty} empty screens with working entry; 0 page errors; first guided empty state: ${emptyGuideScreenshotRoute || 'none'}`);
 } finally {
   await browser.close();
 }

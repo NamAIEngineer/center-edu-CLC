@@ -50,9 +50,13 @@ class U19SurveyInteractionTests(unittest.TestCase):
         self.assertNotIn("screen.querySelector('[name=\"q\"]')", source)
         self.assertNotIn("screen.querySelector('[name=\"page_size\"]')", source)
         # The captured reference survey list exposes search and page size only;
-        # status filtering/export remain API-level capabilities, not extra DOM controls.
-        self.assertNotIn('id="survey-export"', source)
-        self.assertNotIn('name="status"', source)
+        # the create form still has its own status selector. Scope this assertion
+        # to the list renderer so a valid create control does not look like a filter.
+        list_renderer = source.split("centerEdu.registerScreen?.(SURVEY_CONTRACT.route", 1)[1].split(
+            "centerEdu.registerScreen?.(SURVEY_CONTRACT.createRoute", 1
+        )[0]
+        self.assertNotIn('id="survey-export"', list_renderer)
+        self.assertNotIn('name="status"', list_renderer)
 
 
 if __name__ == '__main__':

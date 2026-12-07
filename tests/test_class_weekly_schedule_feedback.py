@@ -105,8 +105,10 @@ class ClassWeeklyScheduleFeedbackTests(unittest.TestCase):
         script = f"""import {{weeklyScheduleDates,classWorkflowPayload}} from {json.dumps(module.as_uri())};
 const dates=weeklyScheduleDates('2026-12-01',[1,3],5);
 if(JSON.stringify(dates)!==JSON.stringify(['2026-12-02','2026-12-07','2026-12-09','2026-12-14','2026-12-16'])) process.exit(1);
-const body=classWorkflowPayload({{course_id:1,code:'Lớp A',open_at:'2026-12-01',weekly_days:[1,3],weekly_start_time:'18:30',weekly_end_time:'20:00'}});
-if(body.name!=='Lớp A'||body.code!=='LỚP A'||body.weekly_days.length!==2||body.sessions.length) process.exit(2);
+const body=classWorkflowPayload({{course_id:1,name:'Lớp A',code:'CLASS-A',open_at:'2026-12-01',weekly_days:[1,3],weekly_start_time:'18:30',weekly_end_time:'20:00'}});
+if(body.name!=='Lớp A'||body.code!=='CLASS-A'||body.weekly_days.length!==2||body.sessions.length) process.exit(2);
+const automaticCode=classWorkflowPayload({{course_id:1,name:'Lớp B'}});
+if(automaticCode.name!=='Lớp B'||automaticCode.code!=='LỚP B') process.exit(3);
 """
         result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
