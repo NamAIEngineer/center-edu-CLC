@@ -36,4 +36,8 @@ The last recorded demo route inventory (2026-11-28) has 134 routes: 98 column-co
 
 ## Release status
 
-This report records the verified candidate. Push to `main` and VPS deployment are the next steps; they are not counted as complete here.
+Code commit `d0be17a` is on `main` and deployed at `/srv/center-edu/releases/d0be17a` on 2026-12-07. The pre-deploy SQLite backup is `/var/lib/center-edu/backups/center-edu.sqlite3.before-d0be17a.20261207T090222Z.bak`; source and backup both passed `PRAGMA quick_check`, and the backup is mode `0600`.
+
+After restart, `center-edu.service` was active and `/api/health` returned `ok`. An authenticated production browser smoke checked `/crm/discount` and `/training/daily-evaluation-v2`, found no page errors, and made no business-record writes. The live promotion popup screenshot is retained locally at `/tmp/center-edu-production-promo-form-d0be17a.png`; it is not committed because production evidence should stay separate from the synthetic local screenshots.
+
+This was an incremental code deployment. The existing production database was preserved; the selected fresh, admin-only customer database setup remains for the final release after broader acceptance.
