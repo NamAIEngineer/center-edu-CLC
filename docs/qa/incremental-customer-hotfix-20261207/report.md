@@ -66,3 +66,10 @@ The `d0be17a` release preserved the existing production database; the selected f
 - This commit is not yet deployed. The repository has no GitHub Actions deployment workflow; production release requires the documented SSH release procedure. No usable SSH key/agent or authenticated session is available, and no production database was opened or changed.
 - Demo parity for tests/homework remains unverified because authenticated demo screens were not available in this turn. The current reference inventory is undetermined for those routes, and update/delete APIs are still absent locally.
 - All assessment QA used disposable `/tmp` SQLite files, deleted at test exit. The workspace database, demo database, and production database were not used by these tests.
+
+## Quản lý app, hóa đơn phí và quyền truy cập
+
+- Implemented the app-registration to app-fee-invoice workflow in [the focused QA report](../app-management-invoice-20261207/report.md). Invoice creation is separate from student tuition, paid/debt status is derived from confirmed invoice payments, linked fee details are protected from accidental edits/deletion, and student access follows the explicit app status and term.
+- Browser QA passed the create/edit/delete-unlinked, activate/lock, invoice, partial/full payment, reload, Sale permissions, mobile, loading spinner, and failed-load/retry paths on disposable SQLite. The prior schema upgrade passed. All Python suites passed **367/367**; 21 focused API/regression tests, Python/JavaScript syntax checks, and `git diff --check` also passed.
+- The 17 screenshots are in `docs/qa/app-management-invoice-20261207/`. No workspace, demo, or production database was used.
+- This app-management slice is local and not yet on `main` or deployed. `origin/main` remains `686e71b`; production health is `ok` but it still serves the older release. The hidden SSH prompt was blank and there is no working SSH key/agent, so no deployment command was run.

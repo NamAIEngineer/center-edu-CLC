@@ -477,6 +477,7 @@ CREATE TABLE IF NOT EXISTS students (
 CREATE TABLE IF NOT EXISTS app_registrations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE RESTRICT,
+    invoice_id INTEGER REFERENCES finance_bills(id) ON DELETE SET NULL,
     start_date TEXT NOT NULL,
     end_date TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'INACTIVE' CHECK (status IN ('ACTIVE','INACTIVE')),
@@ -1366,6 +1367,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "customer_id": "INTEGER",
             "total_amount": "INTEGER",
         },
+        "app_registrations": {
+            "invoice_id": "INTEGER REFERENCES finance_bills(id) ON DELETE SET NULL",
+        },
         "customer_tests": {"confirmation_status": "TEXT NOT NULL DEFAULT '' CHECK (confirmation_status IN ('','CONFIRMED'))"},
     }
     for table, columns in migrations.items():
@@ -1373,6 +1377,10 @@ def connect(db_path: Path) -> sqlite3.Connection:
         for name, declaration in columns.items():
             if name not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+    db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS app_registrations_invoice_unique_idx "
+        "ON app_registrations(invoice_id) WHERE invoice_id IS NOT NULL"
+    )
     # Legacy sessions have no lesson ordinal. Assign one deterministically so
     # existing class histories can join the course syllabus after upgrade.
     missing_ordinals = db.execute(
@@ -3852,6 +3860,35 @@ class CenterEduService:
             "SELECT * FROM users WHERE active=1 AND (username=? OR email=?)", (login, login)
         ).fetchone()
 
+    def assert_student_app_access(self, actor: sqlite3.Row) -> None:
+        if actor["role"] != "STUDENT":
+            return
+        registration = self.db.execute(
+            "SELECT r.status,r.start_date,r.end_date,r.deleted_at FROM students s "
+            "JOIN app_registrations r ON r.student_id=s.id "
+            "WHERE s.user_id=? ORDER BY r.id DESC LIMIT 1",
+            (actor["id"],),
+        ).fetchone()
+        # Accounts without an app registration retain the existing login
+        # behavior; the app-management record becomes the access contract once
+        # the center creates one.
+        if registration is None:
+            return
+        if registration["deleted_at"] is not None:
+            raise AppError(403, "APP_ACCESS_LOCKED", "Đăng ký app đã được gỡ; vui lòng liên hệ trung tâm")
+        today = dt.date.today()
+        try:
+            start_date = dt.date.fromisoformat(str(registration["start_date"]))
+            end_date = dt.date.fromisoformat(str(registration["end_date"]))
+        except (TypeError, ValueError):
+            raise AppError(403, "APP_ACCESS_INVALID", "Đăng ký app chưa có thời hạn hợp lệ; vui lòng liên hệ trung tâm")
+        if registration["status"] != "ACTIVE":
+            raise AppError(403, "APP_ACCESS_LOCKED", "Tài khoản app đang tạm khóa; vui lòng liên hệ trung tâm")
+        if today < start_date:
+            raise AppError(403, "APP_ACCESS_NOT_STARTED", "Thời hạn sử dụng app chưa bắt đầu")
+        if today > end_date:
+            raise AppError(403, "APP_ACCESS_EXPIRED", "Thời hạn sử dụng app đã hết")
+
     def user(self, user_id: int) -> Optional[sqlite3.Row]:
         return self.db.execute("SELECT * FROM users WHERE id=? AND active=1", (user_id,)).fetchone()
 
@@ -4238,12 +4275,32 @@ class CenterEduService:
         if student_ids is not None and not student_ids:
             return []
         scope_sql = " AND r.student_id IN (" + ",".join("?" for _ in student_ids) + ")" if student_ids is not None else ""
-        return rows_dict(self.db.execute(
-            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone "
+        rows = rows_dict(self.db.execute(
+            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone, "
+            "f.invoice_code,f.confirmation_status AS invoice_confirmation_status, "
+            "f.total_amount AS invoice_total_amount,f.payment_amount AS invoice_paid_amount "
             "FROM app_registrations r JOIN students s ON s.id=r.student_id "
+            "LEFT JOIN finance_bills f ON f.id=r.invoice_id "
             "WHERE r.deleted_at IS NULL" + scope_sql + " ORDER BY r.id DESC",
             tuple(sorted(student_ids)) if student_ids is not None else (),
         ).fetchall())
+        return [self._project_app_registration(row) for row in rows]
+
+    @staticmethod
+    def _project_app_registration(row: Dict[str, Any]) -> Dict[str, Any]:
+        if row.get("invoice_id"):
+            total = int(row.get("invoice_total_amount") or 0)
+            confirmed = row.get("invoice_confirmation_status") == "CONFIRMED"
+            paid = int(row.get("invoice_paid_amount") or 0) if confirmed else 0
+            row["fee_status"] = "PAID" if confirmed and total > 0 and paid >= total else (
+                "PARTIAL" if confirmed and paid > 0 else "PENDING"
+            )
+            row["fee_remaining"] = max(total - paid, 0)
+            row["fee_tracking_status"] = "INVOICE"
+        else:
+            row["fee_remaining"] = None
+            row["fee_tracking_status"] = "LEGACY" if row.get("fee_status") not in (None, "", "PENDING") else "UNLINKED"
+        return row
 
     def app_registration_detail(self, actor: sqlite3.Row, registration_id: Any) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
@@ -4253,13 +4310,16 @@ class CenterEduService:
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "registration id must be numeric") from exc
         row = self.db.execute(
-            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone "
+            "SELECT r.*,s.student_code,s.full_name,s.phone,s.parent1_name,s.parent1_phone, "
+            "f.invoice_code,f.confirmation_status AS invoice_confirmation_status, "
+            "f.total_amount AS invoice_total_amount,f.payment_amount AS invoice_paid_amount "
             "FROM app_registrations r JOIN students s ON s.id=r.student_id "
+            "LEFT JOIN finance_bills f ON f.id=r.invoice_id "
             "WHERE r.id=? AND r.deleted_at IS NULL", (registration_id,)
         ).fetchone()
         if row is None:
             raise AppError(404, "NOT_FOUND", "app registration not found")
-        return row_dict(row) or {}
+        return self._project_app_registration(row_dict(row) or {})
 
     def save_app_registration(self, actor: sqlite3.Row, payload: Dict[str, Any], registration_id: Any = None) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
@@ -4277,7 +4337,9 @@ class CenterEduService:
         if end_date < start_date:
             raise AppError(400, "VALIDATION_ERROR", "Ngày hết hạn phải sau ngày bắt đầu")
         status = str(payload.get("status", current["status"] if current else "INACTIVE")).strip().upper()
-        fee_status = str(payload.get("fee_status", current["fee_status"] if current else "PENDING")).strip().upper()
+        fee_status = current["fee_status"] if current else "PENDING"
+        if "fee_status" in payload and str(payload.get("fee_status") or "").strip().upper() != fee_status:
+            raise AppError(400, "APP_FEE_STATUS_SYNCED", "Tình trạng thu phí được đồng bộ từ hóa đơn phí app")
         if status not in {"ACTIVE", "INACTIVE"} or fee_status not in {"PENDING", "PARTIAL", "PAID"}:
             raise AppError(400, "VALIDATION_ERROR", "Trạng thái đăng ký hoặc thu phí không hợp lệ")
         try:
@@ -4287,6 +4349,11 @@ class CenterEduService:
         if fee_amount < 0:
             raise AppError(400, "VALIDATION_ERROR", "Số tiền không được âm")
         fee_due_date = self._optional_date(payload.get("fee_due_date", current["fee_due_date"] if current else None), "fee_due_date")
+        if current and current.get("invoice_id") and (
+            fee_amount != int(current.get("invoice_total_amount") or 0)
+            or fee_due_date != current.get("fee_due_date")
+        ):
+            raise AppError(409, "APP_INVOICE_LINKED", "Đăng ký đã có hóa đơn phí app; hãy chỉnh hóa đơn trong mục Tài chính")
         note = clean_text(payload.get("note", current["note"] if current else ""), 1000)
         try:
             if current:
@@ -4313,8 +4380,71 @@ class CenterEduService:
         self.audit(actor["id"], "UPDATE" if current else "CREATE", "app_registration", saved_id, {"student_id": student_id})
         return self.app_registration_detail(actor, saved_id)
 
+    def create_app_fee_invoice(self, actor: sqlite3.Row, registration_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý trung tâm", "Quản lý đào tạo")
+        require_staff_finance_api(actor, "/api/finance/bills", write=True)
+        current = self.app_registration_detail(actor, registration_id)
+        if current.get("invoice_id"):
+            raise AppError(409, "APP_INVOICE_EXISTS", "Đăng ký này đã có hóa đơn phí app")
+        token = payload.get("version")
+        if token is None or str(token) != str(current["version"]):
+            raise concurrency_conflict(current)
+        fee_amount = int(current["fee_amount"] or 0)
+        if fee_amount <= 0:
+            raise AppError(400, "APP_FEE_REQUIRED", "Nhập phí app lớn hơn 0 trước khi tạo hóa đơn")
+        if current.get("fee_status") != "PENDING":
+            raise AppError(409, "APP_FEE_RECONCILIATION_REQUIRED", "Đăng ký có trạng thái thu phí cũ chưa liên kết hóa đơn; cần đối soát trước khi lập hóa đơn mới")
+        invoice_date = self._optional_date(payload.get("invoice_date") or dt.date.today().isoformat(), "invoice_date")
+        due_dates = []
+        if current.get("fee_due_date"):
+            due_dates.append({"due_date": current["fee_due_date"], "amount": fee_amount, "note": "Phí đăng ký app"})
+        sections = self._finance_bill_sections(actor, {
+            "customer_type": "STUDENT",
+            "customer_id": current["student_id"],
+            "lines": [{"description": "Phí đăng ký sử dụng app", "quantity": 1, "unit_price": fee_amount, "discount": 0}],
+            "payments": [],
+            "due_dates": due_dates,
+        })
+        invoice_code = "APP-{}-{}".format(
+            int(current["id"]), dt.datetime.now().strftime("%Y%m%d%H%M%S%f")
+        ).upper()
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            bill = self.db.execute(
+                "INSERT INTO finance_bills(invoice_code,subject,customer_name, payment_amount,created_by, "
+                "confirmation_status,customer_type,customer_id,total_amount,note,invoice_date) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (invoice_code, "Phí sử dụng app", sections["customer_name"], 0, actor["id"], "PENDING",
+                 "STUDENT", current["student_id"], sections["total_amount"],
+                 "Hóa đơn phí app cho đăng ký #{}".format(current["id"]), invoice_date),
+            )
+            bill_id = int(bill.lastrowid)
+            self._replace_finance_bill_sections(bill_id, sections)
+            linked = self.db.execute(
+                "UPDATE app_registrations SET invoice_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP "
+                "WHERE id=? AND version=? AND invoice_id IS NULL AND deleted_at IS NULL",
+                (bill_id, current["id"], int(token)),
+            )
+            if linked.rowcount != 1:
+                raise concurrency_conflict(self.app_registration_detail(actor, current["id"]))
+            self.db.commit()
+        except sqlite3.IntegrityError as exc:
+            self.db.rollback()
+            raise AppError(409, "APP_INVOICE_CONFLICT", "Không thể liên kết hóa đơn; hãy tải lại đăng ký app") from exc
+        except Exception:
+            self.db.rollback()
+            raise
+        self.audit(actor["id"], "CREATE", "finance_bill", bill_id, {"invoice_code": invoice_code, "purpose": "APP_FEE"})
+        self.audit(actor["id"], "LINK", "app_registration", current["id"], {"invoice_id": bill_id})
+        return {"registration": self.app_registration_detail(actor, current["id"]), "invoice": self.finance_bill_detail(actor, bill_id)}
+
     def delete_app_registration(self, actor: sqlite3.Row, registration_id: Any, version: Any) -> Dict[str, Any]:
         current = self.app_registration_detail(actor, registration_id)
+        if current.get("invoice_id"):
+            raise AppError(409, "APP_INVOICE_LINKED", "Đăng ký có hóa đơn phí app; hãy khóa app thay vì xóa đăng ký")
+        if current.get("fee_status") != "PENDING":
+            raise AppError(409, "APP_FEE_RECONCILIATION_REQUIRED", "Đăng ký có trạng thái thu phí cũ; cần đối soát trước khi xóa")
         if version is None or str(version) != str(current["version"]):
             raise concurrency_conflict(current)
         cursor = self.db.execute(
@@ -7509,6 +7639,16 @@ class CenterEduService:
         if not invoice_code or status not in {"PENDING", "CONFIRMED", "REJECTED"}:
             raise AppError(400, "VALIDATION_ERROR", "invoice_code and a valid confirmation_status are required")
         sections = self._finance_bill_sections(actor, payload) if "lines" in payload else None
+        linked_app_registration = self.db.execute(
+            "SELECT id,student_id,fee_amount FROM app_registrations "
+            "WHERE invoice_id=? AND deleted_at IS NULL", (current["id"],)
+        ).fetchone()
+        if linked_app_registration and sections and (
+            sections["customer_type"] != "STUDENT"
+            or int(sections["customer_id"]) != int(linked_app_registration["student_id"])
+            or int(sections["total_amount"]) != int(linked_app_registration["fee_amount"] or 0)
+        ):
+            raise AppError(409, "APP_INVOICE_LINKED", "Hóa đơn phí app phải giữ nguyên học viên và tổng phí đã đăng ký")
         if sections is None and self.db.execute("SELECT 1 FROM finance_bill_lines WHERE bill_id=? LIMIT 1", (current["id"],)).fetchone() is not None:
             if any(key in payload for key in ("payment_amount", "payment_method", "customer_name", "customer_type", "customer_id", "total_amount")):
                 raise AppError(400, "VALIDATION_ERROR", "structured invoice requires lines and payments when financial fields change")
@@ -10335,14 +10475,17 @@ class RequestHandler(BaseHTTPRequestHandler):
         morsel = cookies.get("center_session")
         return morsel.value if morsel else ""
 
-    def current_user(self, *, required: bool = True) -> Tuple[Optional[sqlite3.Row], Optional[sqlite3.Row]]:
+    def current_user(self, *, required: bool = True, enforce_app_access: bool = True) -> Tuple[Optional[sqlite3.Row], Optional[sqlite3.Row]]:
         token = self.cookie_token()
         session = self.service.session(token)
         if not session:
             if required:
                 raise AppError(401, "AUTH_REQUIRED", "login is required")
             return None, None
-        return self.service.user(session["user_id"]), session
+        user = self.service.user(session["user_id"])
+        if enforce_app_access and user is not None and user["role"] == "STUDENT":
+            self.service.assert_student_app_access(user)
+        return user, session
 
     def check_csrf(self, session: sqlite3.Row) -> None:
         if not hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), session["csrf_token"]):
@@ -11325,6 +11468,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 user = self.service.user_by_login(login)
                 if not user or not password_matches(password, user["password_hash"]):
                     raise AppError(401, "INVALID_CREDENTIALS", "invalid login or password")
+                self.service.assert_student_app_access(user)
                 token, csrf, expiry = self.service.create_session(user["id"])
                 self.service.audit(user["id"], "LOGIN", "session", None, {})
                 secure = "; Secure" if cookie_secure_enabled() else ""
@@ -11335,7 +11479,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 form_id = path.split("/")[-2]
                 self.send_json(201, {"ok": True, "data": self.service.submit_registration_form(form_id, payload)})
                 return
-            user, session = self.current_user()
+            user, session = self.current_user(enforce_app_access=path != "/api/auth/logout")
             self.check_csrf(session)
             require_staff_finance_api(user, path, write=True)
             require_staff_write_api(user, path)
@@ -11406,6 +11550,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_student(user, payload)})
             elif path == "/api/app-registrations":
                 self.send_json(201, {"ok": True, "data": self.service.save_app_registration(user, payload)})
+            elif re.fullmatch(r"/api/app-registrations/[^/]+/invoice", path):
+                self.send_json(201, {"ok": True, "data": self.service.create_app_fee_invoice(user, path.split("/")[-2], payload)})
             elif re.fullmatch(r"/api/app-registrations/[^/]+", path):
                 self.send_json(200, {"ok": True, "data": self.service.save_app_registration(user, payload, path.rsplit("/", 1)[1])})
             elif path == "/api/teachers":

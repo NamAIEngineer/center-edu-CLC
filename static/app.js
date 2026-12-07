@@ -1370,16 +1370,16 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
     }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved,createLabel))) wrap.querySelector('.modal-error').textContent=err.message;}
   };
 }
-function confirmDeleteModal({title='Xác nhận xóa', name='', message='Bạn có chắc muốn xóa bản ghi này không?', warning='', onConfirm}) {
+function confirmActionModal({title='Xác nhận thao tác', name='', message='', warning='', actionLabel='Xác nhận', danger=false, onConfirm}) {
   const wrap=document.createElement('div');
   wrap.className='modal-backdrop';
-  wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-message"><h2 id="delete-dialog-title">${esc(title)}</h2>${name?`<p><strong>${esc(name)}</strong></p>`:''}<p id="delete-dialog-message">${esc(message)}</p>${warning?`<p class="delete-warning">${esc(warning)}</p>`:''}<div class="form-actions"><button type="button" class="ghost delete-cancel">Hủy</button><button type="button" class="primary danger delete-confirm">Xóa</button></div><p class="error modal-error" role="alert"></p></div>`;
+  const titleId=`action-dialog-title-${Math.random().toString(36).slice(2)}`;
+  const messageId=`action-dialog-message-${Math.random().toString(36).slice(2)}`;
+  wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="${titleId}" aria-describedby="${messageId}"><h2 id="${titleId}">${esc(title)}</h2>${name?`<p><strong>${esc(name)}</strong></p>`:''}<p id="${messageId}">${esc(message)}</p>${warning?`<p class="delete-warning">${esc(warning)}</p>`:''}<div class="form-actions"><button type="button" class="ghost action-cancel${danger?' delete-cancel':''}">Hủy</button><button type="button" class="primary action-confirm${danger?' danger delete-confirm':''}">${esc(actionLabel)}</button></div><p class="error modal-error" role="alert"></p></div>`;
   document.body.append(wrap);
   const dialog=wrap.querySelector('[role=dialog]');
   const previous=document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const close=()=>{ document.removeEventListener('keydown',trap); wrap.remove(); previous?.focus?.(); };
-  const cancel=wrap.querySelector('.delete-cancel');
-  const confirm=wrap.querySelector('.delete-confirm');
   const focusables=()=>[...wrap.querySelectorAll('button:not([disabled]),input,select,textarea,[href]')];
   const trap=(event)=>{
     if(event.key==='Escape'){event.preventDefault();close();return;}
@@ -1391,14 +1391,20 @@ function confirmDeleteModal({title='Xác nhận xóa', name='', message='Bạn c
   };
   dialog?.setAttribute('tabindex','-1');
   document.addEventListener('keydown',trap);
+  const cancel=wrap.querySelector('.action-cancel');
+  const confirm=wrap.querySelector('.action-confirm');
   cancel?.addEventListener('click',close);
   confirm?.addEventListener('click',async()=>{
     confirm.disabled=true;
+    confirm.innerHTML='<span class="button-spinner" aria-hidden="true"></span>Đang xử lý…';
     try { await onConfirm(); close(); }
-    catch (error) { wrap.querySelector('.modal-error').textContent=error?.message||'Không thể xóa bản ghi'; confirm.disabled=false; }
+    catch (error) { wrap.querySelector('.modal-error').textContent=error?.message||'Không thể hoàn tất thao tác'; confirm.disabled=false; confirm.textContent=actionLabel; }
   });
   queueMicrotask(()=>cancel?.focus());
   return close;
+}
+function confirmDeleteModal({title='Xác nhận xóa', name='', message='Bạn có chắc muốn xóa bản ghi này không?', warning='', onConfirm}) {
+  return confirmActionModal({title,name,message,warning,actionLabel:'Xóa',danger:true,onConfirm});
 }
 async function referenceScreen(el) {
   if (!canReadRoute(state.route)) { accessDenied(el); return; }
@@ -1558,8 +1564,20 @@ async function trainingDashboard(el){
 }
 async function appManagement(el){
   const scopedQuery=branchQuery().toString();
-  const [registrationResponse,studentResponse]=await Promise.all([api('/api/app-registrations'+(scopedQuery?`?${scopedQuery}`:'')),api('/api/students'+(scopedQuery?`?${scopedQuery}`:''))]);
+  let registrationResponse,studentResponse;
+  try{
+    [registrationResponse,studentResponse]=await Promise.all([
+      api('/api/app-registrations'+(scopedQuery?`?${scopedQuery}`:'')),
+      api('/api/students'+(scopedQuery?`?${scopedQuery}`:'')),
+    ]);
+  }catch(_error){
+    el.innerHTML=head('Quản lý app','Theo dõi đăng ký, thời hạn, quyền truy cập và phí app.')+
+      '<div class="card empty" role="alert"><p>Không thể tải danh sách quản lý app.</p><button class="ghost" id="app-retry" type="button">Thử lại</button></div>';
+    el.querySelector('#app-retry')?.addEventListener('click',()=>render());
+    return;
+  }
   const registrations=registrationResponse.data||[], students=studentResponse.data||[];
+  const canCreateInvoice=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&state.user.permission_groups?.includes('Quản lý tài chính'));
   const studentOptions=students.map(student=>({value:student.id,label:`${student.student_code} — ${student.full_name}`}));
   const available=students.filter(student=>!registrations.some(registration=>Number(registration.student_id)===Number(student.id)));
   const fields=(record={})=>[
@@ -1567,33 +1585,51 @@ async function appManagement(el){
     {name:'start_date',label:'Ngày bắt đầu',type:'date',value:record.start_date||''},
     {name:'end_date',label:'Ngày hết hạn',type:'date',value:record.end_date||''},
     {name:'status',label:'Tình trạng app',value:record.status||'INACTIVE',options:[{value:'INACTIVE',label:'Chưa kích hoạt'},{value:'ACTIVE',label:'Hoạt động'}]},
-    {name:'fee_status',label:'Tình trạng thu phí',value:record.fee_status||'PENDING',options:[{value:'PENDING',label:'Chờ thu phí'},{value:'PARTIAL',label:'Thu một phần'},{value:'PAID',label:'Đã thu'}]},
-    {name:'fee_amount',label:'Phí đăng ký (VND)',type:'number',value:record.fee_amount??0},
-    {name:'fee_due_date',label:'Hạn thu phí',type:'date',value:record.fee_due_date||'',required:false},
+    {name:'invoice_info',label:'Hóa đơn phí app',value:record.invoice_code||'Chưa tạo hóa đơn',disabled:true,required:false},
+    {name:'fee_amount',label:'Phí đăng ký (VND)',type:'number',value:record.fee_amount??0,disabled:!!record.invoice_id},
+    {name:'fee_due_date',label:'Hạn thu phí',type:'date',value:record.fee_due_date||'',required:false,disabled:!!record.invoice_id},
     {name:'note',label:'Ghi chú',value:record.note||'',required:false,wide:true},
     ...(record.id?[{name:'version',type:'hidden',value:record.version}]:[])
   ];
   const edit=record=>openJsonForm(record?'Sửa đăng ký app':'Thêm đăng ký app',record?`/api/app-registrations/${record.id}`:'/api/app-registrations',fields(record||{}),()=>render(),appendBranchScope);
+  const invoiceAction=row=>{
+    if(row.invoice_id||!canCreateInvoice)return '';
+    if(row.fee_tracking_status==='LEGACY')return `<button type="button" class="ghost app-invoice" data-id="${row.id}" disabled title="Đối soát trạng thái phí cũ trước khi lập hóa đơn">Tạo hóa đơn</button>`;
+    if(Number(row.fee_amount||0)<=0)return `<button type="button" class="ghost app-invoice" data-id="${row.id}" disabled title="Nhập phí app trước khi tạo hóa đơn">Tạo hóa đơn</button>`;
+    return `<button type="button" class="ghost app-invoice" data-id="${row.id}">Tạo hóa đơn</button>`;
+  };
+  const removeAction=row=>row.invoice_id||row.fee_tracking_status==='LEGACY'?'':`<button type="button" class="ghost app-delete" data-id="${row.id}" aria-label="Xóa đăng ký của ${esc(row.full_name)}">Xóa</button>`;
   const cols=[
-    {label:'Học viên',render:row=>`<strong>${esc(row.full_name)}</strong><small class="table-subline">${esc(row.student_code)} · ${esc(row.phone||'Chưa có SĐT')}</small>`},
-    {label:'Phụ huynh',render:row=>esc([row.parent1_name,row.parent1_phone].filter(Boolean).join(' · ')||'—')},
-    {label:'Thời hạn đăng ký',render:row=>`${esc(row.start_date)} → ${esc(row.end_date)}`},
+    {label:'Học viên',render:row=>`<strong>${esc(row.full_name)}</strong><small class="table-subline">${esc(row.student_code)} · ${esc(row.phone||'Chưa có SĐT')}</small>${row.parent1_name||row.parent1_phone?`<small class="table-subline">PH: ${esc([row.parent1_name,row.parent1_phone].filter(Boolean).join(' · '))}</small>`:''}`},
+    {label:'Thời hạn đăng ký',render:row=>`${esc(formatDisplayDate(row.start_date))} → ${esc(formatDisplayDate(row.end_date))}`},
     {label:'Tình trạng app',render:row=>esc(row.status==='ACTIVE'?'Hoạt động':'Chưa kích hoạt')},
-    {label:'Thu phí',render:row=>esc({PENDING:'Chờ thu phí',PARTIAL:'Thu một phần',PAID:'Đã thu'}[row.fee_status]||row.fee_status)},
-    {label:'Phí / hạn thu',render:row=>`${Number(row.fee_amount||0).toLocaleString('vi-VN')} VND${row.fee_due_date?` · ${esc(row.fee_due_date)}`:''}`},
-    {label:'Thao tác',render:row=>`<button type="button" class="ghost app-edit" data-id="${row.id}" aria-label="Sửa đăng ký của ${esc(row.full_name)}">Sửa</button> <button type="button" class="ghost app-delete" data-id="${row.id}" aria-label="Xóa đăng ký của ${esc(row.full_name)}">Xóa</button>`}
+    {label:'Thu phí',render:row=>esc(row.fee_tracking_status==='LEGACY'?'Cần đối soát phí cũ':({PENDING:'Chờ thu phí',PARTIAL:'Thu một phần',PAID:'Đã thu'}[row.fee_status]||row.fee_status))},
+    {label:'Hóa đơn & phí',render:row=>`${row.invoice_code?`<strong>${esc(row.invoice_code)}</strong><small class="table-subline">Còn ${Number(row.fee_remaining||0).toLocaleString('vi-VN')} VND</small>`:row.fee_tracking_status==='LEGACY'?'<strong>Cần đối soát hóa đơn cũ</strong>':'<span>Chưa tạo hóa đơn</span>'}<small class="table-subline">Phí ${Number(row.fee_amount||0).toLocaleString('vi-VN')} VND${row.fee_due_date?` · Hạn ${esc(formatDisplayDate(row.fee_due_date))}`:''}</small>`},
+    {label:'Thao tác',render:row=>`<div class="app-row-actions"><button type="button" class="ghost app-edit" data-id="${row.id}" aria-label="Sửa đăng ký của ${esc(row.full_name)}">Sửa</button>${invoiceAction(row)}<button type="button" class="ghost app-toggle" data-id="${row.id}" data-status="${row.status==='ACTIVE'?'INACTIVE':'ACTIVE'}">${row.status==='ACTIVE'?'Khóa app':'Mở app'}</button>${removeAction(row)}</div>`}
   ];
-  el.innerHTML=head('Quản lý app','Theo dõi đăng ký, kích hoạt và thu phí app theo học viên.','<button class="primary" id="app-add" type="button">Thêm đăng ký</button>')+
+  el.innerHTML=head('Quản lý app','Theo dõi đăng ký, thời hạn, quyền truy cập và phí app theo học viên.','<button class="primary" id="app-add" type="button">Thêm đăng ký</button>')+
     (students.length?'':`<div class="card empty">Chưa có học viên. <a href="/center/student/index" data-route="/center/student/index">Tạo học viên trước khi đăng ký app</a>.</div>`)+
     dataTable('đăng ký app',cols,registrations);
+  const registrationTable=el.querySelector('[data-table-card]');
+  registrationTable?.classList.add('app-management-table');
+  registrationTable?.insertAdjacentHTML('afterend','<p class="muted app-table-hint">Vuốt ngang bảng để xem đủ thông tin và thao tác.</p>');
   el.querySelector('#app-add').onclick=()=>{if(!available.length){toast(students.length?'Tất cả học viên đã có đăng ký app.':'Hãy tạo học viên trước.');return;}edit(null);};
   el.onclick=event=>{
-    const button=event.target.closest('.app-edit,.app-delete');
+    const button=event.target.closest('.app-edit,.app-delete,.app-invoice,.app-toggle');
     if(!button || !el.contains(button)) return;
     const record=registrations.find(row=>String(row.id)===button.dataset.id);
     if(!record) return;
     if(button.classList.contains('app-edit')){edit(record);return;}
-    confirmDeleteModal({title:'Xóa đăng ký app',name:record.full_name,message:'Bản ghi đăng ký app sẽ được ẩn khỏi danh sách.',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}?version=${record.version}`,{method:'DELETE'});toast('Đã xóa đăng ký app');render();}});
+    if(button.classList.contains('app-delete')){
+      confirmDeleteModal({title:'Xóa đăng ký app',name:record.full_name,message:'Bản ghi đăng ký app sẽ được ẩn khỏi danh sách.',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}?version=${record.version}`,{method:'DELETE'});toast('Đã xóa đăng ký app');render();}});
+      return;
+    }
+    if(button.classList.contains('app-invoice')){
+      confirmActionModal({title:'Tạo hóa đơn phí app',name:record.full_name,message:`Tạo hóa đơn riêng cho phí đăng ký app: ${Number(record.fee_amount||0).toLocaleString('vi-VN')} VND. Hóa đơn bắt đầu ở trạng thái chờ xác nhận và chưa ghi nhận tiền đã thu.`,actionLabel:'Tạo hóa đơn',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}/invoice`,{method:'POST',body:{version:record.version}});toast('Đã tạo và liên kết hóa đơn phí app');render();}});
+      return;
+    }
+    const nextStatus=button.dataset.status;
+    confirmActionModal({title:nextStatus==='ACTIVE'?'Mở quyền truy cập app':'Khóa quyền truy cập app',name:record.full_name,message:nextStatus==='ACTIVE'?'Học viên có thể đăng nhập app trong thời hạn đăng ký.':'Học viên sẽ bị chặn đăng nhập và các phiên hiện tại sẽ bị chặn ở yêu cầu tiếp theo.',actionLabel:nextStatus==='ACTIVE'?'Mở app':'Khóa app',danger:nextStatus!=='ACTIVE',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}`,{method:'POST',body:{version:record.version,status:nextStatus}});toast(nextStatus==='ACTIVE'?'Đã mở quyền truy cập app':'Đã khóa quyền truy cập app');render();}});
   };
 }
 async function students(el){
@@ -2547,13 +2583,13 @@ async function pending(el){
 async function confirmationDetailModal(id){try{const d=await api(`/api/enrollment-confirmations/${id}`);const x=d.data;const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>Chi tiết hợp đồng</h2><div class="detail-grid"><span>Mã hợp đồng</span><b>${esc(x.contract_code)}</b><span>Học viên</span><b>${esc(x.student_code)} — ${esc(x.full_name)}</b><span>Email</span><b>${esc(x.email||'—')}</b><span>Lớp</span><b>${esc(x.class_code)}</b><span>Khóa học</span><b>${esc(x.course_code)} — ${esc(x.course_name)}</b><span>Trạng thái</span><b>${esc(statusLabel(x.status))}</b><span>Người duyệt</span><b>${esc(x.confirmed_by_name||'—')}</b></div><div class="form-actions"><button class="ghost close-modal">Đóng</button></div></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();}catch(err){toast(err.message);}}
 async function confirmationStatusModal(id,current){const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>Cập nhật xác nhận</h2><form><label>Trạng thái<select name="status">${['PENDING','APPROVED','REJECTED'].map(s=>`<option ${s===current?'selected':''}>${s}</option>`).join('')}</select></label><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api('/api/enrollment-confirmations',{method:'POST',body:{id,status:new FormData(e.currentTarget).get('status')}});wrap.remove();toast('Đã cập nhật xác nhận');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};}
 function attendanceModal(classesList,studentsList){const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>Ghi điểm danh</h2><form id="attendance-form"><div class="form-grid"><label>Lớp<select name="class_id">${classesList.map(x=>`<option value="${x.id}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Học viên<select name="student_id">${studentsList.map(x=>`<option value="${x.id}">${esc(x.student_code)} — ${esc(x.full_name)}</option>`).join('')}</select></label><label>Ngày<input name="session_date" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input required></label><label>Trạng thái<select name="status"><option>PRESENT</option><option>ABSENT</option><option>LATE</option><option>EXCUSED</option></select></label><label>Bài tập về nhà<select name="homework_completion"><option value="NONE">Chưa hoàn thành</option><option value="PARTIAL">Hoàn thành một phần</option><option value="COMPLETE">Đã hoàn thành</option></select></label><label class="wide">Ghi chú<input name="note"></label></div><div class="form-actions"><button type="button" class="ghost" id="close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error" id="modal-error"></p></form></div>`;document.body.append(wrap);$('#close-modal').onclick=()=>wrap.remove();$('#attendance-form').onsubmit=async(e)=>{e.preventDefault();try{await api('/api/attendance',{method:'POST',body:Object.fromEntries(new FormData(e.currentTarget))});wrap.remove();toast('Đã lưu điểm danh');render();}catch(err){$('#modal-error').textContent=err.message;}};}
-function fieldHtml(field){if(field.type==='hidden')return `<input type="hidden" name="${esc(field.name)}" value="${esc(field.value??'')}">`;const required=field.required===false?'':' required';const labelText=`${esc(field.label)}${field.required===false?'':' *'}`;if(field.radio&&field.options)return `<div class="${field.wide?'wide':''}"><span class="radio-group-label">${labelText}</span><div class="radio-group">${field.options.map(x=>`<label class="radio-option"><input type="radio" name="${esc(field.name)}" value="${esc(x.value)}"${String(x.value)===String(field.value)?' checked':''}${required}> ${esc(x.label||statusLabel(x.value))}</label>`).join('')}</div></div>`;if(field.options)return `<label>${labelText}<select name="${field.disabled?'':esc(field.name)}"${required}${field.disabled?' disabled':''}>${field.options.map(x=>`<option value="${esc(x.value)}"${field.value!==undefined&&String(x.value)===String(field.value)?' selected':''}>${esc(x.label||statusLabel(x.value))}</option>`).join('')}</select>${field.disabled?`<input type="hidden" name="${esc(field.name)}" value="${esc(field.value)}">`:''}</label>`;const dateAttrs=field.dateInput?' type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input':'';return `<label class="${field.wide?'wide':''}">${labelText}<input name="${esc(field.name)}"${dateAttrs||` type="${field.type||'text'}"`}${field.value!==undefined?` value="${esc(field.value)}"`:''}${required}></label>`;}
+function fieldHtml(field){if(field.type==='hidden')return `<input type="hidden" name="${esc(field.name)}" value="${esc(field.value??'')}">`;const required=field.required===false||field.disabled?'':' required';const labelText=`${esc(field.label)}${field.required===false||field.disabled?'':' *'}`;if(field.radio&&field.options)return `<div class="${field.wide?'wide':''}"><span class="radio-group-label">${labelText}</span><div class="radio-group">${field.options.map(x=>`<label class="radio-option"><input type="radio" name="${esc(field.name)}" value="${esc(x.value)}"${String(x.value)===String(field.value)?' checked':''}${required}> ${esc(x.label||statusLabel(x.value))}</label>`).join('')}</div></div>`;if(field.options)return `<label>${labelText}<select name="${field.disabled?'':esc(field.name)}"${required}${field.disabled?' disabled':''}>${field.options.map(x=>`<option value="${esc(x.value)}"${field.value!==undefined&&String(x.value)===String(field.value)?' selected':''}>${esc(x.label||statusLabel(x.value))}</option>`).join('')}</select>${field.disabled?`<input type="hidden" name="${esc(field.name)}" value="${esc(field.value)}">`:''}</label>`;const dateAttrs=field.dateInput?' type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input':'';return `<label class="${field.wide?'wide':''}">${labelText}<input name="${esc(field.name)}"${dateAttrs||` type="${field.type||'text'}"`}${field.value!==undefined?` value="${esc(field.value)}"`:''}${required}${field.disabled?' disabled':''}></label>`;}
 function formModal(title, endpoint, fields, success){const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async(e)=>{e.preventDefault();try{await api(endpoint,{method:'POST',body:Object.fromEntries(new FormData(e.currentTarget))});wrap.remove();toast(success);render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};return wrap;}
 function openJsonForm(title, endpoint, fields, onSaved, transform=(value)=>value){
   const wrap=document.createElement('div');wrap.className='modal-backdrop';
   wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;
   document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
-  wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const raw=transform(Object.fromEntries(new FormData(e.currentTarget)));const result=await api(endpoint,{method:'POST',body:raw});wrap.remove();toast('Đã lưu thay đổi');if(onSaved)onSaved(result.data);else render();}catch(err){if(!conflictMessage(err,wrap,()=>openJsonForm(title,endpoint,fields,onSaved,transform))) wrap.querySelector('.modal-error').textContent=err.message;}};
+  wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('.form-actions .primary'),restore=startButtonLoading(submit,'Đang lưu…');try{const raw=transform(Object.fromEntries(new FormData(e.currentTarget)));const result=await api(endpoint,{method:'POST',body:raw});wrap.remove();toast('Đã lưu thay đổi');if(onSaved)onSaved(result.data);else render();}catch(err){if(!conflictMessage(err,wrap,()=>openJsonForm(title,endpoint,fields,onSaved,transform))) wrap.querySelector('.modal-error').textContent=err.message;restore();}};
   return wrap;
 }
 function financeContractFields(x={}, catalog=[], students=[], discounts=[], leads=[]){
