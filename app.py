@@ -7836,9 +7836,28 @@ class CenterEduService:
 
     def finance_contract_catalog(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
-        return rows_dict(self.db.execute(
-            "SELECT id,item_code,item_type,name,course_id,unit,unit_price,sessions,status FROM finance_catalog_items WHERE status='ACTIVE' ORDER BY item_type,name,id"
+        rows = rows_dict(self.db.execute(
+            "SELECT id,item_code,item_type,name,course_id,unit,unit_price,sessions,status "
+            "FROM finance_catalog_items WHERE status='ACTIVE' ORDER BY item_type,name,id"
         ).fetchall())
+        for row in rows:
+            row["catalog_source"] = "CATALOG"
+        mapped_courses = {row["course_id"] for row in rows if row.get("course_id") is not None}
+        courses = rows_dict(self.db.execute(
+            "SELECT id,code,name,sessions_count,fee,unit FROM courses "
+            "WHERE active=1 AND fee IS NOT NULL AND fee>0 ORDER BY name,id"
+        ).fetchall())
+        for course in courses:
+            if course["id"] in mapped_courses:
+                continue
+            rows.append({
+                "id": f"COURSE:{course['id']}", "catalog_source": "COURSE",
+                "item_code": course["code"], "item_type": "COURSE",
+                "name": course["name"], "course_id": course["id"],
+                "unit": course["unit"] or "Khóa", "unit_price": course["fee"],
+                "sessions": course["sessions_count"], "status": "ACTIVE",
+            })
+        return rows
 
     def finance_contract_discounts(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
         """Expose promotion IDs and labels to staff allowed to edit contracts."""
@@ -8018,11 +8037,30 @@ class CenterEduService:
                 raise AppError(400, "VALIDATION_ERROR", "item_id must be numeric") from exc
             if item_id < 1:
                 raise AppError(400, "VALIDATION_ERROR", "item_id must be positive")
-        course_id = foreign_id("course_id") if value("course_id", "") not in (None, "") else None
-        if course_id is None and item_id is not None:
-            catalog_item = self.db.execute("SELECT course_id FROM finance_catalog_items WHERE id=?", (item_id,)).fetchone()
-            if catalog_item is not None:
-                course_id = catalog_item["course_id"]
+        selected_course_raw = payload.get("course_id") if "course_id" in payload else None
+        selected_course_id = foreign_id("course_id") if selected_course_raw not in (None, "") else None
+        course_id = selected_course_id
+        if selected_course_id is not None:
+            course = self.db.execute("SELECT id,active FROM courses WHERE id=?", (selected_course_id,)).fetchone()
+            if course is None or (not course["active"] and (current is None or current["course_id"] != selected_course_id)):
+                raise AppError(400, "VALIDATION_ERROR", "course_id must refer to an active course")
+        if item_id is not None:
+            catalog_item = self.db.execute(
+                "SELECT course_id,item_type,status FROM finance_catalog_items WHERE id=?", (item_id,)
+            ).fetchone()
+            if catalog_item is None or (catalog_item["status"] != "ACTIVE" and (current is None or current["item_id"] != item_id)):
+                raise AppError(400, "VALIDATION_ERROR", "item_id must refer to an active catalogue item")
+            catalog_course_id = catalog_item["course_id"] if catalog_item is not None else None
+            if selected_course_id is not None and catalog_course_id != selected_course_id:
+                raise AppError(400, "VALIDATION_ERROR", "selected course does not match the catalog item")
+            if course_id is None:
+                course_id = catalog_course_id
+            if catalog_course_id is not None:
+                linked_course = self.db.execute("SELECT id,active FROM courses WHERE id=?", (catalog_course_id,)).fetchone()
+                if linked_course is None or (not linked_course["active"] and (current is None or current["course_id"] != catalog_course_id)):
+                    raise AppError(400, "VALIDATION_ERROR", "catalogue item must refer to an active course")
+        elif current is not None and "item_id" not in payload:
+            course_id = current["course_id"]
         payment_due_date = self._optional_date(value("payment_due_date"), "payment_due_date")
         payment_due_amount = self._number(value("payment_due_amount"), "payment_due_amount", minimum=0)
         payment_note = clean_text(value("payment_note"), 1000)
@@ -8052,9 +8090,14 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "payment_status is invalid")
         if contract_status not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED", "REFUNDED", "TRANSFERRED"}:
             raise AppError(400, "VALIDATION_ERROR", "contract_status is invalid")
+        package_name = clean_text(value("package_name"), 160)
+        if not package_name and course_id is not None:
+            course = self.db.execute("SELECT name FROM courses WHERE id=?", (course_id,)).fetchone()
+            if course is not None:
+                package_name = str(course["name"])
         return (
             code, customer_type, account_id, student_id, foreign_id("class_id"), course_id, item_id,
-            clean_text(value("package_name"), 160), created_date, expiry_date, payment_due_date, payment_due_amount,
+            package_name, created_date, expiry_date, payment_due_date, payment_due_amount,
             payment_note, discount_code, direct_discount, total, paid, debt,
             clean_text(value("sales_owner"), 120), clean_text(value("payment_status") or payment_status, 16).upper(),
             clean_text(value("contract_status") or contract_status, 16).upper(), clean_text(value("note"), 1000),

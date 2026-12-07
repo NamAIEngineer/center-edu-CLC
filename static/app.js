@@ -2768,6 +2768,11 @@ async function financeContractContext(){
   ]);
   return {catalog,students,discounts,leads};
 }
+function financeContractTransform(data){
+  const selectedItem=String(data.item_id||'');
+  if(selectedItem.startsWith('COURSE:'))return {...data,item_id:'',course_id:selectedItem.slice('COURSE:'.length)};
+  return data;
+}
 function bindFinanceContractAccounts(wrap,context){
   const type=wrap.querySelector('[name="customer_type"]'),account=wrap.querySelector('[name="account_id"]');
   type.onchange=()=>{
@@ -2775,8 +2780,8 @@ function bindFinanceContractAccounts(wrap,context){
     account.innerHTML='<option value="">Tìm kiếm khách hàng</option>'+rows.map(row=>`<option value="${esc(row.id)}">${esc(row.student_code||row.customer_code||'')} — ${esc(row.full_name||'')}</option>`).join('');
   };
 }
-async function financeContractModal(prefill={}){try{const c=await financeContractContext();const wrap=openJsonForm('Tạo hợp đồng','/api/finance/contracts',financeContractFields(prefill,c.catalog,c.students,c.discounts,c.leads),()=>render());bindFinanceContractAccounts(wrap,c);}catch(err){toast(err.message);}}
-async function financeContractEditModal(id){try{const [x,c]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),financeContractContext()]);const wrap=openJsonForm('Sửa hợp đồng',`/api/finance/contracts/${id}`,financeContractFields(x,c.catalog,c.students,c.discounts,c.leads),()=>render());bindFinanceContractAccounts(wrap,c);}catch(err){toast(err.message);}}
+async function financeContractModal(prefill={}){try{const c=await financeContractContext();const wrap=openJsonForm('Tạo hợp đồng','/api/finance/contracts',financeContractFields(prefill,c.catalog,c.students,c.discounts,c.leads),()=>render(),financeContractTransform);bindFinanceContractAccounts(wrap,c);}catch(err){toast(err.message);}}
+async function financeContractEditModal(id){try{const [x,c]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),financeContractContext()]);const selectedItem=x.item_id?String(x.item_id):(x.course_id?`COURSE:${x.course_id}`:'');if(selectedItem&&!c.catalog.some(item=>String(item.id)===selectedItem)){c.catalog.push({id:selectedItem,name:x.package_name||`Khóa học #${x.course_id||x.item_id}`,unit_price:x.total_amount||0,status:'INACTIVE'});}const initial={...x,item_id:selectedItem};const wrap=openJsonForm('Sửa hợp đồng',`/api/finance/contracts/${id}`,financeContractFields(initial,c.catalog,c.students,c.discounts,c.leads),()=>render(),financeContractTransform);bindFinanceContractAccounts(wrap,c);}catch(err){toast(err.message);}}
 const CONTRACT_LEARNING_STATUSES=[['0','Bảo lưu'],['1','Đang học'],['2','Đã chuyển lớp'],['3','Hoàn thành'],['4','Nghỉ học'],['5','Chưa thực hiện-Đã xếp lớp'],['6','Chờ lớp'],['7','Đã ghi danh - Chờ Phê Duyệt']];
 function financeContractFilterMarkup(route, courseOptions, discounts){
   const input=(id,placeholder,date=false)=>`<label><input id="${id}" data-finance-contract-filter="${id}"${date?' type="text" inputmode="numeric" data-date-input data-date-text="1"':' type="text"'} placeholder="${esc(placeholder)}"></label>`;
@@ -2857,7 +2862,7 @@ async function financeContracts(el){
   const [courseOptions,discounts]=await Promise.all([api('/api/courses').then(x=>x.data||[]).catch(()=>[]),api('/api/finance/contract-discounts').then(x=>x.data||[]).catch(()=>[])]);
   const filterActions=route==='/finance/contract'||route==='/sale/contract'?'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button><button class="ghost" id="finance-contract-filter-clear" type="button">Xóa lọc</button>':'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button>';
   el.innerHTML=head(route==='/finance/contract'?'Hợp đồng khóa học':'Hợp đồng','',actions)+(route==='/finance/contract'?summaryMarkup(summary):'')+`<div class="filter-strip">${financeContractFilterMarkup(route,courseOptions,discounts)}${filterActions}</div>`+dataTable('hợp đồng',cols,list);
-  $('#add-finance-contract')?.addEventListener('click',financeContractModal);
+  $('#add-finance-contract')?.addEventListener('click',()=>financeContractModal());
   // Keep the observed contract actions connected to their owned child routes.
   // Upload and renewal remain local contracts; the child screens enforce
   // their own validation and do not claim private reference semantics.
