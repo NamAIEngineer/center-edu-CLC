@@ -37,4 +37,8 @@ QA dùng các SQLite database riêng dưới `/tmp` và tự dọn sau khi chạ
 
 Trước khi đẩy lát sửa này, `origin/main` ở `686e71b`. Production đang phục vụ bản cũ; endpoint health trả `ok`. Chưa triển khai phần này: hộp thoại SSH một lần hiển thị trống và không có SSH key/agent khả dụng để đăng nhập. Không có lệnh ghi/chuyển đổi nào chạy trên VPS.
 
+Commit ứng viên `337a894960b401f8f2062782d443b02cb26c4d9d` đã được xác nhận trên `origin/main`. Sau khi push, `/api/health` vẫn trả `ok`; SHA-256 của JavaScript production vẫn khớp bản `d0be17a` (`81b187bb…db6f9ab`) và khác asset ở commit `337a894` (`9938733a…c4e47f`), nên code mới chưa chạy trên production.
+
+Đã thử xác thực SSH bằng hộp thoại mật khẩu ẩn; VPS trả `Permission denied (publickey,password)`. Không có lệnh ghi/chuyển đổi nào chạy trên VPS, không thay đổi symlink/release/service, và database production không bị mở hoặc sửa. Chưa deploy.
+
 Đây là lát sửa cho chức năng Quản lý app theo yêu cầu khách hàng, không phải bằng chứng cho toàn bộ parity giữa mọi màn hình của app và demo. Các luồng toàn app còn lại tiếp tục cần được kiểm tra riêng.
