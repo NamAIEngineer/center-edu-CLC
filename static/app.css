@@ -615,13 +615,37 @@ textarea {
 .finance-bill-dialog table{width:100%;min-width:800px;border-collapse:collapse}
 .finance-bill-dialog th,.finance-bill-dialog td{padding:8px;border-bottom:1px solid var(--line);text-align:left}
 .finance-bill-dialog td input,.finance-bill-dialog td select{width:100%;min-width:75px}
+.finance-bill-dialog .bill-due-date{min-width:140px}
 .finance-bill-dialog .bill-description{min-width:180px}
 .finance-bill-dialog .bill-line-amount{white-space:nowrap}
+.finance-contract-dialog{width:min(1240px,98vw);max-height:94vh;overflow:auto;padding:0;border-radius:4px}
+.finance-contract-dialog>h2{position:sticky;top:0;z-index:2;margin:0;padding:20px 24px;background:#fff;border-bottom:1px solid var(--line)}
+.finance-contract-dialog form{display:grid;gap:18px;padding:24px}
+.finance-contract-section{min-width:0;border:1px solid var(--line);border-radius:10px;padding:14px}
+.finance-contract-section h3{font-size:15px;margin:0 0 12px}
+.finance-contract-dialog table{width:100%;min-width:960px;border-collapse:collapse}
+.finance-contract-dialog th,.finance-contract-dialog td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.finance-contract-dialog td input,.finance-contract-dialog td select{width:100%;min-width:76px}
+.finance-contract-dialog .contract-due-date{min-width:140px}
+.finance-contract-dialog td .contract-line-item{min-width:200px}
+.finance-contract-dialog .finance-contract-promotion-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.finance-contract-dialog .finance-contract-promotion-option{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.finance-contract-dialog .finance-contract-promotion-option input{flex:0 0 16px;width:16px;height:16px;min-width:16px;margin:3px 0 0;padding:0;accent-color:#5b58ea}
+.finance-contract-dialog .finance-contract-promotion-option span{min-width:0;overflow-wrap:anywhere}
+@media(max-width:700px){.finance-contract-dialog .finance-contract-promotion-list{grid-template-columns:1fr}}
+.finance-contract-dialog .finance-contract-promotion-option.is-disabled{color:var(--muted);background:#f8fafc}
+.finance-contract-dialog .contract-line-course,.finance-contract-dialog .contract-line-type,.finance-contract-dialog .contract-line-net{white-space:nowrap}
+.finance-contract-dialog .finance-contract-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end;padding:16px;background:#f7f9fc;border-radius:10px}
+.finance-contract-dialog .finance-contract-summary>span{padding:8px 0}
+.finance-contract-dialog .finance-contract-summary label{display:grid;gap:6px}
+.finance-contract-dialog .finance-contract-summary .error{grid-column:1/-1;margin:0}
+.finance-contract-dialog textarea{font:inherit;resize:vertical}
 .finance-bill-payments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .finance-bill-payments label{display:grid;gap:6px}
 .finance-bill-summary{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px 28px;padding:12px;border-radius:8px;background:#f4f7ff}
 #finance-bill-print{display:none}
 @media(max-width:700px){.finance-bill-payments{grid-template-columns:1fr 1fr}.finance-bill-dialog{width:100vw;max-height:100vh}}
+@media(max-width:700px){.finance-contract-dialog{width:100vw;max-height:100vh}.finance-contract-dialog form{padding:14px}.finance-contract-dialog .finance-contract-summary{grid-template-columns:1fr 1fr}}
 @media print{body>*:not(#finance-bill-print){display:none!important}#finance-bill-print{display:block;padding:20px;color:#111;background:#fff}#finance-bill-print table{width:100%;border-collapse:collapse}#finance-bill-print th,#finance-bill-print td{border:1px solid #aaa;padding:8px;text-align:left}}
 .teacher-avatar-field{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;padding:12px;margin-bottom:14px;border:1px solid var(--line);border-radius:8px}
 .teacher-avatar-field label{display:grid;gap:5px}
