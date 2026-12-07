@@ -42,3 +42,13 @@ Commit ứng viên `337a894960b401f8f2062782d443b02cb26c4d9d` đã được xác
 Đã thử xác thực SSH bằng hộp thoại mật khẩu ẩn; VPS trả `Permission denied (publickey,password)`. Không có lệnh ghi/chuyển đổi nào chạy trên VPS, không thay đổi symlink/release/service, và database production không bị mở hoặc sửa. Chưa deploy.
 
 Đây là lát sửa cho chức năng Quản lý app theo yêu cầu khách hàng, không phải bằng chứng cho toàn bộ parity giữa mọi màn hình của app và demo. Các luồng toàn app còn lại tiếp tục cần được kiểm tra riêng.
+
+## Cập nhật sau triển khai — 2026-12-07
+
+Các ghi chú chặn triển khai phía trên là trạng thái trước lần SSH thủ công và đã được thay thế bởi xác minh này:
+
+- Release `29338db807d4d952ae23fd755ddce72841c873c1` (bao gồm code app-management `337a894`) đang là `/srv/center-edu/current`; `center-edu.service` ở trạng thái `active`.
+- `https://easyupenglish.edu.vn/api/health` trả `{"ok":true,...}`. SHA-256 của `static/app.js` đang phục vụ là `9938733aaa48fb81b846e785e32d2c82177f993f2c31f49183bd795aedc4e47f`, khớp file trong release và `origin/main`.
+- Kiểm tra SQLite chỉ đọc sau restart: `PRAGMA quick_check` trả `ok`; schema có `invoice_id` và `app_registrations_invoice_unique_idx`.
+- Trước khi đổi release, online backup đã qua integrity check tại `/var/lib/center-edu/backups/center-edu.sqlite3.before-29338db.20261207T115350Z.bak` (chế độ `0600`). Không chủ ý sửa/xóa bản ghi production; migration khởi động đã áp dụng schema của release. Không đọc nội dung hồ sơ.
+- SSH key tạm dùng cho lần deploy đã được gỡ khỏi `/root/.ssh/authorized_keys` (đúng một dòng trước khi gỡ, không còn dòng đó sau khi gỡ).

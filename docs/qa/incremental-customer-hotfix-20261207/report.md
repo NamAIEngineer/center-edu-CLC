@@ -73,3 +73,12 @@ The `d0be17a` release preserved the existing production database; the selected f
 - Browser QA passed the create/edit/delete-unlinked, activate/lock, invoice, partial/full payment, reload, Sale permissions, mobile, loading spinner, and failed-load/retry paths on disposable SQLite. The prior schema upgrade passed. All Python suites passed **367/367**; 21 focused API/regression tests, Python/JavaScript syntax checks, and `git diff --check` also passed.
 - The 17 screenshots are in `docs/qa/app-management-invoice-20261207/`. No workspace, demo, or production database was used.
 - App-management commit `337a894960b401f8f2062782d443b02cb26c4d9d` is on `origin/main`. Production `/api/health` returned `ok`; its served `/app.js` SHA-256 still matches release `d0be17a` (`81b187bb…db6f9ab`) and differs from commit `337a894` (`9938733a…c4e47f`). SSH password authentication was attempted through a hidden prompt, but the VPS returned `Permission denied (publickey,password)`. No release files, symlink, service, or production database were changed; deployment remains incomplete.
+
+### Deployment correction — 2026-12-07
+
+The preceding deployment bullets describe the state before the user established a working root SSH session; they are superseded by the verified deployment below.
+
+- Release `29338db807d4d952ae23fd755ddce72841c873c1` is active at `/srv/center-edu/current`; `center-edu.service` is active. Public `/api/health` returned `ok`.
+- The served `/app.js` SHA-256 is `9938733aaa48fb81b846e785e32d2c82177f993f2c31f49183bd795aedc4e47f`, matching `static/app.js` in the release and `origin/main`.
+- Read-only production DB checks returned `PRAGMA quick_check=ok`; the app-registration invoice column and unique index exist. An online backup was integrity-checked at `/var/lib/center-edu/backups/center-edu.sqlite3.before-29338db.20261207T115350Z.bak`. The release applied its schema migration; no production records were intentionally changed or deleted.
+- The temporary SSH public key was removed from `/root/.ssh/authorized_keys` after deployment.
