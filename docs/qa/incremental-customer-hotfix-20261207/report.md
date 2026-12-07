@@ -50,3 +50,19 @@ Code commit `d0be17a` is on `main` and deployed at `/srv/center-edu/releases/d0b
 After restart, `center-edu.service` was active and `/api/health` returned `ok`. An authenticated production browser smoke checked `/crm/discount` and `/training/daily-evaluation-v2`, found no page errors, and made no business-record writes. The live promotion popup screenshot is retained locally at `/tmp/center-edu-production-promo-form-d0be17a.png`; it is not committed because production evidence should stay separate from the synthetic local screenshots.
 
 The `d0be17a` release preserved the existing production database; the selected fresh, admin-only customer database setup remains a separate final-release step after broader acceptance. The CRM role-permission fix above has passed local verification and is pending incremental production deployment.
+
+## Additional route audit and assessment screen fix
+
+- A focused 24-route / two-viewport rerun found no HTTP failures, page errors, API errors or horizontal overflow. It confirmed that `/survey/create_survey` renders a form and the e-learning document routes expose their create modal. It also reproduced the test/homework defect: both routes stopped at filters despite existing list/create APIs.
+- The fix is detailed in [the assessment route report](../training-assessment-route-fix-20261207/report.md). It delegates those routes to the existing data-backed screen renderer, prevents the generic reference normalizer from corrupting their API filter values, gives first-run users the course/class prerequisite route, and adds an API-failure retry state.
+- Baseline/after screenshots and a browser workflow are retained under `docs/qa/training-assessment-route-fix-20261207/`. The workflow used only disposable `/tmp` SQLite and confirmed create/list/reload, filter, test result upsert/read-back, mobile layout, and retry after an injected error.
+- This still does not establish complete CRUD or live-demo parity for test/homework; those APIs currently expose list/create and score upsert, with no test/homework update/delete operations.
+
+## Incremental delivery status at 2026-12-07
+
+- `ab9f17c` is already pushed to `origin/main`; its Sale finance-write restriction passed 7 permission tests, 22 finance tests, and a two-viewport browser workflow. It is not yet live.
+- Production was last verified serving code release `d0be17a`. The new `main` code hash does not match the served asset. Direct SSH login was refused because no usable key/agent or saved credential was available; deployment therefore remains unverified and was not claimed.
+- Assessment screen fix `7207b78` is now pushed to `origin/main`. The focused rerun passed 15 unit/regression tests, a complete browser workflow on a disposable SQLite database, JavaScript syntax checks, and `git diff --check`; screenshots are committed under `docs/qa/training-assessment-route-fix-20261207/`.
+- This commit is not yet deployed. The repository has no GitHub Actions deployment workflow; production release requires the documented SSH release procedure. No usable SSH key/agent or authenticated session is available, and no production database was opened or changed.
+- Demo parity for tests/homework remains unverified because authenticated demo screens were not available in this turn. The current reference inventory is undetermined for those routes, and update/delete APIs are still absent locally.
+- All assessment QA used disposable `/tmp` SQLite files, deleted at test exit. The workspace database, demo database, and production database were not used by these tests.
