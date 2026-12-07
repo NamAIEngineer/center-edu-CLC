@@ -77,6 +77,9 @@ try {
     } })).data;
     return { course: created, student };
   });
+  await page.evaluate(() => navigate('/training/class?study_status=all'));
+  const addClass = page.getByRole('button', { name: 'Thêm mới', exact: true });
+  await addClass.waitFor();
   let failCourseRead = true;
   await page.route('**/api/courses', async route => {
     if (route.request().method() === 'GET' && failCourseRead) {
@@ -86,7 +89,9 @@ try {
     }
     await route.continue();
   });
-  await page.evaluate(() => navigate('/training/class/create'));
+  await capture('class-list-before-create.png');
+  await addClass.click();
+  await page.waitForURL(/\/training\/class\/create$/);
   const loadError = page.locator('.training-class-reference-error');
   await loadError.waitFor();
   assert.match(await loadError.innerText(), /Không thể tải dữ liệu cần thiết để tạo lớp/);
@@ -97,6 +102,7 @@ try {
   await page.getByRole('button', { name: 'Thử tải lại' }).click();
   const form = page.locator('.training-create-wizard');
   await form.waitFor();
+  await capture('class-create-opened-from-list.png');
   await capture('class-reference-load-recovered.png');
   assert.equal(await form.locator('[name=fullname]').count(), 0);
   assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).isDisabled(), true, 'future steps cannot be opened before completing the current step');

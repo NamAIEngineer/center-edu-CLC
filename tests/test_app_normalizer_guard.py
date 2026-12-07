@@ -29,7 +29,7 @@ class AppNormalizerGuardTests(unittest.TestCase):
 
     def test_assessment_routes_preserve_reference_filter_contract(self):
         source = (Path(__file__).parents[1] / "static" / "app.js").read_text(encoding="utf-8")
-        guard = "if (['/training/daily-evaluation-v2', '/training/test', '/training/homework'].includes(route)\n      && screen?.dataset.trainingObservedRoute === route) return;"
+        guard = "if (['/training/daily-evaluation-v2', '/training/test', '/training/homework'].includes(route)) return;"
         start = source.index("async function normalizeObservedControls(screen, route) {")
         normalizer = source[start:]
         self.assertIn(guard, source)

@@ -8,8 +8,32 @@ import { bindW6Tabs } from './w6_tabs.js';
 import { bindAddressImport } from './w6_address_import.js';
 import { mountCallStatistics } from './call_statistic.js';
 
-const STAFF = ['Nguyễn Ngọc Mai', 'Lê Hoàng Anh', 'Trần Minh Tú'];
-const CLASSES = ['Lớp Tiếng Anh giao tiếp A1', 'Lớp IELTS Foundation', 'Lớp Thiếu nhi Starters'];
+// Dynamic selects below are populated from persisted staff/class records.
+// Keep these empty so a failed lookup cannot offer plausible-looking samples.
+const STAFF = [];
+const CLASSES = [];
+
+function staffNamesFromResults(staffResult, recordsResult) {
+  const people = staffResult.status === 'fulfilled' && Array.isArray(staffResult.value?.data) ? staffResult.value.data : [];
+  const records = recordsResult.status === 'fulfilled' ? recordsResult.value?.data?.records || [] : [];
+  return [...new Set([
+    ...people.map(row => row.full_name || row.username),
+    ...records.map(row => row?.data?.staff_name),
+  ].map(value => String(value || '').trim()).filter(Boolean))];
+}
+
+function withStaffOptions(config, names) {
+  return {
+    ...config,
+    fields: (config.fields || []).map(field => field.name === 'staff_name'
+      ? { ...field, options: [{ value: '', label: 'Chọn nhân viên' }, ...names] }
+      : field),
+    filters: (config.filters || []).map(filter => {
+      if (filter.column !== 'staff_name' || !Array.isArray(filter.options)) return filter;
+      return { ...filter, options: [filter.options[0] || 'All', ...names] };
+    }),
+  };
+}
 
 // Student list filters use sentinel labels from the reference selects. Keep
 // those values out of API predicates and paginate only real persisted rows.
@@ -329,16 +353,11 @@ export function register(centerEdu = globalThis.CenterEdu) {
       // required fields/types aligned with that authority rather than the
       // abbreviated visual list configuration (which can omit all fields).
       let routeConfig = config;
-      if (route === '/callcenter/extension') {
+      if (['/callcenter/extension', '/callcenter/staff', '/callcenter/history'].includes(route)) {
         const [staffResult, recordsResult] = await Promise.allSettled([
           centerEdu.api('/api/staff-options'), centerEdu.api(`/api/generated/screens?route=${encodeURIComponent(route)}`),
         ]);
-        const people = staffResult.status === 'fulfilled' && Array.isArray(staffResult.value?.data) ? staffResult.value.data : [];
-        const records = recordsResult.status === 'fulfilled' ? recordsResult.value?.data?.records || [] : [];
-        const names = [...new Set([...people.map(row => row.full_name || row.username), ...records.map(row => row?.data?.staff_name)]
-          .map(value => String(value || '').trim()).filter(Boolean))];
-        routeConfig = { ...config, fields: config.fields.map(field => field.name === 'staff_name'
-          ? { ...field, options: [{ value: '', label: 'Chọn nhân viên' }, ...names] } : field) };
+        routeConfig = withStaffOptions(config, staffNamesFromResults(staffResult, recordsResult));
       }
       if (route === '/cso/customer-care') {
         const [classResult, staffResult, recordsResult] = await Promise.allSettled([

@@ -17,7 +17,7 @@ The live demo was opened at `/training/class` and `/training/class/create`. Scre
 
 ## Local browser result
 
-`tests/browser/customer-feedback-class-flow.mjs` passed on a disposable database. It verified:
+`tests/browser/customer-feedback-class-flow.mjs` passed on a disposable database. It starts at `/training/class`, captures the empty class list, and clicks the visible **Thêm mới** action before entering the wizard; the browser test no longer bypasses the customer's entry point with direct route navigation. It verified:
 
 1. A simulated required-reference API failure shows a Vietnamese retry message and hides the unusable empty form; retry recovers the wizard.
 2. The first step has distinct class name/code, required cues, fee radio controls and a daily-evaluation dropdown; future steps cannot be opened before completing the current step.
@@ -31,7 +31,7 @@ The focused Python suites `test_class_weekly_schedule_feedback` and `test_traini
 
 ## Evidence
 
-Local screenshots: `class-mobile-header.png`, `class-mobile-create-step.png`, `class-reference-load-error.png`, `class-reference-load-recovered.png`, `class-info-viewport.png`, `class-info.png`, `class-duplicate-code-error.png`, `class-schedule.png`, `class-schedule-mobile.png`, `class-students-step.png`, `class-list-after-save.png`, `class-roster-after-save.png`, `class-edit.png`, and `class-edit-mobile.png`.
+Local screenshots: `class-mobile-header.png`, `class-list-before-create.png`, `class-create-opened-from-list.png`, `class-mobile-create-step.png`, `class-reference-load-error.png`, `class-reference-load-recovered.png`, `class-info-viewport.png`, `class-info.png`, `class-duplicate-code-error.png`, `class-schedule.png`, `class-schedule-mobile.png`, `class-students-step.png`, `class-list-after-save.png`, `class-roster-after-save.png`, `class-edit.png`, and `class-edit-mobile.png`.
 
 ## Remaining parity gap
 

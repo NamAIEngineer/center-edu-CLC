@@ -29,6 +29,18 @@ class CareDynamicOptionsTests(unittest.TestCase):
         result = validate_data(contract, {'extension': 'TEST-002'}, current={'extension': 'TEST-001', 'staff_name': 'Nhân viên cũ'}, option_overrides=allowed)
         self.assertEqual(result['staff_name'], 'Nhân viên cũ')
 
+    def test_callcenter_staff_choices_accept_current_directory_only(self):
+        contract = route_contract('/callcenter/staff')
+        allowed = {'staff_name': ('TEST Nhân viên mới',)}
+        result = validate_data(contract, {
+            'staff_name': 'TEST Nhân viên mới', 'extension': 'QA-EXT-001', 'active': 'Có',
+        }, option_overrides=allowed)
+        self.assertEqual(result['staff_name'], 'TEST Nhân viên mới')
+        with self.assertRaises(ValueError):
+            validate_data(contract, {
+                'staff_name': 'Tên không có trong danh bạ', 'extension': 'QA-EXT-001', 'active': 'Có',
+            }, option_overrides=allowed)
+
 
 if __name__ == '__main__':
     unittest.main()

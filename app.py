@@ -3476,7 +3476,7 @@ class CenterEduService:
         return projected
 
     def _care_reference_options(self, actor: sqlite3.Row, route: str) -> Optional[Dict[str, tuple[str, ...]]]:
-        if route not in {"/cso/customer-care", "/callcenter/extension"}:
+        if route not in {"/cso/customer-care", "/callcenter/extension", "/callcenter/staff"}:
             return None
         staff = self.staff_options(actor)
         options = {
