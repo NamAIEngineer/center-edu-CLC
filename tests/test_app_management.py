@@ -2,231 +2,19 @@
 from __future__ import annotations
 
 import os
-import json
-import sqlite3
 import tempfile
 import threading
 import unittest
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
-from app import AppError, CenterEduService, connect, create_server, password_hash
+from app import AppError, CenterEduService, create_server, password_hash
 from modules.permissions import route_allowed
 from test_app import ApiClient
 
 
 class AppManagementTests(unittest.TestCase):
-    def test_app_fee_invoice_is_linked_and_payment_balance_stays_in_sync(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="center-edu-app-fee-invoice-") as root:
-            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):
-                service = CenterEduService(Path(root) / "production.sqlite3", production=True)
-            try:
-                admin = service.user_by_login("admin")
-                service.db.execute(
-                    "INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)",
-                    ("APP-FEE-001", "Học viên app phí", "app-fee@example.test"),
-                )
-                service.db.commit()
-                student_id = int(service.db.execute(
-                    "SELECT id FROM students WHERE student_code='APP-FEE-001'",
-                ).fetchone()[0])
-                registration = service.save_app_registration(admin, {
-                    "student_id": student_id,
-                    "start_date": "2026-01-01",
-                    "end_date": "2027-12-31",
-                    "fee_amount": 500000,
-                    "fee_due_date": "2026-12-31",
-                })
-                invoice = service.create_app_registration_invoice(admin, registration["id"])
-                self.assertEqual(invoice["subject"], "Phí đăng ký app")
-                self.assertEqual(invoice["customer_id"], student_id)
-                self.assertEqual(invoice["total_amount"], 500000)
-                self.assertEqual(invoice["payment_amount"], 0)
-                self.assertEqual(invoice["lines"][0]["description"], "Phí đăng ký app")
-                self.assertEqual(invoice["due_dates"][0]["amount"], 500000)
-                self.assertEqual(service.create_app_registration_invoice(admin, registration["id"])["id"], invoice["id"])
-                self.assertEqual(service.db.execute(
-                    "SELECT COUNT(*) FROM app_registrations WHERE fee_invoice_id=?",
-                    (invoice["id"],),
-                ).fetchone()[0], 1)
-
-                linked = service.app_registration_detail(admin, registration["id"])
-                self.assertEqual((linked["fee_invoice_id"], linked["fee_invoice_code"]), (invoice["id"], invoice["invoice_code"]))
-                self.assertEqual((linked["fee_amount"], linked["fee_status"], linked["fee_invoice_outstanding"]), (500000, "PENDING", 500000))
-
-                manual_edit = service.save_app_registration(admin, {
-                    "version": linked["version"], "fee_amount": 1, "fee_status": "PAID",
-                    "fee_due_date": "2027-01-01",
-                }, registration["id"])
-                self.assertEqual((manual_edit["fee_amount"], manual_edit["fee_status"], manual_edit["fee_due_date"]), (500000, "PENDING", "2026-12-31"))
-
-                base_update = {
-                    "version": invoice["version"],
-                    "invoice_code": invoice["invoice_code"],
-                    "confirmation_status": invoice["confirmation_status"],
-                    "customer_type": "STUDENT",
-                    "customer_id": student_id,
-                    "lines": [{"description": "Phí đăng ký app", "quantity": 1, "unit_price": 500000, "discount": 0}],
-                    "payments": [{"method": "bank_transfer", "amount": 200000}],
-                    "due_dates": [{"due_date": "2026-12-31", "amount": 300000, "note": "Còn lại"}],
-                }
-                partial = service.update_finance_bill(admin, invoice["id"], base_update)
-                linked = service.app_registration_detail(admin, registration["id"])
-                self.assertEqual((linked["fee_status"], linked["fee_amount"], linked["fee_invoice_outstanding"]), ("PARTIAL", 500000, 300000))
-                paid = service.update_finance_bill(admin, invoice["id"], {
-                    **base_update, "version": partial["version"], "payments": [{"method": "bank_transfer", "amount": 500000}], "due_dates": [],
-                })
-                linked = service.app_registration_detail(admin, registration["id"])
-                self.assertEqual((linked["fee_status"], linked["fee_invoice_outstanding"]), ("PAID", 0))
-
-                service.db.execute(
-                    "INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)",
-                    ("APP-FEE-002", "Học viên khác", "app-fee-2@example.test"),
-                )
-                service.db.commit()
-                other_student_id = int(service.db.execute(
-                    "SELECT id FROM students WHERE student_code='APP-FEE-002'",
-                ).fetchone()[0])
-                with self.assertRaises(AppError) as transfer:
-                    service.update_finance_bill(admin, invoice["id"], {
-                        **base_update, "version": paid["version"], "customer_id": other_student_id,
-                        "payments": [{"method": "bank_transfer", "amount": 500000}], "due_dates": [],
-                    })
-                self.assertEqual(transfer.exception.code, "LINKED_APP_INVOICE")
-            finally:
-                service.close()
-
-    def test_app_registration_invoice_requires_management_and_finance_groups(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="center-edu-app-fee-permissions-") as root:
-            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):
-                server = create_server(Path(root) / "production.sqlite3", "127.0.0.1", 0, production=True)
-            worker = threading.Thread(target=server.serve_forever, daemon=True)
-            worker.start()
-            try:
-                admin = ApiClient(server)
-                self.assertEqual(admin.request("POST", "/api/auth/login", {"login": "admin", "password": "test-only-password"})[0], 200)
-                server.service.db.execute(
-                    "INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)",
-                    ("APP-GROUP-001", "Học viên nhóm", "app-group@example.test"),
-                )
-                student_id = int(server.service.db.execute(
-                    "SELECT id FROM students WHERE student_code='APP-GROUP-001'",
-                ).fetchone()[0])
-                for username, groups in (
-                    ("app_manager_only", ["Quản lý đào tạo"]),
-                    ("app_finance_only", ["Quản lý tài chính"]),
-                    ("app_manager_finance", ["Quản lý đào tạo", "Quản lý tài chính"]),
-                ):
-                    server.service.db.execute(
-                        "INSERT INTO users(username,email,full_name,password_hash,role,permissions_json) VALUES(?,?,?,?,?,?)",
-                        (username, f"{username}@example.test", username, password_hash("AppGroupPassword123"), "STAFF", json.dumps(groups)),
-                    )
-                server.service.db.commit()
-                manager = ApiClient(server)
-                self.assertEqual(manager.request("POST", "/api/auth/login", {"login": "app_manager_only", "password": "AppGroupPassword123"})[0], 200)
-                status, manager_record = manager.request("POST", "/api/app-registrations", {
-                    "student_id": student_id, "start_date": "2026-01-01", "end_date": "2027-12-31", "fee_amount": 90000,
-                })
-                self.assertEqual(status, 201, manager_record)
-                status, forged_status = manager.request("POST", f"/api/app-registrations/{manager_record['data']['id']}", {
-                    "version": manager_record["data"]["version"], "fee_status": "PAID",
-                })
-                self.assertEqual(status, 409, forged_status)
-                self.assertEqual(forged_status["error"]["code"], "APP_FEE_INVOICE_REQUIRED")
-                self.assertEqual(manager.request("POST", f"/api/app-registrations/{manager_record['data']['id']}/invoice", {})[0], 403)
-
-                finance = ApiClient(server)
-                self.assertEqual(finance.request("POST", "/api/auth/login", {"login": "app_finance_only", "password": "AppGroupPassword123"})[0], 200)
-                self.assertEqual(finance.request("POST", "/api/app-registrations", {
-                    "student_id": student_id, "start_date": "2026-01-01", "end_date": "2027-12-31",
-                })[0], 403)
-
-                combined = ApiClient(server)
-                self.assertEqual(combined.request("POST", "/api/auth/login", {"login": "app_manager_finance", "password": "AppGroupPassword123"})[0], 200)
-                status, record = combined.request("POST", "/api/app-registrations", {
-                    "student_id": student_id, "start_date": "2026-01-01", "end_date": "2027-12-31", "fee_amount": 90000,
-                })
-                self.assertEqual(status, 409, record)
-                server.service.db.execute("UPDATE app_registrations SET deleted_at=CURRENT_TIMESTAMP WHERE id=?", (manager_record["data"]["id"],))
-                server.service.db.commit()
-                status, record = combined.request("POST", "/api/app-registrations", {
-                    "student_id": student_id, "start_date": "2026-01-01", "end_date": "2027-12-31", "fee_amount": 90000,
-                })
-                self.assertEqual(status, 201, record)
-                status, invoice = combined.request("POST", f"/api/app-registrations/{record['data']['id']}/invoice", {})
-                self.assertEqual(status, 201, invoice)
-                self.assertEqual(invoice["data"]["total_amount"], 90000)
-            finally:
-                server.shutdown()
-                server.server_close()
-                server.service.close()
-                worker.join(timeout=2)
-
-    def test_student_app_lock_blocks_login_and_existing_session(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="center-edu-app-lock-") as root:
-            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):
-                server = create_server(Path(root) / "production.sqlite3", "127.0.0.1", 0, production=True)
-            worker = threading.Thread(target=server.serve_forever, daemon=True)
-            worker.start()
-            try:
-                service = server.service
-                service.db.execute(
-                    "INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)",
-                    ("app_student", "app-student@example.test", "Học viên app", password_hash("StudentAppPassword123"), "STUDENT"),
-                )
-                user_id = int(service.db.execute("SELECT id FROM users WHERE username='app_student'").fetchone()[0])
-                service.db.execute(
-                    "INSERT INTO students(user_id,student_code,full_name,email) VALUES(?,?,?,?)",
-                    (user_id, "APP-LOCK-001", "Học viên app", "app-student@example.test"),
-                )
-                student_id = int(service.db.execute("SELECT id FROM students WHERE student_code='APP-LOCK-001'").fetchone()[0])
-                service.db.commit()
-                admin = service.user_by_login("admin")
-                registration = service.save_app_registration(admin, {
-                    "student_id": student_id, "start_date": "2026-01-01", "end_date": "2027-12-31", "status": "INACTIVE",
-                })
-                student = ApiClient(server)
-                status, denied = student.request("POST", "/api/auth/login", {"login": "app_student", "password": "StudentAppPassword123"})
-                self.assertEqual(status, 403)
-                self.assertEqual(denied["error"]["code"], "APP_ACCESS_UNAVAILABLE")
-                registration = service.save_app_registration(admin, {"status": "ACTIVE", "version": registration["version"]}, registration["id"])
-                self.assertEqual(student.request("POST", "/api/auth/login", {"login": "app_student", "password": "StudentAppPassword123"})[0], 200)
-                registration = service.save_app_registration(admin, {"status": "INACTIVE", "version": registration["version"]}, registration["id"])
-                self.assertFalse(student.request("GET", "/api/auth/me")[1]["authenticated"])
-                self.assertEqual(student.request("POST", "/api/auth/login", {"login": "app_student", "password": "StudentAppPassword123"})[0], 403)
-                service.delete_app_registration(admin, registration["id"], registration["version"])
-                self.assertEqual(student.request("POST", "/api/auth/login", {"login": "app_student", "password": "StudentAppPassword123"})[0], 403)
-            finally:
-                server.shutdown()
-                server.server_close()
-                server.service.close()
-                worker.join(timeout=2)
-
-    def test_adds_fee_invoice_reference_to_existing_app_registration_table(self) -> None:
-        with tempfile.TemporaryDirectory(prefix="center-edu-app-migration-") as root:
-            database = Path(root) / "old.sqlite3"
-            old = sqlite3.connect(database)
-            old.execute("""CREATE TABLE app_registrations (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE RESTRICT,
-                start_date TEXT NOT NULL, end_date TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'INACTIVE' CHECK (status IN ('ACTIVE','INACTIVE')),
-                fee_status TEXT NOT NULL DEFAULT 'PENDING' CHECK (fee_status IN ('PENDING','PARTIAL','PAID')),
-                fee_amount INTEGER NOT NULL DEFAULT 0 CHECK (fee_amount >= 0), fee_due_date TEXT,
-                note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, deleted_at TEXT,
-                version INTEGER NOT NULL DEFAULT 1
-            )""")
-            old.commit()
-            old.close()
-            db = connect(database)
-            try:
-                columns = {row[1] for row in db.execute("PRAGMA table_info(app_registrations)")}
-                self.assertIn("fee_invoice_id", columns)
-                self.assertTrue(any(row[1] == "app_registrations_fee_invoice_idx" for row in db.execute("PRAGMA index_list(app_registrations)")))
-            finally:
-                db.close()
-
     def test_registration_lifecycle_and_restart(self) -> None:
         with tempfile.TemporaryDirectory(prefix="center-edu-app-registration-") as root:
             database = Path(root) / "production.sqlite3"
@@ -240,7 +28,7 @@ class AppManagementTests(unittest.TestCase):
                 )
                 service.db.commit()
                 student_id = service.db.execute("SELECT id FROM students WHERE student_code='APP-001'").fetchone()[0]
-                draft = {"student_id": student_id, "start_date": "2026-12-03", "end_date": "2027-12-03", "fee_amount": 500000}
+                draft = {"student_id": student_id, "start_date": "2026-12-03", "end_date": "2027-12-03", "fee_amount": 500000, "fee_due_date": "2026-12-15"}
                 created = service.save_app_registration(admin, draft)
                 self.assertEqual((created["status"], created["fee_status"]), ("INACTIVE", "PENDING"))
                 self.assertEqual(service.app_registrations(admin)[0]["full_name"], "Học viên thử")
@@ -250,11 +38,43 @@ class AppManagementTests(unittest.TestCase):
                 with self.assertRaises(AppError) as invalid:
                     service.save_app_registration(admin, {**draft, "end_date": "2026-01-01"})
                 self.assertEqual(invalid.exception.status, 400)
-                with self.assertRaises(AppError) as unlinked_paid:
-                    service.save_app_registration(admin, {"status": "ACTIVE", "fee_status": "PAID", "version": created["version"]}, created["id"])
-                self.assertEqual(unlinked_paid.exception.code, "APP_FEE_INVOICE_REQUIRED")
+                with self.assertRaises(AppError) as manual_fee:
+                    service.save_app_registration(admin, {"fee_status": "PAID", "version": created["version"]}, created["id"])
+                self.assertEqual(manual_fee.exception.code, "APP_FEE_STATUS_SYNCED")
                 updated = service.save_app_registration(admin, {"status": "ACTIVE", "version": created["version"]}, created["id"])
-                self.assertEqual((updated["status"], updated["fee_status"]), ("ACTIVE", "PENDING"))
+                invoice_link = service.create_app_fee_invoice(admin, created["id"], {"version": updated["version"]})
+                self.assertEqual(invoice_link["invoice"]["subject"], "Phí sử dụng app")
+                self.assertEqual(invoice_link["invoice"]["total_amount"], 500000)
+                self.assertEqual(invoice_link["registration"]["invoice_code"], invoice_link["invoice"]["invoice_code"])
+                self.assertEqual(invoice_link["registration"]["fee_status"], "PENDING")
+                first_payment = {
+                    "invoice_code": invoice_link["invoice"]["invoice_code"],
+                    "confirmation_status": "PENDING",
+                    "version": invoice_link["invoice"]["version"],
+                    "customer_type": "STUDENT",
+                    "customer_id": student_id,
+                    "lines": [{"description": "Phí đăng ký sử dụng ứng dụng", "quantity": 1, "unit_price": 500000}],
+                    "payments": [{"method": "bank_transfer", "amount": 200000}],
+                    "due_dates": [{"due_date": "2026-12-15", "amount": 300000}],
+                }
+                unconfirmed_payment = service.update_finance_bill(admin, invoice_link["invoice"]["id"], first_payment)
+                unconfirmed_registration = service.app_registrations(admin)[0]
+                self.assertEqual((unconfirmed_registration["fee_status"], unconfirmed_registration["fee_remaining"]), ("PENDING", 500000))
+                first_payment["confirmation_status"] = "CONFIRMED"
+                first_payment["version"] = unconfirmed_payment["version"]
+                paid_part = service.update_finance_bill(admin, invoice_link["invoice"]["id"], first_payment)
+                partial_registration = service.app_registrations(admin)[0]
+                self.assertEqual((partial_registration["fee_status"], partial_registration["fee_remaining"]), ("PARTIAL", 300000))
+                paid_full = service.update_finance_bill(admin, invoice_link["invoice"]["id"], {
+                    **first_payment,
+                    "version": paid_part["version"],
+                    "payments": [{"method": "bank_transfer", "amount": 200000}, {"method": "cash", "amount": 300000}],
+                    "due_dates": [],
+                })
+                self.assertEqual(service.app_registrations(admin)[0]["fee_status"], "PAID")
+                with self.assertRaises(AppError) as immutable_fee:
+                    service.save_app_registration(admin, {"fee_amount": 600000, "version": invoice_link["registration"]["version"]}, created["id"])
+                self.assertEqual(immutable_fee.exception.code, "APP_INVOICE_LINKED")
                 with self.assertRaises(AppError) as stale:
                     service.save_app_registration(admin, {"status": "INACTIVE", "version": created["version"]}, created["id"])
                 self.assertEqual(stale.exception.code, "CONFLICT")
@@ -263,12 +83,32 @@ class AppManagementTests(unittest.TestCase):
             service = CenterEduService(database, production=True)
             try:
                 admin = service.user_by_login("admin")
-                self.assertEqual(service.app_registrations(admin)[0]["fee_status"], "PENDING")
-                removed = service.delete_app_registration(admin, updated["id"], updated["version"])
+                self.assertEqual(service.app_registrations(admin)[0]["fee_status"], "PAID")
+                with self.assertRaises(AppError) as linked_delete:
+                    service.delete_app_registration(admin, updated["id"], paid_full["version"])
+                self.assertEqual(linked_delete.exception.code, "APP_INVOICE_LINKED")
+                service.db.execute(
+                    "INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)",
+                    ("APP-002", "Học viên chưa liên kết", "unlinked@example.test"),
+                )
+                service.db.commit()
+                unlinked_student_id = service.db.execute("SELECT id FROM students WHERE student_code='APP-002'").fetchone()[0]
+                unlinked = service.save_app_registration(admin, {**draft, "student_id": unlinked_student_id})
+                removed = service.delete_app_registration(admin, unlinked["id"], unlinked["version"])
                 self.assertTrue(removed["deleted"])
-                self.assertEqual(service.app_registrations(admin), [])
-                self.assertEqual(service.db.execute("SELECT COUNT(*) FROM students").fetchone()[0], 1)
-                self.assertEqual(service.save_app_registration(admin, draft)["student_id"], student_id)
+                self.assertEqual(len(service.app_registrations(admin)), 1)
+                self.assertEqual(service.db.execute("SELECT COUNT(*) FROM students").fetchone()[0], 2)
+                legacy = service.save_app_registration(admin, {**draft, "student_id": unlinked_student_id})
+                service.db.execute("UPDATE app_registrations SET fee_status='PAID' WHERE id=?", (legacy["id"],))
+                service.db.commit()
+                legacy = service.app_registration_detail(admin, legacy["id"])
+                self.assertEqual((legacy["fee_tracking_status"], legacy["fee_remaining"]), ("LEGACY", None))
+                with self.assertRaises(AppError) as duplicate_charge:
+                    service.create_app_fee_invoice(admin, legacy["id"], {"version": legacy["version"]})
+                self.assertEqual(duplicate_charge.exception.code, "APP_FEE_RECONCILIATION_REQUIRED")
+                with self.assertRaises(AppError) as legacy_delete:
+                    service.delete_app_registration(admin, legacy["id"], legacy["version"])
+                self.assertEqual(legacy_delete.exception.code, "APP_FEE_RECONCILIATION_REQUIRED")
             finally:
                 service.close()
 
@@ -305,6 +145,45 @@ class AppManagementTests(unittest.TestCase):
             finally:
                 service.close()
 
+    def test_app_invoice_creation_requires_finance_and_app_management_groups(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="center-edu-app-invoice-permissions-") as root:
+            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):
+                service = CenterEduService(Path(root) / "production.sqlite3", production=True)
+            try:
+                admin = service.user_by_login("admin")
+                service.db.execute(
+                    "INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)",
+                    ("APP-PERM-001", "Học viên phí app", "app-perm@example.test"),
+                )
+                for username, permissions in (
+                    ("app_training_only", '["Quản lý đào tạo"]'),
+                    ("app_center_sale", '["Quản lý trung tâm","Nhân viên sale"]'),
+                    ("app_training_finance", '["Quản lý đào tạo","Quản lý tài chính"]'),
+                ):
+                    service.db.execute(
+                        "INSERT INTO users(username,email,full_name,password_hash,role,permissions_json) VALUES(?,?,?,?,?,?)",
+                        (username, f"{username}@example.test", username, password_hash("staff-only-password"), "STAFF", permissions),
+                    )
+                service.db.commit()
+                student_id = service.db.execute("SELECT id FROM students WHERE student_code='APP-PERM-001'").fetchone()[0]
+                registration = service.save_app_registration(admin, {
+                    "student_id": student_id, "start_date": "2026-12-01", "end_date": "2027-12-01", "fee_amount": 450000,
+                })
+                training_only = service.user_by_login("app_training_only")
+                with self.assertRaises(AppError) as no_finance:
+                    service.create_app_fee_invoice(training_only, registration["id"], {"version": registration["version"]})
+                self.assertEqual(no_finance.exception.status, 403)
+                center_sale = service.user_by_login("app_center_sale")
+                self.assertTrue(route_allowed("STAFF", "/sale/bill/index", ("Quản lý trung tâm", "Nhân viên sale")))
+                with self.assertRaises(AppError) as sale_write:
+                    service.create_app_fee_invoice(center_sale, registration["id"], {"version": registration["version"]})
+                self.assertEqual(sale_write.exception.status, 403)
+                training_finance = service.user_by_login("app_training_finance")
+                linked = service.create_app_fee_invoice(training_finance, registration["id"], {"version": registration["version"]})
+                self.assertEqual(linked["invoice"]["total_amount"], 450000)
+            finally:
+                service.close()
+
     def test_http_crud_requires_login_and_preserves_student(self) -> None:
         with tempfile.TemporaryDirectory(prefix="center-edu-app-http-") as root:
             with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):
@@ -330,7 +209,7 @@ class AppManagementTests(unittest.TestCase):
                 server.service.db.commit()
                 student_id = server.service.db.execute("SELECT id FROM students WHERE student_code='APP-HTTP-001'").fetchone()[0]
                 status, response = client.request("POST", "/api/app-registrations", {
-                    "student_id": student_id, "start_date": "2026-12-03", "end_date": "2027-12-03",
+                    "student_id": student_id, "start_date": "2026-12-03", "end_date": "2027-12-03", "fee_amount": 300000,
                 })
                 self.assertEqual(status, 201, response)
                 record = response["data"]
@@ -342,15 +221,86 @@ class AppManagementTests(unittest.TestCase):
                         "student_id": student_id, "start_date": "2026-12-03", "end_date": "2027-12-03",
                     })[0], 403)
                 self.assertEqual(client.request("GET", "/api/app-registrations")[1]["data"][0]["id"], record["id"])
-                status, response = client.request("POST", f"/api/app-registrations/{record['id']}", {
-                    "version": record["version"], "status": "ACTIVE",
+                status, linked = client.request("POST", f"/api/app-registrations/{record['id']}/invoice", {
+                    "version": record["version"],
+                })
+                self.assertEqual(status, 201, linked)
+                self.assertEqual(linked["data"]["invoice"]["total_amount"], 300000)
+                self.assertEqual(linked["data"]["registration"]["fee_status"], "PENDING")
+                self.assertEqual(client.request("GET", "/api/finance/bills")[1]["data"][0]["id"], linked["data"]["invoice"]["id"])
+                registration = linked["data"]["registration"]
+                status, cannot_delete = client.request("DELETE", f"/api/app-registrations/{record['id']}?version={registration['version']}")
+                self.assertEqual((status, cannot_delete["error"]["code"]), (409, "APP_INVOICE_LINKED"))
+                self.assertEqual(client.request("GET", "/api/app-registrations")[1]["data"][0]["invoice_code"], linked["data"]["invoice"]["invoice_code"])
+                self.assertEqual(client.request("GET", f"/api/students/{student_id}")[0], 200)
+            finally:
+                server.shutdown()
+                server.server_close()
+                server.service.close()
+
+    def test_app_status_and_term_gate_student_login_and_existing_sessions(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="center-edu-app-access-") as root:
+            with patch.dict(os.environ, {"CENTER_EDU_ADMIN_PASSWORD": "test-only-password"}):
+                server = create_server(Path(root) / "production.sqlite3", "127.0.0.1", 0, production=True)
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            try:
+                admin = ApiClient(server)
+                self.assertEqual(admin.request("POST", "/api/auth/login", {"login": "admin", "password": "test-only-password"})[0], 200)
+                cursor = server.service.db.execute(
+                    "INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)",
+                    ("app_student", "app_student@example.test", "Học viên app", password_hash("student-only-password"), "STUDENT"),
+                )
+                user_id = int(cursor.lastrowid)
+                server.service.db.execute(
+                    "INSERT INTO students(user_id,student_code,full_name,email) VALUES(?,?,?,?)",
+                    (user_id, "APP-ACCESS-001", "Học viên app", "app_student@example.test"),
+                )
+                server.service.db.commit()
+                student_id = server.service.db.execute("SELECT id FROM students WHERE user_id=?", (user_id,)).fetchone()[0]
+                today = date.today()
+                registration = server.service.save_app_registration(server.service.user_by_login("admin"), {
+                    "student_id": student_id,
+                    "start_date": today.isoformat(),
+                    "end_date": (today + timedelta(days=30)).isoformat(),
+                    "status": "ACTIVE",
+                })
+
+                student = ApiClient(server)
+                self.assertEqual(student.request("POST", "/api/auth/login", {
+                    "login": "app_student", "password": "student-only-password",
+                })[0], 200)
+                status, response = admin.request("POST", f"/api/app-registrations/{registration['id']}", {
+                    "version": registration["version"], "status": "INACTIVE",
                 })
                 self.assertEqual(status, 200, response)
-                record = response["data"]
-                self.assertEqual(client.request("DELETE", f"/api/app-registrations/{record['id']}?version=1")[0], 409)
-                self.assertEqual(client.request("DELETE", f"/api/app-registrations/{record['id']}?version={record['version']}")[0], 200)
-                self.assertEqual(client.request("GET", "/api/app-registrations")[1]["data"], [])
-                self.assertEqual(client.request("GET", f"/api/students/{student_id}")[0], 200)
+                status, locked = student.request("GET", "/api/auth/me")
+                self.assertEqual((status, locked.get("authenticated")), (200, False), locked)
+                self.assertEqual(student.request("GET", "/api/students")[0], 401, "revoked app sessions must not retain API access")
+                self.assertEqual(student.request("POST", "/api/auth/logout")[0], 200)
+                status, locked_login = ApiClient(server).request("POST", "/api/auth/login", {
+                    "login": "app_student", "password": "student-only-password",
+                })
+                self.assertEqual((status, locked_login["error"]["code"]), (403, "APP_ACCESS_LOCKED"))
+
+                active = server.service.save_app_registration(server.service.user_by_login("admin"), {
+                    "version": response["data"]["version"], "status": "ACTIVE",
+                    "start_date": (today - timedelta(days=1)).isoformat(),
+                    "end_date": (today - timedelta(days=1)).isoformat(),
+                }, registration["id"])
+                status, expired = ApiClient(server).request("POST", "/api/auth/login", {
+                    "login": "app_student", "password": "student-only-password",
+                })
+                self.assertEqual((status, expired["error"]["code"]), (403, "APP_ACCESS_EXPIRED"))
+                self.assertEqual(active["status"], "ACTIVE")
+                removed = server.service.delete_app_registration(
+                    server.service.user_by_login("admin"), registration["id"], active["version"]
+                )
+                self.assertTrue(removed["deleted"])
+                status, deleted = ApiClient(server).request("POST", "/api/auth/login", {
+                    "login": "app_student", "password": "student-only-password",
+                })
+                self.assertEqual((status, deleted["error"]["code"]), (403, "APP_ACCESS_LOCKED"))
             finally:
                 server.shutdown()
                 server.server_close()

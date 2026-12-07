@@ -15,6 +15,12 @@ const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 page.setDefaultTimeout(10000);
 const errors=[];
+const captureDir = process.env.CENTER_EDU_VISUAL_CAPTURE_DIR;
+const shot = async (target, name) => {
+  if (!captureDir) return;
+  mkdirSync(captureDir, { recursive: true });
+  await target.screenshot({ path: join(captureDir, name), fullPage: true });
+};
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 const get = path => page.evaluate(async path => (await (await fetch(path)).json()).data, path);
@@ -46,6 +52,7 @@ const assertMenuGeometry = async (width, height) => {
   assert.ok(geometry.menu.top >= 0 && geometry.menu.bottom <= geometry.viewportHeight + 1, JSON.stringify(geometry));
   assert.ok(geometry.menu.top >= geometry.trigger.bottom - 1 || geometry.menu.bottom <= geometry.trigger.top + 1, JSON.stringify(geometry));
   await page.getByRole('menuitem', { name: 'Đăng ký học thử' }).waitFor({ state: 'visible' });
+  await shot(page, `post-save-menu-${width}x${height}.png`);
   await page.keyboard.press('Escape');
 };
 try {
@@ -61,6 +68,11 @@ try {
   await page.goto(`${base}/crm/potential/index`, { waitUntil: 'networkidle' });
   const selectedBranchId = await page.locator('#branch-manager-scope select').inputValue();
   assert.equal(selectedBranchId, String(branch.id), 'the header branch selection should be available for CRM writes');
+  const course = await page.evaluate(async branchId => (await window.CenterEdu.api('/api/courses', { method: 'POST', body: {
+    branch_id: Number(branchId), code: 'POSTSAVE-COURSE-1', name: 'Khóa học thử sau lưu', level: 'KIDS',
+    sessions_count: 12, fee_method: 'COURSE', fee: 1200000, unit: 'Khóa',
+  } })).data, selectedBranchId);
+  assert.ok(course.id, 'a training course is required before creating a contract');
   await page.locator('#add-potential').click();
   const create = page.locator('.modal-backdrop').filter({ hasText: 'Tạo khách hàng tiềm năng' });
   assert.equal(await create.locator('[name=branch_id]').inputValue(), selectedBranchId, 'new CRM records should default to the selected header branch when multiple branches exist');
@@ -86,6 +98,7 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   const row = page.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).first();
   await row.locator('.potential-action-inline').waitFor({ state: 'visible' });
+  await shot(page, 'lead-row-after-reload.png');
   const lead = (await get('/api/potential-customers')).find(x => x.full_name === 'Khách thử sau lưu');
   assert.ok(lead?.id);
 
@@ -93,6 +106,7 @@ try {
   const actionLabels = await page.getByRole('menu', { name: 'Thao tác với Khách thử sau lưu' }).getByRole('menuitem').allTextContents();
   for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Tạo hợp đồng','Đăng ký chờ lớp','Tạo hóa đơn đóng trước','Lịch sử cuộc gọi','Sửa hồ sơ','Xóa hồ sơ']) assert.ok(actionLabels.includes(expected), expected);
   await capture(page, '01-admin-post-save-actions.png');
+  await shot(page, 'post-save-actions-desktop.png');
   await page.keyboard.press('Escape');
   await assertMenuGeometry(848, 650);
   await assertMenuGeometry(414, 700);
@@ -100,6 +114,7 @@ try {
 
   await menu('Thêm lịch sử chăm sóc nhanh');
   const care = page.locator('.modal-backdrop').filter({ hasText: 'Ghi nhận chăm sóc' });
+  await shot(page, 'quick-care-form.png');
   await care.locator('[name=note]').fill('Đã gọi tư vấn');
   await capture(page, '02-admin-care-form.png');
   await care.locator('.form-actions .primary').click();
@@ -110,6 +125,7 @@ try {
 
   await menu('Đăng ký học thử');
   const trial = page.locator('.modal-backdrop').filter({ hasText: 'Tạo đăng ký học thử' });
+  await shot(page, 'trial-registration-form.png');
   assert.equal(await trial.locator('[name=potential_customer_id]').inputValue(), String(lead.id));
   await trial.locator('[name=trial_date]').fill('05/12/2026');
   await capture(page, '03-trial-enrollment-form.png');
@@ -150,10 +166,12 @@ try {
 
   await menu('Tạo hợp đồng');
   const contract = page.locator('.modal-backdrop').filter({ hasText: 'Tạo hợp đồng' });
+  await shot(page, 'lead-contract-form.png');
   assert.equal(await contract.locator('[name=customer_type]').inputValue(), 'LEAD');
   assert.equal(await contract.locator('[name=account_id]').inputValue(), String(lead.id));
   await contract.locator('[name=contract_code]').fill('POSTSAVE-CONTRACT-1');
   await contract.locator('[name=created_date]').fill('01/12/2026');
+  await contract.locator('.contract-line-item').selectOption(`COURSE:${course.id}`);
   await capture(page, '07-contract-form.png');
   await contract.locator('.form-actions .primary').click();
   await contract.waitFor({ state: 'detached' });
@@ -164,6 +182,7 @@ try {
 
   await menu('Tạo hóa đơn đóng trước');
   const bill = page.locator('.modal-backdrop').filter({ hasText: 'Tạo hóa đơn' });
+  await shot(page, 'lead-invoice-form.png');
   await bill.locator('[name=invoice_code]').fill('POSTSAVE-BILL-1');
   await bill.locator('.bill-description').first().fill('Học phí thử');
   await bill.locator('.bill-price').first().fill('100000');
@@ -195,6 +214,7 @@ try {
     password: 'SalePostSaveTest123', branch_id: branchId, roles: ['Nhân viên sale'],
   } }), branch.id);
   const salePage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  salePage.on('pageerror', error => errors.push(error.message));
   await salePage.goto(base);
   await salePage.locator('[name=login]').fill('sale_postsave_qa');
   await salePage.locator('[name=password]').fill('SalePostSaveTest123');
@@ -220,8 +240,50 @@ try {
   assert.equal(saleActions.includes('Tạo hợp đồng'), false, 'Sale cannot create contracts without a higher permission group');
   assert.equal(saleActions.includes('Tạo hóa đơn đóng trước'), false, 'Sale cannot create invoices without a higher permission group');
   await capture(salePage, '11-sale-created-customer-actions.png');
+  await shot(salePage, 'sale-actions-menu.png');
   await salePage.keyboard.press('Escape');
+  assert.equal((await salePage.evaluate(async () => {
+    const results = [];
+    for (const path of ['/api/finance/contracts','/api/finance/bills']) {
+      try { await window.CenterEdu.api(path); results.push(200); } catch (error) { results.push(error.status); }
+    }
+    return results;
+  })).join(','), '200,200');
+  const saleFinancialWriteStatuses = await salePage.evaluate(async ({contractId,billId}) => {
+    const requests = [
+      ['/api/finance/contracts', 'POST'], [`/api/finance/contracts/${contractId}`, 'POST'],
+      ['/api/finance/bills', 'POST'], [`/api/finance/bills/${billId}`, 'POST'],
+      [`/api/finance/contracts/${contractId}`, 'DELETE'], [`/api/finance/bills/${billId}`, 'DELETE'],
+    ];
+    const statuses=[];
+    for (const [path,method] of requests) {
+      try { await window.CenterEdu.api(path, {method,body:{}}); statuses.push(200); }
+      catch (error) { statuses.push(error.status); }
+    }
+    return statuses;
+  }, { contractId: savedContract.id, billId: savedBill.id });
+  assert.deepEqual(saleFinancialWriteStatuses, [403,403,403,403,403,403]);
+
+  await page.evaluate(async branchId => window.CenterEdu.api('/api/staff', { method: 'POST', body: {
+    fullname: 'Finance Sale Post Save QA', username: 'finance_sale_postsave_qa', email: 'finance_sale_postsave_qa@example.test',
+    password: 'FinanceSalePostSave123', branch_id: branchId, roles: ['Nhân viên sale','Quản lý tài chính'],
+  } }), branch.id);
+  const financeSalePage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  financeSalePage.on('pageerror', error => errors.push(error.message));
+  await financeSalePage.goto(base);
+  await financeSalePage.locator('[name=login]').fill('finance_sale_postsave_qa');
+  await financeSalePage.locator('[name=password]').fill('FinanceSalePostSave123');
+  await financeSalePage.locator('button[type=submit]').click();
+  await financeSalePage.goto(`${base}/sale/potential/index`, { waitUntil: 'networkidle' });
+  const financeSaleRow = financeSalePage.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).first();
+  await financeSaleRow.locator('.potential-action-inline').click();
+  const financeActionLabels = await financeSalePage.getByRole('menu', { name: 'Thao tác với Khách thử sau lưu' }).getByRole('menuitem').allTextContents();
+  assert.ok(financeActionLabels.includes('Tạo hợp đồng'));
+  assert.ok(financeActionLabels.includes('Tạo hóa đơn đóng trước'));
+  await shot(financeSalePage, 'finance-authorized-actions-menu.png');
+  await financeSalePage.close();
   await saleRow.locator('.potential-action-inline').click();
+  await shot(salePage, 'sale-actions-menu-after-reopen.png');
   await salePage.getByRole('menuitem', { name: 'Thêm lịch sử chăm sóc nhanh' }).click();
   const saleCare = salePage.locator('.modal-backdrop').filter({ hasText: 'Ghi nhận chăm sóc' });
   await saleCare.locator('[name=note]').fill('Sale đã chăm sóc');
@@ -230,6 +292,7 @@ try {
   await saleCare.waitFor({ state: 'detached' });
   const saleDetail = await salePage.evaluate(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data, saleLead.id);
   assert.ok(saleDetail.followups.some(row => row.note === 'Sale đã chăm sóc'), 'Sale care action should persist on the record they created');
+  await shot(salePage, 'sale-care-saved.png');
   await salePage.close();
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal((await get('/api/potential-customers')).find(x => x.id === lead.id).test_score, 8.5);

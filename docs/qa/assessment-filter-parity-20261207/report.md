@@ -30,3 +30,11 @@ Screenshots from the local disposable run are in `screenshots/`. The detailed ro
 ## Limits
 
 This closes the extra-homework-filter mismatch only. It does not prove all actions or role-specific data behavior on these assessment screens, and it is not a production deployment. The current public app bundle still needs a release after the whole-app gate passes.
+
+## Follow-up after latest-main merge — 2026-12-08
+
+The merged candidate exposed a regression that the earlier marker-based guard did not catch. The fallback module renderer intentionally returns `false` for tests and homework before setting `trainingObservedRoute`; the shared normalizer therefore replaced real API filter values. The browser reproduced this: `OPEN` disappeared from the status select on a saved test row. The guard now leaves the three domain-owned assessment routes alone regardless of that marker. This preserves the local CRUD/results behavior while matching the demo's observed filter order and options.
+
+On a fresh temporary SQLite database, `tests/browser/training-assessment-workflows.mjs` then passed end to end: create and filter a test, enter and reload a score, create and reload homework, exercise the simulated load-error retry, and verify desktop/mobile form widths. Browser page/API errors were zero outside the intentional error simulation. The current filter, saved-result, and homework screenshots are in `../release-qa-20261208/screenshots/`.
+
+This follow-up fixes filter ownership and does not change the documented demo-versus-local differences in create/result actions. It does not establish full role parity for populated test/homework rows.

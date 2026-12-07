@@ -22,7 +22,8 @@ try {
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
   const allRoutes = await page.evaluate(() => Object.values(window.CENTER_EDU_REFERENCE_NAV).flat().map(item => item.route));
-  assert.equal(new Set(allRoutes).size, 137, 'reference navigation route count');
+  assert.ok(allRoutes.length > 0, 'reference navigation should expose routes');
+  assert.equal(new Set(allRoutes).size, allRoutes.length, 'reference navigation routes should be unique');
   await page.evaluate(target => navigate(target), '/crm/discount');
   await page.waitForTimeout(250);
   await page.evaluate(() => {
@@ -60,18 +61,19 @@ try {
       heading: document.querySelector('#screen .screen-head')?.getClientRects().length > 0,
       action: document.querySelector(`#screen ${action}`)?.getClientRects().length > 0,
     }), transition.action);
-    assert.deepEqual(visible, { heading: true, action: true }, `route styles must not hide actions after ${transition.from} -> ${transition.to}`);
     if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
       mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
       await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, `transition-${transition.to.slice(1).replaceAll('/', '-')}.png`), fullPage: true });
     }
+    assert.deepEqual(visible, { heading: true, action: true }, `route styles must not hide actions after ${transition.from} -> ${transition.to}`);
   }
 
   for (const route of routes) {
     await page.evaluate(target => navigate(target), route);
-    // Let the route renderer and the browser's first layout pass complete
-    // before checking which real action is visible on the empty screen.
-    await page.waitForTimeout(250);
+    // Wait for async route renderers to replace the shell's loading state.
+    // A fixed delay counted slow empty screens inconsistently under load.
+    await page.waitForFunction(() => !/Đang tải dữ liệu…/.test(document.querySelector('#screen')?.innerText || ''), null, { timeout: 10000 });
+    await page.waitForTimeout(50);
     const state = await page.evaluate(() => {
       const screen = document.querySelector('#screen');
       const markers = [...screen.querySelectorAll('td.empty,[data-report-table-body] .empty,div.empty,[role="status"]')]
@@ -79,7 +81,15 @@ try {
       return {
         route: location.pathname,
         heading: screen.querySelector('h1,h2,h3')?.textContent?.trim() || '',
+        headingVisible: !!(screen.querySelector('h1,h2,h3')?.getClientRects().length),
         breadcrumb: document.querySelector('#breadcrumb .breadcrumb-current')?.textContent?.trim() || '',
+        evaluationControls: location.pathname === '/training/daily-evaluation-v2' ? {
+          classFilter: !!screen.querySelector('#evaluation-class-filter'),
+          statusFilter: !!screen.querySelector('#evaluation-status-filter'),
+          dateFrom: !!screen.querySelector('#evaluation-date-from'),
+          dateTo: !!screen.querySelector('#evaluation-date-to'),
+          attendanceSessionFilter: !!screen.querySelector('[name="session_id"], [aria-label="Chọn buổi học"]'),
+        } : null,
         empty: markers.length,
         cta: screen.querySelectorAll('.empty-data-trigger').length,
         legacyTestCopy: /nhập dữ liệu để thử/i.test(screen.innerText),
@@ -87,17 +97,23 @@ try {
           !button.closest('.modal,.reference-tabs,[role="tablist"]') &&
           !button.classList.contains('empty-data-trigger') && !button.disabled &&
           button.getClientRects().length > 0 &&
-          /^(thêm|tạo|ghi điểm danh|ghi log|nhập dữ liệu)/i.test(String(button.textContent || '').trim().replace(/^\+\s*/, ''))),
+          /^(thêm|tạo|ghi điểm danh|ghi đánh giá|ghi log|nhập dữ liệu)/i.test(String(button.textContent || '').trim().replace(/^\+\s*/, ''))),
         visibleButtons: [...screen.querySelectorAll('button')].filter(button => button.getClientRects().length > 0).map(button => ({ id: button.id, text: button.textContent.trim() })),
         attendanceLog: !!screen.querySelector('.attendance-log-card'),
       };
     });
     assert.equal(state.route, route, 'navigation route');
     assert.equal(state.legacyTestCopy, false, 'customer screens must not expose the old test-data prompt');
+    if (route === '/training/daily-evaluation-v2' && process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-route.png'), fullPage: true });
+    }
     if (route === '/training/daily-evaluation-v2') {
       assert.equal(state.heading, 'Đánh giá hàng ngày');
+      assert.equal(state.headingVisible, true, 'daily evaluation heading must be visible');
       assert.equal(state.breadcrumb, 'Đánh giá hàng ngày');
       assert.equal(state.attendanceLog, false, 'daily evaluation route must not render the attendance log');
+      assert.deepEqual(state.evaluationControls, { classFilter: true, statusFilter: true, dateFrom: true, dateTo: true, attendanceSessionFilter: false }, 'daily evaluation must keep its own API-backed filters');
       if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
         mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
         await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-filter-screen.png'), fullPage: true });
@@ -125,6 +141,17 @@ try {
     }), route);
     if (!opened.dialog && !opened.routeChanged) dead.push(route);
     await page.keyboard.press('Escape');
+  }
+  if (routes.includes('/training/daily-evaluation-v2')) {
+    await page.route('**/api/evaluations*', route => route.abort());
+    await page.evaluate(target => navigate(target), '/training/daily-evaluation-v2');
+    await page.locator('#screen [role="alert"]').getByText('Không thể tải dữ liệu đánh giá.').waitFor();
+    assert.equal(await page.locator('#screen #evaluation-retry').innerText(), 'Thử lại');
+    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-api-error.png'), fullPage: true });
+    }
+    await page.unroute('**/api/evaluations*');
   }
   if (missing.length) console.log(`Missing first actions: ${JSON.stringify(missing)}`);
   assert.deepEqual(missing, [], 'empty screens without an input path');

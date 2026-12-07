@@ -19,7 +19,7 @@ class TrainingProjectionCorrectionTests(unittest.TestCase):
             ], [
               {{ class_code: 'A', session_date: '2026-11-04', start_time: '18:30', end_time: '20:00', teacher: 'Teacher A' }},
             ]);
-            if (rows[0].schedule !== '2026-11-04 18:30-20:00' || rows[0].teacher !== 'Teacher A') process.exit(1);
+            if (rows[0].schedule !== '18:30 - 20:00 Thứ 4' || rows[0].teacher !== 'Teacher A') process.exit(1);
             if (rows[1].schedule !== 'existing' || rows[1].teacher !== 'Teacher B') process.exit(2);
             if (classSearchMatches(rows[0], 'NO-SUCH-CLASS')) process.exit(3);
             if (!classSearchMatches(rows[0], 'alpha')) process.exit(4);

@@ -1,7 +1,7 @@
 const ROUTE_SCREENS = {
   '/': 'overview', '/change_language/vi': 'overview', '/change_language/en': 'overview', '/change_profile': 'change-profile', '/change_password': 'change-password', '/dashboard/training': 'training-dashboard',
   '/training/course': 'courses', '/training/class': 'classes', '/training/timetable': 'timetable',
-  '/training/attendance': 'attendance', '/training/attendance/departure': 'attendance-departure', '/training/daily-evaluation-v2': 'attendance',
+  '/training/attendance': 'attendance', '/training/attendance/departure': 'attendance-departure', '/training/daily-evaluation-v2': 'evaluations',
   '/training/test': 'tests', '/training/homework': 'homework',
   '/training/class_enroll_trail_wait': 'trials', '/training/confirm': 'confirmations',
   '/training/customer_test': 'customer-tests', '/training/pending_enrollment/index': 'pending',
@@ -18,6 +18,15 @@ const ROUTE_SCREENS = {
   '/callcenter': 'call-history', '/callcenter/history': 'call-history',
   '/center/student/index': 'students', '/center/teacher': 'teachers', '/center/staff': 'staff', '/center/app-management': 'app-management', '/setup/classroom': 'classrooms'
 };
+// #screen is reused between SPA routes, so presentation classes owned by the
+// previous renderer must not leak into the next route.
+const ROUTE_PRESENTATION_CLASSES = [
+  'training-timetable-screen', 'training-teacher-timetable-screen',
+  'w6-statistic-screen', 'w6-support-screen', 'w6-people-screen',
+  'upload-address-screen', 'upload-address-customer-screen',
+  'w6-center-tool-screen', 'classroom-setup-screen', 'change-profile-screen',
+  'training-evaluations-screen', 'training-assessments-screen',
+];
 const SCREEN_ROUTES = Object.fromEntries(Object.entries(ROUTE_SCREENS).map(([route, screen]) => [screen, route]));
 // K1 deep link: /training/class/detail/{id}
 function routePath() { return window.location.pathname || '/'; }
@@ -980,12 +989,12 @@ async function normalizeObservedControls(screen, route) {
   // listeners. Their options are hydrated from persisted rows, so the shared
   // screen-spec normalizer must leave those controls untouched.
   if (route === '/training/timetable' || route === '/training/attendance' || route === '/training/attendance/departure') return;
-  // The three reference assessment lists own their exact filter sequences.
-  // The shared screen spec contains a generic search field for Homework that
-  // the observed demo does not show; re-normalizing these controls adds UI
-  // that is neither connected to a result list nor part of the reference.
-  if (['/training/daily-evaluation-v2', '/training/test', '/training/homework'].includes(route)
-      && screen?.dataset.trainingObservedRoute === route) return;
+  // Daily evaluation, tests, and homework render their own API-backed
+  // filters. The fallback renderer for these routes deliberately returns
+  // false before setting trainingObservedRoute, so guarding only on that
+  // marker lets the generic observed-spec pass replace real options and
+  // detach the filter listeners.
+  if (['/training/daily-evaluation-v2', '/training/test', '/training/homework'].includes(route)) return;
   // CRM target owns year/scope controls and nested month tables. The generic
   // observed-spec normalizer otherwise replaces its current-year option and
   // resets the selected scope after the route renderer mounts.
@@ -1182,9 +1191,6 @@ async function changeProfile(screen){
   avatarInput?.addEventListener('change',()=>{const file=avatarInput.files?.[0]; if(!file)return; if(!/^image\/(?:png|jpeg|gif|webp)$/.test(file.type)||file.size>512*1024){avatarInput.value='';error.textContent='Ảnh đại diện phải là PNG, JPEG, GIF hoặc WebP, tối đa 512 KB';return;} const reader=new FileReader(); reader.onload=()=>{avatarData=String(reader.result||''); avatar.classList.remove('profile-avatar-default'); avatar.innerHTML=`<img src="${esc(avatarData)}" alt="Ảnh đại diện" class="profile-avatar-image">`; preview.innerHTML=`<img src="${esc(avatarData)}" alt="Ảnh đại diện" class="profile-avatar-image">`;}; reader.readAsDataURL(file);});
   form?.addEventListener('submit',async e=>{e.preventDefault();error.textContent='';const body=Object.fromEntries(new FormData(form));body.gender=form.querySelector('[name="gender"]:checked')?.value||'';body.phone=String(form.elements.phone?.value||'').trim();body.avatar_data=avatarData;delete body.image_avatar;try{const result=await api('/api/profile',{method:'POST',body});state.user=result.data||state.user;renderHeaderAvatar();error.className='success wide';error.textContent='Đã lưu hồ sơ';}catch(err){error.className='error wide';error.textContent=err.message||'Không thể lưu hồ sơ';}});
 }
-// Login, navigation, and post-save refreshes may request a render while the
-// previous async route renderer is still loading. Serialize them so two
-// renderers never append into the shared #screen at the same time.
 let renderQueue = Promise.resolve();
 let renderQueued = false;
 function render(){
@@ -1197,8 +1203,7 @@ function render(){
   renderQueue = next.catch(() => {});
   return next;
 }
-async function renderOnce(){ document.title=window.CENTER_EDU_ROUTE_TITLES?.[state.route] || ROUTE_DOCUMENT_TITLES[state.route] || navigationGroups().flatMap(([,items])=>items).find(item=>referenceNavPath(item.route)===state.route)?.label || 'Center EDU — Academic Operations'; await loadFrontendModules(); const screen=$('#screen'); // #screen is reused between SPA routes; clear route-owned styles before the next renderer sets its own.
-  screen.className = ''; screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>'; const crumb=$('#breadcrumb'); if(crumb){const customerViews={'/crm/potential/index':'Khách hàng tiềm năng','/crm/customer/raw':'Khách hàng thô','/crm/opportunity_history':'Lịch sử chăm sóc'};const title=customerViews[state.route]||document.title;crumb.innerHTML=`<a href="/">Trang chủ</a><span> - ${customerViews[state.route]?'Khách hàng tiềm năng / Khách hàng thô / Lịch sử chăm sóc - ':''}<span class="breadcrumb-current">${esc(title)}</span></span>`;} try { if(!canReadRoute(state.route)){ accessDenied(screen); return; } const moduleRenderer=screenRendererForRoute(state.route); if(typeof moduleRenderer==='function'){ const handled=await moduleRenderer(screen,{api,state,route:state.route,screen:state.screen}); if(handled!==false)return handled; } if(state.screen==='overview') return await overview(screen); if(state.screen==='training-dashboard') return await trainingDashboard(screen); if(state.screen==='change-profile') return await changeProfile(screen); if(state.screen==='change-password') return await changePasswordPage(screen); if(state.screen==='class-students') return await classStudents(screen); if(state.screen==='class-detail') return await classDetailScreen(screen); if(state.screen==='app-management') return await appManagement(screen); if(state.screen==='students') return await students(screen); if(state.screen==='teachers') return await teachers(screen); if(state.screen==='staff') return await staff(screen); if(state.screen==='classes') return await classes(screen); if(state.screen==='courses') return await courses(screen); if(state.screen==='classrooms') return await classrooms(screen); if(state.screen==='session-slots') return await sessionSlots(screen); if(state.screen==='attendance') return await attendance(screen); if(state.screen==='timetable') return await timetable(screen); if(state.screen==='evaluations') return await evaluations(screen); if(state.screen==='tests') return await tests(screen); if(state.screen==='homework') return await homework(screen); if(state.screen==='trials') return await trials(screen); if(state.screen==='confirmations') return await confirmations(screen); if(state.screen==='customer-tests') return await customerTests(screen); if(state.screen==='pending') return await pending(screen); if(state.screen==='potential-customers') return await potentialCustomers(screen); if(state.screen==='care-appointments') return await careAppointments(screen); if(state.screen==='finance-contracts') return await financeContracts(screen); if(state.screen==='finance-transfers') return await financeTransfers(screen); if(state.screen==='finance-spends') return await financeSpends(screen); if(state.screen==='finance-appointments') return await financeAppointments(screen); if(state.screen==='finance-assessments') return await financeAssessments(screen); if(state.screen==='finance-reserves') return await financeReserves(screen); if(state.screen==='finance-points') return await financePoints(screen); if(state.screen==='finance-items') return await financeItems(screen); if(state.screen==='finance-debit-items') return await financeDebitItems(screen); if(state.screen==='finance-wallets') return await financeWallets(screen); if(state.screen==='finance-history-move') return await referenceScreen(screen); if(state.screen==='finance-bills') return await financeBills(screen); if(state.screen==='finance-revenues') return await financeRevenues(screen); if(state.screen==='surveys') return await surveys(screen); if(state.screen==='call-history') return await callHistory(screen); if(state.screen==='reports') return await reports(screen); if(state.screen==='audit') return await audit(screen); return await referenceScreen(screen); } catch(e){ if(e?.status===401 || e?.status===403){ accessDenied(screen); } else { screen.innerHTML='<div class="card empty">Không thể tải dữ liệu lúc này.</div>'; } } finally { wireDateInputs(screen); ensureObservedTabs(screen,state.route).catch(()=>{}); normalizeObservedControls(screen,state.route).catch(()=>{}); } }
+async function renderOnce(){ document.title=window.CENTER_EDU_ROUTE_TITLES?.[state.route] || ROUTE_DOCUMENT_TITLES[state.route] || navigationGroups().flatMap(([,items])=>items).find(item=>referenceNavPath(item.route)===state.route)?.label || 'Center EDU — Academic Operations'; await loadFrontendModules(); const screen=$('#screen'); screen.className = ''; screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>'; const crumb=$('#breadcrumb'); if(crumb){const customerViews={'/crm/potential/index':'Khách hàng tiềm năng','/crm/customer/raw':'Khách hàng thô','/crm/opportunity_history':'Lịch sử chăm sóc'};const title=customerViews[state.route]||document.title;crumb.innerHTML=`<a href="/">Trang chủ</a><span> - ${customerViews[state.route]?'Khách hàng tiềm năng / Khách hàng thô / Lịch sử chăm sóc - ':''}<span class="breadcrumb-current">${esc(title)}</span></span>`;} try { if(!canReadRoute(state.route)){ accessDenied(screen); return; } const moduleRenderer=screenRendererForRoute(state.route); if(typeof moduleRenderer==='function'){ const handled=await moduleRenderer(screen,{api,state,route:state.route,screen:state.screen}); if(handled!==false)return handled; } if(state.screen==='overview') return await overview(screen); if(state.screen==='training-dashboard') return await trainingDashboard(screen); if(state.screen==='change-profile') return await changeProfile(screen); if(state.screen==='change-password') return await changePasswordPage(screen); if(state.screen==='class-students') return await classStudents(screen); if(state.screen==='class-detail') return await classDetailScreen(screen); if(state.screen==='app-management') return await appManagement(screen); if(state.screen==='students') return await students(screen); if(state.screen==='teachers') return await teachers(screen); if(state.screen==='staff') return await staff(screen); if(state.screen==='classes') return await classes(screen); if(state.screen==='courses') return await courses(screen); if(state.screen==='classrooms') return await classrooms(screen); if(state.screen==='session-slots') return await sessionSlots(screen); if(state.screen==='attendance') return await attendance(screen); if(state.screen==='timetable') return await timetable(screen); if(state.screen==='evaluations'){ screen.classList.add('training-evaluations-screen'); return await evaluations(screen); } if(state.screen==='tests') return await tests(screen); if(state.screen==='homework') return await homework(screen); if(state.screen==='trials') return await trials(screen); if(state.screen==='confirmations') return await confirmations(screen); if(state.screen==='customer-tests') return await customerTests(screen); if(state.screen==='pending') return await pending(screen); if(state.screen==='potential-customers') return await potentialCustomers(screen); if(state.screen==='care-appointments') return await careAppointments(screen); if(state.screen==='finance-contracts') return await financeContracts(screen); if(state.screen==='finance-transfers') return await financeTransfers(screen); if(state.screen==='finance-spends') return await financeSpends(screen); if(state.screen==='finance-appointments') return await financeAppointments(screen); if(state.screen==='finance-assessments') return await financeAssessments(screen); if(state.screen==='finance-reserves') return await financeReserves(screen); if(state.screen==='finance-points') return await financePoints(screen); if(state.screen==='finance-items') return await financeItems(screen); if(state.screen==='finance-debit-items') return await financeDebitItems(screen); if(state.screen==='finance-wallets') return await financeWallets(screen); if(state.screen==='finance-history-move') return await referenceScreen(screen); if(state.screen==='finance-bills') return await financeBills(screen); if(state.screen==='finance-revenues') return await financeRevenues(screen); if(state.screen==='surveys') return await surveys(screen); if(state.screen==='call-history') return await callHistory(screen); if(state.screen==='reports') return await reports(screen); if(state.screen==='audit') return await audit(screen); return await referenceScreen(screen); } catch(e){ if(e?.status===401 || e?.status===403){ accessDenied(screen); } else { screen.innerHTML='<div class="card empty">Không thể tải dữ liệu lúc này.</div>'; } } finally { wireDateInputs(screen); ensureObservedTabs(screen,state.route).catch(()=>{}); normalizeObservedControls(screen,state.route).catch(()=>{}); } }
 function genericFieldHtml(field, value=''){
   const name=String(field.name||'field'), label=String(field.label||name), type=String(field.type||'text');
   const required=field.required?' required':''; const placeholder=field.placeholder?` placeholder="${esc(field.placeholder)}"`:'';
@@ -1389,16 +1394,16 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
     }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved,createLabel))) wrap.querySelector('.modal-error').textContent=err.message;}
   };
 }
-function confirmDeleteModal({title='Xác nhận xóa', name='', message='Bạn có chắc muốn xóa bản ghi này không?', warning='', onConfirm}) {
+function confirmActionModal({title='Xác nhận thao tác', name='', message='', warning='', actionLabel='Xác nhận', danger=false, onConfirm}) {
   const wrap=document.createElement('div');
   wrap.className='modal-backdrop';
-  wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="delete-dialog-title" aria-describedby="delete-dialog-message"><h2 id="delete-dialog-title">${esc(title)}</h2>${name?`<p><strong>${esc(name)}</strong></p>`:''}<p id="delete-dialog-message">${esc(message)}</p>${warning?`<p class="delete-warning">${esc(warning)}</p>`:''}<div class="form-actions"><button type="button" class="ghost delete-cancel">Hủy</button><button type="button" class="primary danger delete-confirm">Xóa</button></div><p class="error modal-error" role="alert"></p></div>`;
+  const titleId=`action-dialog-title-${Math.random().toString(36).slice(2)}`;
+  const messageId=`action-dialog-message-${Math.random().toString(36).slice(2)}`;
+  wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="${titleId}" aria-describedby="${messageId}"><h2 id="${titleId}">${esc(title)}</h2>${name?`<p><strong>${esc(name)}</strong></p>`:''}<p id="${messageId}">${esc(message)}</p>${warning?`<p class="delete-warning">${esc(warning)}</p>`:''}<div class="form-actions"><button type="button" class="ghost action-cancel${danger?' delete-cancel':''}">Hủy</button><button type="button" class="primary action-confirm${danger?' danger delete-confirm':''}">${esc(actionLabel)}</button></div><p class="error modal-error" role="alert"></p></div>`;
   document.body.append(wrap);
   const dialog=wrap.querySelector('[role=dialog]');
   const previous=document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const close=()=>{ document.removeEventListener('keydown',trap); wrap.remove(); previous?.focus?.(); };
-  const cancel=wrap.querySelector('.delete-cancel');
-  const confirm=wrap.querySelector('.delete-confirm');
   const focusables=()=>[...wrap.querySelectorAll('button:not([disabled]),input,select,textarea,[href]')];
   const trap=(event)=>{
     if(event.key==='Escape'){event.preventDefault();close();return;}
@@ -1410,6 +1415,8 @@ function confirmDeleteModal({title='Xác nhận xóa', name='', message='Bạn c
   };
   dialog?.setAttribute('tabindex','-1');
   document.addEventListener('keydown',trap);
+  const cancel=wrap.querySelector('.action-cancel');
+  const confirm=wrap.querySelector('.action-confirm');
   cancel?.addEventListener('click',close);
   confirm?.addEventListener('click',async()=>{
     const restore=startButtonLoading(confirm,'Đang xóa…');
@@ -1418,6 +1425,9 @@ function confirmDeleteModal({title='Xác nhận xóa', name='', message='Bạn c
   });
   queueMicrotask(()=>cancel?.focus());
   return close;
+}
+function confirmDeleteModal({title='Xác nhận xóa', name='', message='Bạn có chắc muốn xóa bản ghi này không?', warning='', onConfirm}) {
+  return confirmActionModal({title,name,message,warning,actionLabel:'Xóa',danger:true,onConfirm});
 }
 async function referenceScreen(el) {
   if (!canReadRoute(state.route)) { accessDenied(el); return; }
@@ -1577,12 +1587,20 @@ async function trainingDashboard(el){
 }
 async function appManagement(el){
   const scopedQuery=branchQuery().toString();
-  const [registrationResponse,studentResponse]=await Promise.all([
-    api('/api/app-registrations'+(scopedQuery?`?${scopedQuery}`:'')),
-    api('/api/students'+(scopedQuery?`?${scopedQuery}`:''))
-  ]);
+  let registrationResponse,studentResponse;
+  try{
+    [registrationResponse,studentResponse]=await Promise.all([
+      api('/api/app-registrations'+(scopedQuery?`?${scopedQuery}`:'')),
+      api('/api/students'+(scopedQuery?`?${scopedQuery}`:'')),
+    ]);
+  }catch(_error){
+    el.innerHTML=head('Quản lý app','Theo dõi đăng ký, thời hạn, quyền truy cập và phí app.')+
+      '<div class="card empty" role="alert"><p>Không thể tải danh sách quản lý app.</p><button class="ghost" id="app-retry" type="button">Thử lại</button></div>';
+    el.querySelector('#app-retry')?.addEventListener('click',()=>render());
+    return;
+  }
   const registrations=registrationResponse.data||[], students=studentResponse.data||[];
-  const canCreateFeeInvoice=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&Array.isArray(state.user.permission_groups)&&state.user.permission_groups.includes('Quản lý tài chính'));
+  const canCreateInvoice=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&state.user.permission_groups?.includes('Quản lý tài chính'));
   const studentOptions=students.map(student=>({value:student.id,label:`${student.student_code} — ${student.full_name}`}));
   const available=students.filter(student=>!registrations.some(registration=>Number(registration.student_id)===Number(student.id)));
   const fields=(record={})=>[
@@ -1590,46 +1608,51 @@ async function appManagement(el){
     {name:'start_date',label:'Ngày bắt đầu',type:'date',value:record.start_date||''},
     {name:'end_date',label:'Ngày hết hạn',type:'date',value:record.end_date||''},
     {name:'status',label:'Tình trạng app',value:record.status||'INACTIVE',options:[{value:'INACTIVE',label:'Chưa kích hoạt'},{value:'ACTIVE',label:'Hoạt động'}]},
-    {name:'fee_status',label:'Tình trạng thu phí (đồng bộ từ hóa đơn)',value:record.fee_status||'PENDING',disabled:true,required:false,options:[{value:'PENDING',label:'Chờ thu phí'},{value:'PARTIAL',label:'Thu một phần'},{value:'PAID',label:'Đã thu'}]},
-    {name:'fee_amount',label:'Phí đăng ký (VND)',type:'number',value:record.fee_amount??0,disabled:!!record.fee_invoice_id,required:false},
-    {name:'fee_due_date',label:'Hạn thu phí',type:'date',value:record.fee_due_date||'',disabled:!!record.fee_invoice_id,required:false},
+    {name:'invoice_info',label:'Hóa đơn phí app',value:record.invoice_code||'Chưa tạo hóa đơn',disabled:true,required:false},
+    {name:'fee_amount',label:'Phí đăng ký (VND)',type:'number',value:record.fee_amount??0,disabled:!!record.invoice_id},
+    {name:'fee_due_date',label:'Hạn thu phí',type:'date',value:record.fee_due_date||'',required:false,disabled:!!record.invoice_id},
     {name:'note',label:'Ghi chú',value:record.note||'',required:false,wide:true},
     ...(record.id?[{name:'version',type:'hidden',value:record.version}]:[])
   ];
   const edit=record=>openJsonForm(record?'Sửa đăng ký app':'Thêm đăng ký app',record?`/api/app-registrations/${record.id}`:'/api/app-registrations',fields(record||{}),()=>render(),appendBranchScope);
+  const invoiceAction=row=>{
+    if(row.invoice_id||!canCreateInvoice)return '';
+    if(row.fee_tracking_status==='LEGACY')return `<button type="button" class="ghost app-invoice" data-id="${row.id}" disabled title="Đối soát trạng thái phí cũ trước khi lập hóa đơn">Tạo hóa đơn</button>`;
+    if(Number(row.fee_amount||0)<=0)return `<button type="button" class="ghost app-invoice" data-id="${row.id}" disabled title="Nhập phí app trước khi tạo hóa đơn">Tạo hóa đơn</button>`;
+    return `<button type="button" class="ghost app-invoice" data-id="${row.id}">Tạo hóa đơn</button>`;
+  };
+  const removeAction=row=>row.invoice_id||row.fee_tracking_status==='LEGACY'?'':`<button type="button" class="ghost app-delete" data-id="${row.id}" aria-label="Xóa đăng ký của ${esc(row.full_name)}">Xóa</button>`;
   const cols=[
-    {label:'Học viên',render:row=>`<strong>${esc(row.full_name)}</strong><small class="table-subline">${esc(row.student_code)} · ${esc(row.phone||'Chưa có SĐT')}</small>`},
-    {label:'Phụ huynh',render:row=>esc([row.parent1_name,row.parent1_phone].filter(Boolean).join(' · ')||'—')},
-    {label:'Thời hạn đăng ký',render:row=>`${esc(row.start_date)} → ${esc(row.end_date)}`},
+    {label:'Học viên',render:row=>`<strong>${esc(row.full_name)}</strong><small class="table-subline">${esc(row.student_code)} · ${esc(row.phone||'Chưa có SĐT')}</small>${row.parent1_name||row.parent1_phone?`<small class="table-subline">PH: ${esc([row.parent1_name,row.parent1_phone].filter(Boolean).join(' · '))}</small>`:''}`},
+    {label:'Thời hạn đăng ký',render:row=>`${esc(formatDisplayDate(row.start_date))} → ${esc(formatDisplayDate(row.end_date))}`},
     {label:'Tình trạng app',render:row=>esc(row.status==='ACTIVE'?'Hoạt động':'Chưa kích hoạt')},
-    {label:'Thu phí',render:row=>esc({PENDING:'Chờ thu phí',PARTIAL:'Thu một phần',PAID:'Đã thu'}[row.fee_status]||row.fee_status)},
-    {label:'Phí / hạn thu',render:row=>`${Number(row.fee_amount||0).toLocaleString('vi-VN')} VND${row.fee_due_date?` · ${esc(row.fee_due_date)}`:''}`},
-    {label:'Hóa đơn phí app',render:row=>row.fee_invoice_id?(canCreateFeeInvoice?`<button type="button" class="link-button app-fee-invoice-open" data-id="${row.id}">${esc(row.fee_invoice_code||'Mở hóa đơn')}</button>`:esc(row.fee_invoice_code||'Đã liên kết')):'—'},
-    {label:'Thao tác',render:row=>`<button type="button" class="ghost app-edit" data-id="${row.id}" aria-label="Sửa đăng ký của ${esc(row.full_name)}">Sửa</button> ${canCreateFeeInvoice?(row.fee_invoice_id?`<button type="button" class="ghost app-fee-invoice-open" data-id="${row.id}">Xem hóa đơn</button>`:`<button type="button" class="ghost app-fee-invoice-create" data-id="${row.id}"${Number(row.fee_amount||0)>0?'':' disabled title="Nhập phí đăng ký trước"'}>Tạo hóa đơn phí app</button>`):''} <button type="button" class="ghost app-delete" data-id="${row.id}" aria-label="Xóa đăng ký của ${esc(row.full_name)}">Xóa</button>`}
+    {label:'Thu phí',render:row=>esc(row.fee_tracking_status==='LEGACY'?'Cần đối soát phí cũ':({PENDING:'Chờ thu phí',PARTIAL:'Thu một phần',PAID:'Đã thu'}[row.fee_status]||row.fee_status))},
+    {label:'Hóa đơn & phí',render:row=>`${row.invoice_code?`<strong>${esc(row.invoice_code)}</strong><small class="table-subline">Còn ${Number(row.fee_remaining||0).toLocaleString('vi-VN')} VND</small>`:row.fee_tracking_status==='LEGACY'?'<strong>Cần đối soát hóa đơn cũ</strong>':'<span>Chưa tạo hóa đơn</span>'}<small class="table-subline">Phí ${Number(row.fee_amount||0).toLocaleString('vi-VN')} VND${row.fee_due_date?` · Hạn ${esc(formatDisplayDate(row.fee_due_date))}`:''}</small>`},
+    {label:'Thao tác',render:row=>`<div class="app-row-actions"><button type="button" class="ghost app-edit" data-id="${row.id}" aria-label="Sửa đăng ký của ${esc(row.full_name)}">Sửa</button>${invoiceAction(row)}<button type="button" class="ghost app-toggle" data-id="${row.id}" data-status="${row.status==='ACTIVE'?'INACTIVE':'ACTIVE'}">${row.status==='ACTIVE'?'Khóa app':'Mở app'}</button>${removeAction(row)}</div>`}
   ];
-  el.innerHTML=head('Quản lý app','Theo dõi thời hạn, kích hoạt tài khoản và phí app theo từng học viên.','<button class="primary" id="app-add" type="button">Thêm đăng ký</button>')+
-    `<p class="muted">Trạng thái app quyết định quyền đăng nhập trong thời hạn đăng ký. Khi tạo hóa đơn phí app riêng, số tiền và tình trạng thu phí sẽ đồng bộ từ hóa đơn.</p>`+
+  el.innerHTML=head('Quản lý app','Theo dõi đăng ký, thời hạn, quyền truy cập và phí app theo học viên.','<button class="primary" id="app-add" type="button">Thêm đăng ký</button>')+
     (students.length?'':`<div class="card empty">Chưa có học viên. <a href="/center/student/index" data-route="/center/student/index">Tạo học viên trước khi đăng ký app</a>.</div>`)+
     dataTable('đăng ký app',cols,registrations);
+  const registrationTable=el.querySelector('[data-table-card]');
+  registrationTable?.classList.add('app-management-table');
+  registrationTable?.insertAdjacentHTML('afterend','<p class="muted app-table-hint">Vuốt ngang bảng để xem đủ thông tin và thao tác.</p>');
   el.querySelector('#app-add').onclick=()=>{if(!available.length){toast(students.length?'Tất cả học viên đã có đăng ký app.':'Hãy tạo học viên trước.');return;}edit(null);};
-  el.onclick=async event=>{
-    const button=event.target.closest('.app-edit,.app-delete,.app-fee-invoice-create,.app-fee-invoice-open');
+  el.onclick=event=>{
+    const button=event.target.closest('.app-edit,.app-delete,.app-invoice,.app-toggle');
     if(!button || !el.contains(button)) return;
     const record=registrations.find(row=>String(row.id)===button.dataset.id);
     if(!record) return;
     if(button.classList.contains('app-edit')){edit(record);return;}
-    if(button.classList.contains('app-fee-invoice-open')){await financeBillViewModal(record.fee_invoice_id);return;}
-    if(button.classList.contains('app-fee-invoice-create')){
-      if(!window.confirm(`Tạo hóa đơn riêng cho phí app của ${record.full_name}? Hóa đơn sẽ bắt đầu với số đã thu bằng 0.`))return;
-      try{
-        const bill=(await api(`/api/app-registrations/${record.id}/invoice`,{method:'POST',body:{}})).data;
-        toast('Đã tạo hóa đơn phí app');
-        await render();
-        await financeBillViewModal(bill.id);
-      }catch(err){toast(err.message);}
+    if(button.classList.contains('app-delete')){
+      confirmDeleteModal({title:'Xóa đăng ký app',name:record.full_name,message:'Bản ghi đăng ký app sẽ được ẩn khỏi danh sách.',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}?version=${record.version}`,{method:'DELETE'});toast('Đã xóa đăng ký app');render();}});
       return;
     }
-    confirmDeleteModal({title:'Xóa đăng ký app',name:record.full_name,message:'Bản ghi đăng ký app sẽ được ẩn khỏi danh sách.',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}?version=${record.version}`,{method:'DELETE'});toast('Đã xóa đăng ký app');render();}});
+    if(button.classList.contains('app-invoice')){
+      confirmActionModal({title:'Tạo hóa đơn phí app',name:record.full_name,message:`Tạo hóa đơn riêng cho phí đăng ký app: ${Number(record.fee_amount||0).toLocaleString('vi-VN')} VND. Hóa đơn bắt đầu ở trạng thái chờ xác nhận và chưa ghi nhận tiền đã thu.`,actionLabel:'Tạo hóa đơn',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}/invoice`,{method:'POST',body:{version:record.version}});toast('Đã tạo và liên kết hóa đơn phí app');render();}});
+      return;
+    }
+    const nextStatus=button.dataset.status;
+    confirmActionModal({title:nextStatus==='ACTIVE'?'Mở quyền truy cập app':'Khóa quyền truy cập app',name:record.full_name,message:nextStatus==='ACTIVE'?'Học viên có thể đăng nhập app trong thời hạn đăng ký.':'Học viên sẽ bị chặn đăng nhập và các phiên hiện tại sẽ bị chặn ở yêu cầu tiếp theo.',actionLabel:nextStatus==='ACTIVE'?'Mở app':'Khóa app',danger:nextStatus!=='ACTIVE',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}`,{method:'POST',body:{version:record.version,status:nextStatus}});toast(nextStatus==='ACTIVE'?'Đã mở quyền truy cập app':'Đã khóa quyền truy cập app');render();}});
   };
 }
 async function students(el){
@@ -2469,7 +2492,13 @@ async function timetable(el){
   };
 }
 async function evaluations(el){
-  const [list,classesList]=await Promise.all([load('/api/evaluations','evaluations'),load('/api/classes','classes')]);
+  let list,classesList;
+  try{[list,classesList]=await Promise.all([load('/api/evaluations','evaluations'),load('/api/classes','classes')]);}
+  catch(_error){
+    el.innerHTML=head('Đánh giá hàng ngày','Theo dõi nhận xét và điểm theo buổi học.')+'<div class="card empty" role="alert"><p>Không thể tải dữ liệu đánh giá.</p><button class="ghost" type="button" id="evaluation-retry">Thử lại</button></div>';
+    $('#evaluation-retry')?.addEventListener('click',()=>render());
+    return;
+  }
   const canCreate=['ADMIN','STAFF','TEACHER'].includes(state.user.role);
   el.innerHTML=head('Đánh giá hàng ngày','Theo dõi nhận xét và điểm theo buổi học.',canCreate?'<button class="primary" id="add-evaluation">Ghi đánh giá</button>':'')+`<div class="filter-strip"><label>Lớp<select id="evaluation-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="evaluation-status-filter"><option value="">Tất cả</option>${['DRAFT','PUBLISHED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Từ ngày<input id="evaluation-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="evaluation-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="evaluation-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('đánh giá',[{label:'Ngày',key:'session_date'},{label:'Lớp',key:'class_code'},{label:'Học viên',render:x=>`${esc(x.student_code)} — ${esc(x.full_name)}`},{label:'Điểm',key:'score'},{label:'Trạng thái',key:'status'},{label:'Ghi chú',key:'note'}],list);
   $('#add-evaluation')?.addEventListener('click',()=>evaluationModal());
@@ -2477,20 +2506,42 @@ async function evaluations(el){
   attachServerTableFilters(el,tableId,['evaluation-class-filter','evaluation-status-filter','evaluation-date-from','evaluation-date-to','evaluation-filter-clear'],'/api/evaluations',v=>{const q=new URLSearchParams();if(v['evaluation-class-filter'])q.set('class',v['evaluation-class-filter']);if(v['evaluation-status-filter'])q.set('status',v['evaluation-status-filter']);if(v['evaluation-date-from'])q.set('date_from',v['evaluation-date-from']);if(v['evaluation-date-to'])q.set('date_to',v['evaluation-date-to']);return q;},'evaluations');
 }
 async function tests(el){
-  const [list,classesList]=await Promise.all([load('/api/tests','tests'),load('/api/classes','classes')]);
-  const canCreate=['ADMIN','STAFF','TEACHER'].includes(state.user.role);
+  el.classList.add('training-assessments-screen');
+  let list,classesList,coursesList;
+  try{[list,classesList,coursesList]=await Promise.all([load('/api/tests','tests'),load('/api/classes','classes'),load('/api/courses','courses')]);}
+  catch(_error){
+    el.innerHTML=head('Kiểm tra','Bài kiểm tra và số kết quả đã nhập.')+'<div class="card empty" role="alert"><p>Không thể tải danh sách bài kiểm tra.</p><button class="ghost" type="button" id="test-retry">Thử lại</button></div>';
+    $('#test-retry')?.addEventListener('click',()=>render());
+    return;
+  }
+  const canCreate=['ADMIN','TEACHER'].includes(state.user.role)||(state.user.role==='STAFF'&&canAction('create'));
+  const hasClasses=classesList.length>0;
+  const canStartClass=!hasClasses&&canCreate&&state.user.role!=='TEACHER';
+  const action=hasClasses&&canCreate?'<button class="primary" id="add-test">Tạo bài kiểm tra</button>':canStartClass?`<button class="primary" id="test-prerequisite">${coursesList.length?'Tạo lớp trước':'Tạo khóa học trước'}</button>`:'';
   const testColumns=[{label:'Ngày',key:'test_date'},{label:'Tên',key:'name'},{label:'Lớp',key:'class_code'},{label:'Điểm tối đa',key:'max_score'},{label:'Trạng thái',key:'status'},{label:'Kết quả',key:'result_count'},{label:'Thao tác',render:x=>`<button class="small-action test-results" data-id="${x.id}">${canCreate?'Nhập / xem':'Xem kết quả'}</button>`}];
-  el.innerHTML=head('Kiểm tra','Bài kiểm tra và số kết quả đã nhập.',canCreate?'<button class="primary" id="add-test">Tạo bài kiểm tra</button>':'')+`<div class="filter-strip"><label>Lớp<select id="test-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="test-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Từ ngày<input id="test-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="test-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="test-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài kiểm tra',testColumns,list);
+  el.innerHTML=head('Kiểm tra','Bài kiểm tra và số kết quả đã nhập.',action)+(!hasClasses?`<div class="card empty assessment-prerequisite" role="status"><p>${canStartClass?'Muốn tạo bài kiểm tra, cần có khóa học và lớp học trước.':'Chưa có lớp được phân công để hiển thị bài kiểm tra.'}</p></div>`:'')+`<div class="filter-strip"><label>Lớp<select id="test-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="test-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Từ ngày<input id="test-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="test-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="test-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài kiểm tra',testColumns,list);
   $('#add-test')?.addEventListener('click',()=>testModal());
+  $('#test-prerequisite')?.addEventListener('click',()=>navigate(coursesList.length?'/training/class/create':'/training/course'));
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   attachServerTableFilters(el,tableId,['test-class-filter','test-status-filter','test-date-from','test-date-to','test-filter-clear'],'/api/tests',v=>{const q=new URLSearchParams();if(v['test-class-filter'])q.set('class',v['test-class-filter']);if(v['test-status-filter'])q.set('status',v['test-status-filter']);if(v['test-date-from'])q.set('date_from',v['test-date-from']);if(v['test-date-to'])q.set('date_to',v['test-date-to']);return q;},'tests');
   el.onclick=e=>{const result=e.target.closest('.test-results');if(result)testResultsModal(result.dataset.id,canCreate);};
 }
 async function homework(el){
-  const [list,classesList]=await Promise.all([load('/api/homework','homework'),load('/api/classes','classes')]);
-  const canCreate=['ADMIN','STAFF','TEACHER'].includes(state.user.role);
-  el.innerHTML=head('Homework','Bài tập theo lớp và hạn nộp.',canCreate?'<button class="primary" id="add-homework">Tạo bài tập</button>':'')+`<div class="filter-strip"><label>Lớp<select id="homework-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="homework-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Hạn từ<input id="homework-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Hạn đến<input id="homework-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="homework-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài tập',[{label:'Hạn nộp',key:'due_date'},{label:'Tiêu đề',key:'title'},{label:'Lớp',key:'class_code'},{label:'Người tạo',key:'created_by_name'},{label:'Trạng thái',key:'status'}],list);
+  el.classList.add('training-assessments-screen');
+  let list,classesList,coursesList;
+  try{[list,classesList,coursesList]=await Promise.all([load('/api/homework','homework'),load('/api/classes','classes'),load('/api/courses','courses')]);}
+  catch(_error){
+    el.innerHTML=head('Homework','Bài tập theo lớp và hạn nộp.')+'<div class="card empty" role="alert"><p>Không thể tải danh sách bài tập.</p><button class="ghost" type="button" id="homework-retry">Thử lại</button></div>';
+    $('#homework-retry')?.addEventListener('click',()=>render());
+    return;
+  }
+  const canCreate=['ADMIN','TEACHER'].includes(state.user.role)||(state.user.role==='STAFF'&&canAction('create'));
+  const hasClasses=classesList.length>0;
+  const canStartClass=!hasClasses&&canCreate&&state.user.role!=='TEACHER';
+  const action=hasClasses&&canCreate?'<button class="primary" id="add-homework">Tạo bài tập</button>':canStartClass?`<button class="primary" id="homework-prerequisite">${coursesList.length?'Tạo lớp trước':'Tạo khóa học trước'}</button>`:'';
+  el.innerHTML=head('Homework','Bài tập theo lớp và hạn nộp.',action)+(!hasClasses?`<div class="card empty assessment-prerequisite" role="status"><p>${canStartClass?'Muốn tạo bài tập, cần có khóa học và lớp học trước.':'Chưa có lớp được phân công để hiển thị bài tập.'}</p></div>`:'')+`<div class="filter-strip"><label>Lớp<select id="homework-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="homework-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Hạn từ<input id="homework-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Hạn đến<input id="homework-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="homework-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài tập',[{label:'Hạn nộp',key:'due_date'},{label:'Tiêu đề',key:'title'},{label:'Lớp',key:'class_code'},{label:'Người tạo',key:'created_by_name'},{label:'Trạng thái',key:'status'}],list);
   $('#add-homework')?.addEventListener('click',()=>homeworkModal());
+  $('#homework-prerequisite')?.addEventListener('click',()=>navigate(coursesList.length?'/training/class/create':'/training/course'));
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   attachServerTableFilters(el,tableId,['homework-class-filter','homework-status-filter','homework-date-from','homework-date-to','homework-filter-clear'],'/api/homework',v=>{const q=new URLSearchParams();if(v['homework-class-filter'])q.set('class',v['homework-class-filter']);if(v['homework-status-filter'])q.set('status',v['homework-status-filter']);if(v['homework-date-from'])q.set('date_from',v['homework-date-from']);if(v['homework-date-to'])q.set('date_to',v['homework-date-to']);return q;},'homework');
 }
@@ -2558,7 +2609,7 @@ function attendanceModal(classesList,studentsList){const wrap=document.createEle
 function fieldHtml(field){
   if(field.type==='hidden')return `<input type="hidden" name="${esc(field.name)}" value="${esc(field.value??'')}">`;
   const required=field.required===false||field.disabled?'':' required';
-  const labelText=`${esc(field.label)}${field.required===false?'':' *'}`;
+  const labelText=`${esc(field.label)}${field.required===false||field.disabled?'':' *'}`;
   if(field.radio&&field.options)return `<div class="${field.wide?'wide':''}"><span class="radio-group-label">${labelText}</span><div class="radio-group">${field.options.map(x=>`<label class="radio-option"><input type="radio" name="${esc(field.name)}" value="${esc(x.value)}"${String(x.value)===String(field.value)?' checked':''}${required}> ${esc(x.label||statusLabel(x.value))}</label>`).join('')}</div></div>`;
   if(field.options)return `<label>${labelText}<select name="${field.disabled?'':esc(field.name)}"${required}${field.disabled?' disabled':''}>${field.options.map(x=>`<option value="${esc(x.value)}"${field.value!==undefined&&String(x.value)===String(field.value)?' selected':''}>${esc(x.label||statusLabel(x.value))}</option>`).join('')}</select>${field.disabled?`<input type="hidden" name="${esc(field.name)}" value="${esc(field.value)}">`:''}</label>`;
   const dateAttrs=field.dateInput?' type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input':'';
@@ -2572,7 +2623,19 @@ function openJsonForm(title, endpoint, fields, onSaved, transform=(value)=>value
   const wrap=document.createElement('div');wrap.className='modal-backdrop';
   wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;
   document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
-  wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();const stopLoading=startButtonLoading(e.submitter,'Đang lưu…');try{const raw=transform(Object.fromEntries(new FormData(e.currentTarget)));const result=await api(endpoint,{method:'POST',body:raw});if(onSaved)await onSaved(result.data);else await render();wrap.remove();toast('Đã lưu thay đổi');}catch(err){if(!conflictMessage(err,wrap,reloadForm||(()=>openJsonForm(title,endpoint,fields,onSaved,transform,reloadForm)))) wrap.querySelector('.modal-error').textContent=err.message;}finally{stopLoading();}};
+  wrap.querySelector('form').onsubmit=async e=>{
+    e.preventDefault();
+    const submit=e.currentTarget.querySelector('.form-actions .primary');
+    const restore=startButtonLoading(submit,'Đang lưu…');
+    try{
+      const raw=transform(Object.fromEntries(new FormData(e.currentTarget)));
+      const result=await api(endpoint,{method:'POST',body:raw});
+      if(onSaved)await onSaved(result.data);else await render();
+      wrap.remove();toast('Đã lưu thay đổi');
+    }catch(err){
+      if(!conflictMessage(err,wrap,reloadForm||(()=>openJsonForm(title,endpoint,fields,onSaved,transform,reloadForm)))) wrap.querySelector('.modal-error').textContent=err.message;
+    }finally{restore();}
+  };
   return wrap;
 }
 function financeContractFields(x={}, catalog=[], students=[], discounts=[], leads=[]){
@@ -2599,14 +2662,156 @@ function financeContractFields(x={}, catalog=[], students=[], discounts=[], lead
     {name:'paid_amount',label:'Đã thanh toán',type:'number',value:x.paid_amount??0,required:false}
   ];
 }
+async function financeContractBuilderModal({record=null,prefill={}}={}){
+  const base=record||prefill||{}, context=await financeContractContext(), catalog=context.catalog.slice();
+  for(const line of base.lines||[]){
+    const id=line.catalog_item_id?String(line.catalog_item_id):(line.course_id?`COURSE:${line.course_id}`:'');
+    if(id&&!catalog.some(item=>String(item.id)===id))catalog.push({id,name:line.item_name||line.course_name||`Khóa học #${line.course_id||line.catalog_item_id}`,course_id:line.course_id,unit_price:line.unit_price||0,sessions:line.quantity||1,item_type:line.item_type||'COURSE',unit:line.unit||''});
+  }
+  const today=new Date(),todayIso=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
+  const initialLines=(base.lines||[]).length?base.lines:[{
+    catalog_item_id:base.item_id?String(base.item_id):(base.course_id?`COURSE:${base.course_id}`:''),
+    course_id:base.course_id||null,class_id:base.class_id||null,item_name:base.package_name||base.course_name||'',
+    unit_price:base.total_amount||0,quantity:1,discount:0
+  }];
+  const initialDue=(base.due_dates||[]).length?base.due_dates:(base.payment_due_date||base.payment_due_amount?[{due_date:base.payment_due_date,amount:base.payment_due_amount,note:base.payment_note||''}]:[]);
+  const wrap=document.createElement('div');wrap.className='modal-backdrop';
+  wrap.innerHTML=`<div class="modal finance-contract-dialog" role="dialog" aria-modal="true" aria-labelledby="finance-contract-title"><h2 id="finance-contract-title">${record?'Sửa hợp đồng':'Tạo hợp đồng'}</h2><form id="finance-contract-form">
+    <div class="form-grid"><label>Mã hợp đồng *<input name="contract_code" required maxlength="64" value="${esc(base.contract_code||`HD-${Date.now().toString(36).toUpperCase()}`)}"></label><label>Ngày tạo *<input name="created_date" data-date-input data-date-text="1" inputmode="numeric" placeholder="dd/mm/yyyy" required value="${esc(formatDisplayDate(base.created_date||todayIso))}"></label>
+    <label>Khách hàng *<select name="customer_type" required><option value="STUDENT"${base.customer_type==='LEAD'?'':' selected'}>Học viên đang học</option><option value="LEAD"${base.customer_type==='LEAD'?' selected':''}>Khách hàng tiềm năng</option></select></label><label>Ngày hết hạn<input name="expiry_date" data-date-input data-date-text="1" inputmode="numeric" placeholder="dd/mm/yyyy" value="${esc(formatDisplayDate(base.expiry_date||''))}"></label>
+    <label class="wide">Tài khoản *<select name="account_id" required></select></label><label class="wide">Ghi chú<textarea name="note" maxlength="1000">${esc(base.note||'')}</textarea></label></div>
+    <section class="finance-contract-section"><h3>Khoản thu trong hợp đồng</h3><div class="table-wrap"><table class="finance-contract-lines"><thead><tr><th>Khóa/gói/Vật phẩm</th><th>Loại thu</th><th>Khóa học</th><th>Lớp</th><th>Đơn giá/buổi</th><th>Số buổi</th><th>Ưu đãi</th><th>Thành tiền</th><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="ghost finance-contract-add-line">+ Thêm khoản thu</button></section>
+    <section class="finance-contract-section"><h3>Hẹn đóng tiền</h3><div class="table-wrap"><table class="finance-contract-due"><thead><tr><th>Ngày đóng tiền</th><th>Số tiền</th><th>Ghi chú</th><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="ghost finance-contract-add-due">+ Thêm lịch hẹn</button></section>
+    <section class="finance-contract-section"><h3>Ưu đãi toàn hợp đồng</h3><div class="finance-contract-promotion-list"></div><p class="muted">Ưu đãi phần trăm được tính trên tổng các khoản thu sau giảm từng khoản. Các ưu đãi được cộng dồn trên cùng mức này.</p></section>
+    <div class="finance-contract-summary" aria-live="polite"><span>Tổng tiền hàng: <b data-subtotal>0 VND</b></span><span>Tổng ưu đãi từng khoản: <b data-line-discount>0 VND</b></span><span>Tổng ưu đãi hợp đồng: <b data-promotion-discount>0 VND</b></span><label>Giảm giá trực tiếp (VND)<input name="direct_discount" type="number" min="0" step="1" value="${esc(base.direct_discount??0)}"></label><label>Đã thu thực tế (VND)<input name="paid_amount" type="number" min="0" step="1" value="${esc(base.paid_amount??0)}"></label><span>Số tiền phải đóng: <b data-total>0 VND</b></span><span>Còn nợ: <b data-debt>0 VND</b></span><p class="error" data-contract-validation role="alert"></p></div>
+    <div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary" data-action="save">${record?'Lưu hợp đồng':'Tạo hợp đồng'}</button>${record?'':`<button type="submit" class="ghost" data-action="invoice">Lưu hợp đồng & tiếp tục lập hóa đơn</button>`}</div><p class="error modal-error" role="alert"></p></form></div>`;
+  document.body.append(wrap);wireDateInputs(wrap);
+  const form=wrap.querySelector('#finance-contract-form'),account=form.elements.account_id,linesBody=form.querySelector('.finance-contract-lines tbody'),dueBody=form.querySelector('.finance-contract-due tbody');
+  const promotionList=wrap.querySelector('.finance-contract-promotion-list');
+  const savedPromotions=(base.promotions||[]).filter(item=>item.promotion_id!=null).map(item=>({...item,value:String(item.promotion_id),label:item.promotion_name,existing:true,eligible:false}));
+  const promotionById=new Map(context.discounts.map(item=>[String(item.value),item]));
+  for(const item of savedPromotions)promotionById.set(item.value,{...promotionById.get(item.value),...item,eligible:false,existing:true});
+  const selectedPromotionIds=new Set(savedPromotions.map(item=>item.value));
+  let promotionsTouched=false;
+  const promotionMoney=value=>Number(value||0).toLocaleString('vi-VN')+' VND';
+  const promotionLabel=item=>item.label+(item.discount_value?' · giảm '+Number(item.discount_value).toLocaleString('vi-VN')+(item.discount_type==='%'?'%':' VND'):'')+(item.gift_count?' · tặng '+item.gift_count+' ('+promotionMoney(item.gift_value)+')':'')+(item.existing&&!item.eligible?' · ưu đãi đã lưu':'');
+  const promotionRows=[...promotionById.values()];
+  if(!promotionRows.length){promotionList.innerHTML='<p class="muted">Chưa có ưu đãi áp dụng cho hợp đồng này.</p>';}
+  else promotionRows.forEach(item=>{
+    const label=document.createElement('label');label.className='finance-contract-promotion-option'+(item.eligible||item.existing?'':' is-disabled');
+    const input=document.createElement('input');input.type='checkbox';input.dataset.promotionId=String(item.value);input.checked=selectedPromotionIds.has(String(item.value));input.disabled=!(item.eligible||item.existing);
+    const text=document.createElement('span');text.textContent=promotionLabel(item);label.append(input,text);promotionList.append(label);
+  });
+  const selectedPromotionData=()=>[...promotionList.querySelectorAll('[data-promotion-id]:checked')].map(input=>promotionById.get(input.dataset.promotionId)).filter(Boolean);
+  const rowsForType=type=>type==='LEAD'?context.leads:context.students;
+  const refreshAccounts=(selected=account.value)=>{const rows=rowsForType(form.elements.customer_type.value);account.innerHTML='<option value="">Tìm kiếm khách hàng</option>'+rows.map(row=>`<option value="${esc(row.id)}">${esc(row.student_code||row.customer_code||'')} — ${esc(row.full_name||'')}</option>`).join('');if(selected&&rows.some(row=>String(row.id)===String(selected)))account.value=String(selected);};
+  const itemFor=id=>catalog.find(item=>String(item.id)===String(id));
+  const courseFor=id=>{const item=itemFor(id);return item?.course_id||(String(id||'').startsWith('COURSE:')?String(id).slice(7):'');};
+  const defaultQuantity=item=>item?.catalog_source==='COURSE'?1:(item?.sessions||1);
+  const loadClasses=async(row,selected='')=>{
+    const select=row.querySelector('.contract-line-class'),courseId=courseFor(row.querySelector('.contract-line-item').value);
+    row.dataset.courseId=courseId||'';select.innerHTML='<option value="">Chọn lớp</option>';select.disabled=!courseId;
+    if(!courseId)return;
+    const response=await api(`/api/classes?course_id=${encodeURIComponent(courseId)}`),classes=response.data||[];
+    select.innerHTML='<option value="">Chọn lớp</option>'+classes.map(item=>`<option value="${esc(item.id)}">${esc(item.code)} — ${esc(item.name||'')}</option>`).join('');
+    const saved=row._savedLine;
+    if(selected&&!classes.some(item=>String(item.id)===String(selected))&&saved?.class_id){select.insertAdjacentHTML('beforeend',`<option value="${esc(saved.class_id)}">${esc(saved.class_code||'Lớp đã lưu')} — ${esc(saved.class_name||'')}</option>`);}
+    if(selected)select.value=String(selected);
+  };
+  const updateTotals=()=>{
+    let subtotal=0,lineDiscount=0;const validation=[];
+    for(const row of linesBody.querySelectorAll('tr')){
+      const quantity=Number(row.querySelector('.contract-line-quantity').value)||0,price=Number(row.querySelector('.contract-line-price').value)||0,discount=Number(row.querySelector('.contract-line-discount').value)||0,gross=quantity*price;
+      if(discount>gross)validation.push('Mức ưu đãi từng khoản không được vượt thành tiền.');
+      subtotal+=gross;lineDiscount+=discount;row.querySelector('.contract-line-net').textContent=`${Math.max(0,gross-discount).toLocaleString('vi-VN')} VND`;
+    }
+    const net=subtotal-lineDiscount;
+    const promotionDiscount=selectedPromotionData().reduce((sum,item)=>sum+Math.round(item.discount_type==='%'?net*Number(item.discount_value||0)/100:Number(item.discount_value||0)),0);
+    const direct=Number(form.elements.direct_discount.value)||0,paid=Number(form.elements.paid_amount.value)||0;
+    if(promotionDiscount>net)validation.push('Tổng ưu đãi hợp đồng không được vượt số tiền sau ưu đãi từng khoản.');
+    if(direct>net-promotionDiscount)validation.push('Giảm giá trực tiếp không được vượt số tiền còn lại sau ưu đãi.');
+    const total=Math.max(0,net-promotionDiscount-direct),debt=total-paid;
+    if(paid>total)validation.push('Đã thu thực tế không được vượt số tiền phải đóng.');
+    let scheduled=0;for(const row of dueBody.querySelectorAll('tr'))scheduled+=Number(row.querySelector('.contract-due-amount').value)||0;
+    if(scheduled>debt)validation.push('Tổng lịch hẹn không được vượt số công nợ còn lại.');
+    wrap.querySelector('[data-subtotal]').textContent=`${subtotal.toLocaleString('vi-VN')} VND`;
+    wrap.querySelector('[data-line-discount]').textContent=`${lineDiscount.toLocaleString('vi-VN')} VND`;
+    wrap.querySelector('[data-promotion-discount]').textContent=promotionMoney(promotionDiscount);
+    wrap.querySelector('[data-total]').textContent=`${total.toLocaleString('vi-VN')} VND`;
+    wrap.querySelector('[data-debt]').textContent=`${Math.max(0,debt).toLocaleString('vi-VN')} VND`;
+    wrap.querySelector('[data-contract-validation]').textContent=[...new Set(validation)].join(' ');
+  };
+  const appendLine=async(line={})=>{
+    const row=document.createElement('tr');row._savedLine=line;
+    const options=catalog.map(item=>`<option value="${esc(item.id)}">${esc(item.name)} · ${Number(item.unit_price||0).toLocaleString('vi-VN')} VND</option>`).join('');
+    const selected=line.catalog_item_id?String(line.catalog_item_id):(line.course_id?`COURSE:${line.course_id}`:'');
+    const meta=itemFor(selected);
+    row.innerHTML=`<td><select class="contract-line-item" aria-label="Khóa, gói hoặc vật phẩm" required><option value="">Chọn khóa/gói/Vật phẩm/Khoản thu</option>${options}</select></td><td class="contract-line-type">${esc(meta?.item_type||line.item_type||'—')}</td><td class="contract-line-course">${esc(meta?.name||line.course_name||'—')}</td><td><select class="contract-line-class" aria-label="Lớp"><option value="">Chọn lớp</option></select></td><td><input class="contract-line-price" aria-label="Đơn giá mỗi buổi" type="number" min="0" step="1" required value="${esc(line.unit_price??meta?.unit_price??0)}"></td><td><input class="contract-line-quantity" aria-label="Số buổi đăng ký" type="number" min="1" step="1" required value="${esc(line.quantity??defaultQuantity(meta))}"></td><td><input class="contract-line-discount" aria-label="Ưu đãi khoản thu" type="number" min="0" step="1" value="${esc(line.discount??0)}"></td><td class="contract-line-net">0 VND</td><td><button type="button" class="small-action contract-line-remove" aria-label="Xóa khoản thu">×</button></td>`;
+    linesBody.append(row);row.querySelector('.contract-line-item').value=selected;
+    row.querySelector('.contract-line-item').addEventListener('change',async event=>{
+      const item=itemFor(event.target.value);row.querySelector('.contract-line-type').textContent=item?.item_type||'—';row.querySelector('.contract-line-course').textContent=item?.name||'—';
+      if(item){row.querySelector('.contract-line-price').value=item.unit_price||0;row.querySelector('.contract-line-quantity').value=defaultQuantity(item);row.querySelector('.contract-line-discount').value=0;}
+      try{await loadClasses(row,'');}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}updateTotals();
+    });
+    row.addEventListener('input',updateTotals);
+    if(selected)await loadClasses(row,line.class_id||'');
+    updateTotals();
+  };
+  const appendDue=(due={},required=false)=>{
+    const row=document.createElement('tr');
+    row.innerHTML=`<td><input class="contract-due-date" aria-label="Ngày đóng tiền" data-date-input data-date-text="1" inputmode="numeric" placeholder="dd/mm/yyyy" value="${esc(formatDisplayDate(due.due_date||''))}"></td><td><input class="contract-due-amount" aria-label="Số tiền hẹn đóng" type="number" min="1" step="1" value="${esc(due.amount||'')}"></td><td><input class="contract-due-note" aria-label="Ghi chú lịch hẹn" maxlength="500" value="${esc(due.note||'')}"></td><td><button type="button" class="small-action contract-due-remove" aria-label="Xóa lịch hẹn">×</button></td>`;
+    dueBody.append(row);wireDateInputs(row);
+    const date=row.querySelector('.contract-due-date'),amount=row.querySelector('.contract-due-amount');
+    const toggleRequired=()=>{const active=!!(date.value||amount.value);date.required=active||required;amount.required=active||required;updateTotals();};
+    date.addEventListener('input',toggleRequired);amount.addEventListener('input',toggleRequired);row.addEventListener('input',updateTotals);toggleRequired();
+  };
+  refreshAccounts(String(base.account_id??base.student_id??''));
+  form.elements.customer_type.addEventListener('change',()=>refreshAccounts(''));
+  for(const line of initialLines)await appendLine(line);
+  for(const due of initialDue)appendDue(due,true);
+  if(!initialDue.length)appendDue();
+  form.querySelector('.finance-contract-add-line').onclick=()=>appendLine();
+  form.querySelector('.finance-contract-add-due').onclick=()=>appendDue({},true);
+  form.addEventListener('click',event=>{
+    if(event.target.closest('.contract-line-remove')){if(linesBody.querySelectorAll('tr').length>1)event.target.closest('tr').remove();updateTotals();}
+    if(event.target.closest('.contract-due-remove')){event.target.closest('tr').remove();updateTotals();}
+  });
+  form.addEventListener('input',updateTotals);
+  promotionList.addEventListener('change',()=>{promotionsTouched=true;updateTotals();});
+  wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+  form.onsubmit=async event=>{
+    event.preventDefault();const submitter=event.submitter,submit=submitter||form.querySelector('.form-actions .primary'),restore=startButtonLoading(submit,'Đang lưu…');
+    wrap.querySelector('.modal-error').textContent='';
+    try{
+      const lines=[...linesBody.querySelectorAll('tr')].map(row=>({
+        catalog_item_id:row.querySelector('.contract-line-item').value,
+        course_id:row.dataset.courseId||null,class_id:row.querySelector('.contract-line-class').value||null,
+        description:itemFor(row.querySelector('.contract-line-item').value)?.name||row._savedLine?.item_name||'',
+        unit_price:row.querySelector('.contract-line-price').value,quantity:row.querySelector('.contract-line-quantity').value,
+        discount:row.querySelector('.contract-line-discount').value
+      }));
+      const due_dates=[...dueBody.querySelectorAll('tr')].map(row=>({due_date:parseDisplayDate(row.querySelector('.contract-due-date').value),amount:row.querySelector('.contract-due-amount').value,note:row.querySelector('.contract-due-note').value})).filter(due=>due.due_date||due.amount);
+      const promotion_ids=[...promotionList.querySelectorAll('[data-promotion-id]:checked')].map(input=>input.dataset.promotionId);
+      const body={...(record?{version:record.version,updated_at:record.updated_at}:{}),contract_code:form.elements.contract_code.value,created_date:parseDisplayDate(form.elements.created_date.value),customer_type:form.elements.customer_type.value,account_id:account.value,expiry_date:parseDisplayDate(form.elements.expiry_date.value),note:form.elements.note.value,discount_id:base.discount_id||'',direct_discount:form.elements.direct_discount.value,paid_amount:form.elements.paid_amount.value,contract_status:base.contract_status||'ACTIVE',lines,due_dates,...(record&&!promotionsTouched?{}:{promotion_ids})};
+      const saved=(await api(record?`/api/finance/contracts/${record.id}`:'/api/finance/contracts',{method:'POST',body})).data;
+      wrap.remove();toast(record?'Đã cập nhật hợp đồng':'Đã tạo hợp đồng');render();
+      if(submitter?.dataset.action==='invoice')await financeContractBillModal(saved.id);
+    }catch(err){wrap.querySelector('.modal-error').textContent=err.message;restore();}
+  };
+  updateTotals();return wrap;
+}
 function financeContractDetailMarkup(x){
   const money=v=>`${Number(v||0).toLocaleString('vi-VN')} VND`;
-  return `<div class="form-grid"><label>Mã hợp đồng<input value="${esc(x.contract_code||'')}" disabled></label><label>Ngày tạo<input value="${esc(formatDateValue(x.created_date))}" disabled></label><label>${x.customer_type==='LEAD'?'Khách hàng':'Học viên'}<input value="${esc(x.student_name||'')}${x.student_code?` (${esc(x.student_code)})`:''}" disabled></label><label>Ngày hết hạn<input value="${esc(formatDateValue(x.expiry_date))}" disabled></label><label>Khóa học<input value="${esc(x.package_name||x.course_name||'')}" disabled></label><label>Lớp học<input value="${esc(x.class_code||'—')}" disabled></label><label>Ưu đãi<input value="${esc(x.discount_name||x.discount_code||'—')}" disabled></label><label>Giảm giá trực tiếp<input value="${money(x.direct_discount)}" disabled></label><label>Tổng tiền<input value="${money(x.total_amount)}" disabled></label><label>Đã thanh toán<input value="${money(x.paid_amount)}" disabled></label><label>Còn nợ<input value="${money(x.debt_amount)}" disabled></label><label>Nhân viên sale<input value="${esc(x.sales_owner||'')}" disabled></label><label>Người tạo<input value="${esc(x.created_by_name||'')}" disabled></label><label>Trạng thái đóng tiền<input value="${esc(statusLabel(x.payment_status))}" disabled></label><label>Trạng thái hợp đồng<input value="${esc(statusLabel(x.contract_status))}" disabled></label><label class="wide">Ghi chú<textarea disabled>${esc(x.note||'')}</textarea></label></div>`;
+  const lines=x.lines||[],due=x.due_dates||[];
+  const lineMarkup=lines.length?`<section class="finance-contract-section wide"><h3>Khoản thu</h3><div class="table-wrap"><table><thead><tr><th>Khóa/gói/Vật phẩm</th><th>Lớp</th><th>Đơn giá</th><th>Số buổi</th><th>Ưu đãi</th><th>Thành tiền</th></tr></thead><tbody>${lines.map(line=>`<tr><td>${esc(line.item_name)}</td><td>${esc(line.class_code||line.class_name||'—')}</td><td>${money(line.unit_price)}</td><td>${esc(line.quantity)}</td><td>${money(line.discount)}</td><td>${money(line.amount)}</td></tr>`).join('')}</tbody></table></div></section>`:`<label>Khóa học<input value="${esc(x.package_name||x.course_name||'')}" disabled></label><label>Lớp học<input value="${esc(x.class_code||'—')}" disabled></label>`;
+  const dueMarkup=due.length?`<section class="finance-contract-section wide"><h3>Lịch hẹn đóng tiền</h3><div class="table-wrap"><table><thead><tr><th>Ngày đóng tiền</th><th>Số tiền</th><th>Ghi chú</th></tr></thead><tbody>${due.map(item=>`<tr><td>${esc(formatDateValue(item.due_date))}</td><td>${money(item.amount)}</td><td>${esc(item.note||'')}</td></tr>`).join('')}</tbody></table></div></section>`:'';
+  return `<div class="form-grid"><label>Mã hợp đồng<input value="${esc(x.contract_code||'')}" disabled></label><label>Ngày tạo<input value="${esc(formatDateValue(x.created_date))}" disabled></label><label>${x.customer_type==='LEAD'?'Khách hàng':'Học viên'}<input value="${esc(x.student_name||'')}${x.student_code?` (${esc(x.student_code)})`:''}" disabled></label><label>Ngày hết hạn<input value="${esc(formatDateValue(x.expiry_date))}" disabled></label>${lineMarkup}${dueMarkup}<label class="wide">Ưu đãi<textarea disabled rows="2">${esc(x.discount_name||x.discount_code||'—')}</textarea></label><label>Giảm giá trực tiếp<input value="${money(x.direct_discount)}" disabled></label><label>Tổng tiền<input value="${money(x.total_amount)}" disabled></label><label>Đã thanh toán<input value="${money(x.paid_amount)}" disabled></label><label>Còn nợ<input value="${money(x.debt_amount)}" disabled></label><label>Nhân viên sale<input value="${esc(x.sales_owner||'')}" disabled></label><label>Người tạo<input value="${esc(x.created_by_name||'')}" disabled></label><label>Trạng thái đóng tiền<input value="${esc(statusLabel(x.payment_status))}" disabled></label><label>Trạng thái hợp đồng<input value="${esc(statusLabel(x.contract_status))}" disabled></label><label class="wide">Ghi chú<textarea disabled>${esc(x.note||'')}</textarea></label></div>`;
 }
 function printFinanceContract(x){
   const money=v=>`${Number(v||0).toLocaleString('vi-VN')} VND`;
   const sheet=document.createElement('section');sheet.id='finance-contract-print';
-  sheet.innerHTML=`<h1>Hợp đồng ${esc(x.contract_code)}</h1><p>Ngày tạo: ${esc(formatDateValue(x.created_date)||'—')}</p><p>Học viên: ${esc(x.student_name||'—')}${x.student_code?` (${esc(x.student_code)})`:''}</p><p>Ngày hết hạn: ${esc(formatDateValue(x.expiry_date)||'—')}</p><p>Khóa học: ${esc(x.package_name||x.course_name||'—')}</p><table><tbody><tr><th>Tổng tiền</th><td>${money(x.total_amount)}</td></tr><tr><th>Giảm giá trực tiếp</th><td>${money(x.direct_discount)}</td></tr><tr><th>Đã thanh toán</th><td>${money(x.paid_amount)}</td></tr><tr><th>Còn nợ</th><td>${money(x.debt_amount)}</td></tr></tbody></table><p>Ghi chú: ${esc(x.note||'—')}</p>`;
+  const lines=x.lines||[],due=x.due_dates||[];
+  sheet.innerHTML=`<h1>Hợp đồng ${esc(x.contract_code)}</h1><p>Ngày tạo: ${esc(formatDateValue(x.created_date)||'—')}</p><p>Học viên: ${esc(x.student_name||'—')}${x.student_code?` (${esc(x.student_code)})`:''}</p><p>Ngày hết hạn: ${esc(formatDateValue(x.expiry_date)||'—')}</p><h2>Khoản thu</h2><table><thead><tr><th>Khoản thu</th><th>Lớp</th><th>Đơn giá</th><th>Số buổi</th><th>Ưu đãi</th><th>Thành tiền</th></tr></thead><tbody>${lines.length?lines.map(line=>`<tr><td>${esc(line.item_name)}</td><td>${esc(line.class_code||line.class_name||'—')}</td><td>${money(line.unit_price)}</td><td>${esc(line.quantity)}</td><td>${money(line.discount)}</td><td>${money(line.amount)}</td></tr>`).join(''):`<tr><td colspan="6">${esc(x.package_name||x.course_name||'—')}</td></tr>`}</tbody></table><h2>Hẹn đóng tiền</h2><table><thead><tr><th>Ngày</th><th>Số tiền</th><th>Ghi chú</th></tr></thead><tbody>${due.map(item=>`<tr><td>${esc(formatDateValue(item.due_date))}</td><td>${money(item.amount)}</td><td>${esc(item.note||'')}</td></tr>`).join('')}</tbody></table><table><tbody><tr><th>Tổng tiền</th><td>${money(x.total_amount)}</td></tr><tr><th>Giảm giá trực tiếp</th><td>${money(x.direct_discount)}</td></tr><tr><th>Đã thanh toán</th><td>${money(x.paid_amount)}</td></tr><tr><th>Còn nợ</th><td>${money(x.debt_amount)}</td></tr></tbody></table><p>Ghi chú: ${esc(x.note||'—')}</p>`;
   document.body.append(sheet);window.addEventListener('afterprint',()=>sheet.remove(),{once:true});window.print();
 }
 async function financeContractViewModal(id){
@@ -2622,7 +2827,14 @@ async function financeContractViewModal(id){
 async function financeContractBillModal(id){
   try{
     const x=(await api(`/api/finance/contracts/${id}`)).data;
-    financeBillModal(null,{contract_code:x.contract_code,customer_type:x.customer_type,customer_id:x.account_id||x.student_id,sales_owner:x.sales_owner});
+    let remaining=Number(x.direct_discount||0)+Number(x.promotion_discount||0);
+    const lines=(x.lines||[]).map(line=>{
+      const gross=Number(line.unit_price||0)*Number(line.quantity||1),baseDiscount=Number(line.discount||0),extra=Math.min(remaining,Math.max(0,gross-baseDiscount));
+      remaining-=extra;
+      return {catalog_item_id:line.catalog_item_id||'',description:line.item_name||line.course_name||x.package_name||'Khoản thu hợp đồng',quantity:line.quantity||1,unit_price:line.unit_price||0,discount:baseDiscount+extra};
+    });
+    if(remaining>0)throw new Error('Không thể phân bổ giảm giá hợp đồng vào hóa đơn từ các khoản thu hiện có.');
+    financeBillModal(null,{contract_code:x.contract_code,customer_type:x.customer_type,customer_id:x.account_id||x.student_id,sales_owner:x.sales_owner,invoice_date:x.created_date,lines,due_dates:x.due_dates||[],expected_paid_amount:Number(x.paid_amount||0)});
   }catch(err){toast(err.message);}
 }
 async function financeContractExpiryModal(id){
@@ -2689,9 +2901,9 @@ async function financeContractRequestPayment(id){
 }
 async function financeContractExtendModal(id){
   try{
-    const [x,c]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),financeContractContext()]);
+    const x=(await api(`/api/finance/contracts/${id}`)).data;
     const prefill={...x,contract_code:'',created_date:'',expiry_date:'',paid_amount:0};
-    openJsonForm('Gia hạn hợp đồng','/api/finance/contracts',financeContractFields(prefill,c.catalog,c.students),()=>render());
+    await financeContractBuilderModal({prefill});
   }catch(err){toast(err.message);}
 }
 function financeContractCancelModal(id,code,version){
@@ -2747,6 +2959,11 @@ async function financeContractContext(){
   ]);
   return {catalog,students,discounts,leads};
 }
+function financeContractTransform(data){
+  const selectedItem=String(data.item_id||'');
+  if(selectedItem.startsWith('COURSE:'))return {...data,item_id:'',course_id:selectedItem.slice('COURSE:'.length)};
+  return data;
+}
 function bindFinanceContractAccounts(wrap,context){
   const type=wrap.querySelector('[name="customer_type"]'),account=wrap.querySelector('[name="account_id"]');
   type.onchange=()=>{
@@ -2754,8 +2971,8 @@ function bindFinanceContractAccounts(wrap,context){
     account.innerHTML='<option value="">Tìm kiếm khách hàng</option>'+rows.map(row=>`<option value="${esc(row.id)}">${esc(row.student_code||row.customer_code||'')} — ${esc(row.full_name||'')}</option>`).join('');
   };
 }
-async function financeContractModal(prefill={}){try{const c=await financeContractContext();const wrap=openJsonForm('Tạo hợp đồng','/api/finance/contracts',financeContractFields(prefill,c.catalog,c.students,c.discounts,c.leads),()=>render());bindFinanceContractAccounts(wrap,c);}catch(err){toast(err.message);}}
-async function financeContractEditModal(id){try{const [x,c]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),financeContractContext()]);const wrap=openJsonForm('Sửa hợp đồng',`/api/finance/contracts/${id}`,financeContractFields(x,c.catalog,c.students,c.discounts,c.leads),()=>render(),undefined,()=>financeContractEditModal(id));bindFinanceContractAccounts(wrap,c);}catch(err){toast(err.message);}}
+async function financeContractModal(prefill={}){try{await financeContractBuilderModal({prefill});}catch(err){toast(err.message);}}
+async function financeContractEditModal(id){try{const x=(await api(`/api/finance/contracts/${id}`).then(r=>r.data));await financeContractBuilderModal({record:x});}catch(err){toast(err.message);}}
 const CONTRACT_LEARNING_STATUSES=[['0','Bảo lưu'],['1','Đang học'],['2','Đã chuyển lớp'],['3','Hoàn thành'],['4','Nghỉ học'],['5','Chưa thực hiện-Đã xếp lớp'],['6','Chờ lớp'],['7','Đã ghi danh - Chờ Phê Duyệt']];
 function financeContractFilterMarkup(route, courseOptions, discounts){
   const input=(id,placeholder,date=false)=>`<label><input id="${id}" data-finance-contract-filter="${id}"${date?' type="text" inputmode="numeric" data-date-input data-date-text="1"':' type="text"'} placeholder="${esc(placeholder)}"></label>`;
@@ -2836,7 +3053,7 @@ async function financeContracts(el){
   const [courseOptions,discounts]=await Promise.all([api('/api/courses').then(x=>x.data||[]).catch(()=>[]),api('/api/finance/contract-discounts').then(x=>x.data||[]).catch(()=>[])]);
   const filterActions=route==='/finance/contract'||route==='/sale/contract'?'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button><button class="ghost" id="finance-contract-filter-clear" type="button">Xóa lọc</button>':'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button>';
   el.innerHTML=head(route==='/finance/contract'?'Hợp đồng khóa học':'Hợp đồng','',actions)+(route==='/finance/contract'?summaryMarkup(summary):'')+`<div class="filter-strip">${financeContractFilterMarkup(route,courseOptions,discounts)}${filterActions}</div>`+dataTable('hợp đồng',cols,list);
-  $('#add-finance-contract')?.addEventListener('click',financeContractModal);
+  $('#add-finance-contract')?.addEventListener('click',()=>financeContractModal());
   // Keep the observed contract actions connected to their owned child routes.
   // Upload and renewal remain local contracts; the child screens enforce
   // their own validation and do not claim private reference semantics.
@@ -3276,7 +3493,7 @@ async function financeBillModal(record=null,prefill=null){
     ]);
     const today=new Date(),todayIso=`${today.getFullYear()}-${String(today.getMonth()+1).padStart(2,'0')}-${String(today.getDate()).padStart(2,'0')}`;
     const wrap=document.createElement('div');wrap.className='modal-backdrop';
-    wrap.innerHTML=`<div class="modal finance-bill-dialog" role="dialog" aria-modal="true" aria-labelledby="finance-bill-title"><h2 id="finance-bill-title">${record?'Sửa hóa đơn':'Tạo hóa đơn'}</h2><form id="finance-bill-form"><div class="form-grid"><label>Mã hóa đơn *<input name="invoice_code" required maxlength="64" value="${esc(base?.invoice_code||`HD-${Date.now().toString(36).toUpperCase()}`)}"></label><label>Ngày tạo<input name="invoice_date" data-date-input inputmode="numeric" placeholder="dd/mm/yyyy" value="${esc(formatDisplayDate(base?.invoice_date||todayIso))}"></label></div><fieldset><legend>Khách hàng *</legend><label><input type="radio" name="customer_type" value="STUDENT" ${base.customer_type!=='LEAD'?'checked':''}> Học viên đang học</label><label><input type="radio" name="customer_type" value="LEAD" ${base?.customer_type==='LEAD'?'checked':''}> Khách hàng tiềm năng</label><label>Tài khoản *<select name="customer_id" required></select></label><p class="muted finance-bill-onboarding" hidden>Chưa có tài khoản để lập hóa đơn. <button type="button" class="link-button finance-bill-create-customer">Tạo tài khoản</button></p></fieldset><div class="form-grid"><label>Chọn sale<input name="sales_owner" value="${esc(base?.sales_owner||'')}"></label><label>Mã hợp đồng cũ<input name="contract_code" value="${esc(base?.contract_code||'')}"></label></div><section><h3>Nội dung hóa đơn</h3><div class="table-wrap"><table class="finance-bill-lines"><thead><tr><th>Vật phẩm / khoản thu</th><th>Nội dung</th><th>Số lượng</th><th>Đơn giá</th><th>Ưu đãi</th><th>Thành tiền</th><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="ghost finance-bill-add-line">Thêm nội dung</button></section><section><h3>Hẹn đóng tiền</h3><div class="table-wrap"><table class="finance-bill-due"><thead><tr><th>Ngày đóng tiền</th><th>Số tiền</th><th>Ghi chú</th><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="ghost finance-bill-add-due">Thêm lịch hẹn</button></section><section><h3>Phương thức đóng tiền</h3><div class="finance-bill-payments">${[['wallet','Ví CO'],['cash','Tiền mặt'],['bank_transfer','Chuyển khoản'],['vnpay','VNPAY'],['card','Quẹt thẻ'],['installment','Trả góp']].map(([method,label])=>`<label>${label}<input type="number" min="0" step="1" data-payment="${method}" value="${esc((base?.payments||[]).find(x=>x.method===method)?.amount||0)}"></label>`).join('')}</div></section><label>Ghi chú<textarea name="note" maxlength="1000">${esc(base?.note||'')}</textarea></label><div class="finance-bill-summary" aria-live="polite"><span>Tổng tiền: <b data-total>0 VND</b></span><span>Đã thu: <b data-paid>0 VND</b></span><span>Còn nợ: <b data-debt>0 VND</b></span></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">${record?'Lưu hóa đơn':'Tạo hóa đơn'}</button><button type="submit" class="ghost" data-print="1">${record?'Lưu & In hóa đơn':'Tạo & In hóa đơn'}</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+    wrap.innerHTML=`<div class="modal finance-bill-dialog" role="dialog" aria-modal="true" aria-labelledby="finance-bill-title"><h2 id="finance-bill-title">${record?'Sửa hóa đơn':'Tạo hóa đơn'}</h2><form id="finance-bill-form"><div class="form-grid"><label>Mã hóa đơn *<input name="invoice_code" required maxlength="64" value="${esc(base?.invoice_code||`HD-${Date.now().toString(36).toUpperCase()}`)}"></label><label>Ngày tạo<input name="invoice_date" data-date-input data-date-text="1" inputmode="numeric" placeholder="dd/mm/yyyy" value="${esc(formatDisplayDate(base?.invoice_date||todayIso))}"></label></div><fieldset><legend>Khách hàng *</legend><label><input type="radio" name="customer_type" value="STUDENT" ${base.customer_type!=='LEAD'?'checked':''}> Học viên đang học</label><label><input type="radio" name="customer_type" value="LEAD" ${base?.customer_type==='LEAD'?'checked':''}> Khách hàng tiềm năng</label><label>Tài khoản *<select name="customer_id" required></select></label><p class="muted finance-bill-onboarding" hidden>Chưa có tài khoản để lập hóa đơn. <button type="button" class="link-button finance-bill-create-customer">Tạo tài khoản</button></p></fieldset><div class="form-grid"><label>Chọn sale<input name="sales_owner" value="${esc(base?.sales_owner||'')}"></label><label>Mã hợp đồng cũ<input name="contract_code" value="${esc(base?.contract_code||'')}"></label></div><section><h3>Nội dung hóa đơn</h3><div class="table-wrap"><table class="finance-bill-lines"><thead><tr><th>Vật phẩm / khoản thu</th><th>Nội dung</th><th>Số lượng</th><th>Đơn giá</th><th>Ưu đãi</th><th>Thành tiền</th><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="ghost finance-bill-add-line">Thêm nội dung</button></section><section><h3>Hẹn đóng tiền</h3><div class="table-wrap"><table class="finance-bill-due"><thead><tr><th>Ngày đóng tiền</th><th>Số tiền</th><th>Ghi chú</th><th></th></tr></thead><tbody></tbody></table></div><button type="button" class="ghost finance-bill-add-due">Thêm lịch hẹn</button></section><section><h3>Phương thức đóng tiền</h3><div class="finance-bill-payments">${[['wallet','Ví CO'],['cash','Tiền mặt'],['bank_transfer','Chuyển khoản'],['vnpay','VNPAY'],['card','Quẹt thẻ'],['installment','Trả góp']].map(([method,label])=>`<label>${label}<input type="number" min="0" step="1" data-payment="${method}" value="${esc((base?.payments||[]).find(x=>x.method===method)?.amount||0)}"></label>`).join('')}</div></section><label>Ghi chú<textarea name="note" maxlength="1000">${esc(base?.note||'')}</textarea></label><p class="muted finance-bill-payment-match" role="status" ${Number(base?.expected_paid_amount||0)>0?'':'hidden'}></p><div class="finance-bill-summary" aria-live="polite"><span>Tổng tiền: <b data-total>0 VND</b></span><span>Đã thu: <b data-paid>0 VND</b></span><span>Còn nợ: <b data-debt>0 VND</b></span></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">${record?'Lưu hóa đơn':'Tạo hóa đơn'}</button><button type="submit" class="ghost" data-print="1">${record?'Lưu & In hóa đơn':'Tạo & In hóa đơn'}</button></div><p class="error modal-error" role="alert"></p></form></div>`;
     const heading=wrap.querySelector('#finance-bill-title'),header=document.createElement('div');header.className='finance-bill-header';heading.before(header);header.append(heading);const close=document.createElement('button');close.type='button';close.className='finance-bill-close';close.setAttribute('aria-label','Đóng');close.textContent='×';close.onclick=()=>wrap.remove();header.append(close);
     document.body.append(wrap);wireDateInputs(wrap);
     const form=wrap.querySelector('form'),money=value=>`${Number(value||0).toLocaleString('vi-VN')} VND`;
@@ -3289,8 +3506,8 @@ async function financeBillModal(record=null,prefill=null){
     };
     const catalogOptions='<option value="">Nhập khoản thu</option>'+catalog.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('');
     const appendLine=(line={})=>{const row=document.createElement('tr');row.innerHTML=`<td><select class="bill-catalog" aria-label="Vật phẩm hoặc khoản thu">${catalogOptions}</select></td><td><input class="bill-description" aria-label="Nội dung" required maxlength="240" value="${esc(line.description||'')}"></td><td><input class="bill-quantity" aria-label="Số lượng" type="number" min="1" step="1" required value="${esc(line.quantity??1)}"></td><td><input class="bill-price" aria-label="Đơn giá" type="number" min="0" step="1" required value="${esc(line.unit_price??0)}"></td><td><input class="bill-discount" aria-label="Ưu đãi" type="number" min="0" step="1" required value="${esc(line.discount??0)}"></td><td class="bill-line-amount">0 VND</td><td><button type="button" class="small-action bill-remove" aria-label="Xóa nội dung">×</button></td>`;form.querySelector('.finance-bill-lines tbody').append(row);row.querySelector('.bill-catalog').value=String(line.catalog_item_id||'');updateTotals();};
-    const appendDue=(due={})=>{const row=document.createElement('tr');row.innerHTML=`<td><input class="bill-due-date" aria-label="Ngày đóng tiền" data-date-input inputmode="numeric" placeholder="dd/mm/yyyy" required value="${esc(formatDisplayDate(due.due_date||''))}"></td><td><input class="bill-due-amount" aria-label="Số tiền hẹn đóng" type="number" min="1" step="1" required value="${esc(due.amount||'')}"></td><td><input class="bill-due-note" aria-label="Ghi chú lịch hẹn" maxlength="500" value="${esc(due.note||'')}"></td><td><button type="button" class="small-action bill-remove" aria-label="Xóa lịch hẹn">×</button></td>`;form.querySelector('.finance-bill-due tbody').append(row);wireDateInputs(row);};
-    function updateTotals(){let total=0;for(const row of form.querySelectorAll('.finance-bill-lines tbody tr')){const quantity=Number(row.querySelector('.bill-quantity').value)||0,price=Number(row.querySelector('.bill-price').value)||0,discount=Number(row.querySelector('.bill-discount').value)||0,amount=quantity*price-discount;row.querySelector('.bill-line-amount').textContent=money(Math.max(0,amount));total+=Math.max(0,amount);}const paid=[...form.querySelectorAll('[data-payment]')].reduce((sum,input)=>sum+(Number(input.value)||0),0);form.querySelector('[data-total]').textContent=money(total);form.querySelector('[data-paid]').textContent=money(paid);form.querySelector('[data-debt]').textContent=money(Math.max(0,total-paid));}
+    const appendDue=(due={})=>{const row=document.createElement('tr');row.innerHTML=`<td><input class="bill-due-date" aria-label="Ngày đóng tiền" data-date-input data-date-text="1" inputmode="numeric" placeholder="dd/mm/yyyy" required value="${esc(formatDisplayDate(due.due_date||''))}"></td><td><input class="bill-due-amount" aria-label="Số tiền hẹn đóng" type="number" min="1" step="1" required value="${esc(due.amount||'')}"></td><td><input class="bill-due-note" aria-label="Ghi chú lịch hẹn" maxlength="500" value="${esc(due.note||'')}"></td><td><button type="button" class="small-action bill-remove" aria-label="Xóa lịch hẹn">×</button></td>`;form.querySelector('.finance-bill-due tbody').append(row);wireDateInputs(row);};
+    function updateTotals(){let total=0;for(const row of form.querySelectorAll('.finance-bill-lines tbody tr')){const quantity=Number(row.querySelector('.bill-quantity').value)||0,price=Number(row.querySelector('.bill-price').value)||0,discount=Number(row.querySelector('.bill-discount').value)||0,amount=quantity*price-discount;row.querySelector('.bill-line-amount').textContent=money(Math.max(0,amount));total+=Math.max(0,amount);}const paid=[...form.querySelectorAll('[data-payment]')].reduce((sum,input)=>sum+(Number(input.value)||0),0),expected=Number(base?.expected_paid_amount||0);form.querySelector('[data-total]').textContent=money(total);form.querySelector('[data-paid]').textContent=money(paid);form.querySelector('[data-debt]').textContent=money(Math.max(0,total-paid));const match=form.querySelector('.finance-bill-payment-match');if(expected>0){match.hidden=false;match.textContent=paid===expected?`Đã nhập đủ ${money(expected)} đã thu của hợp đồng.`:`Hợp đồng ghi nhận đã thu ${money(expected)}. Hãy nhập đúng phương thức và số tiền trước khi lưu hóa đơn (hiện đã nhập ${money(paid)}).`;if(paid===expected&&form.querySelector('.modal-error').textContent.startsWith('Hợp đồng ghi nhận'))form.querySelector('.modal-error').textContent='';}}
     refreshCustomers();(base?.lines?.length?base.lines:[{}]).forEach(appendLine);(base?.due_dates||[]).forEach(appendDue);updateTotals();
     form.querySelectorAll('[name=customer_type]').forEach(input=>input.onchange=refreshCustomers);
     form.querySelector('.finance-bill-create-customer').onclick=()=>{const route=form.querySelector('[name=customer_type]:checked').value==='LEAD'?'/crm/potential/index':'/center/student/index';wrap.remove();navigate(route);};
@@ -3304,6 +3521,8 @@ async function financeBillModal(record=null,prefill=null){
       body.lines=[...form.querySelectorAll('.finance-bill-lines tbody tr')].map(row=>({catalog_item_id:row.querySelector('.bill-catalog').value||null,description:row.querySelector('.bill-description').value,quantity:row.querySelector('.bill-quantity').value,unit_price:row.querySelector('.bill-price').value,discount:row.querySelector('.bill-discount').value}));
       body.due_dates=[...form.querySelectorAll('.finance-bill-due tbody tr')].map(row=>({due_date:parseDisplayDate(row.querySelector('.bill-due-date').value),amount:row.querySelector('.bill-due-amount').value,note:row.querySelector('.bill-due-note').value}));
       body.payments=[...form.querySelectorAll('[data-payment]')].filter(input=>Number(input.value)>0).map(input=>({method:input.dataset.payment,amount:input.value}));
+      const expectedPaid=Number(base?.expected_paid_amount||0),actualPaid=body.payments.reduce((sum,payment)=>sum+Number(payment.amount||0),0);
+      if(expectedPaid>0&&actualPaid!==expectedPaid)throw new Error(`Hợp đồng ghi nhận ${money(expectedPaid)} đã thu. Tổng phương thức thanh toán phải bằng đúng số tiền này.`);
       if(record){body.version=record.version;body.updated_at=record.updated_at;body.full_body=true;}
       const saved=(await api(record?`/api/finance/bills/${record.id}`:'/api/finance/bills',{method:'POST',body})).data;wrap.remove();toast(record?'Đã cập nhật hóa đơn':'Đã tạo hóa đơn');render();if(e.submitter?.dataset.print)printFinanceBill(saved);
     }catch(err){form.querySelector('.modal-error').textContent=err.message;}};
@@ -3486,7 +3705,9 @@ function potentialActionMenu(trigger,customer){
   menu.className='potential-action-menu';
   menu.setAttribute('role','menu');
   menu.setAttribute('aria-label',`Thao tác với ${customer.full_name}`);
-  menu.innerHTML=POTENTIAL_ACTIONS.filter(([, , requiredRoute])=>!requiredRoute||canReadRoute(requiredRoute)).map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
+  const canManageFinance=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&Array.isArray(state.user.permission_groups)&&state.user.permission_groups.includes('Quản lý tài chính'));
+  const actions=POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill'].includes(action)));
+  menu.innerHTML=actions.map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
   document.body.append(menu);
   const rect=trigger.getBoundingClientRect();
   const contentLeft=document.querySelector('.content')?.getBoundingClientRect().left||0;

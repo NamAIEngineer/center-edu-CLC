@@ -615,13 +615,37 @@ textarea {
 .finance-bill-dialog table{width:100%;min-width:800px;border-collapse:collapse}
 .finance-bill-dialog th,.finance-bill-dialog td{padding:8px;border-bottom:1px solid var(--line);text-align:left}
 .finance-bill-dialog td input,.finance-bill-dialog td select{width:100%;min-width:75px}
+.finance-bill-dialog .bill-due-date{min-width:140px}
 .finance-bill-dialog .bill-description{min-width:180px}
 .finance-bill-dialog .bill-line-amount{white-space:nowrap}
+.finance-contract-dialog{width:min(1240px,98vw);max-height:94vh;overflow:auto;padding:0;border-radius:4px}
+.finance-contract-dialog>h2{position:sticky;top:0;z-index:2;margin:0;padding:20px 24px;background:#fff;border-bottom:1px solid var(--line)}
+.finance-contract-dialog form{display:grid;gap:18px;padding:24px}
+.finance-contract-section{min-width:0;border:1px solid var(--line);border-radius:10px;padding:14px}
+.finance-contract-section h3{font-size:15px;margin:0 0 12px}
+.finance-contract-dialog table{width:100%;min-width:960px;border-collapse:collapse}
+.finance-contract-dialog th,.finance-contract-dialog td{padding:8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.finance-contract-dialog td input,.finance-contract-dialog td select{width:100%;min-width:76px}
+.finance-contract-dialog .contract-due-date{min-width:140px}
+.finance-contract-dialog td .contract-line-item{min-width:200px}
+.finance-contract-dialog .finance-contract-promotion-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.finance-contract-dialog .finance-contract-promotion-option{display:flex;align-items:flex-start;gap:8px;padding:9px 10px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.finance-contract-dialog .finance-contract-promotion-option input{flex:0 0 16px;width:16px;height:16px;min-width:16px;margin:3px 0 0;padding:0;accent-color:#5b58ea}
+.finance-contract-dialog .finance-contract-promotion-option span{min-width:0;overflow-wrap:anywhere}
+@media(max-width:700px){.finance-contract-dialog .finance-contract-promotion-list{grid-template-columns:1fr}}
+.finance-contract-dialog .finance-contract-promotion-option.is-disabled{color:var(--muted);background:#f8fafc}
+.finance-contract-dialog .contract-line-course,.finance-contract-dialog .contract-line-type,.finance-contract-dialog .contract-line-net{white-space:nowrap}
+.finance-contract-dialog .finance-contract-summary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;align-items:end;padding:16px;background:#f7f9fc;border-radius:10px}
+.finance-contract-dialog .finance-contract-summary>span{padding:8px 0}
+.finance-contract-dialog .finance-contract-summary label{display:grid;gap:6px}
+.finance-contract-dialog .finance-contract-summary .error{grid-column:1/-1;margin:0}
+.finance-contract-dialog textarea{font:inherit;resize:vertical}
 .finance-bill-payments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .finance-bill-payments label{display:grid;gap:6px}
 .finance-bill-summary{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px 28px;padding:12px;border-radius:8px;background:#f4f7ff}
 #finance-bill-print{display:none}
 @media(max-width:700px){.finance-bill-payments{grid-template-columns:1fr 1fr}.finance-bill-dialog{width:100vw;max-height:100vh}}
+@media(max-width:700px){.finance-contract-dialog{width:100vw;max-height:100vh}.finance-contract-dialog form{padding:14px}.finance-contract-dialog .finance-contract-summary{grid-template-columns:1fr 1fr}}
 @media print{body>*:not(#finance-bill-print){display:none!important}#finance-bill-print{display:block;padding:20px;color:#111;background:#fff}#finance-bill-print table{width:100%;border-collapse:collapse}#finance-bill-print th,#finance-bill-print td{border:1px solid #aaa;padding:8px;text-align:left}}
 .teacher-avatar-field{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;padding:12px;margin-bottom:14px;border:1px solid var(--line);border-radius:8px}
 .teacher-avatar-field label{display:grid;gap:5px}
@@ -786,7 +810,6 @@ textarea {
 .crm-discount-modal .form-actions .primary{min-width:102px}
 .crm-discount-code{white-space:nowrap}
 @media(max-width:640px){.crm-discount-modal{max-height:calc(100dvh - 16px);padding:19px 16px 16px}.crm-discount-fields{grid-template-columns:minmax(0,1fr);gap:12px}.crm-discount-fields .wide{grid-column:auto}.crm-discount-pair select{flex-basis:100px;width:100px!important}.crm-discount-lower-fields{grid-template-columns:minmax(0,1fr)}.crm-discount-lower-fields>label{max-width:none}.crm-discount-status-field{grid-column:auto}.crm-discount-status-field legend{float:none;width:100%;margin:0 0 6px}.crm-discount-modal .form-actions{position:sticky;bottom:-16px;background:#fff;padding:12px 0 2px;margin-top:12px}}
-
 .button-spinner{display:inline-block;width:14px;height:14px;margin-right:7px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:-2px;animation:center-edu-spin .65s linear infinite}@keyframes center-edu-spin{to{transform:rotate(360deg)}}
 
 .finance-bill-line-table{min-width:680px;table-layout:fixed}.finance-bill-line-table th:first-child,.finance-bill-line-table td:first-child{width:30%;min-width:190px;white-space:normal;overflow-wrap:anywhere}
@@ -814,3 +837,16 @@ textarea {
 }
 .training-class-reference-error{max-width:720px;padding:12px 14px;border:1px solid #f2c6c6;border-radius:6px;background:#fff7f7;color:#9b3030}
 .training-class-reference-retry{min-height:38px}
+.training-evaluations-screen .screen-title{display:block;flex:1;min-width:220px}
+.training-evaluations-screen .screen-title h1{margin:0;font-size:18px;font-weight:600}
+.training-assessments-screen .screen-title{display:block;flex:1;min-width:220px}
+.training-assessments-screen .screen-head{justify-content:space-between}
+.training-assessments-screen .screen-title h1{margin:0;font-size:18px;font-weight:600}
+.app-row-actions{display:flex;flex-wrap:wrap;gap:5px;min-width:180px}
+.app-row-actions .ghost{white-space:nowrap}
+.app-management-table .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.app-management-table table{min-width:1040px}
+.app-management-table th:first-child,.app-management-table td:first-child{min-width:210px}
+.app-management-table th:last-child,.app-management-table td:last-child{min-width:245px}
+.app-table-hint{display:none;margin:8px 2px 0;font-size:12px}
+@media(max-width:700px){.app-table-hint{display:block}}

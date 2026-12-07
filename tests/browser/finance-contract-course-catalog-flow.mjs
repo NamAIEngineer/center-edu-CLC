@@ -1,0 +1,290 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const evidence = path.resolve(process.env.CENTER_EDU_EVIDENCE_DIR || 'docs/qa/customer-meeting-audit-20261207/finance-contract-course-catalog');
+const temporary = fs.mkdtempSync(path.join(os.tmpdir(), 'center-edu-contract-course-'));
+const database = path.join(temporary, 'isolated.sqlite3');
+const testPassword = 'QA-Only-Contract-Course-20261207';
+const suffix = Date.now().toString(36).toUpperCase();
+const studentCode = `QA-COURSE-${suffix}`;
+const courseCode = `QA-LINKED-${suffix}`;
+const contractCode = `QA-HD-COURSE-${suffix}`;
+const runId = new Date().toISOString().replace(/[:.]/g, '-');
+const screenshots = [];
+
+const serverScript = [
+  'import json, sys, threading',
+  'from pathlib import Path',
+  'from app import create_server',
+  "server = create_server(Path(sys.argv[1]), '127.0.0.1', 0)",
+  'service = server.service',
+  "service.db.execute('INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)', (sys.argv[2],'Synthetic Course QA Student','course-student@example.test'))",
+  "course = service.db.execute('INSERT INTO courses(code,name,level,sessions_count,fee_method,fee,unit) VALUES(?,?,?,?,?,?,?)', (sys.argv[3],'Synthetic Linked Course QA','KIDS',24,'COURSE',8400000,'Khóa'))",
+  "course2 = service.db.execute('INSERT INTO courses(code,name,level,sessions_count,fee_method,fee,unit) VALUES(?,?,?,?,?,?,?)', (sys.argv[3]+'-2','Synthetic Catalog Course QA','KIDS',2,'SESSION',500000,'Buổi'))",
+  "item = service.db.execute('INSERT INTO finance_catalog_items(item_code,item_type,name,course_id,unit,unit_price,sessions,status) VALUES(?,?,?,?,?,?,?,?)', (sys.argv[3]+'-ITEM','COURSE','Synthetic Catalog Course QA',course2.lastrowid,'Buổi',500000,2,'ACTIVE'))",
+  "class1 = service.db.execute('INSERT INTO classes(course_id,code,name) VALUES(?,?,?)', (course.lastrowid,sys.argv[3]+'-CLASS-1','Synthetic Class A'))",
+  "class2 = service.db.execute('INSERT INTO classes(course_id,code,name) VALUES(?,?,?)', (course2.lastrowid,sys.argv[3]+'-CLASS-2','Synthetic Class B'))",
+  'promo_fixed = service.db.execute("INSERT INTO generated_screen_records(route,data_json) VALUES(?,?)", ("/crm/discount", json.dumps({"code":"QA-FIXED","name":"Synthetic 500,000 VND offer","start_date":"2026-01-01","end_date":"2027-01-01","discount_type":"VND","discount_value":500000,"apply_type":"Tất cả gói và khóa","item_detail":[1],"total_price_item":25000,"status":"Hoạt động"}, ensure_ascii=False)))',
+  'promo_percent = service.db.execute("INSERT INTO generated_screen_records(route,data_json) VALUES(?,?)", ("/crm/discount", json.dumps({"code":"QA-PERCENT","name":"Synthetic 10% offer","start_date":"2026-01-01","end_date":"2027-01-01","discount_type":"%","discount_value":10,"apply_type":"Tất cả gói và khóa","item_detail":[],"total_price_item":0,"status":"Hoạt động"}, ensure_ascii=False)))',
+  'service.db.commit()',
+  'threading.Thread(target=server.serve_forever, daemon=True).start()',
+  "print(json.dumps({'ready': True, 'port': server.server_port, 'course_id': course.lastrowid, 'course2_id': course2.lastrowid, 'item_id': item.lastrowid, 'class1_id': class1.lastrowid, 'class2_id': class2.lastrowid, 'promotion_fixed_id': promo_fixed.lastrowid, 'promotion_percent_id': promo_percent.lastrowid}), flush=True)",
+  'threading.Event().wait()',
+].join('\n');
+
+function startServer() {
+  return new Promise((resolve, reject) => {
+    const child = spawn('python3', ['-u', '-c', serverScript, database, studentCode, courseCode], {
+      cwd: process.cwd(),
+      env: { ...process.env, CENTER_EDU_DEMO_PASSWORD: testPassword },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    let buffer = '';
+    child.stderr.setEncoding('utf8');
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.once('error', reject);
+    const timeout = setTimeout(() => {
+      child.kill('SIGTERM');
+      reject(new Error('isolated server did not start: ' + stderr));
+    }, 15000);
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', chunk => {
+      buffer += chunk;
+      const newline = buffer.indexOf('\n');
+      if (newline < 0) return;
+      clearTimeout(timeout);
+      try { resolve({ child, fixture: JSON.parse(buffer.slice(0, newline)) }); }
+      catch (error) {
+        child.kill('SIGTERM');
+        reject(new Error('isolated server setup failed: ' + stderr + '\n' + error.message));
+      }
+    });
+  });
+}
+
+async function login(page, base) {
+  await page.goto(`${base}/finance/contract`, { waitUntil: 'networkidle' });
+  if (await page.locator('#login-form').count()) {
+    await page.locator('#login-form [name="login"]').fill('admin');
+    await page.locator('#login-form [name="password"]').fill(testPassword);
+    await page.locator('#login-form button[type="submit"]').click();
+  }
+  await page.waitForURL('**/finance/contract');
+  await page.locator('#screen').waitFor();
+}
+
+async function capture(page, name) {
+  const filename = `${runId}-${name}.png`;
+  await page.screenshot({ path: path.join(evidence, filename), fullPage: true });
+  screenshots.push(filename);
+}
+
+async function api(page, pathname, method = 'GET', payload) {
+  const csrf = await page.evaluate(async () => (await (await fetch('/api/auth/me')).json()).csrf_token);
+  return page.evaluate(async ({ pathname, method, payload, csrf }) => {
+    const response = await fetch(pathname, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(method === 'GET' ? {} : { 'X-CSRF-Token': csrf }) },
+      ...(method === 'GET' ? {} : { body: JSON.stringify(payload || {}) }),
+    });
+    return { status: response.status, body: await response.json() };
+  }, { pathname, method, payload, csrf });
+}
+
+fs.mkdirSync(evidence, { recursive: true });
+const { child, fixture } = await startServer();
+let browser;
+const pageErrors = [];
+
+try {
+  const base = `http://127.0.0.1:${fixture.port}`;
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 980 }, locale: 'vi-VN' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await login(page, base);
+  await page.locator('#add-finance-contract').waitFor();
+  const catalog = await api(page, '/api/finance/contract-catalog');
+  assert.equal(catalog.status, 200);
+  const courseEntries = catalog.body.data.filter(item => item.course_id === fixture.course_id);
+  assert.equal(courseEntries.length, 1, 'one active unmapped training course must appear once in the contract catalogue');
+  assert.equal(courseEntries[0].catalog_source, 'COURSE');
+  assert.equal(Number(courseEntries[0].unit_price), 8400000);
+  const discounts = await api(page, '/api/finance/contract-discounts');
+  assert.equal(discounts.status, 200);
+  const fixedOffer = discounts.body.data.find(item => item.value === String(fixture.promotion_fixed_id));
+  const percentOffer = discounts.body.data.find(item => item.value === String(fixture.promotion_percent_id));
+  assert.equal(fixedOffer.eligible, true);
+  assert.equal(percentOffer.eligible, true);
+  assert.equal(fixedOffer.gift_count, 1);
+  await capture(page, '01-contract-list');
+
+  await page.locator('#add-finance-contract').click();
+  const form = page.locator('.modal-backdrop').last();
+  await form.getByRole('heading', { name: 'Tạo hợp đồng' }).waitFor();
+  assert.equal(await form.locator('[name="note"]').inputValue(), '', 'opening a blank contract form must not treat the click event as a lead');
+  await form.locator('[name="contract_code"]').fill(contractCode);
+  await form.locator('[name="created_date"]').fill('07/12/2026');
+  assert.equal(await form.locator('[name="created_date"]').inputValue(), '07/12/2026', 'contract dates must stay in the demo Vietnamese day/month/year format');
+  await form.locator('[name="customer_type"]').selectOption('STUDENT');
+  const student = form.locator('[name="account_id"] option').filter({ hasText: 'Synthetic Course QA Student' });
+  await student.waitFor({ state: 'attached' });
+  await form.locator('[name="account_id"]').selectOption(await student.getAttribute('value'));
+  const lines = form.locator('.finance-contract-lines tbody tr');
+  await lines.nth(0).locator('.contract-line-item').selectOption(`COURSE:${fixture.course_id}`);
+  await lines.nth(0).locator(`.contract-line-class option[value="${fixture.class1_id}"]`).waitFor({ state: 'attached' });
+  await lines.nth(0).locator('.contract-line-class').selectOption(String(fixture.class1_id));
+  await form.locator('.finance-contract-add-line').click();
+  await lines.nth(1).locator('.contract-line-item').selectOption(String(fixture.item_id));
+  await lines.nth(1).locator(`.contract-line-class option[value="${fixture.class2_id}"]`).waitFor({ state: 'attached' });
+  await lines.nth(1).locator('.contract-line-class').selectOption(String(fixture.class2_id));
+  await lines.nth(1).locator('.contract-line-discount').fill('100000');
+  await form.locator('[data-promotion-id="' + fixture.promotion_fixed_id + '"]').check();
+  await form.locator('[data-promotion-id="' + fixture.promotion_percent_id + '"]').check();
+  await form.locator('[name="direct_discount"]').fill('300000');
+  await form.locator('[name="paid_amount"]').fill('1000000');
+  const dueRows = form.locator('.finance-contract-due tbody tr');
+  assert.ok(await dueRows.nth(0).locator('.contract-due-date').evaluate(el => el.getBoundingClientRect().width) >= 140, 'contract schedule date must be wide enough to display dd/mm/yyyy');
+  await dueRows.nth(0).locator('.contract-due-date').fill('15/12/2026');
+  await dueRows.nth(0).locator('.contract-due-amount').fill('4570000');
+  await form.locator('.finance-contract-add-due').click();
+  await dueRows.nth(1).locator('.contract-due-date').fill('15/01/2027');
+  await dueRows.nth(1).locator('.contract-due-amount').fill('2000000');
+  assert.match(await form.locator('[data-promotion-discount]').innerText(), /1\.430\.000 VND/);
+  assert.match(await form.locator('[data-total]').innerText(), /7\.570\.000 VND/);
+  assert.match(await form.locator('[data-debt]').innerText(), /6\.570\.000 VND/);
+  const contractDialog = form.locator('.finance-contract-dialog');
+  await contractDialog.evaluate(el => { el.scrollTop = 0; });
+  await capture(page, '02-contract-header-and-line-items');
+  await contractDialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await capture(page, '03-contract-schedule-and-total');
+  await form.locator('form .form-actions .primary').click();
+  await form.waitFor({ state: 'detached' });
+
+  const result = await api(page, `/api/finance/contracts?q=${encodeURIComponent(contractCode)}`);
+  assert.equal(result.status, 200);
+  assert.equal(result.body.data.length, 1);
+  const contract = result.body.data[0];
+  assert.equal(contract.course_id, fixture.course_id);
+  assert.equal(contract.course_name, 'Synthetic Linked Course QA');
+  assert.equal(contract.item_id, null, 'virtual course relation must not be coerced into a finance item id');
+  assert.equal(contract.package_name, 'Synthetic Linked Course QA');
+  assert.equal(contract.total_amount, 7570000);
+  assert.equal(contract.paid_amount, 1000000);
+  assert.equal(contract.debt_amount, 6570000);
+  const detail = await api(page, `/api/finance/contracts/${contract.id}`);
+  assert.equal(detail.body.data.lines.length, 2);
+  assert.equal(detail.body.data.lines[0].class_id, fixture.class1_id);
+  assert.equal(detail.body.data.lines[1].class_id, fixture.class2_id);
+  assert.deepEqual(detail.body.data.due_dates.map(due => due.amount), [4570000, 2000000]);
+  assert.equal(detail.body.data.promotion_discount, 1430000);
+  assert.deepEqual(detail.body.data.promotions.map(item => item.promotion_id), [fixture.promotion_fixed_id, fixture.promotion_percent_id]);
+  await page.locator('#screen tbody tr').filter({ hasText: contractCode }).waitFor();
+  assert.match(await page.locator('#screen tbody tr').filter({ hasText: contractCode }).innerText(), /Synthetic Linked Course QA/);
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await capture(page, '04-contract-saved');
+
+  const savedRow = page.locator('#screen tbody tr').filter({ hasText: contractCode });
+  await savedRow.locator('details summary').click();
+  await savedRow.locator('.contract-action-view').click();
+  const view = page.locator('.modal-backdrop').last();
+  await view.getByRole('heading', { name: `Chi tiết hợp đồng ${contractCode}` }).waitFor();
+  assert.equal(await view.locator('.finance-contract-section').first().locator('table tbody tr').count(), 2);
+  assert.equal(await view.locator('.finance-contract-section').nth(1).locator('table tbody tr').count(), 2);
+  const promotionSummary = await view.locator('textarea[rows="2"]').inputValue();
+  assert.match(promotionSummary, /Synthetic 500,000 VND offer \(500,000 VND\)/);
+  assert.match(promotionSummary, /Synthetic 10% offer \(930,000 VND\)/);
+  await capture(page, '05-contract-detail-lines-and-schedule');
+  await view.locator('.close-modal').click();
+
+  await savedRow.locator('details summary').click();
+  await savedRow.locator('.contract-action-bill').click();
+  const invoice = page.locator('.finance-bill-dialog');
+  await invoice.waitFor();
+  assert.equal(await invoice.locator('[name="invoice_date"]').inputValue(), '07/12/2026');
+  assert.equal(await invoice.locator('.bill-due-date').first().inputValue(), '15/12/2026');
+  assert.equal(await invoice.locator('.bill-due-date').nth(1).inputValue(), '15/01/2027');
+  assert.ok(await invoice.locator('.bill-due-date').first().evaluate(el => el.getBoundingClientRect().width) >= 140, 'invoice schedule date must be wide enough to display dd/mm/yyyy');
+  assert.equal(await invoice.locator('.finance-bill-lines tbody tr').count(), 2);
+  assert.equal(await invoice.locator('.finance-bill-due tbody tr').count(), 2);
+  assert.match(await invoice.locator('[data-total]').innerText(), /7\.570\.000 VND/);
+  await invoice.locator('.form-actions .primary').click();
+  assert.match(await invoice.locator('.modal-error').innerText(), /Hợp đồng ghi nhận 1\.000\.000 VND đã thu/);
+  await invoice.locator('[data-payment="cash"]').fill('1000000');
+  assert.match(await invoice.locator('[data-paid]').innerText(), /1\.000\.000 VND/);
+  assert.match(await invoice.locator('.finance-bill-payment-match').innerText(), /Đã nhập đủ/);
+  const invoiceCode = await invoice.locator('[name="invoice_code"]').inputValue();
+  await invoice.evaluate(el => { el.scrollTop = 0; });
+  await capture(page, '06-invoice-prefilled-from-contract');
+  await invoice.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await capture(page, '07-invoice-payment-summary');
+  await invoice.locator('.form-actions .primary').click();
+  await invoice.waitFor({ state: 'detached' });
+  const bills = await api(page, '/api/finance/bills');
+  const savedBill = bills.body.data.find(bill => bill.invoice_code === invoiceCode);
+  assert.ok(savedBill, 'invoice from the contract must be persisted');
+  assert.equal(savedBill.total_amount, 7570000);
+  assert.equal(savedBill.payment_amount, 1000000);
+  assert.equal(savedBill.contract_code, contractCode);
+  const billDetail = await api(page, `/api/finance/bills/${savedBill.id}`);
+  assert.equal(billDetail.body.data.lines.length, 2);
+  assert.equal(billDetail.body.data.lines.reduce((sum, line) => sum + line.amount, 0), 7570000);
+  assert.equal(billDetail.body.data.lines.reduce((sum, line) => sum + line.discount, 0), 1830000);
+  assert.equal(billDetail.body.data.due_dates.length, 2);
+  await page.goto(`${base}/finance/bill/index`, { waitUntil: 'networkidle' });
+  await page.locator('#screen tbody tr').filter({ hasText: invoiceCode }).waitFor();
+  await capture(page, '08-invoice-saved-list');
+
+  await page.goto(`${base}/finance/contract`, { waitUntil: 'networkidle' });
+  await page.locator('#screen tbody tr').filter({ hasText: contractCode }).waitFor();
+  const editableRow = page.locator('#screen tbody tr').filter({ hasText: contractCode });
+  await editableRow.locator('details summary').click();
+  await editableRow.locator('.contract-action-edit').click();
+  const edit = page.locator('.finance-contract-dialog');
+  await edit.waitFor();
+  assert.equal(await edit.locator('.finance-contract-lines tbody tr').count(), 2);
+  assert.equal(await edit.locator('.finance-contract-due tbody tr').count(), 2);
+  await edit.locator('[name="note"]').fill('Edited contract note');
+  await edit.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await capture(page, '09-contract-edit-prefilled');
+  await edit.locator('.form-actions .primary').click();
+  await edit.waitFor({ state: 'detached' });
+  const edited = await api(page, `/api/finance/contracts/${contract.id}`);
+  assert.equal(edited.body.data.note, 'Edited contract note');
+  assert.equal(edited.body.data.lines.length, 2);
+  assert.equal(edited.body.data.due_dates.length, 2);
+  assert.deepEqual(edited.body.data.promotions.map(item => item.promotion_id), [fixture.promotion_fixed_id, fixture.promotion_percent_id]);
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('#screen tbody tr').filter({ hasText: contractCode }).waitFor();
+  const reloaded = await api(page, `/api/finance/contracts?q=${encodeURIComponent(contractCode)}`);
+  assert.equal(reloaded.body.data[0].course_id, fixture.course_id);
+  assert.equal(reloaded.body.data[0].student_id, contract.student_id);
+  assert.equal(reloaded.body.data[0].total_amount, 7570000);
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await capture(page, '10-contract-reload-persistence');
+  assert.deepEqual(pageErrors, []);
+
+  console.log(JSON.stringify({
+    result: 'PASS',
+    isolatedDatabase: true,
+    contractCode,
+    courseCode,
+    courseId: fixture.course_id,
+    checks: ['active course appears once in contract catalogue', 'two UI line items with class links persist', 'server calculates line, direct and additive promotion discounts', 'partial actual collection, two additive promotions and a valid two-date schedule persist', 'invoice opens prefilled and saves with matching lines and due dates', 'edit reload preserves all contract sections', 'reload keeps contract and line identity'],
+    screenshots,
+    pageErrors,
+  }, null, 2));
+} finally {
+  await browser?.close();
+  child.kill('SIGTERM');
+  fs.rmSync(temporary, { recursive: true, force: true });
+}

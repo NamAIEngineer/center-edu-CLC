@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
@@ -27,6 +28,13 @@ const selected = process.env.CENTER_EDU_AUDIT_ROUTES
   ? routes.filter(route => process.env.CENTER_EDU_AUDIT_ROUTES.split(',').includes(route)) : routes;
 const browser = await chromium.launch({ headless: true });
 const results = [];
+const captureDir = process.env.CENTER_EDU_VISUAL_CAPTURE_DIR;
+const screenshot = async (page, route, width, suffix) => {
+  if (!captureDir) return;
+  fs.mkdirSync(captureDir, { recursive: true });
+  const slug = route.replace(/^\//, '').replaceAll('/', '__') || 'home';
+  await page.screenshot({ path: path.join(captureDir, `${slug}-${width}-${suffix}.png`), fullPage: true });
+};
 
 try {
   for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
@@ -62,6 +70,7 @@ try {
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         };
       });
+      await screenshot(page, route, viewport.width, 'screen');
       const addButton = page.locator('#screen button:visible').filter({ hasText: /^(Thêm|Tạo|Thêm mới|Tạo mới|Đăng ký)/i }).first();
       let addAction = null;
       if (await addButton.count()) {
@@ -74,6 +83,7 @@ try {
             const root = dialogs.at(-1) || document.querySelector('#screen');
             return { label, dialog: dialogs.length > 0, text: root?.innerText?.slice(0, 300).replace(/\s+/g, ' ') || '', inputs: [...(root?.querySelectorAll('input,select,textarea') || [])].filter(node => node.offsetWidth || node.offsetHeight).length };
           }, label);
+          if (addAction?.dialog) await screenshot(page, route, viewport.width, 'first-action');
         } catch (error) { errors.push(`add-click: ${error.message}`); }
       }
       results.push({ route, viewport: viewport.width, status, ...visible, addAction, errors });

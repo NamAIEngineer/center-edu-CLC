@@ -88,6 +88,19 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(sale.request("POST", "/api/finance/contracts/1", {})[0], 403)
         self.assertEqual(sale.request("GET", "/api/finance/spends")[0], 403)
         self.assertEqual(sale.request("GET", "/api/finance/revenues")[0], 403)
+        self.assertEqual(sale.request("GET", "/api/finance/contracts")[0], 200)
+        self.assertEqual(sale.request("GET", "/api/finance/bills")[0], 200)
+        for method, path in (
+            ("POST", "/api/finance/contracts"),
+            ("POST", "/api/finance/contracts/1"),
+            ("POST", "/api/finance/bills"),
+            ("POST", "/api/finance/bills/1"),
+            ("POST", "/api/finance/contract/upload/commit"),
+            ("DELETE", "/api/finance/contracts/1"),
+            ("DELETE", "/api/finance/bills/1"),
+        ):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(sale.request(method, path, {})[0], 403)
         self.assertEqual(sale.request("GET", "/api/staff")[0], 403)
         status, promotion = self.admin.request("POST", "/api/generated/screens", {
             "route": "/crm/discount", "data": {
@@ -146,6 +159,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "customer_name": "Denied enrollment",
         })[0], 403)
 
+
     def test_crm_and_followup_reads_require_the_matching_staff_group(self) -> None:
         group_sets = {
             "ungrouped": [],
@@ -188,6 +202,27 @@ class StaffPermissionGroupTests(unittest.TestCase):
             for endpoint in endpoints:
                 with self.subTest(group=label, endpoint=endpoint):
                     self.assertEqual(client.request("GET", endpoint)[0], 200 if endpoint in allowed[label] else 403)
+
+    def test_finance_group_can_create_contract_and_invoice(self) -> None:
+        status, payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Finance QA", "username": "finance_write_qa",
+            "email": "finance-write-qa@example.test", "password": "FinanceWriteQA123",
+            "branch_id": self.branch_id, "roles": ["Nhân viên sale", "Quản lý tài chính"],
+        })
+        self.assertEqual(status, 201, payload)
+        finance = ApiClient(self.server)
+        self.assertEqual(finance.request("POST", "/api/auth/login", {
+            "login": "finance_write_qa", "password": "FinanceWriteQA123",
+        })[0], 200)
+        status, contract = finance.request("POST", "/api/finance/contracts", {
+            "contract_code": "FINANCE-GROUP-QA-1", "created_date": "2026-12-07",
+        })
+        self.assertEqual(status, 201, contract)
+        status, bill = finance.request("POST", "/api/finance/bills", {
+            "invoice_code": "FINANCE-GROUP-QA-1", "invoice_date": "2026-12-07",
+            "payment_amount": 1000,
+        })
+        self.assertEqual(status, 201, bill)
 
     def test_center_manager_creates_staff_scoped_to_own_groups(self) -> None:
         status, payload = self.admin.request("POST", "/api/staff", {

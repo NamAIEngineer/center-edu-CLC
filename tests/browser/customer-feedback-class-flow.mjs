@@ -152,6 +152,7 @@ try {
   assert.equal(await form.getByRole('alert').isHidden(), true, 'correcting the duplicate weekday should clear stale feedback');
   await slots.nth(1).locator('[name=weekly_end_time]').dispatchEvent('change');
   assert.equal(await form.locator('[name=close_at]').inputValue(), '2026-12-09');
+  assert.equal(await form.getByRole('alert').isVisible(), false, 'correcting the second weekday should clear the stale validation message');
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await capture('class-schedule.png');
     await page.setViewportSize({ width: 390, height: 844 });

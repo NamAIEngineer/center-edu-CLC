@@ -49,9 +49,8 @@ class U19SurveyInteractionTests(unittest.TestCase):
         self.assertIn("if (qControl) qControl.value = ''", source)
         self.assertNotIn("screen.querySelector('[name=\"q\"]')", source)
         self.assertNotIn("screen.querySelector('[name=\"page_size\"]')", source)
-        # The captured reference survey list exposes search and page size only;
-        # the create form still has its own status selector. Scope this assertion
-        # to the list renderer so a valid create control does not look like a filter.
+        # The create form still has a status selector. Check only the list
+        # renderer so that a valid create control is not mistaken for a filter.
         list_renderer = source.split("centerEdu.registerScreen?.(SURVEY_CONTRACT.route", 1)[1].split(
             "centerEdu.registerScreen?.(SURVEY_CONTRACT.createRoute", 1
         )[0]
