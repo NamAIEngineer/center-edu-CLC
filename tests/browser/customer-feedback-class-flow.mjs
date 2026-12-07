@@ -77,6 +77,7 @@ try {
   await slots.nth(1).locator('[name=weekly_day]').selectOption('3');
   await slots.nth(1).locator('[name=weekly_end_time]').dispatchEvent('change');
   assert.equal(await form.locator('[name=close_at]').inputValue(), '2026-12-09');
+  assert.equal(await form.getByRole('alert').isVisible(), false, 'correcting the second weekday should clear the stale validation message');
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'class-schedule.png'), fullPage: true });

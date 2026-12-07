@@ -173,6 +173,11 @@ except ImportError:  # pragma: no cover - direct package invocation fallback
     AppointmentRepository = None  # type: ignore[assignment,misc]
 
 try:
+    from modules.crm_routes import CRMRoutesStore
+except ImportError:  # pragma: no cover - direct package invocation fallback
+    CRMRoutesStore = None  # type: ignore[assignment,misc]
+
+try:
     from modules.finance_assessment import FinanceAssessment
 except ImportError:  # pragma: no cover - direct package invocation fallback
     FinanceAssessment = None  # type: ignore[assignment,misc]
@@ -3054,7 +3059,54 @@ class CenterEduService:
             if item.get("route") == "/crm/event2/index" else item
             for item in specs
         ]
-        return specs
+        return [self._screen_form_contract(item) for item in specs]
+
+    @staticmethod
+    def _screen_form_contract(spec: Dict[str, Any]) -> Dict[str, Any]:
+        """Expose the localized promotion form as the write API contract."""
+        route = str(spec.get("route") or "")
+        if route != "/crm/discount" or CRMRoutesStore is None:
+            return spec
+        try:
+            contract = CRMRoutesStore.contract(route)
+        except (KeyError, ValueError):
+            return spec
+
+        result = dict(spec)
+        form = dict(spec.get("form") or {})
+        fields: List[Dict[str, Any]] = []
+        for source in contract.get("fields", []):
+            if not isinstance(source, Mapping):
+                continue
+            field = {
+                "name": str(source.get("name") or ""),
+                "label": str(source.get("label") or ""),
+                "type": str(source.get("kind") or "text"),
+                "required": bool(source.get("required")),
+                "options": list(source.get("options") or []),
+                "source_status": "LOCAL_PRODUCT_CONTRACT",
+            }
+            for key in ("default_value", "hint", "multiple", "wide"):
+                if key in source:
+                    field[key] = source[key]
+            if field["type"] == "number":
+                field.update({"min": 0, "step": 1})
+            if field["name"] == "note":
+                field.update({"type": "textarea", "wide": True})
+            fields.append(field)
+
+        for field in fields:
+            if field.get("name") == "item_detail":
+                field["options"] = []
+            elif field.get("name") == "center_name":
+                field["type"] = "center-tree"
+        form["fields"] = fields
+        form["create_title"] = "Tạo ưu đãi"
+        form["edit_title"] = "Cập nhật ưu đãi"
+        result["form"] = form
+        result["api_status"] = "LOCAL_PRODUCT_CONTRACT"
+        result["form_status"] = "LOCAL_PRODUCT_CONTRACT"
+        return result
 
     def _screen_spec(self, actor: sqlite3.Row, route: str) -> Dict[str, Any]:
         spec = next(iter(self.screen_specs(actor, route)), None)
@@ -3281,6 +3333,45 @@ class CenterEduService:
                 if candidate in raw and raw[candidate] not in (None, ""):
                     projected[key] = raw[candidate]
                     break
+        if str(spec.get("route") or "") == "/crm/discount":
+            start_date = str(raw.get("start_date") or "").strip()
+            end_date = str(raw.get("end_date") or "").strip()
+            if start_date or end_date:
+                def date_label(value: str) -> str:
+                    try:
+                        return dt.date.fromisoformat(value[:10]).strftime("%d/%m/%Y")
+                    except ValueError:
+                        return value
+                projected["bat_au_ket_thuc"] = " ".join(
+                    part for part in (
+                        f"Từ {date_label(start_date)}" if start_date else "",
+                        f"Đến {date_label(end_date)}" if end_date else "",
+                    ) if part
+                )
+            discount_type = str(raw.get("discount_type") or "VND")
+            try:
+                discount_value = float(raw.get("discount_value") or 0)
+            except (TypeError, ValueError):
+                discount_value = 0
+            discount_amount = f"{discount_value:,.2f}" if discount_type == "%" else f"{discount_value:,.0f}"
+            gifts = raw.get("item_detail")
+            gift_count = len(gifts) if isinstance(gifts, list) else 0
+            try:
+                gift_value = float(raw.get("total_price_item") or 0)
+            except (TypeError, ValueError):
+                gift_value = 0
+            projected["noi_dung_uu_ai"] = str(raw.get("content") or (
+                f"Giảm {discount_amount} {discount_type} Tặng {gift_count} 🎁 (~{gift_value:,.0f} VND)"
+            ))
+            projected["ma_uu_ai"] = raw.get("code") or raw.get("ma_uu_ai") or ""
+            projected["ten_uu_ai"] = raw.get("name") or raw.get("discount_name") or raw.get("ten_uu_ai") or ""
+            projected["ap_dung"] = raw.get("apply_type") or raw.get("ap_dung") or ""
+            status = str(raw.get("status") or raw.get("status_2") or raw.get("trang_thai") or "Hoạt động")
+            projected["trang_thai"] = {
+                "ACTIVE": "Đang hoạt động", "1": "Đang hoạt động", "Hoạt động": "Đang hoạt động",
+                "INACTIVE": "Tạm khóa", "0": "Tạm khóa", "Đã dừng": "Tạm khóa",
+                "PENDING": "Chờ phê duyệt", "2": "Chờ phê duyệt",
+            }.get(status, status)
         return projected
 
     def _care_reference_options(self, actor: sqlite3.Row, route: str) -> Optional[Dict[str, tuple[str, ...]]]:
@@ -3345,6 +3436,8 @@ class CenterEduService:
         if not isinstance(raw, dict):
             raise AppError(400, "VALIDATION_ERROR", "data must be an object")
         raw = dict(raw)
+        if route == "/crm/discount":
+            raw = self._canonicalize_crm_discount_field_aliases(raw)
         if route in {"/training/announcement", "/training/event"}:
             branch_id = self.resolve_branch_id(actor, raw.get("branch_id"))
             if branch_id is not None:
@@ -3356,6 +3449,8 @@ class CenterEduService:
         data = {key: value for key, value in raw.items() if key in allowed}
         if not data:
             raise AppError(400, "VALIDATION_ERROR", "at least one observed field is required")
+        if route == "/crm/discount":
+            data = self._normalize_crm_discount_data(data)
         missing = self._screen_missing_required(spec, data)
         if missing:
             raise AppError(400, "VALIDATION_ERROR", "required fields missing: " + ", ".join(missing))
@@ -3421,6 +3516,9 @@ class CenterEduService:
         raw = payload.get("data", payload)
         if not isinstance(raw, dict):
             raise AppError(400, "VALIDATION_ERROR", "data must be an object")
+        raw = dict(raw)
+        if route == "/crm/discount":
+            raw = self._canonicalize_crm_discount_field_aliases(raw)
         token_payload = dict(payload)
         token_payload.update(raw)
         version_token, updated_token = check_optimistic_conflict(
@@ -3441,6 +3539,8 @@ class CenterEduService:
         if unknown:
             raise AppError(400, "VALIDATION_ERROR", "unknown fields: " + ", ".join(unknown))
         existing.update({key: value for key, value in raw.items() if key in allowed})
+        if route == "/crm/discount":
+            existing = self._normalize_crm_discount_data(existing)
         if route in {"/training/announcement", "/training/event"}:
             branch_id = self.resolve_branch_id(actor, existing.get("branch_id"))
             if branch_id is not None:
@@ -3521,6 +3621,113 @@ class CenterEduService:
             if name and not str(data.get(name, "")).strip():
                 missing.append(name)
         return sorted(set(missing))
+
+    @staticmethod
+    def _canonicalize_crm_discount_field_aliases(source: Mapping[str, Any]) -> Dict[str, Any]:
+        """Accept observed promotion field names at the same API boundary as local names."""
+        aliases = {
+            "ma_uu_ai": "code",
+            "discount_name": "name",
+            "ten_uu_ai": "name",
+            "sale": "discount_value",
+            "status_2": "status",
+            "trang_thai": "status",
+        }
+        data = dict(source)
+        for alias, canonical in aliases.items():
+            if alias not in data:
+                continue
+            value = data.pop(alias)
+            if canonical in data and str(data[canonical] or "").strip() != str(value or "").strip():
+                raise AppError(400, "VALIDATION_ERROR", f"Giá trị ưu đãi {canonical} bị gửi trùng không khớp")
+            data.setdefault(canonical, value)
+        return data
+
+    def _normalize_crm_discount_data(self, source: Mapping[str, Any]) -> Dict[str, Any]:
+        """Validate and canonicalize promotion data at the API boundary."""
+        def date_value(value: Any, field: str, *, required: bool = False) -> Optional[str]:
+            text = clean_text(value, 80)
+            if not text:
+                if required:
+                    raise AppError(400, "VALIDATION_ERROR", f"{field} là bắt buộc")
+                return None
+            if re.fullmatch(r"\d{2}[-/]\d{2}[-/]\d{4}", text):
+                separator = "/" if "/" in text else "-"
+                try:
+                    text = dt.datetime.strptime(text, f"%d{separator}%m{separator}%Y").date().isoformat()
+                except ValueError as exc:
+                    raise AppError(400, "VALIDATION_ERROR", f"{field} phải là ngày hợp lệ") from exc
+            return self._date(text, field)
+
+        code = clean_text(source.get("code", source.get("ma_uu_ai", "")), 40)
+        if not code:
+            raise AppError(400, "VALIDATION_ERROR", "Mã ưu đãi là bắt buộc")
+        name = clean_text(source.get("name", source.get("discount_name", source.get("ten_uu_ai", ""))), 160)
+        if not name:
+            raise AppError(400, "VALIDATION_ERROR", "Tên ưu đãi là bắt buộc")
+        start_date = date_value(source.get("start_date"), "Ngày bắt đầu", required=True)
+        end_date = date_value(source.get("end_date"), "Ngày kết thúc")
+        if start_date and end_date and end_date < start_date:
+            raise AppError(400, "VALIDATION_ERROR", "Ngày kết thúc phải từ ngày bắt đầu trở đi")
+
+        discount_type = clean_text(source.get("discount_type", "VND"), 8)
+        if discount_type in {"0", "FIXED"}:
+            discount_type = "VND"
+        elif discount_type in {"1", "PERCENT"}:
+            discount_type = "%"
+        if discount_type not in {"VND", "%"}:
+            raise AppError(400, "VALIDATION_ERROR", "Đơn vị giảm không hợp lệ")
+        discount_value = self._number(
+            source.get("discount_value", source.get("sale", 0)) or 0,
+            "Giảm", minimum=0, maximum=100 if discount_type == "%" else None,
+        ) or 0
+
+        raw_gifts = source.get("item_detail", [])
+        if raw_gifts in (None, ""):
+            raw_gifts = []
+        if not isinstance(raw_gifts, list) or len(raw_gifts) > 100:
+            raise AppError(400, "VALIDATION_ERROR", "Danh sách quà tặng không hợp lệ")
+        gift_ids: List[int] = []
+        for raw_id in raw_gifts:
+            try:
+                item_id = int(raw_id)
+            except (TypeError, ValueError) as exc:
+                raise AppError(400, "VALIDATION_ERROR", "Vui lòng chọn quà tặng trong danh mục") from exc
+            if item_id in gift_ids:
+                continue
+            item = self.db.execute("SELECT id,status FROM finance_items WHERE id=?", (item_id,)).fetchone()
+            if item is None:
+                raise AppError(400, "VALIDATION_ERROR", "Một quà tặng không còn trong danh mục")
+            if str(item["status"]) not in {"Hoạt động", "ACTIVE"}:
+                raise AppError(400, "VALIDATION_ERROR", "Chỉ chọn quà tặng đang hoạt động")
+            gift_ids.append(item_id)
+
+        total_price_item = self._integer(source.get("total_price_item", 0) or 0, "Giá trị quà", minimum=0) or 0
+        apply_type = clean_text(source.get("apply_type", "Tất cả gói và khóa"), 80)
+        if apply_type in {"0", "1", "2"}:
+            apply_type = ("Tất cả gói và khóa", "Tất cả gói và khóa học ngoại trừ", "Chỉ gói và khóa cụ thể")[int(apply_type)]
+        if apply_type not in {"Tất cả gói và khóa", "Tất cả gói và khóa học ngoại trừ", "Chỉ gói và khóa cụ thể"}:
+            raise AppError(400, "VALIDATION_ERROR", "Phạm vi áp dụng không hợp lệ")
+
+        status = clean_text(source.get("status", source.get("status_2", "Hoạt động")), 24)
+        status = {
+            "ACTIVE": "Hoạt động", "INACTIVE": "Tạm khóa", "PENDING": "Chờ phê duyệt",
+            "Đang hoạt động": "Hoạt động", "Đã dừng": "Tạm khóa",
+            "1": "Hoạt động", "0": "Tạm khóa", "2": "Chờ phê duyệt",
+        }.get(status, status)
+        if status not in {"Hoạt động", "Tạm khóa", "Chờ phê duyệt"}:
+            raise AppError(400, "VALIDATION_ERROR", "Trạng thái ưu đãi không hợp lệ")
+
+        return {
+            "code": code, "name": name, "start_date": start_date, "end_date": end_date or "",
+            "discount_value": discount_value, "discount_type": discount_type,
+            "item_detail": gift_ids, "total_price_item": total_price_item,
+            "note": clean_text(source.get("note", ""), 1000),
+            "apply_type": apply_type,
+            "field_8": clean_text(source.get("field_8", ""), 500),
+            "center_name": clean_text(source.get("center_name", ""), 160),
+            "status": status,
+        }
 
     @staticmethod
     def _screen_export_allowed(spec: Dict[str, Any]) -> bool:

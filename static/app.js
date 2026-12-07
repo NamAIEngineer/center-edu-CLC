@@ -1,7 +1,7 @@
 const ROUTE_SCREENS = {
   '/': 'overview', '/change_language/vi': 'overview', '/change_language/en': 'overview', '/change_profile': 'change-profile', '/change_password': 'change-password', '/dashboard/training': 'training-dashboard',
   '/training/course': 'courses', '/training/class': 'classes', '/training/timetable': 'timetable',
-  '/training/attendance': 'attendance', '/training/daily-evaluation-v2': 'attendance',
+  '/training/attendance': 'attendance', '/training/daily-evaluation-v2': 'evaluations',
   '/training/test': 'tests', '/training/homework': 'homework',
   '/training/class_enroll_trail_wait': 'trials', '/training/confirm': 'confirmations',
   '/training/customer_test': 'customer-tests', '/training/pending_enrollment/index': 'pending',
@@ -18,6 +18,15 @@ const ROUTE_SCREENS = {
   '/callcenter': 'call-history', '/callcenter/history': 'call-history',
   '/center/student/index': 'students', '/center/teacher': 'teachers', '/center/staff': 'staff', '/center/app-management': 'app-management', '/setup/classroom': 'classrooms'
 };
+// #screen is reused between SPA routes, so presentation classes owned by the
+// previous renderer must not leak into the next route.
+const ROUTE_PRESENTATION_CLASSES = [
+  'training-timetable-screen', 'training-teacher-timetable-screen',
+  'w6-statistic-screen', 'w6-support-screen', 'w6-people-screen',
+  'upload-address-screen', 'upload-address-customer-screen',
+  'w6-center-tool-screen', 'classroom-setup-screen', 'change-profile-screen',
+  'training-evaluations-screen',
+];
 const SCREEN_ROUTES = Object.fromEntries(Object.entries(ROUTE_SCREENS).map(([route, screen]) => [screen, route]));
 // K1 deep link: /training/class/detail/{id}
 function routePath() { return window.location.pathname || '/'; }
@@ -966,6 +975,9 @@ async function normalizeObservedControls(screen, route) {
   // listeners. Their options are hydrated from persisted rows, so the shared
   // screen-spec normalizer must leave those controls untouched.
   if (route === '/training/timetable' || route === '/training/attendance') return;
+  // Daily evaluation owns its API-backed status/class/date filters. The
+  // observed attendance-shaped controls belong to a different workflow.
+  if (route === '/training/daily-evaluation-v2') return;
   // CRM target owns year/scope controls and nested month tables. The generic
   // observed-spec normalizer otherwise replaces its current-year option and
   // resets the selected scope after the route renderer mounts.
@@ -1162,7 +1174,7 @@ async function changeProfile(screen){
   avatarInput?.addEventListener('change',()=>{const file=avatarInput.files?.[0]; if(!file)return; if(!/^image\/(?:png|jpeg|gif|webp)$/.test(file.type)||file.size>512*1024){avatarInput.value='';error.textContent='Ảnh đại diện phải là PNG, JPEG, GIF hoặc WebP, tối đa 512 KB';return;} const reader=new FileReader(); reader.onload=()=>{avatarData=String(reader.result||''); avatar.classList.remove('profile-avatar-default'); avatar.innerHTML=`<img src="${esc(avatarData)}" alt="Ảnh đại diện" class="profile-avatar-image">`; preview.innerHTML=`<img src="${esc(avatarData)}" alt="Ảnh đại diện" class="profile-avatar-image">`;}; reader.readAsDataURL(file);});
   form?.addEventListener('submit',async e=>{e.preventDefault();error.textContent='';const body=Object.fromEntries(new FormData(form));body.gender=form.querySelector('[name="gender"]:checked')?.value||'';body.phone=String(form.elements.phone?.value||'').trim();body.avatar_data=avatarData;delete body.image_avatar;try{const result=await api('/api/profile',{method:'POST',body});state.user=result.data||state.user;renderHeaderAvatar();error.className='success wide';error.textContent='Đã lưu hồ sơ';}catch(err){error.className='error wide';error.textContent=err.message||'Không thể lưu hồ sơ';}});
 }
-async function render(){ document.title=window.CENTER_EDU_ROUTE_TITLES?.[state.route] || ROUTE_DOCUMENT_TITLES[state.route] || navigationGroups().flatMap(([,items])=>items).find(item=>referenceNavPath(item.route)===state.route)?.label || 'Center EDU — Academic Operations'; await loadFrontendModules(); const screen=$('#screen'); screen.classList.remove('training-timetable-screen','training-teacher-timetable-screen'); screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>'; const crumb=$('#breadcrumb'); if(crumb){const customerViews={'/crm/potential/index':'Khách hàng tiềm năng','/crm/customer/raw':'Khách hàng thô','/crm/opportunity_history':'Lịch sử chăm sóc'};const title=customerViews[state.route]||document.title;crumb.innerHTML=`<a href="/">Trang chủ</a><span> - ${customerViews[state.route]?'Khách hàng tiềm năng / Khách hàng thô / Lịch sử chăm sóc - ':''}<span class="breadcrumb-current">${esc(title)}</span></span>`;} try { if(!canReadRoute(state.route)){ accessDenied(screen); return; } const moduleRenderer=screenRenderers.get(state.route); if(typeof moduleRenderer==='function'){ const handled=await moduleRenderer(screen,{api,state,route:state.route,screen:state.screen}); if(handled!==false)return handled; } if(state.screen==='overview') return await overview(screen); if(state.screen==='training-dashboard') return await trainingDashboard(screen); if(state.screen==='change-profile') return await changeProfile(screen); if(state.screen==='change-password') return await changePasswordPage(screen); if(state.screen==='class-students') return await classStudents(screen); if(state.screen==='class-detail') return await classDetailScreen(screen); if(state.screen==='app-management') return await appManagement(screen); if(state.screen==='students') return await students(screen); if(state.screen==='teachers') return await teachers(screen); if(state.screen==='staff') return await staff(screen); if(state.screen==='classes') return await classes(screen); if(state.screen==='courses') return await courses(screen); if(state.screen==='classrooms') return await classrooms(screen); if(state.screen==='session-slots') return await sessionSlots(screen); if(state.screen==='attendance') return await attendance(screen); if(state.screen==='timetable') return await timetable(screen); if(state.screen==='evaluations') return await evaluations(screen); if(state.screen==='tests') return await tests(screen); if(state.screen==='homework') return await homework(screen); if(state.screen==='trials') return await trials(screen); if(state.screen==='confirmations') return await confirmations(screen); if(state.screen==='customer-tests') return await customerTests(screen); if(state.screen==='pending') return await pending(screen); if(state.screen==='potential-customers') return await potentialCustomers(screen); if(state.screen==='care-appointments') return await careAppointments(screen); if(state.screen==='finance-contracts') return await financeContracts(screen); if(state.screen==='finance-transfers') return await financeTransfers(screen); if(state.screen==='finance-spends') return await financeSpends(screen); if(state.screen==='finance-appointments') return await financeAppointments(screen); if(state.screen==='finance-assessments') return await financeAssessments(screen); if(state.screen==='finance-reserves') return await financeReserves(screen); if(state.screen==='finance-points') return await financePoints(screen); if(state.screen==='finance-items') return await financeItems(screen); if(state.screen==='finance-debit-items') return await financeDebitItems(screen); if(state.screen==='finance-wallets') return await financeWallets(screen); if(state.screen==='finance-history-move') return await referenceScreen(screen); if(state.screen==='finance-bills') return await financeBills(screen); if(state.screen==='finance-revenues') return await financeRevenues(screen); if(state.screen==='surveys') return await surveys(screen); if(state.screen==='call-history') return await callHistory(screen); if(state.screen==='reports') return await reports(screen); if(state.screen==='audit') return await audit(screen); return await referenceScreen(screen); } catch(e){ if(e?.status===401 || e?.status===403){ accessDenied(screen); } else { screen.innerHTML='<div class="card empty">Không thể tải dữ liệu lúc này.</div>'; } } finally { wireDateInputs(screen); ensureObservedTabs(screen,state.route).catch(()=>{}); normalizeObservedControls(screen,state.route).catch(()=>{}); } }
+async function render(){ document.title=window.CENTER_EDU_ROUTE_TITLES?.[state.route] || ROUTE_DOCUMENT_TITLES[state.route] || navigationGroups().flatMap(([,items])=>items).find(item=>referenceNavPath(item.route)===state.route)?.label || 'Center EDU — Academic Operations'; await loadFrontendModules(); const screen=$('#screen'); screen.classList.remove(...ROUTE_PRESENTATION_CLASSES); screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>'; const crumb=$('#breadcrumb'); if(crumb){const customerViews={'/crm/potential/index':'Khách hàng tiềm năng','/crm/customer/raw':'Khách hàng thô','/crm/opportunity_history':'Lịch sử chăm sóc'};const title=customerViews[state.route]||document.title;crumb.innerHTML=`<a href="/">Trang chủ</a><span> - ${customerViews[state.route]?'Khách hàng tiềm năng / Khách hàng thô / Lịch sử chăm sóc - ':''}<span class="breadcrumb-current">${esc(title)}</span></span>`;} try { if(!canReadRoute(state.route)){ accessDenied(screen); return; } const moduleRenderer=screenRenderers.get(state.route); if(typeof moduleRenderer==='function'){ const handled=await moduleRenderer(screen,{api,state,route:state.route,screen:state.screen}); if(handled!==false)return handled; } if(state.screen==='overview') return await overview(screen); if(state.screen==='training-dashboard') return await trainingDashboard(screen); if(state.screen==='change-profile') return await changeProfile(screen); if(state.screen==='change-password') return await changePasswordPage(screen); if(state.screen==='class-students') return await classStudents(screen); if(state.screen==='class-detail') return await classDetailScreen(screen); if(state.screen==='app-management') return await appManagement(screen); if(state.screen==='students') return await students(screen); if(state.screen==='teachers') return await teachers(screen); if(state.screen==='staff') return await staff(screen); if(state.screen==='classes') return await classes(screen); if(state.screen==='courses') return await courses(screen); if(state.screen==='classrooms') return await classrooms(screen); if(state.screen==='session-slots') return await sessionSlots(screen); if(state.screen==='attendance') return await attendance(screen); if(state.screen==='timetable') return await timetable(screen); if(state.screen==='evaluations'){ screen.classList.add('training-evaluations-screen'); return await evaluations(screen); } if(state.screen==='tests') return await tests(screen); if(state.screen==='homework') return await homework(screen); if(state.screen==='trials') return await trials(screen); if(state.screen==='confirmations') return await confirmations(screen); if(state.screen==='customer-tests') return await customerTests(screen); if(state.screen==='pending') return await pending(screen); if(state.screen==='potential-customers') return await potentialCustomers(screen); if(state.screen==='care-appointments') return await careAppointments(screen); if(state.screen==='finance-contracts') return await financeContracts(screen); if(state.screen==='finance-transfers') return await financeTransfers(screen); if(state.screen==='finance-spends') return await financeSpends(screen); if(state.screen==='finance-appointments') return await financeAppointments(screen); if(state.screen==='finance-assessments') return await financeAssessments(screen); if(state.screen==='finance-reserves') return await financeReserves(screen); if(state.screen==='finance-points') return await financePoints(screen); if(state.screen==='finance-items') return await financeItems(screen); if(state.screen==='finance-debit-items') return await financeDebitItems(screen); if(state.screen==='finance-wallets') return await financeWallets(screen); if(state.screen==='finance-history-move') return await referenceScreen(screen); if(state.screen==='finance-bills') return await financeBills(screen); if(state.screen==='finance-revenues') return await financeRevenues(screen); if(state.screen==='surveys') return await surveys(screen); if(state.screen==='call-history') return await callHistory(screen); if(state.screen==='reports') return await reports(screen); if(state.screen==='audit') return await audit(screen); return await referenceScreen(screen); } catch(e){ if(e?.status===401 || e?.status===403){ accessDenied(screen); } else { screen.innerHTML='<div class="card empty">Không thể tải dữ liệu lúc này.</div>'; } } finally { wireDateInputs(screen); ensureObservedTabs(screen,state.route).catch(()=>{}); normalizeObservedControls(screen,state.route).catch(()=>{}); } }
 function genericFieldHtml(field, value=''){
   const name=String(field.name||'field'), label=String(field.label||name), type=String(field.type||'text');
   const required=field.required?' required':''; const placeholder=field.placeholder?` placeholder="${esc(field.placeholder)}"`:'';
@@ -1191,7 +1203,137 @@ function conflictMessage(err, wrap, reload){
   const box=wrap.querySelector('.modal-error'); box.textContent=err.message||'Bản ghi đã được thay đổi.';
   const reloadButton=document.createElement('button'); reloadButton.type='button'; reloadButton.className='ghost conflict-reload'; reloadButton.textContent='Tải lại'; reloadButton.onclick=()=>{wrap.remove();reload?.();}; box.append(' ',reloadButton); return true;
 }
+function startButtonLoading(button,label='Đang lưu…'){if(!button||button.disabled)return()=>{};const original=button.innerHTML;button.disabled=true;button.setAttribute('aria-busy','true');button.innerHTML=`<span class="button-spinner" aria-hidden="true"></span>${esc(label)}`;return()=>{button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML=original;};}
+
+function generatedFormValue(spec,data,field){
+  if(Object.hasOwn(data,field.name))return data[field.name];
+  if(spec?.route!=='/crm/discount')return '';
+  const legacy={code:['ma_uu_ai'],name:['discount_name','ten_uu_ai'],discount_value:['sale'],apply_type:['ap_dung'],status:['status_2','trang_thai']};
+  for(const key of legacy[field.name]||[])if(Object.hasOwn(data,key))return data[key];
+  return '';
+}
+function crmDiscountDateValue(value){
+  const iso=parseDisplayDate(value);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(iso))return '';
+  const [year,month,day]=iso.split('-').map(Number),parsed=new Date(Date.UTC(year,month-1,day));
+  return parsed.getUTCFullYear()===year&&parsed.getUTCMonth()===month-1&&parsed.getUTCDate()===day?iso:'';
+}
+function crmDiscountDisplayDate(value){
+  const iso=crmDiscountDateValue(value);
+  return iso?`${iso.slice(8,10)}-${iso.slice(5,7)}-${iso.slice(0,4)}`:'';
+}
+function localISODate(date=new Date()){
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+}
+function crmDiscountCode(){
+  const values=new Uint32Array(1);
+  window.crypto.getRandomValues(values);
+  return `DI-${String(10000+(values[0]%90000))}`;
+}
+async function crmDiscountModal(spec, record=null, onSaved){
+  const data=record?.data||{};
+  let inventory=[];
+  try{
+    const response=await api('/api/finance/items');
+    inventory=(Array.isArray(response.data)?response.data:[]).filter(item=>item&&item.id!=null);
+  }catch(error){
+    toast(`Không tải được danh mục quà tặng: ${error.message}`);
+    return;
+  }
+  const centerCurrent=document.querySelector('.center-selector span:nth-child(2)')?.textContent?.trim()||'Trung tâm CenterOnline - Demo';
+  const value=(name,fallback='')=>{
+    const field=(spec?.form?.fields||[]).find(item=>item?.name===name)||{name};
+    const raw=generatedFormValue(spec,data,field);
+    return raw!==''&&raw!==undefined?raw:fallback;
+  };
+  const selectedRaw=value('item_detail',[]);
+  const selectedValues=(Array.isArray(selectedRaw)?selectedRaw:selectedRaw?[selectedRaw]:[]).map(String);
+  const itemLabel=item=>`${item.fullname||item.name||'Vật phẩm'} (${Number(item.sale_price||0).toLocaleString('en-US')})`;
+  const currentStatus=({ACTIVE:'Hoạt động',INACTIVE:'Tạm khóa',PENDING:'Chờ phê duyệt','1':'Hoạt động','0':'Tạm khóa','2':'Chờ phê duyệt','Đang hoạt động':'Hoạt động','Đã dừng':'Tạm khóa'})[String(value('status','Hoạt động'))]||String(value('status','Hoạt động'));
+  const startDefault=record?value('start_date',''):localISODate();
+  const promoCode=record?value('code',crmDiscountCode()):value('code',crmDiscountCode());
+  const statusChoices=record?['Hoạt động','Tạm khóa','Chờ phê duyệt']:['Hoạt động','Tạm khóa'];
+  const selectedItemIds=new Set(inventory.filter(item=>selectedValues.includes(String(item.id))||selectedValues.includes(itemLabel(item))||selectedValues.includes(String(item.fullname||''))).map(item=>String(item.id)));
+  const selectedGiftValue=inventory.filter(item=>selectedItemIds.has(String(item.id))).reduce((sum,item)=>sum+Math.max(0,Number(item.sale_price)||0),0);
+  const giftValue=Object.hasOwn(data,'total_price_item')?data.total_price_item:selectedGiftValue;
+  const giftOptions=inventory.map(item=>{
+    const id=String(item.id),label=itemLabel(item),inactive=!['Hoạt động','ACTIVE'].includes(String(item.status||'Hoạt động'))&&!selectedItemIds.has(id);
+    return `<label class="crm-discount-gift-option" data-gift-label="${esc(label.toLocaleLowerCase())}"${inactive?' data-inactive="true"':''}><input type="checkbox" name="item_detail" value="${esc(id)}" data-gift-price="${Math.max(0,Number(item.sale_price)||0)}" data-gift-name="${esc(label)}"${selectedItemIds.has(id)?' checked':''}${inactive?' disabled':''}><span>${esc(label)}${inactive?' · Tạm khóa':''}</span></label>`;
+  }).join('');
+  const wrap=document.createElement('div');
+  wrap.className='modal-backdrop';
+  const title=record?'Cập nhật ưu đãi':'Tạo ưu đãi';
+  const applyType=String(value('apply_type','Tất cả gói và khóa'));
+  const centerValue=String(value('center_name',centerCurrent)||centerCurrent);
+  wrap.innerHTML=`<div class="modal modal-wide crm-discount-modal" role="dialog" aria-modal="true" aria-labelledby="crm-discount-title"><header class="crm-discount-modal-header"><h2 id="crm-discount-title">${esc(title)}</h2><button type="button" class="crm-discount-close" aria-label="Đóng">×</button></header><form novalidate><div class="crm-discount-fields">
+    <label><span>Mã ưu đãi <span class="crm-required">*</span></span><input name="code" autocomplete="off" maxlength="40" value="${esc(promoCode)}" required${record?' readonly aria-readonly="true"':''}></label>
+    <label><span>Tên ưu đãi <span class="crm-required">*</span></span><input name="name" maxlength="160" value="${esc(value('name',''))}" placeholder="Nhập tên ưu đãi" required></label>
+    <label><span>Ngày bắt đầu <span class="crm-required">*</span></span><input name="start_date" type="text" inputmode="numeric" placeholder="dd-mm-yyyy" value="${esc(crmDiscountDisplayDate(startDefault))}" required></label>
+    <label>Ngày kết thúc<input name="end_date" type="text" inputmode="numeric" placeholder="dd-mm-yyyy" value="${esc(crmDiscountDisplayDate(value('end_date','')))}"></label>
+    <label>Giảm:<span class="crm-discount-pair"><input name="discount_value" type="number" min="0" step="1" value="${esc(value('discount_value',0))}"><select name="discount_type" aria-label="Đơn vị giảm"><option value="VND"${String(value('discount_type','VND'))==='VND'?' selected':''}>VND</option><option value="%"${String(value('discount_type','VND'))==='%'?' selected':''}>%</option></select></span></label>
+    <fieldset class="crm-discount-gift-field"><legend>Quà tặng</legend><details class="crm-discount-gift-picker"><summary class="crm-discount-gift-summary" aria-label="Quà tặng">${selectedItemIds.size?`${selectedItemIds.size} quà đã chọn`:'Chọn quà tặng'}</summary><div class="crm-discount-gift-menu"><label class="crm-discount-gift-search">Tìm quà tặng<input type="search" placeholder="Tìm trong danh mục…" aria-label="Tìm quà tặng"></label><div class="crm-discount-gift-options" role="group" aria-label="Danh sách quà tặng">${giftOptions||'<p class="crm-discount-no-gifts">Chưa có vật phẩm trong danh mục.</p>'}</div></div></details></fieldset>
+    ${record?`<label><span>Dùng chung</span><input name="field_8" maxlength="500" value="${esc(value('field_8',''))}"></label>`:''}
+    <label>Giá trị quà<input name="total_price_item" type="number" min="0" step="1" value="${esc(giftValue??0)}"></label>
+    <label class="wide">Ghi chú<textarea name="note" rows="3">${esc(value('note',''))}</textarea></label>
+  </div>${record?'<hr class="crm-discount-divider"><h3 class="crm-discount-section-heading">Áp dụng</h3>':''}<div class="crm-discount-lower-fields">
+    <label>Áp dụng<select name="apply_type">${['Tất cả gói và khóa','Tất cả gói và khóa học ngoại trừ','Chỉ gói và khóa cụ thể'].map(option=>`<option value="${esc(option)}"${option===applyType?' selected':''}>${esc(option)}</option>`).join('')}</select></label>
+    <fieldset class="crm-discount-center-field"><legend>${record?'Chọn trung tâm':'Trung tâm áp dụng'}</legend><label class="crm-discount-tree-option"><input type="checkbox" name="center_name" value="${esc(centerValue)}" checked><span aria-hidden="true">📁</span><span>${esc(centerValue)}</span></label><small>Nếu không chọn, ưu đãi sẽ áp dụng tại trung tâm hiện tại.</small></fieldset>
+    <fieldset class="crm-discount-status-field"><legend>Trạng thái</legend>${statusChoices.map(status=>`<label><input type="radio" name="status" value="${esc(status)}"${currentStatus===status?' checked':''}>${esc(status)}</label>`).join('')}</fieldset>
+  </div><p class="error crm-discount-error" role="alert" aria-live="polite"></p><div class="form-actions"><button type="button" class="ghost crm-discount-cancel">Hủy</button><button type="submit" class="primary">${record?'Cập nhật':'Tạo mới'}</button></div></form></div>`;
+  document.body.append(wrap);
+  const dialog=wrap.querySelector('.crm-discount-modal'),form=wrap.querySelector('form'),errorNode=wrap.querySelector('.crm-discount-error');
+  const close=()=>{wrap.remove();document.removeEventListener('keydown',onKeyDown);};
+  const onKeyDown=event=>{if(event.key==='Escape'&&wrap.isConnected){event.preventDefault();close();}};
+  document.addEventListener('keydown',onKeyDown);
+  wrap.querySelector('.crm-discount-close').addEventListener('click',close);
+  wrap.querySelector('.crm-discount-cancel').addEventListener('click',close);
+  wrap.addEventListener('click',event=>{if(event.target===wrap)close();});
+  const giftPicker=wrap.querySelector('.crm-discount-gift-picker'),giftSearch=wrap.querySelector('.crm-discount-gift-search input'),giftValueInput=form.elements.namedItem('total_price_item');
+  const updateGiftSummary=()=>{
+    const selected=[...form.querySelectorAll('[name="item_detail"]:checked')];
+    const summary=wrap.querySelector('.crm-discount-gift-summary');
+    summary.textContent=selected.length===0?'Chọn quà tặng':selected.length===1?selected[0].dataset.giftName:`${selected.length} quà đã chọn`;
+  };
+  wrap.querySelectorAll('[name="item_detail"]').forEach(input=>input.addEventListener('change',()=>{
+    const total=[...form.querySelectorAll('[name="item_detail"]:checked')].reduce((sum,item)=>sum+(Number(item.dataset.giftPrice)||0),0);
+    giftValueInput.value=String(total);updateGiftSummary();
+  }));
+  giftSearch?.addEventListener('input',()=>{
+    const query=giftSearch.value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().trim();
+    wrap.querySelectorAll('.crm-discount-gift-option').forEach(option=>{
+      const label=option.dataset.giftLabel.normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+      option.hidden=Boolean(query)&&!label.includes(query);
+    });
+  });
+  giftPicker?.addEventListener('toggle',()=>{if(giftPicker.open){giftSearch.value='';wrap.querySelectorAll('.crm-discount-gift-option').forEach(option=>option.hidden=false);}});
+  dialog.querySelector('form').addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(!form.reportValidity())return;
+    const start=crmDiscountDateValue(form.elements.start_date.value),endRaw=form.elements.end_date.value.trim(),end=endRaw?crmDiscountDateValue(endRaw):'';
+    if(!start){errorNode.textContent='Ngày bắt đầu không hợp lệ. Nhập theo định dạng dd-mm-yyyy.';form.elements.start_date.focus();return;}
+    if(endRaw&&!end){errorNode.textContent='Ngày kết thúc không hợp lệ. Nhập theo định dạng dd-mm-yyyy.';form.elements.end_date.focus();return;}
+    if(end&&end<start){errorNode.textContent='Ngày kết thúc phải từ ngày bắt đầu trở đi.';form.elements.end_date.focus();return;}
+    const selectedCenter=form.elements.center_name.checked?form.elements.center_name.value:centerCurrent;
+    const clean={
+      code:form.elements.code.value.trim(),name:form.elements.name.value.trim(),start_date:start,end_date:end,
+      discount_value:form.elements.discount_value.value||'0',discount_type:form.elements.discount_type.value,
+      item_detail:new FormData(form).getAll('item_detail'),total_price_item:form.elements.total_price_item.value||'0',
+      note:form.elements.note.value.trim(),apply_type:form.elements.apply_type.value,...(form.elements.field_8?{field_8:form.elements.field_8.value.trim()}:{}),center_name:selectedCenter,
+      status:form.querySelector('[name="status"]:checked')?.value||'Hoạt động',
+    };
+    const submit=form.querySelector('[type="submit"]'),restore=startButtonLoading(submit,'Đang lưu…');
+    errorNode.textContent='';
+    try{
+      const url=record?`/api/generated/screens/${encodeURIComponent(record.id)}`:'/api/generated/screens';
+      await api(url,{method:'POST',body:{route:spec.route,data:clean}});
+      close();toast(record?'Đã cập nhật ưu đãi':'Đã tạo ưu đãi');
+      if(onSaved)onSaved();else render();
+    }catch(error){errorNode.textContent=error.message||'Không thể lưu ưu đãi.';restore();}
+  });
+  queueMicrotask(()=>form.elements.code.focus());
+}
 function genericRecordModal(spec, record=null, onSaved, createLabel=''){
+  if(spec?.route==='/crm/discount'){crmDiscountModal(spec,record,onSaved);return;}
   const wrap=document.createElement('div'); wrap.className='modal-backdrop'; const data=record?.data||{};
   const fields=genericScreenFields(spec,data); const title=spec.route==='/crm/event2/index'?(record?'Sửa Form':'Tạo Form'):spec.route==='/crm/discount'&&record?'Cập nhật ưu đãi':(record?'Sửa thông tin':(createLabel||'Thêm mới'));
   const submitLabel=spec.route==='/crm/discount'&&record?'Cập nhật':'Lưu';
@@ -1279,7 +1421,9 @@ async function referenceScreen(el) {
       return href.startsWith('/get_form_register/')?`<a href="${esc(href)}" target="_blank" rel="noopener">${esc(window.location.origin+href)}</a>`:'—';
     }
     const key=columnAliases[x.key] || x.key;
-    return esc(displayValue(row.display_data?.[x.key] ?? row.data?.[key] ?? row.data?.[x.key]));
+    const value=displayValue(row.display_data?.[x.key] ?? row.data?.[key] ?? row.data?.[x.key]);
+    if(route==='/crm/discount'&&x.key==='ma_uu_ai') return `<span class="crm-discount-code">${esc(value)}</span>`;
+    return esc(value);
   }}));
   if(!columns.length) columns.push({label:'Thông tin',render:row=>esc(JSON.stringify(row.data||{}))});
   const observedColumns=(spec.columns||[]).map(x=>String(x?.label||'').trim().toLowerCase());
@@ -2284,7 +2428,13 @@ async function timetable(el){
   };
 }
 async function evaluations(el){
-  const [list,classesList]=await Promise.all([load('/api/evaluations','evaluations'),load('/api/classes','classes')]);
+  let list,classesList;
+  try{[list,classesList]=await Promise.all([load('/api/evaluations','evaluations'),load('/api/classes','classes')]);}
+  catch(_error){
+    el.innerHTML=head('Đánh giá hàng ngày','Theo dõi nhận xét và điểm theo buổi học.')+'<div class="card empty" role="alert"><p>Không thể tải dữ liệu đánh giá.</p><button class="ghost" type="button" id="evaluation-retry">Thử lại</button></div>';
+    $('#evaluation-retry')?.addEventListener('click',()=>render());
+    return;
+  }
   const canCreate=['ADMIN','STAFF','TEACHER'].includes(state.user.role);
   el.innerHTML=head('Đánh giá hàng ngày','Theo dõi nhận xét và điểm theo buổi học.',canCreate?'<button class="primary" id="add-evaluation">Ghi đánh giá</button>':'')+`<div class="filter-strip"><label>Lớp<select id="evaluation-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="evaluation-status-filter"><option value="">Tất cả</option>${['DRAFT','PUBLISHED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Từ ngày<input id="evaluation-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="evaluation-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="evaluation-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('đánh giá',[{label:'Ngày',key:'session_date'},{label:'Lớp',key:'class_code'},{label:'Học viên',render:x=>`${esc(x.student_code)} — ${esc(x.full_name)}`},{label:'Điểm',key:'score'},{label:'Trạng thái',key:'status'},{label:'Ghi chú',key:'note'}],list);
   $('#add-evaluation')?.addEventListener('click',()=>evaluationModal());
@@ -3453,7 +3603,7 @@ async function audit(el){
 }
 function emptyDataCreateButton(screen) {
   return [...screen.querySelectorAll('button')]
-    .find(button => !button.closest('.modal,.reference-tabs,[role="tablist"]') && !button.classList.contains('empty-data-trigger') && !button.disabled && /^(thêm|tạo|ghi điểm danh|ghi log|nhập dữ liệu)/i.test(String(button.textContent || '').trim().replace(/^\+\s*/,'')));
+    .find(button => !button.closest('.modal,.reference-tabs,[role="tablist"]') && !button.classList.contains('empty-data-trigger') && !button.disabled && button.getClientRects().length > 0 && /^(thêm|tạo|ghi điểm danh|ghi log|nhập dữ liệu)/i.test(String(button.textContent || '').trim().replace(/^\+\s*/,'')));
 }
 function emptyDataSources(route) {
   if (route === '/report/training/register_learning') return [
@@ -3466,6 +3616,7 @@ function emptyDataSources(route) {
     '/dashboard/training': [['/training/course','Tạo khóa học'],['/training/class','Tạo lớp học']],
     '/training/timetable': [['/training/class','Tạo lớp học và buổi học']],
     '/training/attendance': [['/training/class','Tạo lớp học rồi điểm danh']],
+    '/training/attendance/departure': [['/training/attendance','1. Điểm danh đến trước']],
     '/training/class_enroll_trail_wait': [['/crm/potential/index','Tạo khách hàng tiềm năng']],
     '/training/confirm': [['/training/class','Tạo lớp học'],['/center/student/index','Tạo học viên']],
     '/training/customer_test': [['/crm/potential/index','Tạo khách hàng tiềm năng']],
@@ -3496,7 +3647,7 @@ function openEmptyDataGuide(route) {
   const report = route.startsWith('/report/');
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
-  wrap.innerHTML = `<section class="modal empty-data-guide" role="dialog" aria-modal="true" aria-labelledby="empty-data-title"><h2 id="empty-data-title">${report ? 'Nhập dữ liệu để thử báo cáo' : 'Nhập dữ liệu để thử màn hình'}</h2><p>${report ? 'Báo cáo được tính từ dữ liệu nghiệp vụ.' : 'Màn hình này hiển thị dữ liệu từ thao tác ở màn hình khác.'} Hãy tạo bản ghi ở màn hình nguồn rồi quay lại để kiểm tra.</p>${route === '/report/training/register_learning' ? '<p>Sau khi tạo khóa học, lớp và học viên, mở lớp để ghi danh học viên.</p>' : ''}<div class="empty-data-steps">${sources.map(([source,label],index) => `<button type="button" data-empty-source="${index}">${esc(label)}</button>`).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div></section>`;
+  wrap.innerHTML = `<section class="modal empty-data-guide" role="dialog" aria-modal="true" aria-labelledby="empty-data-title"><h2 id="empty-data-title">${report ? 'Bắt đầu với báo cáo' : 'Cách bắt đầu'}</h2><p>${report ? 'Báo cáo được tính từ dữ liệu nghiệp vụ.' : 'Màn hình này hiển thị dữ liệu từ thao tác ở màn hình khác.'} Hãy tạo bản ghi ở màn hình nguồn rồi quay lại để kiểm tra.</p>${route === '/report/training/register_learning' ? '<p>Sau khi tạo khóa học, lớp và học viên, mở lớp để ghi danh học viên.</p>' : ''}<div class="empty-data-steps">${sources.map(([source,label],index) => `<button type="button" data-empty-source="${index}">${esc(label)}</button>`).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div></section>`;
   const close = () => { document.removeEventListener('keydown', onKey); wrap.remove(); };
   const onKey = event => { if (event.key === 'Escape') close(); };
   wrap.querySelector('.close-modal').addEventListener('click',close);
@@ -3514,18 +3665,32 @@ function openEmptyDataGuide(route) {
 }
 function enhanceEmptyScreens() {
   const screen = document.querySelector('#screen');
-  if (!screen || !state.user || !canAction('create')) return;
+  if (!screen) return;
+  screen.querySelectorAll('button').forEach(button => {
+    if (!String(button.textContent || '').trim().toLowerCase().startsWith('nhập dữ liệu để thử')) return;
+    const prompt = button.closest('.empty-data-prompt');
+    if (prompt) prompt.remove(); else button.remove();
+  });
+  if (!state.user || !canAction('create')) return;
+  // The inventory renderer already keeps its real create action visible on
+  // every tab. A second generated empty-state button would repeat the same
+  // action and make a first-run screen look unfinished.
+  if (state.route === '/finance/item' || state.route === '/finance/category') return;
   const emptyMarkerSelector = 'td.empty,[data-report-table-body] .empty,div.empty,[role="status"]';
   const isEmptyMarker = node => node && !node.classList.contains('empty-data-prompt') && /^(chưa có dữ liệu|không có dữ liệu)/i.test(String(node.textContent || '').trim());
   screen.querySelectorAll('.empty-data-prompt').forEach(prompt => {
     if (![...(prompt.parentElement?.querySelectorAll(emptyMarkerSelector) || [])].some(isEmptyMarker)) prompt.remove();
   });
   const creator = emptyDataCreateButton(screen);
-  if (!creator && !emptyDataSources(state.route).length) return;
+  // Keep the observed toolbar action as the single create entry point. A
+  // second generic button inside the empty table duplicated the action and
+  // made customer screens look like a demo/testing scaffold.
+  if (creator) return;
+  if (!emptyDataSources(state.route).length) return;
   screen.querySelectorAll(emptyMarkerSelector).forEach(marker => {
     if (screen.querySelector('.empty-data-trigger') || marker.parentElement?.closest('.empty') || !isEmptyMarker(marker)) return;
     const button = document.createElement('button');
-    button.type = 'button'; button.className = 'empty-data-trigger'; button.textContent = 'Nhập dữ liệu để thử';
+    button.type = 'button'; button.className = 'empty-data-trigger'; button.textContent = 'Xem cách bắt đầu';
     button.addEventListener('click', () => {
       const current = emptyDataCreateButton(screen);
       if (current) current.click();

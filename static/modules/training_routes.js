@@ -734,11 +734,14 @@ async function renderClassCreate(target, { api } = {}) {
   const panels = [];
   const stepButtons = [];
   let currentStep = 0;
+  let scheduleValidationError = false;
   let save;
   let back;
   const showStep = (index) => {
     currentStep = index;
+    scheduleValidationError = false;
     error.hidden = true;
+    error.replaceChildren();
     panels.forEach((panel, panelIndex) => { panel.hidden = panelIndex !== index; });
     stepButtons.forEach((button, buttonIndex) => button.setAttribute('aria-selected', buttonIndex === index ? 'true' : 'false'));
     if (save) save.textContent = ['Tiếp: Lịch học', 'Tiếp: Học viên', 'Lưu lớp và xem danh sách'][index];
@@ -819,6 +822,11 @@ async function renderClassCreate(target, { api } = {}) {
     updatePreview();
   };
   const updatePreview = () => {
+    if (scheduleValidationError) {
+      scheduleValidationError = false;
+      error.hidden = true;
+      error.replaceChildren();
+    }
     const weekdays = [...slots.querySelectorAll('[name="weekly_day"]')].map((item) => Number(item.value)).filter(Boolean);
     const dates = weeklyScheduleDates(startDate.value, weekdays, Number(sessionCount.value));
     if (weekdays.length === 2 && new Set(weekdays).size === 2 && dates.length) {
@@ -836,6 +844,7 @@ async function renderClassCreate(target, { api } = {}) {
   courseSelect.addEventListener('change', syncCourseCount);
   startDate.addEventListener('change', updatePreview);
   sessionCount.addEventListener('input', updatePreview);
+  slots.addEventListener('input', updatePreview);
   slots.addEventListener('change', updatePreview);
   syncCourseCount();
   panels.push(schedulePanel);
@@ -897,6 +906,8 @@ async function renderClassCreate(target, { api } = {}) {
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
     error.hidden = true;
+    error.replaceChildren();
+    scheduleValidationError = false;
     try {
       const formData = classCreateFormData(form);
       if (currentStep === 0) {
@@ -915,6 +926,7 @@ async function renderClassCreate(target, { api } = {}) {
       window.history.pushState({}, '', `/training/class?study_status=all&q=${encodeURIComponent(payload.code)}`);
       window.dispatchEvent(new PopStateEvent('popstate'));
     } catch (reason) {
+      scheduleValidationError = currentStep === 1;
       error.className = 'form-error';
       if (reason?.code === 'BRANCH_REQUIRED') {
         const isAdmin = String(globalThis.CenterEdu?.state?.user?.role || '').toUpperCase() === 'ADMIN';
@@ -3684,26 +3696,6 @@ export async function renderCourseRoute(target, { api } = {}) {
   return true;
 }
 
-async function renderEvaluationRoute(target, { api } = {}) {
-  target.replaceChildren();
-  const heading = document.createElement('h1'); heading.textContent = 'Đánh giá hàng ngày'; target.append(heading);
-  // The real reference shows a status/class/session filter strip here (same
-  // shape as /training/test and /training/homework) but no table or verified
-  // query contract. Keep the controls inert rather than fabricating
-  // projection/API semantics from the local endpoint.
-  const controls = assessmentControls('/training/daily-evaluation-v2');
-  const clear = document.createElement('button');
-  clear.type = 'button'; clear.className = 'ghost'; clear.textContent = 'Xóa lọc';
-  clear.setAttribute('aria-label', 'Xóa lọc đánh giá hàng ngày');
-  controls.append(clear); target.append(controls);
-  clear.addEventListener('click', () => {
-    controls.querySelectorAll('select, input').forEach((control) => { if (control.tagName === 'SELECT') control.selectedIndex = 0; else control.value = ''; });
-  });
-  // Không thể tải dữ liệu đánh giá. remains reserved for a future verified
-  // error surface; this route still has no observed data panel or API call.
-  return true;
-}
-
 export function assessmentQueryFromControls(controls) {
   const query = new URLSearchParams();
   const values = {
@@ -3753,6 +3745,9 @@ async function renderAssessmentRoute(target, { api, route } = {}) {
 
 async function renderObservedTrainingRoute(target, { api, route } = {}) {
   target.classList.remove('training-timetable-screen');
+  // The shell owns the real evaluation CRUD route and /api/evaluations. Let
+  // that renderer handle this path instead of substituting attendance UI.
+  if (route === '/training/daily-evaluation-v2') return false;
   if (!OBSERVED_FILTERS[route] && !OBSERVED_NO_TABLE_ROUTES.has(route)) return false;
   target.dataset.trainingObservedRoute = route;
   if (route === '/training/class') return renderTrainingClassProjection(target, { api });
@@ -3760,7 +3755,6 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
   if (route === '/training/attendance') return renderAttendanceRoute(target, { api });
   if (route === MATERIAL_TOPIC_ROUTE || route === MATERIAL_ENTRANCE_ROUTE) return renderMaterialsRoute(target, { api, route });
   if (route === '/training/course') return renderCourseRoute(target, { api });
-  if (route === '/training/daily-evaluation-v2') return renderAttendanceRoute(target, { api });
   if (route === '/training/confirm') return renderConfirmationRoute(target, { api });
   if (route === '/training/test' || route === '/training/homework') return renderAssessmentRoute(target, { api, route });
   // The reference home is scoped to the selected day (today by default).

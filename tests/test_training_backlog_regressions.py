@@ -58,8 +58,10 @@ class TrainingBacklogRegressionTests(unittest.TestCase):
 
     def test_u05_empty_and_error_states_are_explicit(self):
         source = self.source.read_text(encoding="utf-8")
-        for marker in ("Đang tải dữ liệu…", "Chưa có dữ liệu", "Không thể tải dữ liệu đánh giá.", "Không thể tải dữ liệu khóa học.", "role', state.error ? 'alert' : 'status'"):
+        host_source = (self.source.parents[2] / "static/app.js").read_text(encoding="utf-8")
+        for marker in ("Đang tải dữ liệu…", "Chưa có dữ liệu", "Không thể tải dữ liệu khóa học.", "role', state.error ? 'alert' : 'status'"):
             self.assertIn(marker, source)
+        self.assertIn("Không thể tải dữ liệu đánh giá.", host_source)
 
     def test_timetable_dates_are_timezone_and_cross_year_stable(self):
         script = textwrap.dedent(f"""
