@@ -81,5 +81,6 @@ The preceding deployment bullets describe the state before the user established 
 - Release `29338db807d4d952ae23fd755ddce72841c873c1` is active at `/srv/center-edu/current`; `center-edu.service` is active. Public `/api/health` returned `ok`.
 - The served `/app.js` SHA-256 is `9938733aaa48fb81b846e785e32d2c82177f993f2c31f49183bd795aedc4e47f`, matching `static/app.js` in the release and `origin/main`.
 - The same public asset contains the dedicated `crmDiscountModal` promotion form and no longer contains the generic `Nhập dữ liệu để thử` prompt. This verifies delivery of the customer-facing asset fix; an authenticated production screenshot is still unavailable in this audit.
+- The fresh demo create-form comparison and no-write screenshot are recorded in [CRM promotion form QA](../crm-discount-form-20261207/report.md).
 - Read-only production DB checks returned `PRAGMA quick_check=ok`; the app-registration invoice column and unique index exist. An online backup was integrity-checked at `/var/lib/center-edu/backups/center-edu.sqlite3.before-29338db.20261207T115350Z.bak`. The release applied its schema migration; no production records were intentionally changed or deleted.
 - The temporary SSH public key was removed from `/root/.ssh/authorized_keys` after deployment.
