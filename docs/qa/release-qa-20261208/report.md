@@ -2,7 +2,7 @@
 
 Date: 2026-12-08
 Candidate: `integration/customer-facing-promo-20261207`, merging the audited customer fixes with current `origin/main`
-Data boundary: all browser/API writes used fresh SQLite files under temporary directories. No workspace, demo, or production database was modified. The live demo was used only for read-only screen comparison.
+Data boundary: all browser/API CRUD checks used fresh SQLite files under temporary directories. The live demo was used only for read-only screen comparison. The existing production database was kept in place and not cleared or reseeded. Before deployment, an online SQLite backup was created and passed `PRAGMA integrity_check`; the app was then restarted against the existing database, so its additive startup schema migrations could run. A canary copy of that backup was used for health/asset checks and removed afterward.
 
 ## Fixes verified on the merged candidate
 
@@ -44,6 +44,12 @@ Prior before/after and live-demo references remain under `docs/qa/assessment-fil
 ## Gate and limits
 
 - JavaScript/Python syntax checks, focused UI contracts and `git diff --check` passed.
-- `https://easyupenglish.edu.vn/api/health` was reachable and DNS resolved to the intended VPS during read-only preflight. This does not prove the candidate is deployed.
 - Current demo comparisons cover selected high-impact routes and workflows; the 137-route scan verifies navigation and empty-state entry points, not every CRUD action or role on every route. Remaining differences and unobserved demo row actions stay identified in their route-specific reports.
-- No release push or production write is represented by this report. The final merged commit and live asset hash must be recorded only after main is updated and the deploy is verified.
+
+## Production deployment
+
+- Application release commit: `afa012836d9ce62e629f8ff02cc9e6c8d95f25fb`, pushed to `origin/main`.
+- Production release directory: `/srv/center-edu/releases/afa012836d9ce62e629f8ff02cc9e6c8d95f25fb`; `/srv/center-edu/current` now resolves to it.
+- `center-edu.service` is active. Local and public HTTPS `/api/health` returned `ok`; `nginx -t` passed.
+- Public `/app.js` SHA-256: `076fb0bca063cb425e52316dc36eba3dd40b9ef4360017b7a7bf9db04d856e04`. Public `/app.css` SHA-256: `aac35647048781ad75b48f531f3704235ec0b9b823f2b633e93e5c27cebe53d8`. Both match the deployed release assets.
+- Pre-deploy database backup: `/var/lib/center-edu/backups/center-edu.sqlite3.before-afa0128.20261207T204722Z.bak` (mode `0600`, integrity check `ok`). The previous code release was `/srv/center-edu/releases/3caab68427ac6c94609b4208bf322c01b41d4aa4` for rollback.
