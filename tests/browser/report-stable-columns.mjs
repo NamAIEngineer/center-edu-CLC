@@ -34,6 +34,27 @@ try {
     assert.deepEqual(csv.replace(/^\uFEFF/, '').split(','), labels);
     console.log(`PASS ${route}: ${labels.length} stable UI and CSV columns`);
   }
+
+  await page.evaluate(() => navigate('/report/teacher/sth/index'));
+  await page.getByRole('heading', { name: 'Thống kê giờ dạy giáo viên', exact: true }).waitFor();
+  const vietnamDate = Object.fromEntries(new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date()).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+  const expectedFrom = `01-${vietnamDate.month}-${vietnamDate.year}`;
+  const expectedTo = `${vietnamDate.day}-${vietnamDate.month}-${vietnamDate.year}`;
+  const fromDate = page.locator('#screen [name="from_date"]');
+  const toDate = page.locator('#screen [name="to_date"]');
+  await fromDate.waitFor();
+  await page.waitForFunction(({ from, to }) => (
+    document.querySelector('#screen [name="from_date"]')?.value === from
+    && document.querySelector('#screen [name="to_date"]')?.value === to
+  ), { from: expectedFrom, to: expectedTo });
+  assert.equal(await fromDate.inputValue(), expectedFrom, 'teacher-hours start filter defaults to the first day of this month');
+  assert.equal(await toDate.inputValue(), expectedTo, 'teacher-hours end filter defaults to today in Vietnam');
+  const teacherHeaders = (await page.locator('#screen [data-report-table] thead th').allTextContents()).map(value => value.trim());
+  assert.equal(teacherHeaders[9], `01/${vietnamDate.month}/${vietnamDate.year}`, 'first data column uses the visible start date');
+  assert.equal(teacherHeaders.at(-1), `${vietnamDate.day}/${vietnamDate.month}/${vietnamDate.year}`, 'last data column uses the visible end date');
+  console.log('PASS /report/teacher/sth/index: visible date filters match dynamic report date columns');
 } finally {
   await browser.close();
 }

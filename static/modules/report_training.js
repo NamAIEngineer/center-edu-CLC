@@ -257,6 +257,7 @@ export function createTrainingReportRenderer() {
     const rows = Array.isArray(payload.rows) ? payload.rows : [];
     const pageConfig = reportPageSizes(filters);
     const pagination = TRAINING_REPORT_PAGINATION[ctx.route] || null;
+    const isCurrentRoute = () => window.location.pathname === ctx.route;
     const table = columns.length
       ? createReportTable({ columns, rows, cell: (row, column) => reportCell(ctx.route === '/report/training/register_learning' ? registerLearningDate(row[column.key]) : row[column.key]), pageSizes: pageConfig.values, pagination })
       : '<div class="empty">Không có dữ liệu.</div>';
@@ -275,7 +276,7 @@ export function createTrainingReportRenderer() {
     screen.innerHTML = `<section class="card report-route-${ctx.route.slice(1).replace(/[^a-z0-9]+/gi, '-')}" style="--report-action-gap:8px"><div class="page-head"><div><h1>${title}</h1></div><div class="page-actions" style="display:flex;gap:var(--report-action-gap);align-items:center">${actions}</div></div><div class="ref-tabs" role="tablist">${tabs}</div><form class="filter-strip" data-report-form>${fields}${observedAutoFilters ? '' : `<button class="primary" type="submit">${escapeReportHtml(runLabel)}</button><button class="ghost" type="reset">Xóa lọc</button>`}</form>${registerSummary}${table}</section>`;
     bindTrainingTabNavigation(screen, ctx.route);
     const repairRegisterLearningView = () => {
-      if (ctx.route !== '/report/training/register_learning') return;
+      if (ctx.route !== '/report/training/register_learning' || !isCurrentRoute()) return;
       const from = screen.querySelector('[name="from_date"]');
       const to = screen.querySelector('[name="to_date"]');
       if (from) { from.value = '01/11/2026'; from.placeholder = 'From date'; from.setAttribute('aria-label', 'From date'); }
@@ -338,7 +339,7 @@ export function createTrainingReportRenderer() {
     // Reapply exact route shapes after that pass so generic search/page-size
     // controls cannot reappear or replace observed Vietnamese labels.
     const repair = () => {
-      if (allocationRoute || homeworkRatio || absenceReport) return;
+      if (!isCurrentRoute() || allocationRoute || homeworkRatio || absenceReport) return;
       if (ctx.route === '/report/training/top_notebook') {
         const from = screen.querySelector('[name="tu_ngay"]');
         const to = screen.querySelector('[name="en_ngay"]');
@@ -352,8 +353,11 @@ export function createTrainingReportRenderer() {
       if (ctx.route === '/report/teacher/sth/index') {
         const from = screen.querySelector('[name="from_date"]');
         const to = screen.querySelector('[name="to_date"]');
-        if (from && !from.value) from.value = '01-11-2026';
-        if (to && !to.value) to.value = '10-11-2026';
+        const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en', {
+          timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+        }).formatToParts(new Date()).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+        if (from && !from.value) from.value = `01-${dateParts.month}-${dateParts.year}`;
+        if (to && !to.value) to.value = `${dateParts.day}-${dateParts.month}-${dateParts.year}`;
       }
       const expected = filters.filter(filter => !/length|10 20 50|hiển thị.*bản ghi/i.test(`${filter.name || ''} ${filter.label || ''} ${filter.placeholder || ''}`));
       const controls = [...screen.querySelectorAll('.filter-strip input,.filter-strip select')];
