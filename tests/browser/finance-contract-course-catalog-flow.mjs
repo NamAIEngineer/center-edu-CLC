@@ -25,7 +25,8 @@ const serverScript = [
   "server = create_server(Path(sys.argv[1]), '127.0.0.1', 0)",
   'service = server.service',
   "service.db.execute('INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)', (sys.argv[2],'Synthetic Course QA Student','course-student@example.test'))",
-  "course = service.db.execute('INSERT INTO courses(code,name,level,sessions_count,fee_method,fee,unit) VALUES(?,?,?,?,?,?,?)', (sys.argv[3],'Synthetic Linked Course QA','KIDS',24,'COURSE',8400000,'Khóa'))",
+  "course = service.db.execute('INSERT INTO courses(code,name,level,sessions_count,fee_method,fee,unit) VALUES(?,?,?,?,?,?,?)', (sys.argv[3],'Synthetic Linked Course QA','KIDS',24,'Theo buổi',350000,'Khóa'))",
+  "course_bundle = service.db.execute('INSERT INTO courses(code,name,level,sessions_count,fee_method,fee,unit) VALUES(?,?,?,?,?,?,?)', (sys.argv[3]+'-BUNDLE','Synthetic Course-Fee QA','KIDS',24,'Theo khóa',8400000,'Khóa'))",
   "course2 = service.db.execute('INSERT INTO courses(code,name,level,sessions_count,fee_method,fee,unit) VALUES(?,?,?,?,?,?,?)', (sys.argv[3]+'-2','Synthetic Catalog Course QA','KIDS',2,'SESSION',500000,'Buổi'))",
   "item = service.db.execute('INSERT INTO finance_catalog_items(item_code,item_type,name,course_id,unit,unit_price,sessions,status) VALUES(?,?,?,?,?,?,?,?)', (sys.argv[3]+'-ITEM','COURSE','Synthetic Catalog Course QA',course2.lastrowid,'Buổi',500000,2,'ACTIVE'))",
   "class1 = service.db.execute('INSERT INTO classes(course_id,code,name) VALUES(?,?,?)', (course.lastrowid,sys.argv[3]+'-CLASS-1','Synthetic Class A'))",
@@ -34,7 +35,7 @@ const serverScript = [
   'promo_percent = service.db.execute("INSERT INTO generated_screen_records(route,data_json) VALUES(?,?)", ("/crm/discount", json.dumps({"code":"QA-PERCENT","name":"Synthetic 10% offer","start_date":"2026-01-01","end_date":"2027-01-01","discount_type":"%","discount_value":10,"apply_type":"Tất cả gói và khóa","item_detail":[],"total_price_item":0,"status":"Hoạt động"}, ensure_ascii=False)))',
   'service.db.commit()',
   'threading.Thread(target=server.serve_forever, daemon=True).start()',
-  "print(json.dumps({'ready': True, 'port': server.server_port, 'course_id': course.lastrowid, 'course2_id': course2.lastrowid, 'item_id': item.lastrowid, 'class1_id': class1.lastrowid, 'class2_id': class2.lastrowid, 'promotion_fixed_id': promo_fixed.lastrowid, 'promotion_percent_id': promo_percent.lastrowid}), flush=True)",
+  "print(json.dumps({'ready': True, 'port': server.server_port, 'course_id': course.lastrowid, 'course_bundle_id': course_bundle.lastrowid, 'course2_id': course2.lastrowid, 'item_id': item.lastrowid, 'class1_id': class1.lastrowid, 'class2_id': class2.lastrowid, 'promotion_fixed_id': promo_fixed.lastrowid, 'promotion_percent_id': promo_percent.lastrowid}), flush=True)",
   'threading.Event().wait()',
 ].join('\n');
 
@@ -112,12 +113,19 @@ try {
   page.on('pageerror', error => pageErrors.push(error.message));
   await login(page, base);
   await page.locator('#add-finance-contract').waitFor();
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
   const catalog = await api(page, '/api/finance/contract-catalog');
   assert.equal(catalog.status, 200);
   const courseEntries = catalog.body.data.filter(item => item.course_id === fixture.course_id);
   assert.equal(courseEntries.length, 1, 'one active unmapped training course must appear once in the contract catalogue');
   assert.equal(courseEntries[0].catalog_source, 'COURSE');
-  assert.equal(Number(courseEntries[0].unit_price), 8400000);
+  assert.equal(Number(courseEntries[0].unit_price), 350000);
+  assert.equal(courseEntries[0].unit, 'Buổi');
+  assert.equal(Number(courseEntries[0].default_quantity), 24);
+  const bundleEntry = catalog.body.data.find(item => item.course_id === fixture.course_bundle_id);
+  assert.equal(Number(bundleEntry.unit_price), 8400000);
+  assert.equal(bundleEntry.unit, 'Khóa');
+  assert.equal(Number(bundleEntry.default_quantity), 1);
   const discounts = await api(page, '/api/finance/contract-discounts');
   assert.equal(discounts.status, 200);
   const fixedOffer = discounts.body.data.find(item => item.value === String(fixture.promotion_fixed_id));
@@ -140,6 +148,11 @@ try {
   await form.locator('[name="account_id"]').selectOption(await student.getAttribute('value'));
   const lines = form.locator('.finance-contract-lines tbody tr');
   await lines.nth(0).locator('.contract-line-item').selectOption(`COURSE:${fixture.course_id}`);
+  assert.equal(await lines.nth(0).locator('.contract-line-price').inputValue(), '350000');
+  assert.equal(await lines.nth(0).locator('.contract-line-quantity').inputValue(), '24');
+  assert.equal(await lines.nth(0).locator('.contract-line-unit').innerText(), 'Buổi');
+  assert.equal(await lines.nth(0).locator('.contract-line-gross').innerText(), '8.400.000 VND');
+  assert.equal(await form.locator('.finance-contract-lines thead').innerText().then(text => text.includes('Đơn giá / đơn vị (VND)') && text.includes('Số buổi / tháng / số lượng') && text.includes('Tổng tiền') && text.includes('Thành tiền')), true);
   await lines.nth(0).locator(`.contract-line-class option[value="${fixture.class1_id}"]`).waitFor({ state: 'attached' });
   await lines.nth(0).locator('.contract-line-class').selectOption(String(fixture.class1_id));
   await form.locator('.finance-contract-add-line').click();
@@ -163,6 +176,19 @@ try {
   assert.match(await form.locator('[data-debt]').innerText(), /6\.570\.000 VND/);
   const contractDialog = form.locator('.finance-contract-dialog');
   await contractDialog.evaluate(el => { el.scrollTop = 0; });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const responsiveLines = form.locator('.finance-contract-lines');
+  const responsiveMetrics = await responsiveLines.evaluate(table => {
+    const wrap = table.closest('.table-wrap');
+    const net = table.querySelector('tbody tr:first-child .contract-line-net');
+    const bounds = net.getBoundingClientRect();
+    const viewport = wrap.getBoundingClientRect();
+    return { fits: wrap.scrollWidth <= wrap.clientWidth + 1, netVisible: bounds.left >= viewport.left && bounds.right <= viewport.right };
+  });
+  assert.equal(responsiveMetrics.fits, true, 'contract line table must fit without horizontal scrolling at 1280px');
+  assert.equal(responsiveMetrics.netVisible, true, 'net amount must be visible at 1280px');
+  await capture(page, '02a-contract-responsive-1280');
+  await page.setViewportSize({ width: 1440, height: 980 });
   await capture(page, '02-contract-header-and-line-items');
   await contractDialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
   await capture(page, '03-contract-schedule-and-total');
@@ -182,6 +208,10 @@ try {
   assert.equal(contract.debt_amount, 6570000);
   const detail = await api(page, `/api/finance/contracts/${contract.id}`);
   assert.equal(detail.body.data.lines.length, 2);
+  assert.deepEqual(
+    { unit: detail.body.data.lines[0].unit, unit_price: detail.body.data.lines[0].unit_price, quantity: detail.body.data.lines[0].quantity, amount: detail.body.data.lines[0].amount },
+    { unit: 'Buổi', unit_price: 350000, quantity: 24, amount: 8400000 },
+  );
   assert.equal(detail.body.data.lines[0].class_id, fixture.class1_id);
   assert.equal(detail.body.data.lines[1].class_id, fixture.class2_id);
   assert.deepEqual(detail.body.data.due_dates.map(due => due.amount), [4570000, 2000000]);
@@ -214,6 +244,9 @@ try {
   assert.equal(await invoice.locator('.bill-due-date').nth(1).inputValue(), '15/01/2027');
   assert.ok(await invoice.locator('.bill-due-date').first().evaluate(el => el.getBoundingClientRect().width) >= 140, 'invoice schedule date must be wide enough to display dd/mm/yyyy');
   assert.equal(await invoice.locator('.finance-bill-lines tbody tr').count(), 2);
+  assert.match(await invoice.locator('.bill-description').first().inputValue(), /^Buổi · /);
+  assert.equal(await invoice.locator('.bill-quantity').first().inputValue(), '24');
+  assert.equal(await invoice.locator('.bill-price').first().inputValue(), '350000');
   assert.equal(await invoice.locator('.finance-bill-due tbody tr').count(), 2);
   assert.match(await invoice.locator('[data-total]').innerText(), /7\.570\.000 VND/);
   await invoice.locator('.form-actions .primary').click();

@@ -41,6 +41,8 @@ class FinanceContractCourseCatalogTests(unittest.TestCase):
         self.assertEqual(entries[0]["id"], f"COURSE:{self.course_id}")
         self.assertEqual(entries[0]["catalog_source"], "COURSE")
         self.assertEqual(entries[0]["unit_price"], 8400000)
+        self.assertEqual(entries[0]["default_quantity"], 1)
+        self.assertEqual(entries[0]["unit"], "Khóa")
 
         contract = self.service.add_finance_contract(self.actor, self.contract_payload("HD-QA-COURSE-01"))
         self.assertEqual(contract["course_id"], self.course_id)
@@ -50,6 +52,42 @@ class FinanceContractCourseCatalogTests(unittest.TestCase):
         self.assertEqual(len(listed), 1)
         self.assertEqual(listed[0]["course_id"], self.course_id)
         self.assertEqual(listed[0]["course_name"], "QA Linked Course")
+
+    def test_session_pricing_defaults_to_course_session_count_and_preserves_total(self) -> None:
+        course_id = self.service.db.execute(
+            "INSERT INTO courses(code,name,level,sessions_count,fee_method,fee,unit) VALUES(?,?,?,?,?,?,?)",
+            ("QA-SESSION-COURSE", "QA Session Course", "KIDS", 24, "Theo buổi", 350000, "Khóa"),
+        ).lastrowid
+        self.service.db.commit()
+
+        entry = next(row for row in self.service.finance_contract_catalog(self.actor) if row["course_id"] == course_id)
+        self.assertEqual(entry["unit"], "Buổi", "fee method must control the displayed contract unit")
+        self.assertEqual(entry["unit_price"], 350000)
+        self.assertEqual(entry["default_quantity"], 24)
+
+        payload = {
+            "contract_code": "HD-QA-SESSION-DEFAULTS",
+            "customer_type": "STUDENT",
+            "student_id": self.student["id"],
+            "created_date": "2026-12-07",
+            "lines": [{"catalog_item_id": f"COURSE:{course_id}"}],
+        }
+        contract = self.service.add_finance_contract(self.actor, payload)
+        detail = self.service.finance_contract_detail(self.actor, contract["id"])
+        self.assertEqual(detail["total_amount"], 8400000)
+        self.assertEqual(detail["lines"][0]["unit"], "Buổi")
+        self.assertEqual(detail["lines"][0]["unit_price"], 350000)
+        self.assertEqual(detail["lines"][0]["quantity"], 24)
+        self.assertEqual(detail["lines"][0]["amount"], 8400000)
+
+    def test_monthly_course_defaults_to_one_month_and_clear_unit(self) -> None:
+        course_id = self.service.db.execute(
+            "INSERT INTO courses(code,name,level,sessions_count,fee_method,fee,unit) VALUES(?,?,?,?,?,?,?)",
+            ("QA-MONTH-COURSE", "QA Monthly Course", "KIDS", 12, "Theo tháng", 1200000, "Khóa"),
+        ).lastrowid
+        self.service.db.commit()
+        entry = next(row for row in self.service.finance_contract_catalog(self.actor) if row["course_id"] == course_id)
+        self.assertEqual((entry["unit"], entry["unit_price"], entry["default_quantity"]), ("Tháng", 1200000, 1))
 
     def test_deactivated_course_cannot_start_new_contract_but_historical_link_survives(self) -> None:
         contract = self.service.add_finance_contract(self.actor, self.contract_payload("HD-QA-COURSE-02"))

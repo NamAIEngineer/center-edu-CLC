@@ -8274,6 +8274,26 @@ class CenterEduService:
             "unsupported_fields": ["refund", "bad_debt", "co_wallet"],
         }
 
+    @staticmethod
+    def _course_contract_terms(course: sqlite3.Row) -> Dict[str, Any]:
+        """Translate course pricing into the quantity and unit used on contracts."""
+        method = str(course["fee_method"] or "").strip().casefold().replace("_", " ").replace("-", " ")
+        if method in {"theo buổi", "session", "by session", "per session"}:
+            try:
+                quantity = max(1, int(course["sessions_count"] or 0))
+            except (TypeError, ValueError):
+                quantity = 1
+            return {"unit": "Buổi", "unit_price": course["fee"] or 0, "quantity": quantity}
+        if method in {"theo tháng", "month", "by month", "per month"}:
+            return {"unit": "Tháng", "unit_price": course["fee"] or 0, "quantity": 1}
+        # "Theo khóa" and legacy/unknown methods keep the course fee as one
+        # course-level charge. This avoids multiplying a package total by sessions.
+        return {
+            "unit": course["unit"] or "Khóa",
+            "unit_price": course["fee"] or 0,
+            "quantity": 1,
+        }
+
     def finance_contract_catalog(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
         rows = rows_dict(self.db.execute(
@@ -8284,17 +8304,19 @@ class CenterEduService:
             row["catalog_source"] = "CATALOG"
         mapped_courses = {row["course_id"] for row in rows if row.get("course_id") is not None}
         courses = rows_dict(self.db.execute(
-            "SELECT id,code,name,sessions_count,fee,unit FROM courses "
+            "SELECT id,code,name,sessions_count,fee_method,fee,unit FROM courses "
             "WHERE active=1 AND fee IS NOT NULL AND fee>0 ORDER BY name,id"
         ).fetchall())
         for course in courses:
             if course["id"] in mapped_courses:
                 continue
+            terms = self._course_contract_terms(course)
             rows.append({
                 "id": f"COURSE:{course['id']}", "catalog_source": "COURSE",
                 "item_code": course["code"], "item_type": "COURSE",
                 "name": course["name"], "course_id": course["id"],
-                "unit": course["unit"] or "Khóa", "unit_price": course["fee"],
+                "unit": terms["unit"], "unit_price": terms["unit_price"],
+                "default_quantity": terms["quantity"], "fee_method": course["fee_method"],
                 "sessions": course["sessions_count"], "status": "ACTIVE",
             })
         return rows
@@ -8691,6 +8713,7 @@ class CenterEduService:
             item_name = ""
             unit = ""
             default_price: Any = 0
+            default_quantity = 1
             course_name = ""
             if item_raw not in (None, "") and str(item_raw).startswith("COURSE:"):
                 course_raw = str(item_raw).split(":", 1)[1]
@@ -8699,22 +8722,24 @@ class CenterEduService:
                 except (TypeError, ValueError) as exc:
                     raise AppError(400, "VALIDATION_ERROR", "course catalogue id is invalid") from exc
                 course = self.db.execute(
-                    "SELECT id,name,unit,fee,active FROM courses WHERE id=?", (course_id,)
+                    "SELECT id,name,unit,fee,fee_method,sessions_count,active FROM courses WHERE id=?", (course_id,)
                 ).fetchone()
                 if course is None or (not course["active"] and course_id not in current_course_ids):
                     raise AppError(400, "VALIDATION_ERROR", "contract line must refer to an active course")
+                terms = self._course_contract_terms(course)
                 item_type = "COURSE"
                 item_name = str(course["name"] or "")
                 course_name = item_name
-                unit = str(course["unit"] or "Khóa")
-                default_price = course["fee"] or 0
+                unit = str(terms["unit"] or "Khóa")
+                default_price = terms["unit_price"]
+                default_quantity = terms["quantity"]
             elif item_raw not in (None, ""):
                 try:
                     catalog_item_id = int(item_raw)
                 except (TypeError, ValueError) as exc:
                     raise AppError(400, "VALIDATION_ERROR", "catalog_item_id must be numeric") from exc
                 item = self.db.execute(
-                    "SELECT i.id,i.item_type,i.name,i.unit,i.unit_price,i.course_id,i.status,co.name AS course_name,co.active AS course_active "
+                    "SELECT i.id,i.item_type,i.name,i.unit,i.unit_price,i.sessions,i.course_id,i.status,co.name AS course_name,co.active AS course_active "
                     "FROM finance_catalog_items i LEFT JOIN courses co ON co.id=i.course_id WHERE i.id=?",
                     (catalog_item_id,),
                 ).fetchone()
@@ -8726,6 +8751,7 @@ class CenterEduService:
                 item_name = str(item["name"] or "")
                 unit = str(item["unit"] or "")
                 default_price = item["unit_price"] or 0
+                default_quantity = max(1, int(item["sessions"] or 0))
                 course_id = int(item["course_id"]) if item["course_id"] is not None else None
                 course_name = str(item["course_name"] or "")
 
@@ -8770,7 +8796,7 @@ class CenterEduService:
                 class_code = str(class_row["code"] or "")
                 class_name = str(class_row["name"] or "")
 
-            quantity = self._bill_vnd(raw.get("quantity", 1), "line quantity", positive=True)
+            quantity = self._bill_vnd(raw.get("quantity", default_quantity), "line quantity", positive=True)
             unit_price = self._bill_vnd(raw.get("unit_price", default_price), "line unit_price")
             discount = self._bill_vnd(raw.get("discount", 0), "line discount")
             gross = quantity * unit_price
