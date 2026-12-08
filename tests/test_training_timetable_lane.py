@@ -36,20 +36,24 @@ class TrainingTimetableLaneTests(unittest.TestCase):
         self.assertNotIn("queryKey: 'week'", source)
         self.assertNotIn("queryKey: 'day'", source)
 
-    def test_timetable_projection_deduplicates_rooms_and_scaffolds_week_without_sessions(self):
+    def test_timetable_projection_preserves_room_identity_and_scaffolds_week_without_sessions(self):
         source = Path(__file__).parents[1] / "static/modules/training_routes.js"
         script = textwrap.dedent(f"""
             import {{ timetableRoomHeaders, timetableActualRooms, timetableWeekGrid, timetableCsv }} from {json.dumps(source.as_uri())};
             if (timetableActualRooms([], []).length !== 0) process.exit(5);
-            const actual = timetableActualRooms([{{name: 'Phòng A'}}], [{{room: 'Phòng A'}}, {{room: ' Phòng B '}}, {{room: ''}}]);
-            if (JSON.stringify(actual) !== JSON.stringify(['Phòng A', 'Phòng B', ''])) process.exit(6);
+            const actual = timetableActualRooms([{{id: 10, code: 'A-10', name: 'Phòng A'}}, {{id: 11, code: 'A-11', name: 'Phòng A'}}], [{{classroom_id: 10, room: 'Phòng A'}}, {{classroom_id: 11, room: 'Phòng A'}}, {{room: 'Phòng B'}}, {{room: ''}}]);
+            if (JSON.stringify(actual.map(room => [room.id, room.key, room.name, room.legacy, room.unassigned])) !== JSON.stringify([
+              ['10', 'classroom:10', 'Phòng A', false, false], ['11', 'classroom:11', 'Phòng A', false, false],
+              [null, 'legacy:Phòng B', 'Phòng B', true, false], [null, 'unassigned', '', false, true],
+            ])) process.exit(6);
+            if (actual[0].code !== 'A-10' || actual[1].code !== 'A-11') process.exit(7);
             const headers = timetableRoomHeaders([
               ['session_date', 'Ngày'], ['room_session', 'Phòng học Ca học'],
               ['a', 'A01'], ['sky-1', 'phòng học Sky, giáo viên Hà Anh'],
               ['sky-2', 'phòng học Sky, giáo viên Hà Anh'], ['a-2', 'A01'],
               ['outside', 'Phòng ngoài'],
             ]);
-            const expected = ['A01', 'phòng học Sky, giáo viên Hà Anh', 'Phòng ngoài'];
+            const expected = ['A01', 'phòng học Sky, giáo viên Hà Anh', 'phòng học Sky, giáo viên Hà Anh', 'A01', 'Phòng ngoài'];
             if (JSON.stringify(headers) !== JSON.stringify(expected)) process.exit(1);
             const week = timetableWeekGrid([{{ session_date: '2026-11-03', start_time: '18:30', end_time: '20:00', room: 'Room A1', class_code: 'ENG-FND-01' }}], '2026-11-02');
             if (week.length !== 7 || week[1].date !== '2026-11-03' || week[1].slots[0] !== '18:30 - 20:00' || week[1].sessions.length !== 1) process.exit(2);
@@ -99,6 +103,91 @@ class TrainingTimetableLaneTests(unittest.TestCase):
                 self.assertEqual(service.db.execute("SELECT COUNT(*) FROM timetable_sessions WHERE class_id=?", (created["class"]["id"],)).fetchone()[0], 0)
             finally:
                 service.close()
+
+    def test_duplicate_room_names_remain_distinct_across_create_edit_filter_and_move(self):
+        with tempfile.TemporaryDirectory(prefix="timetable-room-identity-") as root:
+            service = CenterEduService(Path(root) / "center.sqlite3")
+            try:
+                admin = service.db.execute("SELECT * FROM users WHERE username='admin'").fetchone()
+                rooms = [
+                    service.add_classroom(admin, {"code": "ROOM-A", "name": "Studio trùng tên"}),
+                    service.add_classroom(admin, {"code": "ROOM-B", "name": "Studio trùng tên"}),
+                ]
+                self.assertNotEqual(rooms[0]["id"], rooms[1]["id"])
+                course_id = service.db.execute("SELECT id FROM courses ORDER BY id LIMIT 1").fetchone()[0]
+                service.db.execute("UPDATE courses SET sessions_count=2 WHERE id=?", (course_id,))
+                service.db.commit()
+
+                def create(code, room_id):
+                    return service.create_class_workflow(admin, {
+                        "course_id": course_id, "code": code, "name": code,
+                        "start_date": "2027-01-04", "sessions": [],
+                        "weekly_slots": [
+                            {"weekday": 1, "start_time": "18:00", "end_time": "19:30", "classroom_id": room_id},
+                            {"weekday": 3, "start_time": "18:00", "end_time": "19:30", "classroom_id": room_id},
+                        ],
+                    })
+
+                first = create("ROOM-IDENTITY-A", rooms[0]["id"])
+                second = create("ROOM-IDENTITY-B", rooms[1]["id"])
+                first_sessions = service.class_sessions(admin, first["class"]["id"])
+                second_sessions = service.class_sessions(admin, second["class"]["id"])
+                self.assertEqual({row["classroom_id"] for row in first_sessions}, {rooms[0]["id"]})
+                self.assertEqual({row["classroom_id"] for row in second_sessions}, {rooms[1]["id"]})
+                self.assertEqual({row["room"] for row in first_sessions + second_sessions}, {"Studio trùng tên"})
+                filtered = service.timetable(admin, classroom_id=str(rooms[1]["id"]))
+                self.assertTrue(filtered)
+                self.assertEqual({row["classroom_id"] for row in filtered}, {rooms[1]["id"]})
+
+                before_count = service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0]
+                with self.assertRaises(AppError) as occupied:
+                    create("ROOM-IDENTITY-C", rooms[0]["id"])
+                self.assertEqual(occupied.exception.code, "ROOM_SCHEDULE_CONFLICT")
+                self.assertEqual(service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0], before_count)
+
+                with self.assertRaises(AppError) as edit_conflict:
+                    service.update_timetable(admin, second_sessions[0]["id"], {"classroom_id": rooms[0]["id"]})
+                self.assertEqual(edit_conflict.exception.code, "ROOM_SCHEDULE_CONFLICT")
+                unchanged = service.db.execute("SELECT classroom_id FROM timetable_sessions WHERE id=?", (second_sessions[0]["id"],)).fetchone()
+                self.assertEqual(unchanged["classroom_id"], rooms[1]["id"])
+
+                moved = service.reschedule_timetable(admin, second_sessions[0]["id"], {"session_date": "2027-01-05"})
+                self.assertEqual(moved["replacement"]["classroom_id"], rooms[1]["id"])
+                with self.assertRaises(AppError) as in_use:
+                    service.delete_classroom(admin, rooms[1]["id"])
+                self.assertEqual(in_use.exception.code, "CLASSROOM_IN_USE")
+            finally:
+                service.close()
+
+    def test_legacy_room_name_survives_additive_classroom_id_migration(self):
+        with tempfile.TemporaryDirectory(prefix="timetable-room-migration-") as root:
+            path = Path(root) / "legacy.sqlite3"
+            service = CenterEduService(path)
+            try:
+                admin = service.db.execute("SELECT * FROM users WHERE username='admin'").fetchone()
+                course_id = service.db.execute("SELECT id FROM courses ORDER BY id LIMIT 1").fetchone()[0]
+                created = service.create_class_workflow(admin, {
+                    "course_id": course_id, "code": "ROOM-LEGACY", "sessions": [],
+                })
+                legacy = service.add_timetable(admin, {
+                    "class_id": created["class"]["id"], "session_date": "2027-01-04",
+                    "start_time": "09:00", "end_time": "10:00", "room": "Phòng legacy",
+                })
+                service.db.execute("DROP INDEX timetable_sessions_classroom_id_idx")
+                service.db.execute("ALTER TABLE timetable_sessions DROP COLUMN classroom_id")
+                service.db.commit()
+            finally:
+                service.close()
+            reopened = CenterEduService(path)
+            try:
+                columns = {row[1] for row in reopened.db.execute("PRAGMA table_info(timetable_sessions)")}
+                self.assertIn("classroom_id", columns)
+                row = reopened.db.execute("SELECT id,classroom_id,room FROM timetable_sessions WHERE id=?", (legacy["id"],)).fetchone()
+                self.assertEqual(dict(row), {"id": legacy["id"], "classroom_id": None, "room": "Phòng legacy"})
+                self.assertEqual(reopened.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+                self.assertEqual(reopened.db.execute("PRAGMA foreign_key_check").fetchall(), [])
+            finally:
+                reopened.close()
 
 
 if __name__ == "__main__":

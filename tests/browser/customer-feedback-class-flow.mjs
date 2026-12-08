@@ -40,6 +40,8 @@ try {
   const capture = async (filename, fullPage = true) => {
     if (!process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) return;
     await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(100);
     mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, filename), fullPage });
   };
@@ -71,11 +73,13 @@ try {
   const setup = await page.evaluate(async () => {
     const created = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'FEEDBACK-UI', name: 'Feedback UI', sessions_count: 3, fee_method: 'Theo khóa', daily_evaluation: 'Đánh giá chuẩn' } })).data;
     await CenterEdu.api(`/api/courses/${created.id}/syllabus/sessions`, { method: 'POST', body: { session_number: 1, title: 'Bài chào hỏi', content: 'Nội dung buổi đầu' } });
+    const roomA = (await CenterEdu.api('/api/classrooms', { method: 'POST', body: { code: 'R-A', name: 'Phòng kiểm thử trùng tên' } })).data;
+    const roomB = (await CenterEdu.api('/api/classrooms', { method: 'POST', body: { code: 'R-B', name: 'Phòng kiểm thử trùng tên' } })).data;
     const branch = (await CenterEdu.api('/api/branch-manager/branches')).data[0];
     const student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
       student_code: 'FEEDBACK-STUDENT', full_name: 'Học viên kiểm thử', email: 'class-feedback@example.test', branch_id: branch.id,
     } })).data;
-    return { course: created, student };
+    return { course: created, student, roomA, roomB };
   });
   await page.evaluate(() => navigate('/training/class?study_status=all'));
   const addClass = page.getByRole('button', { name: 'Thêm mới', exact: true });
@@ -151,12 +155,19 @@ try {
   assert.equal(await form.locator('.training-wizard-actions button[type=submit]').innerText(), 'Lưu & đi tiếp', 'schedule step action should match the demo label');
   const slots = form.locator('[data-weekly-slot]');
   assert.equal(await slots.count(), 2);
+  for (const slot of await slots.all()) {
+    const duplicateRoomLabels = await slot.locator('[name=weekly_room] option').allTextContents();
+    assert.ok(duplicateRoomLabels.some(label => label.includes(`${setup.roomA.code} — ${setup.roomA.name}`)));
+    assert.ok(duplicateRoomLabels.some(label => label.includes(`${setup.roomB.code} — ${setup.roomB.name}`)));
+  }
   await slots.nth(0).locator('[name=weekly_day]').selectOption('1');
   await slots.nth(0).locator('[name=weekly_start_time]').fill('18:30');
   await slots.nth(0).locator('[name=weekly_end_time]').fill('20:00');
+  await slots.nth(0).locator('[name=weekly_room]').selectOption(String(setup.roomA.id));
   await slots.nth(1).locator('[name=weekly_day]').selectOption('1');
   await slots.nth(1).locator('[name=weekly_start_time]').fill('17:00');
   await slots.nth(1).locator('[name=weekly_end_time]').fill('18:30');
+  await slots.nth(1).locator('[name=weekly_room]').selectOption(String(setup.roomB.id));
   await form.locator('.training-wizard-actions button[type=submit]').click();
   await form.getByRole('alert').getByText(/hai thứ khác nhau/i).waitFor();
   await slots.nth(1).locator('[name=weekly_day]').selectOption('3');
@@ -199,6 +210,9 @@ try {
   assert.equal(classroom.secondary_manager, 'CM kiểm thử phụ');
   assert.equal(classroom.daily_evaluation, 'Đánh giá chuẩn');
   assert.equal(classroom.end_date, '2026-12-09');
+  const createdSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, classroom.id);
+  assert.deepEqual(createdSessions.map(item => item.classroom_id), [setup.roomB.id, setup.roomA.id, setup.roomB.id]);
+  assert.deepEqual(createdSessions.map(item => item.room), ['Phòng kiểm thử trùng tên', 'Phòng kiểm thử trùng tên', 'Phòng kiểm thử trùng tên']);
   const roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
   assert.ok(roster.rows.some(item => item.student_id === setup.student.id));
   const enrolled = roster.rows.find(item => item.student_id === setup.student.id);
@@ -258,13 +272,13 @@ try {
   assert.equal(finalSessions.filter(item => item.session_number === 2 && item.status === 'SCHEDULED').length, 1);
   const finalClass = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}`)).data, classroom.id);
   assert.equal(finalClass.end_date, '2026-12-10');
-  const futureClass = await page.evaluate(async courseId => (await CenterEdu.api('/api/classes/workflow', { method: 'POST', body: {
+  const futureClass = await page.evaluate(async ({ courseId, roomA, roomB }) => (await CenterEdu.api('/api/classes/workflow', { method: 'POST', body: {
     course_id: courseId, code: 'FEEDBACK-FUTURE', name: 'Feedback Future', start_date: '2099-01-01',
     weekly_slots: [
-      { weekday: 1, start_time: '18:00', end_time: '19:30', room: 'Liverpool' },
-      { weekday: 3, start_time: '17:00', end_time: '18:30', room: 'Chelsea' },
+      { weekday: 1, start_time: '18:00', end_time: '19:30', classroom_id: roomA },
+      { weekday: 3, start_time: '17:00', end_time: '18:30', classroom_id: roomB },
     ], sessions: [], student_ids: [],
-  } })).data.class, setup.course.id);
+  } })).data.class, { courseId: setup.course.id, roomA: setup.roomA.id, roomB: setup.roomB.id });
   await page.goto(`${base}/training/class?study_status=all&edit=${futureClass.id}`);
   const futureEdit = page.locator('.training-class-edit-form');
   await futureEdit.waitFor();
@@ -277,6 +291,8 @@ try {
   }
   await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_day]').selectOption('2');
   await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_day]').selectOption('4');
+  await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_room]').selectOption(String(setup.roomB.id));
+  await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_room]').selectOption(String(setup.roomA.id));
   await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_start_time]').fill('16:00');
   await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_end_time]').fill('17:30');
   await futureEdit.locator('[name=effective_from]').fill('2099-01-01');
@@ -284,7 +300,51 @@ try {
   await futureEdit.waitFor({ state: 'detached' });
   const futureSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, futureClass.id);
   assert.deepEqual(futureSessions.filter(item => item.status === 'SCHEDULED').map(item => new Date(`${item.session_date}T00:00:00Z`).getUTCDay()), [4, 2, 4]);
-  assert.equal(futureSessions.find(item => item.start_time === '16:00')?.room, 'Chelsea');
+  assert.equal(futureSessions.find(item => item.start_time === '16:00')?.classroom_id, setup.roomA.id);
+  assert.equal(futureSessions.find(item => item.start_time === '16:00')?.room, setup.roomA.name);
+  await page.evaluate(() => navigate('/training/timetable'));
+  const matrix = page.locator('.timetable-matrix-card table');
+  await matrix.waitFor();
+  const futureWeeks = await page.evaluate(async classId => {
+    const sessions = (await CenterEdu.api(`/api/classes/${classId}/sessions`)).data.filter(item => item.status === 'SCHEDULED');
+    const format = value => `${value.slice(8, 10)}/${value.slice(5, 7)}`;
+    const starts = new Set(sessions.map(item => {
+      const date = new Date(`${item.session_date}T00:00:00`);
+      date.setDate(date.getDate() - ((date.getDay() + 6) % 7));
+      return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+    }));
+    const values = [...document.querySelectorAll('select[name=week] option')].map(option => option.value);
+    return [...starts].sort().map(start => {
+      const endDate = new Date(`${start}T00:00:00`);
+      endDate.setDate(endDate.getDate() + 6);
+      const end = `${endDate.getFullYear()}-${String(endDate.getMonth() + 1).padStart(2, '0')}-${String(endDate.getDate()).padStart(2, '0')}`;
+      const suffix = `♦ ${start.slice(0, 4)} (${format(start)} - ${format(end)})`;
+      return { start, value: values.find(value => value.endsWith(suffix)) };
+    }).filter(Boolean);
+  }, futureClass.id);
+  assert.ok(futureWeeks.length >= 2, 'timetable should offer both saved future lesson weeks');
+  const duplicateHeaders = matrix.locator('thead th[data-classroom-id]').filter({ hasText: setup.roomA.name });
+  assert.equal(await duplicateHeaders.count(), 2);
+  assert.ok((await duplicateHeaders.allTextContents()).some(label => label.includes(`${setup.roomA.code} — ${setup.roomA.name}`)));
+  assert.ok((await duplicateHeaders.allTextContents()).some(label => label.includes(`${setup.roomB.code} — ${setup.roomB.name}`)));
+  for (const { start, value } of futureWeeks) {
+    assert.ok(value, `timetable should expose the saved week starting ${start}`);
+    const expectedRooms = futureSessions.filter(item => {
+      if (item.status !== 'SCHEDULED') return false;
+      const date = new Date(`${item.session_date}T00:00:00Z`);
+      const offset = (date.getUTCDay() + 6) % 7;
+      date.setUTCDate(date.getUTCDate() - offset);
+      return date.toISOString().slice(0, 10) === start;
+    }).map(item => `classroom:${item.classroom_id}`).sort();
+    await page.locator('select[name=week]').selectOption(value);
+    await page.waitForFunction(({ classCode, count }) => [...document.querySelectorAll('.timetable-matrix-session strong')]
+      .filter(node => node.textContent === classCode).length === count, { classCode: 'FEEDBACK-FUTURE', count: expectedRooms.length });
+    const placements = await page.evaluate(classCode => [...document.querySelectorAll('.timetable-matrix-session')]
+      .filter(node => node.querySelector('strong')?.textContent === classCode)
+      .map(card => card.closest('td')?.dataset.roomKey || '').sort(), 'FEEDBACK-FUTURE');
+    assert.deepEqual(placements, expectedRooms, `matrix must place sessions for ${start} into room ID columns despite duplicate labels`);
+    if (start === futureWeeks[0].start) await capture('timetable-duplicate-room-identities.png');
+  }
   assert.deepEqual(errors, []);
   console.log('PASS class create, roster, weekly schedule edit, syllabus, reschedule/cancel/replace history, clean browser console');
 } finally {

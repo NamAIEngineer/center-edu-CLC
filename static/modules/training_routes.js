@@ -85,7 +85,7 @@ export const TRAINING_ROUTE_COLUMNS = Object.freeze({
   '/training/post': [['no', 'No.'], ['class_name', 'Lớp học'], ['content', 'Nội dung'], ['created_by', 'Người tạo'], ['created_at_value', 'Ngày tạo'], ['comment_config', 'Cấu hình bình luận'], ['status', 'Trạng thái'], ['branch', 'Chi nhánh'], ['actions', 'Hành động']],
   '/training/course': [['no', 'No.'], ['name', 'Tên khóa học'], ['sessions_hours', 'Số buổi / Số giờ'], ['fee_display', 'Học phí'], ['daily_evaluation', 'Bài đánh giá hàng ngày'], ['test_count', 'Bài kiểm tra'], ['subject', 'Môn học'], ['status', 'Trạng thái'], ['actions', 'Hành động']],
   '/training/class': [['no', 'No.'], ['code', 'Lớp học'], ['course_name', 'Khóa học'], ['student_count', 'Học viên (Đang học)'], ['period', 'Thời gian'], ['schedule', 'Lịch học'], ['manager', 'CM'], ['teacher_name', 'Giáo viên'], ['completed_sessions', 'Đã học/Số buổi'], ['actions', 'Hành động']],
-  '/training/timetable': [['session_date', 'Ngày'], ['room_session', 'Phòng học Ca học'], ['A01', 'A01'], ['A02', 'A02'], ['c5', 'c5'], ['room_01', 'Phòng 01'], ['room_1', 'Phòng 1'], ['sky_room_teacher', 'phòng học Sky, giáo viên Hà Anh'], ['sky_room_teacher_2', 'phòng học Sky, giáo viên Hà Anh']],
+  '/training/timetable': [['session_date', 'Ngày'], ['room_session', 'Phòng học Ca học']],
   '/training/attendance': [
     ['student_code', 'Mã học viên'], ['full_name', 'Học viên'], ['class_code', 'Lớp học'],
     ['session_date', 'Ngày'], ['status', 'Trạng thái'], ['note', 'Ghi chú'],
@@ -376,7 +376,14 @@ export function classWorkflowPayload(input = {}) {
     const start = String(item.start_time ?? '').trim();
     const end = String(item.end_time ?? '').trim();
     if (!sessionDate || !/^([01]\d|2[0-3]):[0-5]\d$/.test(start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end) || end <= start) throw new Error(`Buổi học ${index + 1} có thời gian không hợp lệ`);
-    return { session_date: sessionDate, start_time: start, end_time: end, ...(item.room ? { room: String(item.room).trim() } : {}) };
+    const room = String(item.room ?? '').trim();
+    const rawClassroomId = item.classroom_id;
+    let classroom_id = '';
+    if (rawClassroomId !== undefined && rawClassroomId !== null && String(rawClassroomId).trim() !== '') {
+      classroom_id = Number(rawClassroomId);
+      if (!Number.isInteger(classroom_id) || classroom_id < 1) throw new Error(`Buổi học ${index + 1} có phòng không hợp lệ`);
+    }
+    return { session_date: sessionDate, start_time: start, end_time: end, classroom_id, room };
   });
   const studentIds = Array.isArray(input.student_ids) ? input.student_ids.map(Number) : [];
   if (studentIds.some((id) => !Number.isInteger(id) || id < 1) || new Set(studentIds).size !== studentIds.length) throw new Error('Danh sách học viên không hợp lệ hoặc bị trùng');
@@ -396,7 +403,13 @@ export function classWorkflowPayload(input = {}) {
       if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end) || end <= start) throw new Error(`Buổi ${index + 1}: giờ kết thúc phải sau giờ bắt đầu`);
       const room = String(slot?.room ?? '').trim();
       if (room.length > 80) throw new Error(`Buổi ${index + 1}: phòng học quá dài`);
-      return { weekday: day, start_time: start, end_time: end, room };
+      const rawClassroomId = slot?.classroom_id;
+      let classroom_id = '';
+      if (rawClassroomId !== undefined && rawClassroomId !== null && String(rawClassroomId).trim() !== '') {
+        classroom_id = Number(rawClassroomId);
+        if (!Number.isInteger(classroom_id) || classroom_id < 1) throw new Error(`Buổi ${index + 1}: phòng học không hợp lệ`);
+      }
+      return { weekday: day, start_time: start, end_time: end, classroom_id, room };
     });
     return payload;
   }
@@ -484,6 +497,47 @@ function classCreateSelect(label, name, options = [], multiple = false, required
   return wrap;
 }
 
+function classRoomField(label, name, roomInventory = [], { classroomId = '', room = '', roomNameField = 'room' } = {}) {
+  const wrap = document.createElement('label');
+  wrap.className = 'training-wizard-field';
+  const caption = document.createElement('span'); caption.textContent = label; wrap.append(caption);
+  const select = document.createElement('select'); select.name = name;
+  select.append(new Option('Chưa xếp phòng', ''));
+  const inventory = Array.isArray(roomInventory) ? roomInventory : [];
+  const nameCounts = new Map();
+  inventory.forEach(item => {
+    const key = String(item?.name || item?.code || '').trim().toLocaleLowerCase();
+    if (key) nameCounts.set(key, (nameCounts.get(key) || 0) + 1);
+  });
+  inventory.forEach(item => {
+    if (item?.id === undefined || item?.id === null) return;
+    const roomName = String(item.name || item.code || `Phòng #${item.id}`);
+    const duplicateName = (nameCounts.get(roomName.trim().toLocaleLowerCase()) || 0) > 1;
+    const disambiguator = duplicateName ? (item.code || `#${item.id}`) : '';
+    const option = new Option(disambiguator ? `${disambiguator} — ${roomName}` : roomName, String(item.id));
+    option.dataset.roomName = String(item.name || item.code || '');
+    select.append(option);
+  });
+  const currentId = classroomId === null || classroomId === undefined ? '' : String(classroomId);
+  if (currentId && ![...select.options].some(option => option.value === currentId)) {
+    const option = new Option(String(room || `Phòng #${currentId}`), currentId);
+    option.dataset.roomName = String(room || '');
+    select.append(option);
+  }
+  if (!currentId && room) {
+    const option = new Option(`${room} (phòng cũ)`, '');
+    option.dataset.roomName = String(room);
+    option.dataset.legacy = 'true';
+    select.append(option);
+    select.selectedIndex = select.options.length - 1;
+  } else select.value = currentId;
+  const roomName = document.createElement('input'); roomName.type = 'hidden'; roomName.name = roomNameField;
+  roomName.value = String(room || '');
+  select.addEventListener('change', () => { roomName.value = select.selectedOptions[0]?.dataset.roomName || ''; });
+  wrap.append(select, roomName);
+  return wrap;
+}
+
 function classCreateRadioGroup(label, name, options = [], value = '', required = false) {
   const field = document.createElement('fieldset');
   field.className = 'training-wizard-field training-wizard-radio-group';
@@ -529,7 +583,8 @@ function classCreateFormData(form) {
       weekday: row.querySelector('[name="weekly_day"]')?.value || '',
       start_time: row.querySelector('[name="weekly_start_time"]')?.value || '',
       end_time: row.querySelector('[name="weekly_end_time"]')?.value || '',
-      room: row.querySelector('[name="weekly_room"]')?.value || '',
+      classroom_id: row.querySelector('[name="weekly_room"]')?.value || '',
+      room: row.querySelector('[name="weekly_room_label"]')?.value || '',
     }));
     data.sessions = [];
   }
@@ -739,7 +794,7 @@ const CLASS_WEEKDAY_OPTIONS = [
   { value: '7', label: 'Chủ nhật' },
 ];
 
-function classWeeklySlotRow(number, values = {}) {
+function classWeeklySlotRow(number, values = {}, roomInventory = []) {
   const row = document.createElement('div');
   row.dataset.weeklySlot = String(number);
   row.className = 'training-weekly-slot';
@@ -751,26 +806,29 @@ function classWeeklySlotRow(number, values = {}) {
   row.append(day);
   row.append(classCreateInput('Giờ bắt đầu', 'weekly_start_time', 'time', values.start_time || ''));
   row.append(classCreateInput('Giờ kết thúc', 'weekly_end_time', 'time', values.end_time || ''));
-  row.append(classCreateInput('Phòng học', 'weekly_room', 'text', values.room || ''));
+  row.append(classRoomField('Phòng học', 'weekly_room', roomInventory, {
+    classroomId: values.classroom_id, room: values.room || '', roomNameField: 'weekly_room_label',
+  }));
   return row;
 }
 
 async function renderClassCreate(target, { api } = {}) {
   if (typeof api !== 'function') return false;
-  let courses = [], students = [], teachers = [], referenceDataLoaded = false;
+  let courses = [], students = [], teachers = [], rooms = [], referenceDataLoaded = false;
   target.replaceChildren();
   const loadingHeading = document.createElement('h1');
   loadingHeading.textContent = 'Tạo lớp học';
   const referenceStatus = document.createElement('p');
   referenceStatus.className = 'training-wizard-help';
   referenceStatus.setAttribute('role', 'status');
-  referenceStatus.textContent = 'Đang tải khóa học, học viên và giáo viên…';
+  referenceStatus.textContent = 'Đang tải khóa học, học viên, giáo viên và phòng học…';
   target.append(loadingHeading, referenceStatus);
   try {
-    const [coursePayload, studentPayload, teacherPayload] = await Promise.all([api('/api/courses'), api('/api/students'), api('/api/teachers')]);
+    const [coursePayload, studentPayload, teacherPayload, roomPayload] = await Promise.all([api('/api/courses'), api('/api/students'), api('/api/teachers'), api('/api/classrooms?status=ACTIVE')]);
     courses = coursePayload?.data || [];
     students = studentPayload?.data || [];
     teachers = teacherPayload?.data || [];
+    rooms = roomPayload?.data || [];
     referenceDataLoaded = true;
   } catch {
     referenceStatus.className = 'form-error training-class-reference-error';
@@ -909,7 +967,7 @@ async function renderClassCreate(target, { api } = {}) {
   schedulePanel.append(scheduleHeading);
   const slots = document.createElement('div');
   slots.className = 'training-weekly-slots';
-  slots.append(classWeeklySlotRow(1), classWeeklySlotRow(2));
+  slots.append(classWeeklySlotRow(1, {}, rooms), classWeeklySlotRow(2, {}, rooms));
   schedulePanel.append(slots);
   const preview = document.createElement('p');
   preview.className = 'training-wizard-schedule-preview';
@@ -2240,11 +2298,15 @@ export function displayText(...values) {
 }
 
 export function timetableRoomHeaders(columns = TRAINING_ROUTE_COLUMNS['/training/timetable']) {
-  // Room labels are displayed headers. Keep first-seen order, but never render
-  // duplicate labels when the inventory contains repeated source columns.
+  // Different room IDs can share a visible label. Preserve those columns;
+  // identity, not the display label, determines whether two rooms are equal.
   const seen = new Set();
-  return columns.slice(2).map(([, label]) => String(label ?? '').trim())
-    .filter((label) => label && !seen.has(label) && seen.add(label));
+  return columns.slice(2).filter(([id, label]) => {
+    const key = String(id ?? '').trim();
+    if (!String(label ?? '').trim() || !key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(([, label]) => String(label).trim());
 }
 
 export function timetableDate(value) {
@@ -2369,11 +2431,46 @@ export function timetableCsv(rows = []) {
 }
 
 export function timetableActualRooms(roomInventory = [], knownRows = []) {
-  const sourceRooms = [...new Set((Array.isArray(knownRows) ? knownRows : []).map((row) => String(row?.room ?? '').trim()).filter(Boolean))];
-  const catalogRooms = [...new Set((Array.isArray(roomInventory) ? roomInventory : []).map(room => String(room?.name || room?.code || '').trim()).filter(Boolean))];
-  const rooms = [...catalogRooms, ...sourceRooms.filter(room => !catalogRooms.includes(room))];
-  if ((Array.isArray(knownRows) ? knownRows : []).some(row => !String(row?.room ?? '').trim())) rooms.push('');
+  const rooms = [];
+  const byId = new Map();
+  const addRoom = (id, name, { code = '', legacy = false, unassigned = false } = {}) => {
+    const normalizedId = id === null || id === undefined || String(id).trim() === '' ? null : String(id);
+    const label = String(name ?? '').trim();
+    const key = unassigned ? 'unassigned' : normalizedId !== null ? `classroom:${normalizedId}` : `legacy:${label}`;
+    if (rooms.some(room => room.key === key)) return;
+    const room = { id: normalizedId, key, name: label, code: String(code ?? '').trim(), legacy, unassigned };
+    rooms.push(room);
+    if (normalizedId !== null) byId.set(normalizedId, room);
+  };
+  (Array.isArray(roomInventory) ? roomInventory : []).forEach(room => {
+    const id = room?.id ?? room?.classroom_id;
+    const name = room?.name || room?.room || room?.code || '';
+    if (id !== null && id !== undefined && String(id).trim() && String(name).trim()) addRoom(id, name, { code: room?.code });
+  });
+  const legacyNames = new Set();
+  let hasUnassigned = false;
+  (Array.isArray(knownRows) ? knownRows : []).forEach(row => {
+    const id = row?.classroom_id;
+    const name = String(row?.room ?? '').trim();
+    if (id !== null && id !== undefined && String(id).trim()) {
+      if (!byId.has(String(id))) addRoom(id, name);
+    } else if (name) legacyNames.add(name);
+    else hasUnassigned = true;
+  });
+  legacyNames.forEach(name => {
+    const matches = rooms.filter(room => room.id !== null && room.name.toLocaleLowerCase() === name.toLocaleLowerCase());
+    if (matches.length !== 1) addRoom(null, name, { legacy: true });
+  });
+  if (hasUnassigned) addRoom(null, '', { unassigned: true });
   return rooms;
+}
+
+function timetableRoomKey(row, rooms) {
+  if (row?.classroom_id !== null && row?.classroom_id !== undefined && String(row.classroom_id).trim()) return `classroom:${String(row.classroom_id)}`;
+  const label = String(row?.room ?? '').trim();
+  if (!label) return 'unassigned';
+  const matches = rooms.filter(room => room.id !== null && room.name.toLocaleLowerCase() === label.toLocaleLowerCase());
+  return matches.length === 1 ? matches[0].key : `legacy:${label}`;
 }
 
 function timetableMatrix(rows = [], weekStart = '', roomInventory = [], knownRows = rows, { canManage = false } = {}) {
@@ -2384,9 +2481,21 @@ function timetableMatrix(rows = [], weekStart = '', roomInventory = [], knownRow
   const card = document.createElement('div'); card.className = 'table-card timetable-matrix-card'; card.setAttribute('aria-label', 'Ma trận thời khóa biểu theo phòng học');
   const wrap = document.createElement('div'); wrap.className = 'table-wrap'; const table = document.createElement('table');
   const head = document.createElement('thead'); const hr = document.createElement('tr');
-  ['Ngày', 'Phòng học Ca học', ...rooms.map(room => room || 'Chưa xếp phòng')].forEach((label) => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; hr.append(th); }); head.append(hr); table.append(head);
+  ['Ngày', 'Phòng học Ca học'].forEach((label) => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; hr.append(th); });
+  const roomNameCounts = new Map();
+  rooms.forEach(room => { const key = room.name.toLocaleLowerCase(); if (key) roomNameCounts.set(key, (roomNameCounts.get(key) || 0) + 1); });
+  rooms.forEach(room => {
+    const th = document.createElement('th'); th.scope = 'col'; th.dataset.roomKey = room.key;
+    if (room.id !== null) th.dataset.classroomId = room.id;
+    const ambiguousLegacy = room.legacy && rooms.some(candidate => candidate.id !== null && candidate.name.toLocaleLowerCase() === room.name.toLocaleLowerCase());
+    const disambiguator = (roomNameCounts.get(room.name.toLocaleLowerCase()) || 0) > 1 && !room.legacy ? (room.code || `#${room.id}`) : '';
+    th.textContent = room.unassigned ? 'Chưa xếp phòng' : ambiguousLegacy ? `${room.name} (chưa xác định mã)` : disambiguator ? `${disambiguator} — ${room.name}` : room.name;
+    th.title = room.id !== null ? `${room.name} · ${room.code || `mã ${room.id}`}` : room.name;
+    hr.append(th);
+  });
+  head.append(hr); table.append(head);
   const body = document.createElement('tbody');
-  slots.forEach(({ date, day: weekday, slot }, index) => { const tr = document.createElement('tr'); if (index === 0 || slots[index - 1].date !== date) { const day = document.createElement('th'); day.scope = 'row'; day.rowSpan = slots.filter(item => item.date === date).length; day.innerHTML = `${weekday}<br>${displayDateFull(date)}`; tr.append(day); } const time = document.createElement('th'); time.scope = 'row'; time.textContent = slot; tr.append(time); const sessions = rows.filter((row) => String(row.session_date || '').slice(0, 10) === date && ([String(row.start_time || ''), String(row.end_time || '')].filter(Boolean).join(' - ') || '') === slot); rooms.forEach((room) => { const td = document.createElement('td'); td.className = 'timetable-session-cell'; sessions.filter((row) => String(row.room || '').trim() === room).forEach(row => {
+  slots.forEach(({ date, day: weekday, slot }, index) => { const tr = document.createElement('tr'); if (index === 0 || slots[index - 1].date !== date) { const day = document.createElement('th'); day.scope = 'row'; day.rowSpan = slots.filter(item => item.date === date).length; day.innerHTML = `${weekday}<br>${displayDateFull(date)}`; tr.append(day); } const time = document.createElement('th'); time.scope = 'row'; time.textContent = slot; tr.append(time); const sessions = rows.filter((row) => String(row.session_date || '').slice(0, 10) === date && ([String(row.start_time || ''), String(row.end_time || '')].filter(Boolean).join(' - ') || '') === slot); rooms.forEach((room) => { const td = document.createElement('td'); td.className = 'timetable-session-cell'; td.dataset.roomKey = room.key; sessions.filter((row) => timetableRoomKey(row, rooms) === room.key).forEach(row => {
     const item = document.createElement('article'); item.className = 'timetable-matrix-session';
     const title = document.createElement('strong'); title.textContent = String(row.class_code || row.class_name || ''); item.append(title);
     if (row.session_number != null || row.session_no != null) { const lesson = document.createElement('small'); lesson.textContent = `Buổi ${row.session_number ?? row.session_no}`; item.append(lesson); }
@@ -2416,7 +2525,9 @@ export function timetableQueryFromControls(controls) {
     if (key === 'time') {
       if (!filters.time && value) filters.time = value;
     } else if (key === 'room') {
-      if (value) filters.room = value;
+      if (value.startsWith('classroom:')) filters.classroom_id = value.slice('classroom:'.length);
+      else if (value.startsWith('legacy:')) filters.legacy_room = decodeURIComponent(value.slice('legacy:'.length));
+      else if (value) filters.room = value;
     } else if (value) {
       filters[key] = value;
     }
@@ -2468,17 +2579,28 @@ async function renderTimetableRoute(target, { api } = {}) {
     status.className = 'training-route-status error';
     return true;
   }
-  // Replace placeholder choices with distinct values persisted by the timetable API.
-  [['teacher', 'teacher'], ['course', 'course_name'], ['class_code', 'class_code'], ['room', 'room']].forEach(([name, key]) => {
+  // Replace placeholder choices with values persisted by the timetable API.
+  [['teacher', 'teacher'], ['course', 'course_name'], ['class_code', 'class_code']].forEach(([name, key]) => {
     const select = controls.querySelector(`select[name="${name}"]`);
     if (!select) return;
-    const values = [...new Set([
-      ...allRows.map(row => String(row?.[key] ?? '').trim()),
-      ...(name === 'room' ? roomInventory.map(room => String(room?.name || room?.code || '').trim()) : []),
-    ].filter(Boolean))];
-    select.replaceChildren(new Option(name === 'teacher' ? 'Chọn giáo viên' : name === 'course' ? 'Chọn khóa' : name === 'class_code' ? 'Chọn lớp' : 'Chọn phòng học', ''));
+    const values = [...new Set(allRows.map(row => String(row?.[key] ?? '').trim()).filter(Boolean))];
+    select.replaceChildren(new Option(name === 'teacher' ? 'Chọn giáo viên' : name === 'course' ? 'Chọn khóa' : 'Chọn lớp', ''));
     values.forEach(value => select.append(new Option(value, value)));
   });
+  const roomSelect = controls.querySelector('select[name="room"]');
+  if (roomSelect) {
+    roomSelect.replaceChildren(new Option('Chọn phòng học', ''));
+    const rooms = timetableActualRooms(roomInventory, allRows).filter(room => !room.unassigned);
+    const nameCounts = new Map();
+    rooms.forEach(room => { const key = room.name.toLocaleLowerCase(); if (key) nameCounts.set(key, (nameCounts.get(key) || 0) + 1); });
+    rooms.forEach(room => {
+      const value = room.id !== null ? `classroom:${room.id}` : `legacy:${encodeURIComponent(room.name)}`;
+      const ambiguousLegacy = room.legacy && room.name && rooms.some(candidate => candidate.id !== null && candidate.name.toLocaleLowerCase() === room.name.toLocaleLowerCase());
+      const disambiguator = (nameCounts.get(room.name.toLocaleLowerCase()) || 0) > 1 && !room.legacy ? (room.code || `#${room.id}`) : '';
+      const label = ambiguousLegacy ? `${room.name} (chưa xác định mã)` : disambiguator ? `${disambiguator} — ${room.name}` : room.name;
+      roomSelect.append(new Option(label, value));
+    });
+  }
   const weekOptions = timetableWeekOptions(allRows, new Date());
   const weekSelect = controls.querySelector('select[name="week"]');
   if (weekSelect) {
@@ -3693,14 +3815,18 @@ function classLifecycleControls(detail, api, refresh) {
     }
     form.elements.end_date.readOnly = true;
     form.elements.sessions_count.readOnly = true;
-    let scheduled = [];
+    let scheduled = [], roomInventory = [];
     let scheduleLoaded = true;
     try {
-      scheduled = (await api(`/api/classes/${encodeURIComponent(detail.id)}/sessions`))?.data || [];
+      const [sessionPayload, roomPayload] = await Promise.all([
+        api(`/api/classes/${encodeURIComponent(detail.id)}/sessions`), api('/api/classrooms'),
+      ]);
+      scheduled = sessionPayload?.data || [];
+      roomInventory = roomPayload?.data || [];
     } catch (loadError) {
       scheduleLoaded = false;
       const warning = document.createElement('p'); warning.className = 'form-error';
-      warning.textContent = 'Chưa tải được lịch học. Hãy tải lại trang trước khi sửa lớp.';
+      warning.textContent = 'Chưa tải được lịch học hoặc danh mục phòng. Hãy tải lại trang trước khi sửa lớp.';
       form.append(warning);
     }
     const recurring = scheduled.filter((item) => item.status === 'SCHEDULED');
@@ -3710,7 +3836,10 @@ function classLifecycleControls(detail, api, refresh) {
     for (let index = 0; index < 2; index += 1) {
       const day = scheduleDays[index];
       const sample = recurring.find((item) => (new Date(`${item.session_date}T00:00:00Z`).getUTCDay() || 7) === day);
-      slots.append(classWeeklySlotRow(index + 1, { weekday: day, start_time: sample?.start_time, end_time: sample?.end_time, room: sample?.room || detail.room }));
+      slots.append(classWeeklySlotRow(index + 1, {
+        weekday: day, start_time: sample?.start_time, end_time: sample?.end_time,
+        classroom_id: sample?.classroom_id, room: sample?.room || detail.room,
+      }, roomInventory));
     }
     form.append(slots);
     const effective = classCreateInput('Áp dụng lịch mới từ ngày', 'effective_from', 'date');
@@ -3737,7 +3866,8 @@ function classLifecycleControls(detail, api, refresh) {
           weekday: Number(row.querySelector('[name="weekly_day"]')?.value),
           start_time: row.querySelector('[name="weekly_start_time"]')?.value || '',
           end_time: row.querySelector('[name="weekly_end_time"]')?.value || '',
-          room: row.querySelector('[name="weekly_room"]')?.value || '',
+          classroom_id: row.querySelector('[name="weekly_room"]')?.value || '',
+          room: row.querySelector('[name="weekly_room_label"]')?.value || '',
         }));
         const changedName = label !== (detail.name || detail.code || '');
         save.classList.add('is-loading'); save.textContent = 'Đang lưu…';
@@ -3812,6 +3942,11 @@ async function classSessionControls(detail, api, refresh) {
   const wrap = document.createElement('section');
   wrap.className = 'training-class-sessions';
   const title = document.createElement('h3'); title.textContent = 'Lịch học và lịch sử buổi'; wrap.append(title);
+  const canManage = ['ADMIN', 'STAFF', 'BRANCH_MANAGER', 'TEACHER'].includes(String(globalThis.CenterEdu?.state?.user?.role || '').toUpperCase());
+  let roomInventory = [];
+  if (canManage) {
+    try { roomInventory = (await api('/api/classrooms'))?.data || []; } catch (_error) { /* Existing legacy room labels remain editable. */ }
+  }
   let rows;
   try {
     const response = await api(`/api/classes/${encodeURIComponent(detail.id)}/sessions`);
@@ -3825,15 +3960,17 @@ async function classSessionControls(detail, api, refresh) {
     const response = await api(`/api/courses/${encodeURIComponent(detail.course_id)}/syllabus`);
     syllabusByNumber = new Map((response?.data?.sessions || []).map((item) => [Number(item.session_number), item]));
   } catch (_error) { /* Older servers can still show the timetable without syllabus data. */ }
-  const canManage = ['ADMIN', 'STAFF', 'BRANCH_MANAGER', 'TEACHER'].includes(String(globalThis.CenterEdu?.state?.user?.role || '').toUpperCase());
   const feedback = document.createElement('p'); feedback.setAttribute('role', 'alert'); feedback.className = 'form-error'; wrap.append(feedback);
   const formFor = (heading, row, endpoint, bodyFields) => {
     wrap.querySelector('.training-session-action-form')?.remove();
     const form = document.createElement('form'); form.className = 'training-session-action-form';
     const h = document.createElement('h4'); h.textContent = heading; form.append(h);
-    [['session_date', 'Ngày', 'date', row?.session_date || ''], ['start_time', 'Bắt đầu', 'time', row?.start_time || ''], ['end_time', 'Kết thúc', 'time', row?.end_time || ''], ['room', 'Phòng', 'text', row?.room || detail.room || '']].forEach(([name, label, type, value]) => {
+    [['session_date', 'Ngày', 'date', row?.session_date || ''], ['start_time', 'Bắt đầu', 'time', row?.start_time || ''], ['end_time', 'Kết thúc', 'time', row?.end_time || '']].forEach(([name, label, type, value]) => {
       const field = document.createElement('label'); field.textContent = label; const input = document.createElement('input'); input.name = name; input.type = type; input.value = value; input.required = name !== 'room'; field.append(input); form.append(field);
     });
+    form.append(classRoomField('Phòng', 'classroom_id', roomInventory, {
+      classroomId: row?.classroom_id, room: row?.room || detail.room || '', roomNameField: 'room',
+    }));
     const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu buổi';
     const dismiss = document.createElement('button'); dismiss.type = 'button'; dismiss.className = 'ghost'; dismiss.textContent = 'Đóng'; dismiss.onclick = () => form.remove();
     form.append(save, dismiss);
