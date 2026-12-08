@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, urlparse
+from modules.html_sanitizer import sanitize_rich_text
 
 TRAINING_NATURAL_NAMES = (
     "Nguyễn Minh Anh", "Trần Hoàng Nam", "Lê Khánh Linh", "Phạm Gia Huy",
@@ -5732,6 +5733,14 @@ class CenterEduService:
         return text
 
     @staticmethod
+    def _course_lecture_rich_text(value: Any, field: str) -> str:
+        text = value if isinstance(value, str) else ("" if value is None else str(value))
+        text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
+        if "\x00" in text or len(text) > 10000:
+            raise AppError(400, "VALIDATION_ERROR", f"{field} must be at most 10000 characters")
+        return sanitize_rich_text(text)
+
+    @staticmethod
     def _course_lecture_attachment_values(
         payload: Dict[str, Any], current: Optional[sqlite3.Row],
     ) -> Tuple[str, str, Optional[bytes]]:
@@ -5798,7 +5807,11 @@ class CenterEduService:
             "WHERE p.course_id=? ORDER BY p.session_number,p.id",
             (course["id"],),
         ).fetchall()
-        return rows_dict(rows)
+        plans = rows_dict(rows)
+        for plan in plans:
+            plan["content"] = sanitize_rich_text(plan["content"] or "")
+            plan["homework"] = sanitize_rich_text(plan["homework"] or "")
+        return plans
 
     def course_lecture_file(self, actor: sqlite3.Row, course_id: Any, lecture_id: Any) -> Dict[str, str]:
         self._require_course_lecture_route(actor)
@@ -5851,8 +5864,8 @@ class CenterEduService:
             title = clean_text(payload.get("title", current["title"] if current else ""), 160)
             if not title:
                 raise AppError(400, "VALIDATION_ERROR", "title is required")
-            content = self._course_lecture_text(payload.get("content", current["content"] if current else ""), "content")
-            homework = self._course_lecture_text(payload.get("homework", current["homework"] if current else ""), "homework")
+            content = self._course_lecture_rich_text(payload.get("content", current["content"] if current else ""), "content")
+            homework = self._course_lecture_rich_text(payload.get("homework", current["homework"] if current else ""), "homework")
             equipment = self._course_lecture_text(payload.get("equipment", current["equipment"] if current else ""), "equipment")
             attachment_name, attachment_type, attachment_data = self._course_lecture_attachment_values(payload, current)
 
@@ -7843,7 +7856,11 @@ class CenterEduService:
             "WHERE " + " AND ".join(filters) + " ORDER BY t.session_date DESC,t.start_time DESC,t.id DESC LIMIT 1000",
             params,
         ).fetchall()
-        return rows_dict(rows)
+        plans = rows_dict(rows)
+        for plan in plans:
+            plan["content"] = sanitize_rich_text(plan["content"] or "")
+            plan["homework"] = sanitize_rich_text(plan["homework"] or "")
+        return plans
 
     def homework_submission_rows(
         self, actor: sqlite3.Row, session_id: Any, student_status: str = "", submission_status: str = "", query: str = "",

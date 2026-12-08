@@ -32,6 +32,7 @@ try {
   await page.locator('[name=password]').fill(password);
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
+  assert.equal(await page.evaluate(() => CenterEduHtml.sanitize('<img src=x onerror="alert(1)"><script>alert(2)</script><b>safe</b>')), '<b>safe</b>');
   await page.evaluate(() => navigate('/training/course'));
   await page.getByRole('button', { name: 'Thêm mới' }).click();
   await page.waitForURL('**/training/course/create');
@@ -102,8 +103,11 @@ try {
   await capture(screenshots.createForm);
   await planDialog.locator('[name=session_number]').selectOption('1');
   await planDialog.locator('[name=title]').fill('Demo lecture plan');
-  await planDialog.locator('[name=content]').fill('Explain and practice');
-  await planDialog.locator('[name=homework]').fill('Workbook page 8');
+  const contentEditor = planDialog.locator('[data-rich-text=content]');
+  await contentEditor.fill('Explain and practice');
+  await contentEditor.selectText();
+  await planDialog.locator('[data-field=content]').getByRole('button', { name: 'Đậm' }).click();
+  await planDialog.locator('[data-rich-text=homework]').fill('Workbook page 8');
   await planDialog.locator('[name=equipment]').fill('Whiteboard');
   await planDialog.locator('input[type=file]').setInputFiles({
     name: 'lesson.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nlesson attachment'),
@@ -112,13 +116,17 @@ try {
   let lessonPlanRow = page.locator('.course-lecture-plan-panel tbody tr').filter({ hasText: 'Demo lecture plan' });
   await lessonPlanRow.waitFor();
   assert.match(await lessonPlanRow.innerText(), /Workbook page 8/);
+  assert.match(await lessonPlanRow.locator('td').nth(2).innerHTML(), /<(?:strong|b)>/);
   await capture(screenshots.createdList);
 
   await lessonPlanRow.getByRole('button', { name: 'Sửa' }).click();
   await planDialog.waitFor();
   await capture(screenshots.editForm);
   await planDialog.locator('[name=title]').fill('Demo lecture plan edited');
-  await planDialog.locator('[name=content]').fill('Edited lesson steps <review> & support');
+  const editContentEditor = planDialog.locator('[data-rich-text=content]');
+  await editContentEditor.fill('Edited lesson steps <review> & support');
+  await editContentEditor.selectText();
+  await planDialog.locator('[data-field=content]').getByRole('button', { name: 'Nghiêng' }).click();
   await planDialog.getByRole('button', { name: 'Lưu giáo án' }).click();
   lessonPlanRow = page.locator('.course-lecture-plan-panel tbody tr').filter({ hasText: 'Demo lecture plan edited' });
   await lessonPlanRow.waitFor();
@@ -134,6 +142,7 @@ try {
   await lessonPlanRow.waitFor();
   assert.match(await lessonPlanRow.innerText(), /Edited lesson steps/);
   assert.match(await lessonPlanRow.innerText(), /Workbook page 8/);
+  assert.match(await lessonPlanRow.locator('td').nth(2).innerHTML(), /<(?:em|i)>/);
   await capture(screenshots.desktop);
 
   const [excelDownload] = await Promise.all([

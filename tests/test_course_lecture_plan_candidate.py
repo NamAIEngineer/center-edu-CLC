@@ -133,6 +133,34 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
         }, 413)["code"], "PAYLOAD_TOO_LARGE")
         self.assertEqual(len(self.request("GET", plan_url)), 1)
 
+    def test_rich_text_is_sanitized_on_write_and_read(self):
+        course_id, _ = self.create_course_with_session("LECTURE-RICH-TEXT")
+        plan_url = f"/api/courses/{course_id}/lectures"
+        unsafe = (
+            '<p onclick="window.__xss=1">Safe <strong>bold</strong></p>'
+            '<script>window.__xss_script=1</script><img src=x onerror="window.__xss_img=1">'
+            '<a href="JaVaScRiPt:window.__xss_link=1">blocked link</a>'
+            '<a href="https://example.com">safe link</a>'
+        )
+        plan = self.request("POST", plan_url, {
+            "session_number": 1, "title": "Rich content", "content": unsafe,
+        }, 201)
+        self.assertIn("<strong>bold</strong>", plan["content"])
+        self.assertIn('<a href="https://example.com" rel="noopener noreferrer">safe link</a>', plan["content"])
+        self.assertIn("blocked link", plan["content"])
+        for marker in ("onclick", "onerror", "<script", "<img", "javascript:", "__xss"):
+            self.assertNotIn(marker, plan["content"])
+
+        # Legacy or out-of-band stored HTML is sanitized at the read boundary too.
+        self.server.service.db.execute(
+            "UPDATE course_lecture_plans SET content=? WHERE id=?",
+            ('<svg onload="window.__xss_svg=1"></svg><p>Legacy safe text</p>', plan["id"]),
+        )
+        self.server.service.db.commit()
+        fetched = self.request("GET", plan_url)[0]
+        self.assertEqual(fetched["content"], "<p>Legacy safe text</p>")
+        self.assertNotIn("onload", fetched["content"])
+
     def test_course_read_scope_and_write_role(self):
         course_id, _ = self.create_course_with_session("LECTURE-RBAC")
         scoped_attachment = b"%PDF-1.4\nscoped attachment"
@@ -234,7 +262,7 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the browser flow")
     def test_browser_create_edit_reload_download_and_delete(self):
         script = Path(__file__).parent / "browser" / "course-lecture-plan-candidate.mjs"
-        artifact_dir = Path(__file__).parent.parent / "docs" / "qa" / "course-lecture-plan-candidate-20261207"
+        artifact_dir = Path(__file__).parent.parent / "docs" / "qa" / "lesson-plan-rich-text-20261208" / "screenshots"
         screenshot = artifact_dir / "lesson-plan-after-edit-reload.png"
         mobile_screenshot = artifact_dir / "lesson-plan-mobile.png"
         create_list_screenshot = artifact_dir / "lesson-plan-before-create.png"

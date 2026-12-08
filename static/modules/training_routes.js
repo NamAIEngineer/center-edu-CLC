@@ -26,6 +26,16 @@ const COURSE_DRILLDOWN_ROUTES = Object.freeze([
   '/training/course/classes/:id',
 ]);
 
+const sanitizeCourseRichText = value => {
+  const sanitize = globalThis.CenterEduHtml?.sanitize;
+  if (typeof sanitize !== 'function') throw new Error('Bộ lọc nội dung chưa sẵn sàng. Hãy tải lại trang.');
+  return sanitize(value);
+};
+const courseRichTextPlain = value => {
+  const toText = globalThis.CenterEduHtml?.toText;
+  return typeof toText === 'function' ? toText(value) : '';
+};
+
 export const CLASS_CREATE_ROUTE = '/training/class/create';
 export const COURSE_CREATE_ROUTE = '/training/course/create';
 export const CLASS_CREATE_STEPS = Object.freeze([
@@ -1549,6 +1559,7 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
     style.textContent += '.course-lecture-plan-scroll th,.course-lecture-plan-scroll td{border:1px solid #e4e8f0;padding:12px 14px;vertical-align:top}.course-lecture-plan-scroll th{background:#fff;font-weight:600}';
     style.textContent += '.course-lecture-plan-controls{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;width:100%}.course-lecture-plan-controls .course-lecture-plan-search{width:min(280px,100%);min-width:180px;margin-right:auto}.course-lecture-plan-controls input[type=search]{box-sizing:border-box}.course-lecture-plan-controls [hidden]{display:none!important}';
     style.textContent += '.course-lecture-clear-file{display:flex;align-items:center;gap:8px;font-weight:500}.course-lecture-clear-file input{width:16px;height:16px;margin:0;flex:none}';
+    style.textContent += '.course-rich-field{grid-column:1/-1;display:grid;gap:6px}.course-rich-label{font-weight:500}.course-rich-toolbar{display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid #d0d5dd;border-bottom:0;border-radius:6px 6px 0 0;background:#f8fafc}.course-rich-toolbar button{min-width:34px;min-height:32px;padding:4px 9px;border:1px solid #d0d5dd;border-radius:4px;background:#fff;color:#344054;cursor:pointer}.course-rich-toolbar button:hover{background:#eef2ff}.course-rich-editor{min-height:120px;max-height:320px;overflow:auto;padding:10px 12px;border:1px solid #d0d5dd;border-radius:0 0 6px 6px;background:#fff;outline:none}.course-rich-editor:focus{border-color:#635bff;box-shadow:0 0 0 2px #635bff22}.course-rich-editor p{margin:0 0 8px}';
     style.textContent += '@media(max-width:640px){#breadcrumb{white-space:nowrap;overflow-x:auto;max-width:100%}.course-lecture-plan-panel .course-lecture-plan-controls{flex-direction:row;align-items:center;justify-content:flex-start;gap:6px}.course-lecture-plan-controls .course-lecture-plan-search{flex:1 1 100%;width:100%;min-width:0;margin:0}.course-lecture-plan-controls>button{flex:0 0 auto;padding:8px 10px}}';
     document.head.append(style);
   }
@@ -1678,7 +1689,7 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       exportRows.addEventListener('click', () => {
         const values = [['No.', 'Tên bài giảng', 'Nội dung', 'Bài tập', 'Trang, thiết bị', 'File bài giảng', 'Hành động'], ...tableRows.map(({ lesson, plan }) => [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || '', ''])];
         const escapeCell = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-        const tableHtml = `<table border="1"><thead><tr>${values[0].map((value) => `<th>${escapeCell(value)}</th>`).join('')}</tr></thead><tbody>${values.slice(1).map((row) => `<tr>${row.map((value) => `<td>${escapeCell(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        const tableHtml = `<table border="1"><thead><tr>${values[0].map((value) => `<th>${escapeCell(value)}</th>`).join('')}</tr></thead><tbody>${values.slice(1).map((row) => `<tr>${row.map((value, index) => `<td>${index === 2 || index === 3 ? sanitizeCourseRichText(value) : escapeCell(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
         const workbookHtml = '\ufeff<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Danh sách giáo án (Khoá học)</x:Name><x:WorksheetOptions><x:Panes></x:Panes></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml></head><body>' + tableHtml + '</body></html>';
         const blob = new Blob([workbookHtml], { type: 'application/vnd.ms-excel;charset=utf-8' });
         const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = 'Danh sách giáo án (Khoá học).xls'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -1687,15 +1698,15 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
         const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop';
         const dialog = document.createElement('div'); dialog.className = 'modal modal-wide'; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
         const title = document.createElement('h2'); title.textContent = plan?.title || `Bài ${lesson.session_number} · ${lesson.title}`; dialog.append(title);
-        [['Nội dung', plan?.content], ['Bài tập', plan?.homework], ['Trang/thiết bị', plan?.equipment], ['File bài giảng', plan?.attachment_name]].forEach(([label, value]) => { const section = document.createElement('section'); const heading = document.createElement('h3'); heading.textContent = label; const text = document.createElement('p'); text.textContent = value || '—'; section.append(heading, text); dialog.append(section); });
+        [['Nội dung', plan?.content, true], ['Bài tập', plan?.homework, true], ['Trang/thiết bị', plan?.equipment, false], ['File bài giảng', plan?.attachment_name, false]].forEach(([label, value, rich]) => { const section = document.createElement('section'); const heading = document.createElement('h3'); heading.textContent = label; const text = document.createElement('div'); if (rich) text.innerHTML = sanitizeCourseRichText(value || ''); else text.textContent = value || '—'; section.append(heading, text); dialog.append(section); });
         const actions = document.createElement('div'); actions.className = 'form-actions'; const close = document.createElement('button'); close.type = 'button'; close.className = 'primary'; close.textContent = 'Đóng'; close.addEventListener('click', () => backdrop.remove()); actions.append(close); dialog.append(actions); backdrop.append(dialog); document.body.append(backdrop);
       };
       const renderRows = () => {
         body.replaceChildren();
         const needle = search.value.trim().toLocaleLowerCase();
-        tableRows.filter(({ lesson, plan }) => [lesson.session_number, lesson.title, plan?.title, plan?.content, plan?.homework, plan?.equipment, plan?.attachment_name].some((value) => String(value ?? '').toLocaleLowerCase().includes(needle))).forEach(({ lesson, plan }) => {
+        tableRows.filter(({ lesson, plan }) => [lesson.session_number, lesson.title, plan?.title, courseRichTextPlain(plan?.content), courseRichTextPlain(plan?.homework), plan?.equipment, plan?.attachment_name].some((value) => String(value ?? '').toLocaleLowerCase().includes(needle))).forEach(({ lesson, plan }) => {
           const row = document.createElement('tr');
-          [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || ''].forEach((value) => { const cell = document.createElement('td'); cell.textContent = String(value); row.append(cell); });
+          [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || ''].forEach((value, index) => { const cell = document.createElement('td'); if (index === 2 || index === 3) cell.innerHTML = sanitizeCourseRichText(value); else cell.textContent = String(value); row.append(cell); });
           const actions = document.createElement('td');
           const view = document.createElement('button'); view.type = 'button'; view.className = 'small-action'; view.textContent = 'Xem'; view.disabled = !plan; view.addEventListener('click', () => showPlan(plan, lesson)); actions.append(view);
           if (plan?.attachment_name) {
@@ -1747,9 +1758,38 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       if (type === 'textarea') { input.rows = 4; input.maxLength = 10000; } else input.type = type;
       if (value != null) input.value = String(value); label.append(input); grid.append(label); return input;
     };
+    const richField = (labelText, name, value) => {
+      const wrapper = document.createElement('div'); wrapper.className = 'course-rich-field'; wrapper.dataset.field = name;
+      const label = document.createElement('span'); label.className = 'course-rich-label'; label.textContent = labelText; wrapper.append(label);
+      const editor = document.createElement('div'); editor.className = 'course-rich-editor'; editor.contentEditable = 'true'; editor.dataset.richText = name; editor.setAttribute('role', 'textbox'); editor.setAttribute('aria-multiline', 'true'); editor.setAttribute('aria-label', labelText);
+      editor.innerHTML = sanitizeCourseRichText(value || '');
+      const savedValue = document.createElement('textarea'); savedValue.name = name; savedValue.hidden = true; savedValue.value = sanitizeCourseRichText(value || '');
+      const toolbar = document.createElement('div'); toolbar.className = 'course-rich-toolbar'; toolbar.setAttribute('role', 'toolbar'); toolbar.setAttribute('aria-label', `${labelText} định dạng`);
+      const sync = () => {
+        const safeHtml = sanitizeCourseRichText(editor.innerHTML);
+        if (editor.innerHTML !== safeHtml) editor.innerHTML = safeHtml;
+        savedValue.value = safeHtml;
+      };
+      [['Đậm', 'bold'], ['Nghiêng', 'italic'], ['Gạch chân', 'underline'], ['Danh sách số', 'insertOrderedList'], ['Danh sách chấm', 'insertUnorderedList']].forEach(([buttonLabel, command]) => {
+        const button = document.createElement('button'); button.type = 'button'; button.textContent = buttonLabel; button.setAttribute('aria-label', buttonLabel); button.title = buttonLabel;
+        button.addEventListener('mousedown', event => event.preventDefault());
+        button.addEventListener('click', () => { editor.focus(); document.execCommand(command, false); sync(); });
+        toolbar.append(button);
+      });
+      editor.addEventListener('input', sync);
+      editor.addEventListener('paste', event => {
+        event.preventDefault();
+        const html = event.clipboardData?.getData('text/html') || '';
+        const plain = event.clipboardData?.getData('text/plain') || '';
+        const fragment = sanitizeCourseRichText(html || plain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>'));
+        document.execCommand('insertHTML', false, fragment);
+        sync();
+      });
+      wrapper.append(toolbar, editor, savedValue); grid.append(wrapper);
+      return { editor, savedValue };
+    };
     const planTitle = field('Tên giáo án *', 'title', plan?.title || ''); planTitle.required = true; planTitle.maxLength = 160;
-    field('Nội dung bài giảng', 'content', plan?.content || '', 'textarea');
-    field('Bài tập về nhà', 'homework', plan?.homework || '', 'textarea');
+    const richEditors = [richField('Nội dung bài giảng', 'content', plan?.content || ''), richField('Bài tập', 'homework', plan?.homework || '')];
     field('Trang/thiết bị', 'equipment', plan?.equipment || '', 'textarea');
     const file = field('Tệp đính kèm (tối đa 5 MiB)', 'attachment', '', 'file'); file.accept = '.pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.webp';
     const fileNote = document.createElement('small'); fileNote.className = 'muted'; fileNote.textContent = plan?.attachment_name ? `Tệp hiện tại: ${plan.attachment_name}` : 'Có thể bỏ trống.'; file.closest('label').append(fileNote);
@@ -1768,6 +1808,10 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       event.preventDefault(); if (!form.reportValidity()) return;
       save.disabled = true; save.textContent = 'Đang lưu…'; error.hidden = true;
       try {
+        richEditors.forEach(({ editor, savedValue }) => {
+          savedValue.value = sanitizeCourseRichText(editor.innerHTML);
+          if (savedValue.value.length > 10000) throw new Error('Nội dung bài giảng và bài tập tối đa 10.000 ký tự.');
+        });
         const payload = Object.fromEntries(new FormData(form));
         delete payload.attachment; delete payload.clear_attachment;
         const selected = file.files?.[0];
