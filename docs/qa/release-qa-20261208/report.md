@@ -48,11 +48,11 @@ Prior before/after and live-demo references remain under `docs/qa/assessment-fil
 
 ## Production deployment
 
-- Application release commit: `afa012836d9ce62e629f8ff02cc9e6c8d95f25fb`, pushed to `origin/main`.
-- Production release directory: `/srv/center-edu/releases/afa012836d9ce62e629f8ff02cc9e6c8d95f25fb`; `/srv/center-edu/current` now resolves to it.
-- `center-edu.service` is active. Local and public HTTPS `/api/health` returned `ok`; `nginx -t` passed.
-- Public `/app.js` SHA-256: `076fb0bca063cb425e52316dc36eba3dd40b9ef4360017b7a7bf9db04d856e04`. Public `/app.css` SHA-256: `aac35647048781ad75b48f531f3704235ec0b9b823f2b633e93e5c27cebe53d8`. Both match the deployed release assets.
-- Pre-deploy database backup: `/var/lib/center-edu/backups/center-edu.sqlite3.before-afa0128.20261207T204722Z.bak` (mode `0600`, integrity check `ok`). The previous code release was `/srv/center-edu/releases/3caab68427ac6c94609b4208bf322c01b41d4aa4` for rollback.
+- Latest verified production code release (2026-12-08): `b88a382d30a75835ad3dd93b9c10f775ef141716` from `origin/main`; `/srv/center-edu/current` resolves to `/srv/center-edu/releases/b88a382d30a75835ad3dd93b9c10f775ef141716`.
+- At the start of this rollout the VPS was actually serving `0a464510a30bd249069041e5d8883cdde7866fdb`; this supersedes the older release SHA previously recorded in this report.
+- Pre-switch online SQLite backup: `/var/lib/center-edu/backups/center-edu.sqlite3.before-b88a382.20261208T045417Z.bak` (mode `0600`, `PRAGMA integrity_check=ok`). The existing production database was preserved. The new additive migration is present (`timetable_sessions.classroom_id`).
+- `center-edu.service` is active. Loopback and public HTTPS `/api/health` returned `ok`. Public assets match release assets: `/app.js` `7dfd88b52364bcdd5950cee3e717892b8d8150e0d3599717a3e39d32846b7368`, `/app.css` `23a858112968b3c063ec3aab6dec7789f098a89666118f719bc894a5dddaee2b`, `/modules/training_routes.js` `7398b274e435e37a5b86ae7a5e69ab51d8f86e33681af86153d7daead92794b8`.
+- Rollback target: `/srv/center-edu/releases/0a464510a30bd249069041e5d8883cdde7866fdb`. Production post-checks verified release, schema, health, and assets; CRUD remains verified on synthetic local data.
 
 ## Full route table comparison — 2026-12-08
 

@@ -45,6 +45,10 @@ The local screenshots are captured from synthetic fixtures. Demo screenshots are
 
 ## Release status and limits
 
-Commits `50ffaca` and `0d2be77` are pushed to `origin/main`. Public production health remains `ok`, but the public JavaScript and training-module hashes still match base `0a46451`, so these commits are not live. Batch SSH key authentication was refused; no production backup was made and no production files, service, or database were changed. Deployment requires an authenticated VPS session, an integrity-checked online database backup, the release switch, and health/asset verification.
+The live demo remained read-only. The code and browser CRUD checks above used synthetic local SQLite data and the screenshots above.
 
-This report proves the room-identity and class-schedule slice only. It does not claim full app or every-role parity. Other route-level and role-level acceptance items remain in the broader release audit.
+This slice was deployed to EasyUp production on 2026-12-08 from `origin/main` at `b88a382d30a75835ad3dd93b9c10f775ef141716`. Before the release switch, the VPS pointed at `0a464510a30bd249069041e5d8883cdde7866fdb`. An online backup of the existing production database was created at `/var/lib/center-edu/backups/center-edu.sqlite3.before-b88a382.20261208T045417Z.bak`; it is mode `0600` and passed `PRAGMA integrity_check` (`ok`). The production database was preserved, not cleared or seeded.
+
+After the switch, `/srv/center-edu/current` resolved to the new release, `center-edu.service` was active, and both loopback and public HTTPS `/api/health` returned `ok`. The additive migration was observed in the production schema (`timetable_sessions.classroom_id` exists). Public assets match the deployed release: `/app.js` `7dfd88b52364bcdd5950cee3e717892b8d8150e0d3599717a3e39d32846b7368`, `/app.css` `23a858112968b3c063ec3aab6dec7789f098a89666118f719bc894a5dddaee2b`, and `/modules/training_routes.js` `7398b274e435e37a5b86ae7a5e69ab51d8f86e33681af86153d7daead92794b8`; each public hash matches the local release asset. The rollback target remains release `0a464510a30bd249069041e5d8883cdde7866fdb`.
+
+Production verification covered release identity, migration presence, health, and served assets. CRUD scenarios used synthetic local data; no test class or student was written to the production database. This report proves the room-identity and class-schedule slice only. It does not claim full app or every-role parity. Other route-level and role-level acceptance items remain in the broader release audit.
