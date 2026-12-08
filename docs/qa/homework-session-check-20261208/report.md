@@ -52,3 +52,18 @@ This is an incremental training workflow fix. It is not evidence of 100% demo pa
 - After deployment, `center-edu.service` was active; public `/api/health`, `/app.js`, `/app.css`, and `/modules/training_routes.js` returned HTTP 200. All three served asset hashes matched the active release.
 - The live DB and backup both passed integrity checks. All 78 pre-existing table row counts (74 rows total) matched the backup; the two new homework tables were empty. No production business records were created, updated or deleted.
 - Production verification was limited to service/health/assets/database integrity. The authenticated homework flow was exercised against the disposable local database above; no production login or CRUD was used.
+
+## Follow-up regression fix — 2026-12-09
+
+The full Python suite exposed a session-list API regression: the query returned `homework_content`, but the response mapper attempted to read `content` and `homework`, raising a key error that the API surfaced as 404 for teachers, students, and staff. The mapper now sanitizes the selected `homework_content` field directly.
+
+### Verification
+
+- `python3 test_all.py` — **422 passed** across the repository root (110), `tests/` (284), and `modules/tests/` (28).
+- Focused homework API tests — **3 passed** for teacher, student, and staff session access; cross-session authorization and attachment privacy remain covered.
+- `tests/browser/homework-session-workflow.mjs` — **passed** on a disposable SQLite database; class → session → roster → score/comment and student submit/update/upload/download flows completed, with 0 document horizontal overflow and the table retaining its own scroll.
+- JavaScript tests — **38 passed, 2 skipped, 0 failed**. `tests/evidence/test_shared_css_regressions.mjs` ran against a loopback server and separate temporary database.
+- CSS geometry — **556/556 checks passed** for six routes at 390, 1280, 1440 and 1920 px. The mobile student-finance report filters now use full-width rows so long date labels remain readable. Captures: [student finance at 390 px](../css-regression-audit-20261209/after/screenshots/wide-table-scroll-390x844.png), [student list at 390 px](../css-regression-audit-20261209/after/screenshots/center-student-390x844.png).
+- Homework browser captures for this follow-up are under [`screenshots/`](../homework-session-check-20261209/screenshots/), including [session roster](../homework-session-check-20261209/screenshots/homework-session-roster.png), [saved teacher score](../homework-session-check-20261209/screenshots/homework-session-scored.png), [student submission](../homework-session-check-20261209/screenshots/homework-student-submitted.png), and [mobile roster](../homework-session-check-20261209/screenshots/homework-session-mobile.png).
+- All new browser and CSS checks used temporary SQLite files that were removed at exit. No workspace, demo, or production database was used or changed.
+- This December 9 follow-up is a local QA fix; it has not been pushed to `main` or deployed to production.

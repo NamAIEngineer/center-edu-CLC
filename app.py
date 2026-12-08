@@ -7866,8 +7866,7 @@ class CenterEduService:
         ).fetchall()
         plans = rows_dict(rows)
         for plan in plans:
-            plan["content"] = sanitize_rich_text(plan["content"] or "", allow_inline_images=True)
-            plan["homework"] = sanitize_rich_text(plan["homework"] or "", allow_inline_images=True)
+            plan["homework_content"] = sanitize_rich_text(plan.get("homework_content") or "", allow_inline_images=True)
         return plans
 
     def homework_submission_rows(
