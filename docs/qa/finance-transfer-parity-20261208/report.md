@@ -52,8 +52,8 @@ This release slice covers `/finance/transfer/index`, its item-transfer and class
 
 ## Production deployment
 
-- `main` contains release commit `42a4fed863354d4b1dccb6219da4c721ccc4190f`; `/srv/center-edu/current` points to the matching release and `center-edu.service` is active.
-- Before switching releases, the live SQLite database was backed up to `/var/lib/center-edu/backups/center-edu.sqlite3.before-42a4fed.20261208.bak`, mode `0600`. The backup passed the script's integrity check.
-- A canary started on a temporary copy of that backup, returned health `200`, passed `PRAGMA integrity_check`, and was stopped; the canary database and log were removed.
-- Post-release public `/api/health` returned `200`. Public `/app.js` and `/app.css` hashes match the tested release artifacts.
-- Read-only integrity checks on both backup and live SQLite returned `ok`; row counts matched across all 78 tables. No production business rows were created or deleted.
+- On 2026-12-08, `main` release `76edb81ec677c41d474a1121cbd881b62696eb27` was deployed to `/srv/center-edu/releases/76edb81ec677c41d474a1121cbd881b62696eb27`; `/srv/center-edu/current` points to it and `center-edu.service` is active.
+- Before switching releases, the production SQLite database was backed up with SQLite's backup API to `/var/lib/center-edu/backups/center-edu.sqlite3.before-76edb81.20261208T082723Z.bak`, mode `0600`. The backup passed `PRAGMA integrity_check`.
+- After deployment, the live database and backup both passed `PRAGMA integrity_check`. All 78 table row counts matched the pre-deploy snapshot (73 rows total); no production business rows changed.
+- Post-release public `/api/health` returned `200`. `/modules/finance_transfer.js` returned `200`, and its SHA-256 matched the deployed release file (`e8a20cb2a12b2186d2542540e3e04d2b33db08712c7057065bd0671e611ffcfe`).
+- The first cutover probe used a non-existent static URL and triggered the automatic rollback to `42a4fed`; after confirming the app's `/modules/` route, the second cutover passed health and asset checks. The SQLite database was not modified during either attempt.
