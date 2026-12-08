@@ -10371,6 +10371,7 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "name and a valid survey status are required")
         due_date = self._optional_date(payload.get("due_date"), "due_date")
         cur = self.db.execute("INSERT INTO surveys(name,due_date,created_by,status,description) VALUES(?,?,?,?,?)", (name, due_date, actor["id"], status, clean_text(payload.get("description", ""), 2000)))
+        self.db.execute("INSERT INTO survey_pages(survey_id,title,description,position) VALUES(?,?,?,?)", (cur.lastrowid, "Trang 1", "", 0))
         self.db.commit()
         self.audit(actor["id"], "CREATE", "survey", cur.lastrowid, {"status": status})
         return self.survey_detail(actor, cur.lastrowid)

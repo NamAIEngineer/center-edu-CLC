@@ -9,6 +9,7 @@
 - The question form normalization callback now returns its payload after converting newline-separated choices into an array. Previously it returned `undefined`, so the API received no question kind and rejected saves.
 - Question choices render in a multiline text area, matching the field's “one item per line” instruction.
 - Required dropdown questions start with an empty prompt and use browser required-field validation. They no longer silently default to the first answer.
+- New surveys now receive a persisted `Trang 1` in the same database transaction as the survey record, so the first question can be added immediately. If an older survey has no pages, the builder disables page-dependent actions and explains that a page must be created first.
 
 ## Verification
 
@@ -16,14 +17,14 @@
 - `node --check tests/browser/survey-create-deeplink.mjs`
 - `python3 -m unittest tests.test_u19_survey` — 4 passed.
 - `CENTER_EDU_VISUAL_CAPTURE_DIR=docs/qa/survey-create-audit-20261209/screenshots node tests/browser/survey-create-deeplink.mjs` — passed with no browser exceptions or HTTP errors.
-- The browser flow created a survey, created a page, created and edited a required dropdown question, confirmed an empty answer is blocked, saved a valid response, and verified the page, question options, required flag, and response after reload.
+- The browser flow created a survey, verified the API returned its default first page, added a question before any extra page existed, created and edited another page and a required dropdown question, confirmed an empty answer is blocked, saved a valid response, and verified both pages, question options, required flag, and response after reload.
 - The browser test uses a disposable SQLite database under the OS temporary directory and removes it in `finally`. No workspace, demo, or production database was used.
 
 ## Screenshots
 
 ![Survey create form](screenshots/survey-create.png)
 
-![Survey builder empty state](screenshots/survey-builder.png)
+![Survey builder after creation with the default first page ready for questions](screenshots/survey-builder.png)
 
 ![Created survey page](screenshots/survey-page-created.png)
 
