@@ -31,6 +31,7 @@ try {
   }
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  page.setDefaultTimeout(8000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('response', response => { if (response.url().startsWith(base) && response.status() >= 400) errors.push(`${response.status()} ${new URL(response.url()).pathname}`); });
@@ -52,13 +53,118 @@ try {
   await page.waitForURL(`${base}/survey`);
   const row = page.locator('#screen tr').filter({ hasText: 'Khảo sát QA' });
   await row.waitFor();
-  await row.getByRole('button', { name: 'Mở' }).click();
+  const openButton = row.locator('button.survey-open').last();
+  const surveyId = await openButton.getAttribute('data-survey-id');
+  await openButton.click();
   await page.locator('#survey-builder-title').getByText('Khảo sát QA').waitFor();
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  const builder = page.locator('.modal-backdrop').last();
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-builder.png'), fullPage: true });
   }
+
+  await builder.locator('#survey-add-page').click();
+  const pageDialog = page.locator('.modal-backdrop').filter({ hasText: 'Thêm trang khảo sát' });
+  await pageDialog.getByRole('heading', { name: 'Thêm trang khảo sát' }).waitFor();
+  await pageDialog.locator('[name=title]').fill('Thông tin học viên');
+  await pageDialog.locator('[name=description]').fill('Thông tin dùng thử khảo sát.');
+  await pageDialog.locator('.form-actions .primary').click();
+  await pageDialog.waitFor({ state: 'detached' });
+  await builder.locator('#survey-page-select').selectOption({ label: '1. Thông tin học viên' });
+  await builder.getByRole('heading', { name: 'Thông tin học viên' }).waitFor();
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-page-created.png'), fullPage: true });
+  }
+  await page.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'));
+
+  await builder.locator('#survey-add-question').click();
+  const questionDialog = page.locator('.modal-backdrop').filter({ hasText: 'Thêm câu hỏi' });
+  await questionDialog.getByRole('heading', { name: 'Thêm câu hỏi' }).waitFor();
+  await questionDialog.locator('[name=kind]').selectOption('DROPDOWN');
+  await questionDialog.locator('[name=label]').fill('Bạn thích học ca nào?');
+  assert.equal(await questionDialog.locator('[name=options]').evaluate(el => el.tagName), 'TEXTAREA');
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-question-form.png'), fullPage: true });
+  }
+  await questionDialog.locator('[name=options]').fill('Sáng\nChiều');
+  await questionDialog.locator('[name=required]').selectOption('true');
+  const questionFormValues = await questionDialog.locator('form').evaluate(form => Object.fromEntries(new FormData(form)));
+  assert.equal(questionFormValues.kind, 'DROPDOWN', `question form kind was ${JSON.stringify(questionFormValues.kind)}`);
+  await questionDialog.locator('.form-actions .primary').click();
+  const questionSaved = await questionDialog.waitFor({ state: 'detached', timeout: 5000 }).then(() => true).catch(() => false);
+  if (!questionSaved) {
+    const error = await questionDialog.locator('.modal-error').textContent().catch(() => 'error dialog unavailable');
+    throw new Error(`question save failed: ${error} (${errors.join(', ')})`);
+  }
+  await builder.getByText('Bạn thích học ca nào?').waitFor();
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-question-created.png'), fullPage: true });
+  }
+
+  await builder.locator('.survey-question-edit').click();
+  const editQuestion = page.locator('.modal-backdrop').filter({ hasText: 'Sửa câu hỏi' });
+  await editQuestion.getByRole('heading', { name: 'Sửa câu hỏi' }).waitFor();
+  await editQuestion.locator('[name=label]').fill('Bạn thích học buổi nào?');
+  await editQuestion.locator('.form-actions .primary').click();
+  await editQuestion.waitFor({ state: 'detached' });
+  await builder.getByText('Bạn thích học buổi nào?').waitFor();
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+
+  await builder.locator('[data-survey-tab=test]').click();
+  const responseForm = builder.locator('#survey-response-form');
+  await responseForm.waitFor();
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await responseForm.locator('[name=respondent_name]').fill('Người trả lời QA');
+  const requiredAnswer = responseForm.locator('select[name^="answer_"]');
+  assert.deepEqual(await requiredAnswer.locator('option').evaluateAll(options => options.map(option => option.textContent)), ['Chọn một lựa chọn', 'Sáng', 'Chiều']);
+  assert.equal(await requiredAnswer.getAttribute('required'), '');
+  assert.equal(await requiredAnswer.inputValue(), '');
+  await responseForm.locator('button.primary').click();
+  assert.equal(await requiredAnswer.evaluate(select => select.checkValidity()), false);
+  assert.equal(errors.length, 0, 'the browser should block an unanswered required dropdown before sending a response');
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-required-answer-validation.png'), fullPage: true });
+  }
+  await responseForm.locator('select[name^="answer_"]').selectOption({ label: 'Chiều' });
+  await responseForm.locator('button.primary').click();
+  await builder.getByText('Kết quả (1)').waitFor();
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-response-saved.png'), fullPage: true });
+  }
+
+  await builder.locator('.close-modal').click();
+  await page.goto(`${base}/survey`);
+  const reloadedRow = page.locator('#screen tr').filter({ hasText: 'Khảo sát QA' });
+  await reloadedRow.waitFor();
+  assert.ok(surveyId, 'the created survey row should expose its API id');
+  const surveyDetail = await page.evaluate(async id => {
+    const response = await fetch(`/api/surveys/${id}`);
+    return { status: response.status, body: await response.json() };
+  }, surveyId);
+  assert.equal(surveyDetail.status, 200, JSON.stringify(surveyDetail.body));
+  const persisted = surveyDetail.body.data;
+  assert.ok(persisted, JSON.stringify(surveyDetail.body));
+  assert.equal(persisted.pages[0].title, 'Thông tin học viên');
+  assert.equal(persisted.pages[0].questions[0].label, 'Bạn thích học buổi nào?');
+  assert.deepEqual(persisted.pages[0].questions[0].options, ['Sáng', 'Chiều']);
+  assert.equal(Boolean(persisted.pages[0].questions[0].required), true);
+  const responses = await page.evaluate(async id => (await (await fetch(`/api/surveys/${id}/responses`)).json()).data, surveyId);
+  assert.equal(responses.length, 1);
+  assert.equal(Object.values(responses[0].answers)[0], 'Chiều');
+  await reloadedRow.getByRole('button', { name: 'Mở' }).click();
+  const reloadedBuilder = page.locator('.modal-backdrop').last();
+  await reloadedBuilder.getByText('Khảo sát QA').waitFor();
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await reloadedBuilder.locator('#survey-page-select').selectOption({ label: '1. Thông tin học viên' });
+  await reloadedBuilder.getByText('Bạn thích học buổi nào?').waitFor();
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-reload-persisted.png'), fullPage: true });
+  }
   assert.deepEqual(errors, []);
-  console.log('PASS survey create deep link, save, list and open builder; clean browser errors');
+  console.log('PASS survey create, page/question create/edit, required validation, response submit, reload persistence; clean browser errors');
 } finally {
   await browser?.close();
   server.kill('SIGINT');
