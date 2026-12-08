@@ -59,4 +59,4 @@ If schedule saving fails, the class remains saved and the user can retry. Initia
 
 ### Release status
 
-The class wizard changes are committed as `3c8ce8e` and have been pushed to `origin/main`. Their browser and unit checks pass on a disposable SQLite database; a production release switch and live asset check are still pending. The inline-image editor improvement described in the separate lesson-plan report is another local candidate and is not yet included in `main` in this report snapshot. The earlier deployment section above is historical and does not include the class wizard follow-up.
+The class wizard changes (`3c8ce8e`) and course lesson-editor inline-image improvement (`a6f936a`) are both on `origin/main`. The combined class-flow browser test, 32 timetable/training tests, and nine lesson-plan/registration tests pass on disposable SQLite databases. Production has not yet been switched or verified for these commits; the earlier deployment section above is historical and does not include them.

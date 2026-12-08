@@ -61,3 +61,12 @@ Prior before/after and live-demo references remain under `docs/qa/assessment-fil
 - The recorded `timetable-room-fixture-parity-20261208.csv` is the pre-fix route comparison snapshot; its exact-header `MISMATCH` row is historical and should not be read as current `main` status.
 - The route comparison checks visible table headers only. It does not verify form fields, charts, populated values, CRUD, or permissions on each route. The 24 routes without demo table headers remain unresolved for full visual and workflow parity; this release must not be described as complete app-wide parity.
 - Evidence: [137-route result](route-parity-20261208.csv) and [timetable room-fixture follow-up](timetable-room-fixture-parity-20261208.csv). All writes used the temporary local SQLite database; the demo session was read-only, and the temporary database and sidecars were removed.
+
+## Incremental fixes pushed to main — 2026-12-09
+
+- `3c8ce8e` fixes the class creation dead end: each “Lưu & đi tiếp” stage persists, two weekly sessions are saved, and the final step opens the class roster for enrollment. It was checked against a disposable local database with a save-error/retry case, screenshots, and 32 focused Python tests.
+- `a6f936a` adds bounded inline lesson images to the course rich-text editor, matching the observed image-insert control in the demo. Only PNG/JPG/WEBP data images up to 256 KiB are accepted in lesson content; the shared/public sanitizer still removes images by default. Lesson-plan create/edit/reload/export and registration sanitizer checks passed.
+- CRM post-save actions were rerun for Admin and Sale against a separate temporary database; the action menus and care-history save survived reload, with finance actions hidden from Sale.
+- Both code commits and screenshot evidence are on `origin/main`. Their local QA passed; production activation and live asset checks are pending private SSH authentication. No workspace, demo, or production database was used by these latest QA runs.
+
+App-wide parity remains open. The route inventory is not CRUD acceptance, and some demo row actions, dashboards, reports, and role/route combinations still lack direct live comparison.

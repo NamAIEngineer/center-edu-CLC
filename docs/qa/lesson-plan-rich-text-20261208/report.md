@@ -34,5 +34,5 @@ Screenshots: [demo editor](screenshots/demo-edit-lecture-reference.png), [local 
 
 ## Release status
 
-- The text selection/insertion fix and previous rich-text controls are deployed in `f8413ad`; this new inline-image slice has passed local verification and is pending its own main push and production deployment.
+- The text selection/insertion fix and previous rich-text controls are deployed in `f8413ad`. Inline-image commit `a6f936a` has passed local verification and was pushed to `main` on 2026-12-09; production deployment and live hash verification for this slice remain pending.
 - Full editor parity and full-app parity are still not established. Other app routes, role/action combinations, and cross-module flows remain outside this release slice.
