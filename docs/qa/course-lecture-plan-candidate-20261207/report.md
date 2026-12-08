@@ -42,7 +42,7 @@ Remaining differences from the captured demo:
 
 - The demo screenshot showed rows 1–4; the candidate creates rows only for persisted syllabus sessions. It does not synthesize placeholder rows from `sessions_count`, because the plan API links to real saved syllabus sessions.
 - Candidate adds a `Thêm giáo án` shortcut and explicit text actions (`Xem`, `Sửa`, `Xóa`, and attachment download); the captured demo exposed view/edit icon actions. The added actions provide direct CRUD and attachment handling in the candidate.
-- Demo's `Excel` action appears to export an Excel workbook. Candidate currently downloads UTF-8 CSV with a `.csv` extension, which Excel can open but is not an `.xlsx` file.
+- Follow-up status 2026-12-08: the candidate's earlier CSV export was replaced with the same Excel-readable HTML `.xls` behavior used by the demo. See [the export follow-up QA](../lesson-plan-excel-export-20261208/report.md).
 - Candidate's edit/create form is a modal with plain text areas. The demo edit capture shows an inline form with a rich-text content toolbar. Field semantics are present, but the editor interaction is not pixel- or control-level identical.
 - Candidate's toolbar `Tải lên` uploads the course syllabus document; lesson-specific files are selected in the lesson-plan editor. The reference capture does not establish whether its toolbar upload has the same storage association.
 

@@ -241,6 +241,7 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
         create_form_screenshot = artifact_dir / "lesson-plan-create-form.png"
         created_list_screenshot = artifact_dir / "lesson-plan-after-create.png"
         edit_form_screenshot = artifact_dir / "lesson-plan-edit-form.png"
+        empty_plans_screenshot = artifact_dir / "lesson-plan-empty-without-sessions.png"
         artifact_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env.update({
@@ -252,6 +253,7 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
             "CENTER_EDU_TEST_SCREENSHOT_CREATE_FORM": str(create_form_screenshot),
             "CENTER_EDU_TEST_SCREENSHOT_CREATED_LIST": str(created_list_screenshot),
             "CENTER_EDU_TEST_SCREENSHOT_EDIT_FORM": str(edit_form_screenshot),
+            "CENTER_EDU_TEST_SCREENSHOT_EMPTY_PLANS": str(empty_plans_screenshot),
         })
         result = subprocess.run(
             [shutil.which("node"), str(script)], cwd=Path(__file__).parent.parent,

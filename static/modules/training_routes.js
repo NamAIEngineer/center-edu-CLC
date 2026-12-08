@@ -1662,6 +1662,8 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       toolbar.append(search, backToCurriculum, downloadDocument, uploadDocument, exportRows, addPlan, documentFileInput);
       planPanel.replaceChildren(toolbar);
       if (!lessons.length) {
+        exportRows.disabled = true;
+        exportRows.title = 'Chưa có buổi học để xuất.';
         const empty = document.createElement('p'); empty.className = 'course-wizard-empty'; empty.textContent = 'Chưa có buổi học để liên kết. Thêm buổi học trong Chương trình học trước.'; planPanel.append(empty); return;
       }
       const scrollHint = document.createElement('p'); scrollHint.className = 'course-lecture-scroll-hint'; scrollHint.setAttribute('role', 'note'); scrollHint.textContent = 'Vuốt ngang bảng để xem đủ nội dung và thao tác.'; planPanel.append(scrollHint);
@@ -1673,11 +1675,13 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
         const linkedPlans = plans.filter((plan) => Number(plan.session_number) === Number(lesson.session_number));
         return linkedPlans.length ? linkedPlans.map((plan) => ({ lesson, plan })) : [{ lesson, plan: null }];
       });
-      const csvValue = (value) => `"${String(value ?? '').replaceAll('"', '""')}"`;
       exportRows.addEventListener('click', () => {
-        const values = [['No.', 'Tên bài giảng', 'Nội dung', 'Bài tập', 'Trang/thiết bị', 'File bài giảng'], ...tableRows.map(({ lesson, plan }) => [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || ''])];
-        const blob = new Blob(['\ufeff', values.map((row) => row.map(csvValue).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
-        const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = `giao-an-${courseId}.csv`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
+        const values = [['No.', 'Tên bài giảng', 'Nội dung', 'Bài tập', 'Trang, thiết bị', 'File bài giảng', 'Hành động'], ...tableRows.map(({ lesson, plan }) => [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || '', ''])];
+        const escapeCell = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+        const tableHtml = `<table border="1"><thead><tr>${values[0].map((value) => `<th>${escapeCell(value)}</th>`).join('')}</tr></thead><tbody>${values.slice(1).map((row) => `<tr>${row.map((value) => `<td>${escapeCell(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        const workbookHtml = '\ufeff<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Danh sách giáo án (Khoá học)</x:Name><x:WorksheetOptions><x:Panes></x:Panes></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml></head><body>' + tableHtml + '</body></html>';
+        const blob = new Blob([workbookHtml], { type: 'application/vnd.ms-excel;charset=utf-8' });
+        const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = 'Danh sách giáo án (Khoá học).xls'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
       });
       const showPlan = (plan, lesson) => {
         const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop';

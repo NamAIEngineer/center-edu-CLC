@@ -10,6 +10,7 @@ const screenshots = {
   createForm: process.env.CENTER_EDU_TEST_SCREENSHOT_CREATE_FORM,
   createdList: process.env.CENTER_EDU_TEST_SCREENSHOT_CREATED_LIST,
   editForm: process.env.CENTER_EDU_TEST_SCREENSHOT_EDIT_FORM,
+  emptyPlans: process.env.CENTER_EDU_TEST_SCREENSHOT_EMPTY_PLANS,
   desktop: process.env.CENTER_EDU_TEST_SCREENSHOT,
   mobile: process.env.CENTER_EDU_TEST_SCREENSHOT_MOBILE,
 };
@@ -39,6 +40,14 @@ try {
   await page.locator('.course-wizard-panel [name=name]').fill(courseName);
   await page.getByRole('button', { name: 'Lưu và tiếp tục' }).click();
   await page.waitForURL(/course_id=\d+&step=1/);
+  const createdCourseId = new URL(page.url()).searchParams.get('course_id');
+  await page.goto(`${base}/training/course/curriculum/lecture/${createdCourseId}`);
+  const emptyPlansExcel = page.locator('.course-lecture-plan-controls button').filter({ hasText: 'Excel' });
+  await emptyPlansExcel.waitFor();
+  assert.equal(await emptyPlansExcel.isDisabled(), true, 'Excel export must not be actionable before lesson sessions exist');
+  await capture(screenshots.emptyPlans);
+  await page.goto(`${base}/training/course/create?course_id=${createdCourseId}&step=1`);
+  await page.locator('#main-view:not([hidden])').waitFor();
   await page.getByRole('button', { name: 'Thêm bài học' }).click();
   await page.locator('.course-wizard-modal [name=session_number]').fill('1');
   await page.locator('.course-wizard-modal [name=title]').fill('Demo lesson');
@@ -109,7 +118,7 @@ try {
   await planDialog.waitFor();
   await capture(screenshots.editForm);
   await planDialog.locator('[name=title]').fill('Demo lecture plan edited');
-  await planDialog.locator('[name=content]').fill('Edited lesson steps');
+  await planDialog.locator('[name=content]').fill('Edited lesson steps <review> & support');
   await planDialog.getByRole('button', { name: 'Lưu giáo án' }).click();
   lessonPlanRow = page.locator('.course-lecture-plan-panel tbody tr').filter({ hasText: 'Demo lecture plan edited' });
   await lessonPlanRow.waitFor();
@@ -126,6 +135,22 @@ try {
   assert.match(await lessonPlanRow.innerText(), /Edited lesson steps/);
   assert.match(await lessonPlanRow.innerText(), /Workbook page 8/);
   await capture(screenshots.desktop);
+
+  const [excelDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Excel', exact: true }).click(),
+  ]);
+  assert.equal(excelDownload.suggestedFilename(), 'Danh sách giáo án (Khoá học).xls');
+  const workbookStream = await excelDownload.createReadStream();
+  const workbookChunks = [];
+  for await (const chunk of workbookStream) workbookChunks.push(chunk);
+  const workbookHtml = Buffer.concat(workbookChunks).toString('utf8');
+  assert.ok(workbookHtml.startsWith('\ufeff'));
+  assert.match(workbookHtml, /urn:schemas-microsoft-com:office:excel/);
+  assert.match(workbookHtml, /<th>Trang, thiết bị<\/th><th>File bài giảng<\/th><th>Hành động<\/th>/);
+  assert.match(workbookHtml, /Edited lesson steps/);
+  assert.match(workbookHtml, /&lt;review&gt; &amp; support/);
+  assert.match(workbookHtml, /Workbook page 8/);
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(250);
