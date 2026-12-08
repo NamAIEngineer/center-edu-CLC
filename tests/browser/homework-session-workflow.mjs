@@ -71,6 +71,13 @@ try {
   const course = (await api('/api/courses', { method: 'POST', body: {
     code: 'HOMEWORK-QA', name: 'Khóa kiểm thử bài tập', sessions_count: 4, hours: 6,
   } })).data;
+  await api(`/api/courses/${course.id}/syllabus/sessions`, { method: 'POST', body: {
+    session_number: 1, title: 'Present Simple', content: 'Review the lesson',
+  } });
+  const lessonHomework = 'Bài tập lấy từ giáo án đã lưu của buổi 1.';
+  await api(`/api/courses/${course.id}/lectures`, { method: 'POST', body: {
+    session_number: 1, title: 'Giáo án buổi 1', homework: lessonHomework,
+  } });
   const student = (await api('/api/students', { method: 'POST', body: {
     student_code: 'HOMEWORK-QA-01', full_name: 'Học viên kiểm thử bài tập',
     email: 'homework-qa@example.test', branch_id: branch.id,
@@ -84,17 +91,36 @@ try {
     start_time: '18:00', end_time: '19:30', room: 'QA-01',
   } })).data;
   assert.ok(session.id, 'QA session was created on the disposable database');
+  const emptyHomeworkSession = (await api('/api/timetable', { method: 'POST', body: {
+    class_id: classroom.id, session_date: '2099-10-08',
+    start_time: '18:00', end_time: '19:30', room: 'QA-01',
+  } })).data;
+  assert.ok(emptyHomeworkSession.id, 'QA session without lesson homework was created');
 
   await page.goto(`${base}/training/homework`, { waitUntil: 'networkidle' });
   await page.getByRole('tab', { name: 'Bài tập theo buổi' }).waitFor();
   assert.equal(await page.locator('#breadcrumb .breadcrumb-current').innerText(), 'Bài tập về nhà');
   await page.locator('#homework-session-class').selectOption(String(classroom.id));
+  await page.locator('#homework-session-select').selectOption(String(session.id));
   await page.locator('.homework-submission-table tbody tr').waitFor();
   assert.equal(await page.locator('.homework-submission-table tbody tr').count(), 1);
   assert.equal(await page.locator('#homework-session-select').inputValue(), String(session.id));
-  assert.match(await page.locator('.homework-submission-table').innerText(), /Chưa nhập nội dung bài tập cho buổi này/);
+  assert.ok((await page.locator('.homework-submission-table').innerText()).includes(lessonHomework),
+    'the saved lesson-plan homework must appear in the session roster');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.getByRole('tab', { name: 'Bài tập theo buổi' }).waitFor();
+  await page.locator('#homework-session-class').selectOption(String(classroom.id));
+  await page.locator('#homework-session-select').selectOption(String(session.id));
+  await page.locator('.homework-submission-table tbody tr').waitFor();
+  assert.ok((await page.locator('.homework-submission-table').innerText()).includes(lessonHomework),
+    'the saved lesson-plan homework must remain visible after reload');
   await waitForRequestsToSettle(page);
-  await save(page, 'homework-session-roster.png');
+  await save(page, 'homework-session-roster-with-plan.png');
+  await page.locator('#homework-session-select').selectOption(String(emptyHomeworkSession.id));
+  await page.getByText('Chưa nhập nội dung bài tập cho buổi này').waitFor();
+  await save(page, 'homework-session-empty-content.png');
+  await page.locator('#homework-session-select').selectOption(String(session.id));
+  await page.getByText(lessonHomework).waitFor();
 
   await page.locator('#homework-student-search').fill('NO-MATCH-HOMEWORK-ROW');
   await page.getByText('Không có học viên khớp với bộ lọc của buổi học này.').waitFor();
@@ -169,6 +195,7 @@ db.close()
   await learner.locator('#main-view:not([hidden])').waitFor();
   await learner.goto(`${base}/training/homework`, { waitUntil: 'networkidle' });
   await learner.locator('#homework-session-class').selectOption(String(classroom.id));
+  await learner.locator('#homework-session-select').selectOption(String(session.id));
   await learner.locator('.homework-submission-table tbody tr').waitFor();
   assert.equal(await learner.locator('.homework-submission-table tbody tr').count(), 1, 'student sees only their own row');
   assert.equal(await learner.locator('.homework-score-input').count(), 0, 'student cannot score submissions');
@@ -224,6 +251,7 @@ db.close()
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.goto(`${base}/training/homework`, { waitUntil: 'networkidle' });
   await page.locator('#homework-session-class').selectOption(String(classroom.id));
+  await page.locator('#homework-session-select').selectOption(String(session.id));
   await page.locator('.homework-submission-table tbody tr').waitFor();
   await page.locator('.homework-score-input').fill('8.5');
   await page.locator('.homework-score-save').click();
@@ -235,6 +263,7 @@ db.close()
 
   await learner.goto(`${base}/training/homework`, { waitUntil: 'networkidle' });
   await learner.locator('#homework-session-class').selectOption(String(classroom.id));
+  await learner.locator('#homework-session-select').selectOption(String(session.id));
   await learner.locator('.homework-submission-table tbody tr').waitFor();
   assert.equal(await learner.locator('.homework-score-input').count(), 0);
   assert.match(await learner.locator('.homework-submission-table').innerText(), /8\.5/);
