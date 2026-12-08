@@ -25,7 +25,7 @@ Data boundary: all browser/API CRUD checks used fresh SQLite files under tempora
 - All navigation routes: **137/137** loads, **108** empty screens with a working first action, **0** browser page errors.
 - CSS responsive regression: **24 routes × 4 viewports**, **556 checks**, **0 failures**.
 
-The broader Python suites had already passed on this candidate: **409/409** (110 root, 271 `tests/`, 28 `modules/tests/`). Role/unit coverage includes admin/staff/sale/teacher/student and branch-scoped permissions. Browser scenarios above exercised Admin, Sale and Teacher flows; they are not a browser CRUD run for every role on every route.
+The full Python suite was rerun on 2026-12-08: **415/415 passed** (110 root, 277 `tests/`, 28 `modules/tests/`). Role/unit coverage includes admin/staff/sale/teacher/student and branch-scoped permissions. Browser scenarios above exercised Admin, Sale and Teacher flows; they are not a browser CRUD run for every role on every route.
 
 ## Screenshot evidence
 
