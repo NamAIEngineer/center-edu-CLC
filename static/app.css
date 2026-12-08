@@ -338,6 +338,17 @@ textarea {
   .filter-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
+/* Finance student filters carry long date/status names; give each control a
+   full-width row on phones so its visible placeholder stays distinguishable. */
+@media (max-width: 480px) {
+  #screen [data-report-debt-layout] > [data-report-filter-shell] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #screen [data-report-debt-layout] [data-report-filter-actions] {
+    grid-column: 1 / -1 !important;
+  }
+}
+
 /* Tab rows wrap instead of creating a second scroll area inside the screen. */
 .ref-tabs {
   min-width: 0;
