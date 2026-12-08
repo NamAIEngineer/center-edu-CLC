@@ -19,3 +19,10 @@ The local export previously produced CSV with a `.csv` extension while the contr
 - The existing local screenshots in [the lesson-plan CRUD QA](../course-lecture-plan-candidate-20261207/) show the candidate form and persisted table. Demo comparison used the read-only browser session.
 
 No database schema or business data changed in this release slice.
+
+## Production release
+
+- Code commit `560aa5e22774a1907577de12f3f090a82485a481` was pushed fast-forward to `main` and is active at `/srv/center-edu/releases/560aa5e22774a1907577de12f3f090a82485a481`.
+- Before switching releases, SQLite online backup `/var/lib/center-edu/backups/center-edu.sqlite3.before-560aa5e-20261208.bak` passed `PRAGMA integrity_check` and has mode `0600`.
+- After restart, `center-edu.service` was active and `/api/health` returned `200`. The public `training_routes.js`, `app.js`, and `app.css` hashes match the deployed release.
+- Read-only checks of the backup and live database both returned `integrity_check=ok`; all 80 table row counts matched (74 rows total). This release changes no database schema and no production business rows.
