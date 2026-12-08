@@ -29,9 +29,9 @@ const COURSE_DRILLDOWN_ROUTES = Object.freeze([
 export const CLASS_CREATE_ROUTE = '/training/class/create';
 export const COURSE_CREATE_ROUTE = '/training/course/create';
 export const CLASS_CREATE_STEPS = Object.freeze([
-  { key: 'class', label: 'Lớp học' },
-  { key: 'schedule', label: 'Lịch học' },
-  { key: 'students', label: 'Học viên' },
+  { key: 'class', label: 'Lớp học', actionLabel: 'Lưu & đi tiếp' },
+  { key: 'schedule', label: 'Lịch học', actionLabel: 'Lưu & đi tiếp' },
+  { key: 'students', label: 'Học viên', actionLabel: 'Lưu lớp và xem danh sách' },
 ]);
 export const CLASS_CREATE_FIELDS = Object.freeze([
   { name: 'name', label: 'Tên lớp', required: true, type: 'text', payloadName: 'name' },
@@ -802,7 +802,7 @@ async function renderClassCreate(target, { api } = {}) {
   error.hidden = true;
   form.append(error);
   const steps = document.createElement('div');
-  steps.className = 'training-wizard-steps';
+  steps.className = 'training-wizard-steps training-class-create-steps';
   steps.setAttribute('role', 'tablist');
   const panels = [];
   const stepButtons = [];
@@ -822,16 +822,17 @@ async function renderClassCreate(target, { api } = {}) {
       button.disabled = buttonIndex > index;
       button.setAttribute('aria-disabled', String(button.disabled));
     });
-    if (save) save.textContent = ['Tiếp: Lịch học', 'Tiếp: Học viên', 'Lưu lớp và xem danh sách'][index];
+    if (save) save.textContent = CLASS_CREATE_STEPS[index].actionLabel;
     if (back) back.hidden = index === 0;
   };
   CLASS_CREATE_STEPS.forEach((step, index) => {
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'ref-tab';
+    button.className = 'ref-tab training-class-wizard-step';
     button.setAttribute('role', 'tab');
     button.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
-    button.textContent = `${index + 1}. ${step.label}`;
+    button.setAttribute('aria-label', `${index + 1}. ${step.label}`);
+    button.textContent = step.label;
     button.dataset.step = String(index + 1);
     button.addEventListener('click', () => { if (index <= currentStep) showStep(index); });
     steps.append(button);
@@ -1012,7 +1013,7 @@ async function renderClassCreate(target, { api } = {}) {
   save = document.createElement('button');
   save.type = 'submit';
   save.className = 'primary';
-  save.textContent = 'Tiếp: Lịch học';
+  save.textContent = CLASS_CREATE_STEPS[0].actionLabel;
   footer.append(save);
   form.append(footer);
   const clearValidationFeedback = () => {
@@ -1070,7 +1071,7 @@ async function renderClassCreate(target, { api } = {}) {
       }
       error.hidden = false;
       save.disabled = false; save.classList.remove('is-loading');
-      save.textContent = ['Tiếp: Lịch học', 'Tiếp: Học viên', 'Lưu lớp và xem danh sách'][currentStep];
+      save.textContent = CLASS_CREATE_STEPS[currentStep].actionLabel;
     }
   });
   showStep(0);

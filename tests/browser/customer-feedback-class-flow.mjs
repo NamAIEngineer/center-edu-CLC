@@ -104,6 +104,9 @@ try {
   await form.waitFor();
   await capture('class-create-opened-from-list.png');
   await capture('class-reference-load-recovered.png');
+  assert.equal(await form.locator('.training-class-create-steps').count(), 1, 'class wizard should use its dedicated progress stepper');
+  assert.equal(await form.locator('.training-class-create-steps').evaluate(node => getComputedStyle(node, '::before').height), '4px', 'class stepper should show the connecting progress line');
+  assert.equal(await form.locator('.training-wizard-actions button[type=submit]').innerText(), 'Lưu & đi tiếp', 'first step action should match the demo label');
   assert.equal(await form.locator('[name=fullname]').count(), 0);
   assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).isDisabled(), true, 'future steps cannot be opened before completing the current step');
   await form.locator('[name=name]').fill('Lớp phản hồi');
@@ -129,7 +132,7 @@ try {
     form: (() => { const rect = document.querySelector('.training-create-wizard').getBoundingClientRect(); return { left: rect.left, right: rect.right }; })(),
     steps: [...document.querySelectorAll('.training-wizard-steps [role="tab"]')].map(node => {
       const rect = node.getBoundingClientRect();
-      return { text: node.textContent, left: rect.left, right: rect.right, hidden: node.hidden, selected: node.getAttribute('aria-selected') };
+      return { text: node.textContent, left: rect.left, right: rect.right, top: rect.top, hidden: node.hidden, selected: node.getAttribute('aria-selected') };
     }),
   }));
   assert.equal(mobileForm.documentWidth, 390, `class create page must not overflow on mobile: ${JSON.stringify(mobileForm)}`);
@@ -137,6 +140,7 @@ try {
   assert.ok(mobileForm.form.left >= 0 && mobileForm.form.right <= 390, `class create form is clipped on mobile: ${JSON.stringify(mobileForm.form)}`);
   assert.equal(mobileForm.steps.length, 3);
   assert.equal(mobileForm.steps.filter(step => step.selected === 'true').length, 1);
+  assert.ok(Math.max(...mobileForm.steps.map(step => step.top)) - Math.min(...mobileForm.steps.map(step => step.top)) <= 1, `mobile stepper should stay on one row: ${JSON.stringify(mobileForm.steps)}`);
   await capture('class-mobile-create-step.png', false);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -144,6 +148,7 @@ try {
   await capture('class-info.png');
   await form.locator('.training-wizard-actions button[type=submit]').click();
   assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).getAttribute('aria-selected'), 'true');
+  assert.equal(await form.locator('.training-wizard-actions button[type=submit]').innerText(), 'Lưu & đi tiếp', 'schedule step action should match the demo label');
   const slots = form.locator('[data-weekly-slot]');
   assert.equal(await slots.count(), 2);
   await slots.nth(0).locator('[name=weekly_day]').selectOption('1');
