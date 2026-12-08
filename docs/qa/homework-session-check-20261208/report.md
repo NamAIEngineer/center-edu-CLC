@@ -44,3 +44,11 @@ This release slice implements the demo's session-based homework review and stude
 ## Release boundary
 
 This is an incremental training workflow fix. It is not evidence of 100% demo parity or a complete CRUD/role audit across all routes. Production smoke checks are read-only; preserve the existing production database and take an integrity-checked backup before applying the additive schema migration.
+
+## Production deployment
+
+- Commit `b55dce5ae1bdaab94b9d8f62e72f0a5bf8a27840` was fast-forwarded to `main` and deployed at `/srv/center-edu/releases/b55dce5ae1bdaab94b9d8f62e72f0a5bf8a27840`.
+- Before switching the release, SQLite online backup `/var/lib/center-edu/backups/center-edu.sqlite3.before-b55dce5.bak` passed `PRAGMA integrity_check` and is mode `0600`.
+- After deployment, `center-edu.service` was active; public `/api/health`, `/app.js`, `/app.css`, and `/modules/training_routes.js` returned HTTP 200. All three served asset hashes matched the active release.
+- The live DB and backup both passed integrity checks. All 78 pre-existing table row counts (74 rows total) matched the backup; the two new homework tables were empty. No production business records were created, updated or deleted.
+- Production verification was limited to service/health/assets/database integrity. The authenticated homework flow was exercised against the disposable local database above; no production login or CRUD was used.
