@@ -473,8 +473,28 @@ function classCreateInput(label, name, type = 'text', value = '', required = fal
     if (type === 'number') input.min = required ? '1' : '0';
   }
   input.required = required;
-  wrap.append(input);
+  if (type === 'date') {
+    const control = document.createElement('span');
+    control.className = 'training-date-control';
+    const display = document.createElement('span');
+    display.className = 'training-date-display';
+    display.setAttribute('aria-hidden', 'true');
+    input.classList.add('training-date-native');
+    control.append(input, display);
+    input.addEventListener('input', () => syncTrainingDateDisplay(input));
+    input.addEventListener('change', () => syncTrainingDateDisplay(input));
+    wrap.append(control);
+    syncTrainingDateDisplay(input);
+  } else wrap.append(input);
   return wrap;
+}
+
+function syncTrainingDateDisplay(input) {
+  const display = input?.closest('.training-date-control')?.querySelector('.training-date-display');
+  if (!display) return;
+  const formatted = input.value ? classDateLabel(input.value) : '';
+  display.textContent = formatted || 'dd/mm/yyyy';
+  display.dataset.placeholder = String(!formatted);
 }
 
 function classCreateSelect(label, name, options = [], multiple = false, required = false) {
@@ -812,6 +832,30 @@ function classWeeklySlotRow(number, values = {}, roomInventory = []) {
   return row;
 }
 
+function classCreateStepIcon(stepIndex) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('focusable', 'false');
+  const add = (tag, attributes) => {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    Object.entries(attributes).forEach(([name, value]) => node.setAttribute(name, value));
+    svg.append(node);
+  };
+  if (stepIndex === 0) {
+    add('circle', { cx: '9', cy: '8', r: '3', fill: 'currentColor' });
+    add('circle', { cx: '16.5', cy: '9', r: '2.4', fill: 'currentColor' });
+    add('path', { d: 'M2.5 19.5c.4-3.3 2.7-5.1 6.5-5.1s6.1 1.8 6.5 5.1v.5h-13zM16 14.5c3.3.2 5.2 1.9 5.5 4.9v.6h-4.1c-.2-2.1-.9-3.8-2-4.9.2-.2.4-.4.6-.6z', fill: 'currentColor' });
+  } else if (stepIndex === 1) {
+    add('rect', { x: '3', y: '5.5', width: '18', height: '16', rx: '2', fill: 'none', stroke: 'currentColor', 'stroke-width': '2' });
+    add('path', { d: 'M7 3v5M17 3v5M3 10h18M12 13v5M9.5 15.5h5', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+  } else {
+    add('circle', { cx: '9', cy: '8', r: '3', fill: 'currentColor' });
+    add('path', { d: 'M2.7 19.5c.4-3.3 2.7-5.1 6.3-5.1 1.5 0 2.8.3 3.8.9-.9 1.2-1.3 2.7-1.3 4.2H2.7z', fill: 'currentColor' });
+    add('path', { d: 'M18 12.5v7M14.5 16h7', fill: 'none', stroke: 'currentColor', 'stroke-width': '2', 'stroke-linecap': 'round' });
+  }
+  return svg;
+}
+
 async function renderClassCreate(target, { api } = {}) {
   if (typeof api !== 'function') return false;
   let courses = [], students = [], teachers = [], rooms = [], referenceDataLoaded = false;
@@ -849,10 +893,11 @@ async function renderClassCreate(target, { api } = {}) {
   }
   target.replaceChildren();
   const heading = document.createElement('h1');
+  heading.className = 'training-class-create-title';
   heading.textContent = 'Tạo lớp học';
   target.append(heading);
   const form = document.createElement('form');
-  form.className = 'training-create-wizard';
+  form.className = 'training-create-wizard training-class-create-wizard';
   form.noValidate = true;
   const error = document.createElement('p');
   error.className = 'form-error';
@@ -877,6 +922,7 @@ async function renderClassCreate(target, { api } = {}) {
     stepButtons.forEach((button, buttonIndex) => {
       button.setAttribute('aria-selected', buttonIndex === index ? 'true' : 'false');
       button.dataset.state = buttonIndex < index ? 'complete' : buttonIndex === index ? 'active' : 'upcoming';
+      button.querySelector('.training-class-step-icon').dataset.state = button.dataset.state;
       button.disabled = buttonIndex > index;
       button.setAttribute('aria-disabled', String(button.disabled));
     });
@@ -890,8 +936,12 @@ async function renderClassCreate(target, { api } = {}) {
     button.setAttribute('role', 'tab');
     button.setAttribute('aria-selected', index === 0 ? 'true' : 'false');
     button.setAttribute('aria-label', `${index + 1}. ${step.label}`);
-    button.textContent = step.label;
     button.dataset.step = String(index + 1);
+    const icon = document.createElement('span');
+    icon.className = 'training-class-step-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.append(classCreateStepIcon(index));
+    button.append(icon, document.createTextNode(step.label));
     button.addEventListener('click', () => { if (index <= currentStep) showStep(index); });
     steps.append(button);
     stepButtons.push(button);
@@ -899,7 +949,7 @@ async function renderClassCreate(target, { api } = {}) {
   form.append(steps);
 
   const classPanel = document.createElement('section');
-  classPanel.className = 'training-wizard-panel';
+  classPanel.className = 'training-wizard-panel training-class-info-panel';
   const centerField = classCreateInput('Trung tâm', 'center_label');
   const centerInput = centerField.querySelector('input');
   centerInput.value = document.querySelector('.center-selector span:nth-child(2)')?.textContent?.trim() || 'Trung tâm CenterOnline - Demo';
@@ -1002,11 +1052,13 @@ async function renderClassCreate(target, { api } = {}) {
     const dates = weeklyScheduleDates(startDate.value, weekdays, Number(sessionCount.value));
     if (weekdays.length === 2 && new Set(weekdays).size === 2 && dates.length) {
       endDate.value = dates.at(-1);
+      syncTrainingDateDisplay(endDate);
       endDate.readOnly = true;
       preview.textContent = `${dates.length} buổi: ${dates[0]} → ${dates.at(-1)}. Giờ học và phòng có thể khác nhau giữa hai thứ.`;
     } else {
       endDate.readOnly = false;
       endDate.value = '';
+      syncTrainingDateDisplay(endDate);
       preview.textContent = weekdays.length === 2 && new Set(weekdays).size !== 2
         ? 'Hai buổi học phải chọn hai thứ khác nhau.'
         : 'Chọn hai thứ học, ngày bắt đầu và khóa học để xem lịch dự kiến.';

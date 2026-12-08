@@ -32,7 +32,7 @@ try {
     if (attempt === 79) throw new Error(`Server did not start: ${serverOutput}`);
   }
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'vi-VN' });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'vi-VN' });
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -69,7 +69,7 @@ try {
   assert.ok(mobileHeader.branchScope.left >= 0 && mobileHeader.branchScope.right <= 390, `branch selector is clipped: ${JSON.stringify(mobileHeader.branchScope)}`);
   assert.ok(mobileHeader.actions.every(item => item.left >= 0 && item.right <= 390), `header actions are clipped: ${JSON.stringify(mobileHeader.actions)}`);
   await capture('dashboard-mobile-header.png');
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   const setup = await page.evaluate(async () => {
     const created = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'FEEDBACK-UI', name: 'Feedback UI', sessions_count: 3, fee_method: 'Theo khóa', daily_evaluation: 'Đánh giá chuẩn' } })).data;
     await CenterEdu.api(`/api/courses/${created.id}/syllabus/sessions`, { method: 'POST', body: { session_number: 1, title: 'Bài chào hỏi', content: 'Nội dung buổi đầu' } });
@@ -112,7 +112,10 @@ try {
   await capture('class-create-opened-from-list.png');
   await capture('class-reference-load-recovered.png');
   assert.equal(await form.locator('.training-class-create-steps').count(), 1, 'class wizard should use its dedicated progress stepper');
+  assert.equal(await form.locator('.training-class-step-icon').count(), 3, 'the three wizard steps should use visual icons while keeping accessible labels');
   assert.equal(await form.locator('.training-class-create-steps').evaluate(node => getComputedStyle(node, '::before').height), '4px', 'class stepper should show the connecting progress line');
+  assert.equal(await page.locator('.training-class-create-title').count(), 1, 'class title should use the demo-sized header treatment');
+  assert.equal(await form.locator('.training-class-info-panel').count(), 1);
   assert.equal(await form.locator('.training-wizard-actions button[type=submit]').innerText(), 'Lưu & đi tiếp', 'first step action should match the demo label');
   assert.equal(await form.locator('[name=fullname]').count(), 0);
   assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).isDisabled(), true, 'future steps cannot be opened before completing the current step');
@@ -128,7 +131,10 @@ try {
   assert.equal(await form.locator('[name=daily_evaluation]').evaluate(node => node.tagName), 'SELECT');
   assert.equal(await form.locator('[name=daily_evaluation]').inputValue(), 'Đánh giá chuẩn');
   assert.equal(await form.locator('[name=type_cost][value="0"]').isChecked(), true);
+  assert.equal(await form.locator('[name=open_at]').getAttribute('type'), 'date', 'date inputs should keep the browser calendar picker');
+  assert.equal(await form.locator('[name=open_at]').locator('xpath=..').locator('.training-date-display').innerText(), 'dd/mm/yyyy');
   await form.locator('[name=open_at]').fill('2026-12-01');
+  assert.equal(await form.locator('[name=open_at]').locator('xpath=..').locator('.training-date-display').innerText(), '01/12/2026', 'date display should match the demo’s fixed Vietnamese format');
   await form.locator('[name=open_at]').evaluate(node => node.blur());
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -148,9 +154,27 @@ try {
   assert.equal(mobileForm.steps.length, 3);
   assert.equal(mobileForm.steps.filter(step => step.selected === 'true').length, 1);
   assert.ok(Math.max(...mobileForm.steps.map(step => step.top)) - Math.min(...mobileForm.steps.map(step => step.top)) <= 1, `mobile stepper should stay on one row: ${JSON.stringify(mobileForm.steps)}`);
+  const mobileField = await form.locator('.training-class-info-panel .training-wizard-field').first().evaluate(field => {
+    const caption = field.querySelector('span').getBoundingClientRect();
+    const control = field.querySelector('input,select,textarea').getBoundingClientRect();
+    return { captionBottom: caption.bottom, controlTop: control.top };
+  });
+  assert.ok(mobileField.captionBottom <= mobileField.controlTop, `mobile class field should stack its label above the input: ${JSON.stringify(mobileField)}`);
   await capture('class-mobile-create-step.png', false);
-  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(() => window.scrollTo(0, 0));
+  const desktopField = await form.locator('.training-class-info-panel .training-wizard-field').first().evaluate(field => {
+    const caption = field.querySelector('span').getBoundingClientRect();
+    const control = field.querySelector('input,select,textarea').getBoundingClientRect();
+    return { captionRight: caption.right, controlLeft: control.left };
+  });
+  assert.ok(desktopField.captionRight < desktopField.controlLeft, `desktop class fields should place labels beside inputs like the demo: ${JSON.stringify(desktopField)}`);
+  const desktopRadio = await form.locator('.training-class-info-panel .training-wizard-radio-group').evaluate(field => {
+    const caption = field.querySelector('legend').getBoundingClientRect();
+    const options = field.querySelector('.training-wizard-radio-options').getBoundingClientRect();
+    return { captionRight: caption.right, optionsLeft: options.left };
+  });
+  assert.ok(desktopRadio.captionRight < desktopRadio.optionsLeft, `desktop fee-method label should sit beside its options: ${JSON.stringify(desktopRadio)}`);
   await capture('class-info-viewport.png', false);
   await capture('class-info.png');
   await form.locator('.training-wizard-actions button[type=submit]').click();
@@ -183,7 +207,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(250);
     await capture('class-schedule-mobile.png');
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 1000 });
   }
   await form.locator('.training-wizard-actions button[type=submit]').click();
   assert.equal(await form.getByRole('tab', { name: '3. Học viên' }).getAttribute('aria-selected'), 'true');
@@ -290,7 +314,7 @@ try {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(250);
     await capture('class-edit-mobile.png');
-    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.setViewportSize({ width: 1440, height: 1000 });
   }
   await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_day]').selectOption('2');
   await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_day]').selectOption('4');

@@ -742,8 +742,12 @@ textarea {
 .training-class-create-steps { position: relative; flex-wrap: nowrap; justify-content: space-between; gap: 0; border: 0; padding: 0 0 8px; }
 .training-class-create-steps::before { content: ''; position: absolute; z-index: 0; top: 21px; left: 16.6667%; right: 16.6667%; height: 4px; border-radius: 999px; background: #e2e6ee; }
 .training-class-create-steps .training-class-wizard-step { position: relative; z-index: 1; display: flex; flex: 1 1 0; flex-direction: column; align-items: center; justify-content: flex-start; gap: 8px; width: auto; min-width: 0; min-height: 70px; padding: 0 4px; border: 0; border-radius: 0; color: #707c92; background: transparent; font-size: 14px; font-weight: 500; text-align: center; white-space: normal; }
-.training-class-create-steps .training-class-wizard-step::before { content: attr(data-step); display: inline-grid; flex: 0 0 42px; place-items: center; width: 42px; height: 42px; border: 1px solid #d9deea; border-radius: 50%; color: #7f8797; background: #e8ebf2; font-size: 15px; font-weight: 700; }
-.training-class-create-steps .training-class-wizard-step[data-state="complete"]::before { content: '✓'; border-color: #56c8aa; color: #fff; background: #56c8aa; }
+.training-class-create-steps .training-class-wizard-step::before { display: none; content: none; }
+.training-class-step-icon { position: relative; display: inline-grid; flex: 0 0 42px; place-items: center; width: 42px; height: 42px; border: 1px solid #d9deea; border-radius: 50%; color: #fff; background: #e8ebf2; }
+.training-class-step-icon svg { display: block; width: 22px; height: 22px; }
+.training-class-step-icon[data-state="active"],.training-class-step-icon[data-state="complete"] { border-color: #56c8aa; background: #56c8aa; }
+.training-class-step-icon[data-state="complete"] svg { visibility: hidden; }
+.training-class-step-icon[data-state="complete"]::after { content: '✓'; position: absolute; font-size: 21px; line-height: 1; font-weight: 700; }
 .training-class-create-steps .training-class-wizard-step[aria-selected="true"] { color: #505a6b; background: transparent; font-weight: 700; }
 .training-class-create-steps .training-class-wizard-step[aria-selected="true"]::before { border-color: #56c8aa; color: #fff; background: #56c8aa; }
 .training-class-create-steps .training-class-wizard-step:disabled { opacity: 1; cursor: default; }
@@ -758,6 +762,11 @@ textarea {
 .training-wizard-radio-options label { display: inline-flex; align-items: center; gap: 7px; font-weight: 500; color: #34445f; }
 .training-wizard-radio-options input { width: 16px; min-height: 16px; margin: 0; accent-color: #5d55e9; }
 .training-wizard-field input,.training-wizard-field select,.training-wizard-field textarea { width: 100%; min-height: 42px; box-sizing: border-box; border: 1px solid #cfd8e6; border-radius: 7px; padding: 8px 11px; background: #fff; color: #18243b; font: inherit; }
+.training-date-control { position: relative; display: block; width: 100%; min-width: 0; }
+.training-wizard-field input.training-date-native { color: transparent; caret-color: transparent; }
+.training-date-native::-webkit-datetime-edit { color: transparent; }
+.training-date-display { position: absolute; top: 50%; left: 12px; right: 40px; overflow: hidden; color: #18243b; pointer-events: none; text-overflow: ellipsis; white-space: nowrap; transform: translateY(-50%); }
+.training-date-display[data-placeholder="true"] { color: #7d8798; }
 .training-wizard-field input[readonly] { background: #f3f5f9; color: #5f6b7c; cursor: default; }
 .training-wizard-field textarea { min-height: 92px; resize: vertical; }
 .training-wizard-field input:focus-visible,.training-wizard-field select:focus-visible,.training-class-edit-form input:focus-visible { outline: 2px solid #5d55e9; outline-offset: 1px; }
@@ -785,10 +794,25 @@ textarea {
 .training-class-edit-form > label { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .training-class-edit-form > label input,.training-class-edit-form > label select,.training-class-edit-form > label textarea { width: 100%; min-height: 40px; box-sizing: border-box; }
 .training-class-edit-form > .training-weekly-slots,.training-class-edit-form > .training-wizard-schedule-preview,.training-class-edit-form > .form-error { grid-column: 1 / -1; }
+.training-class-create-title { margin: 0 0 14px; font-size: 20px; line-height: 1.35; }
+.training-class-create-wizard { max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
+.training-class-create-wizard .training-class-create-steps { margin-bottom: 18px; }
+.training-class-info-panel .training-wizard-field { display: grid; grid-template-columns: minmax(120px, 34%) minmax(0, 1fr); align-items: center; gap: 10px; font-weight: 400; }
+.training-class-info-panel .training-wizard-field > span:first-child { text-align: right; }
+.training-class-info-panel .training-wizard-radio-group { position: relative; display: block; min-width: 0; }
+.training-class-info-panel .training-wizard-radio-group legend { position: absolute; top: 50%; left: 0; width: 34%; margin: 0; padding: 0; text-align: right; transform: translateY(-50%); }
+.training-class-info-panel .training-wizard-radio-options { gap: 8px 14px; margin-left: calc(34% + 10px); }
+.training-class-info-panel .training-wizard-field:has(textarea) { grid-column: 1 / -1; grid-template-columns: minmax(120px, 16%) minmax(0, 1fr); }
 @media (max-width: 700px) {
   .training-create-wizard { padding: 16px; }
+  .training-class-create-wizard { padding: 0; }
   .training-class-create-steps .training-class-wizard-step { gap: 6px; padding: 0 2px; font-size: 12px; }
   .training-wizard-panel,.training-class-edit-form,.training-weekly-slot { grid-template-columns: 1fr; }
+  .training-class-info-panel .training-wizard-field { grid-template-columns: 1fr; gap: 5px; }
+  .training-class-info-panel .training-wizard-field > span:first-child { text-align: left; }
+  .training-class-info-panel .training-wizard-radio-group legend { position: static; width: auto; margin-bottom: 5px; text-align: left; transform: none; }
+  .training-class-info-panel .training-wizard-radio-options { margin-left: 0; }
+  .training-class-info-panel .training-wizard-field:has(textarea) { grid-template-columns: 1fr; }
   .training-class-detail-cell { position: sticky; left: 0; }
   .training-class-detail-cell > * { width: calc(100vw - 90px); max-width: calc(100vw - 90px); box-sizing: border-box; }
   .training-class-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
