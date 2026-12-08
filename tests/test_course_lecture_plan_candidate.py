@@ -141,12 +141,16 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
             '<script>window.__xss_script=1</script><img src=x onerror="window.__xss_img=1">'
             '<a href="JaVaScRiPt:window.__xss_link=1">blocked link</a>'
             '<a href="https://example.com">safe link</a>'
+            '<table onclick="bad"><tbody><tr><td><s>strike</s><strike>crossed</strike><sub>2</sub><sup>3</sup><hr>'
+            '<a href="javascript:bad">blocked table link</a></td></tr></tbody></table>'
         )
         plan = self.request("POST", plan_url, {
             "session_number": 1, "title": "Rich content", "content": unsafe,
         }, 201)
         self.assertIn("<strong>bold</strong>", plan["content"])
         self.assertIn('<a href="https://example.com" rel="noopener noreferrer">safe link</a>', plan["content"])
+        self.assertIn("<table><tbody><tr><td><s>strike</s><strike>crossed</strike><sub>2</sub><sup>3</sup><hr>", plan["content"])
+        self.assertIn("blocked table link", plan["content"])
         self.assertIn("blocked link", plan["content"])
         for marker in ("onclick", "onerror", "<script", "<img", "javascript:", "__xss"):
             self.assertNotIn(marker, plan["content"])

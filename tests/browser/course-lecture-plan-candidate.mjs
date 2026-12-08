@@ -106,8 +106,87 @@ try {
   const contentEditor = planDialog.locator('[data-rich-text=content]');
   await contentEditor.fill('Explain and practice');
   await contentEditor.selectText();
-  await planDialog.locator('[data-field=content]').getByRole('button', { name: 'Đậm' }).click();
-  await planDialog.locator('[data-rich-text=homework]').fill('Workbook page 8');
+  const contentField = planDialog.locator('[data-field=content]');
+  await contentField.getByRole('button', { name: 'Đậm' }).click();
+  await contentEditor.selectText();
+  await contentField.getByRole('button', { name: 'Liên kết', exact: true }).click();
+  const linkPanel = contentField.locator('.course-rich-popover[aria-label="Chèn liên kết"]');
+  await linkPanel.waitFor({ state: 'visible' });
+  await linkPanel.locator('input[type=url]').fill('javascript:alert(1)');
+  await linkPanel.getByRole('button', { name: 'Chèn liên kết' }).click();
+  await linkPanel.getByText('Liên kết phải bắt đầu bằng http:// hoặc https://.').waitFor();
+  await linkPanel.locator('input[type=url]').fill('https://example.com/lesson');
+  await linkPanel.getByRole('button', { name: 'Chèn liên kết' }).click();
+  assert.match(await contentEditor.innerHTML(), /<a href="https:\/\/example\.com\/lesson"/);
+  assert.equal(await contentEditor.locator('a').textContent(), 'Explain and practice');
+  await contentEditor.press('ArrowRight');
+  await contentField.getByRole('button', { name: 'Bảng' }).click();
+  const tablePanel = contentField.locator('.course-rich-popover[aria-label="Chèn bảng"]');
+  await tablePanel.waitFor({ state: 'visible' });
+  await tablePanel.locator('input[type=number]').nth(0).fill('11');
+  await tablePanel.getByRole('button', { name: 'Chèn bảng' }).click();
+  await tablePanel.getByText('Chọn từ 1 đến 10 hàng và cột.').waitFor();
+  await tablePanel.locator('input[type=number]').nth(0).fill('2');
+  await tablePanel.getByRole('button', { name: 'Chèn bảng' }).click();
+  await contentField.getByRole('button', { name: 'Ký tự' }).click();
+  await contentField.getByRole('button', { name: 'Chèn ký tự ✓' }).click();
+  await contentField.getByRole('button', { name: 'Đường kẻ' }).click();
+  await contentField.getByRole('button', { name: 'Toàn màn hình' }).click();
+  assert.equal(await contentField.evaluate(node => node.classList.contains('is-expanded')), true);
+  await contentField.getByRole('button', { name: 'Thu nhỏ' }).click();
+  const homeworkEditor = planDialog.locator('[data-rich-text=homework]');
+  await homeworkEditor.fill('cross out\nH2O\nE=mc2\nItalic and underline\nnumbered item\nbulleted item\nremove link\nWorkbook page 8');
+  const homeworkField = planDialog.locator('[data-field=homework]');
+  const selectHomeworkPhrase = async phrase => homeworkEditor.evaluate((editor, value) => {
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    let textNode;
+    while ((textNode = walker.nextNode())) {
+      const start = textNode.nodeValue.indexOf(value);
+      if (start < 0) continue;
+      const range = document.createRange(); range.setStart(textNode, start); range.setEnd(textNode, start + value.length);
+      editor.focus(); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); return true;
+    }
+    return false;
+  }, phrase).then(found => assert.equal(found, true, `test text was not found: ${phrase}`));
+  await selectHomeworkPhrase('cross out');
+  await homeworkField.getByRole('button', { name: 'Gạch ngang', exact: true }).click();
+  assert.match(await homeworkEditor.innerHTML(), /<strike>cross out<\/strike>/);
+  await selectHomeworkPhrase('H2O');
+  await homeworkField.getByRole('button', { name: 'Chỉ số dưới' }).click();
+  assert.match(await homeworkEditor.innerHTML(), /<sub>H2O<\/sub>/);
+  await selectHomeworkPhrase('E=mc2');
+  await homeworkField.getByRole('button', { name: 'Chỉ số trên' }).click();
+  assert.match(await homeworkEditor.innerHTML(), /<sup>E=mc2<\/sup>/);
+  await selectHomeworkPhrase('Italic and underline');
+  await homeworkField.getByRole('button', { name: 'Nghiêng' }).click();
+  assert.match(await homeworkEditor.innerHTML(), /<(?:i|em)>Italic and underline<\/(?:i|em)>/);
+  await selectHomeworkPhrase('Italic and underline');
+  await homeworkField.getByRole('button', { name: 'Gạch chân' }).click();
+  assert.match(await homeworkEditor.innerHTML(), /<u>Italic and underline<\/u>/);
+  await homeworkField.getByRole('button', { name: 'Hoàn tác' }).click();
+  assert.doesNotMatch(await homeworkEditor.innerHTML(), /<u>/);
+  await homeworkField.getByRole('button', { name: 'Làm lại' }).click();
+  assert.match(await homeworkEditor.innerHTML(), /<u>/);
+  await selectHomeworkPhrase('numbered item');
+  await homeworkField.getByRole('button', { name: 'Danh sách số' }).click();
+  assert.match(await homeworkEditor.innerHTML(), /<ol>/);
+  const beforeIndent = await homeworkEditor.innerHTML();
+  await homeworkField.getByRole('button', { name: 'Tăng thụt lề' }).click();
+  assert.notEqual(await homeworkEditor.innerHTML(), beforeIndent, 'indent should change the selected list item');
+  await homeworkField.getByRole('button', { name: 'Giảm thụt lề' }).click();
+  await selectHomeworkPhrase('bulleted item');
+  await homeworkField.getByRole('button', { name: 'Danh sách chấm' }).click();
+  assert.match(await homeworkEditor.innerHTML(), /<ul>/);
+  await selectHomeworkPhrase('remove link');
+  await homeworkField.getByRole('button', { name: 'Liên kết', exact: true }).click();
+  const homeworkLinkPanel = homeworkField.locator('.course-rich-popover[aria-label="Chèn liên kết"]');
+  await homeworkLinkPanel.waitFor({ state: 'visible' });
+  await homeworkLinkPanel.locator('input[type=url]').fill('https://example.com/homework');
+  await homeworkLinkPanel.getByRole('button', { name: 'Chèn liên kết' }).click();
+  assert.equal(await homeworkEditor.locator('a').textContent(), 'remove link');
+  await homeworkEditor.locator('a').selectText();
+  await homeworkField.getByRole('button', { name: 'Bỏ liên kết' }).click();
+  assert.equal(await homeworkEditor.locator('a').count(), 0);
   await planDialog.locator('[name=equipment]').fill('Whiteboard');
   await planDialog.locator('input[type=file]').setInputFiles({
     name: 'lesson.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nlesson attachment'),
@@ -116,7 +195,13 @@ try {
   let lessonPlanRow = page.locator('.course-lecture-plan-panel tbody tr').filter({ hasText: 'Demo lecture plan' });
   await lessonPlanRow.waitFor();
   assert.match(await lessonPlanRow.innerText(), /Workbook page 8/);
-  assert.match(await lessonPlanRow.locator('td').nth(2).innerHTML(), /<(?:strong|b)>/);
+  const createdRichHtml = await lessonPlanRow.locator('td').nth(2).innerHTML();
+  assert.match(createdRichHtml, /<(?:strong|b)>/);
+  assert.match(createdRichHtml, /<a href="https:\/\/example\.com\/lesson"/);
+  assert.match(createdRichHtml, /Explain and practice/, createdRichHtml);
+  assert.ok(createdRichHtml.indexOf('<table>') > createdRichHtml.indexOf('</a>'), createdRichHtml);
+  assert.match(createdRichHtml, /<hr>/);
+  assert.match(await lessonPlanRow.locator('td').nth(2).innerText(), /✓/);
   await capture(screenshots.createdList);
 
   await lessonPlanRow.getByRole('button', { name: 'Sửa' }).click();
@@ -143,6 +228,12 @@ try {
   assert.match(await lessonPlanRow.innerText(), /Edited lesson steps/);
   assert.match(await lessonPlanRow.innerText(), /Workbook page 8/);
   assert.match(await lessonPlanRow.locator('td').nth(2).innerHTML(), /<(?:em|i)>/);
+  const reloadedHomeworkHtml = await lessonPlanRow.locator('td').nth(3).innerHTML();
+  assert.match(reloadedHomeworkHtml, /<strike>cross out<\/strike>/);
+  assert.match(reloadedHomeworkHtml, /<sub>H2O<\/sub>/);
+  assert.match(reloadedHomeworkHtml, /<sup>E=mc2<\/sup>/);
+  assert.match(reloadedHomeworkHtml, /<ol>/);
+  assert.match(reloadedHomeworkHtml, /<ul>/);
   await capture(screenshots.desktop);
 
   const [excelDownload] = await Promise.all([

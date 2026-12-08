@@ -1559,7 +1559,7 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
     style.textContent += '.course-lecture-plan-scroll th,.course-lecture-plan-scroll td{border:1px solid #e4e8f0;padding:12px 14px;vertical-align:top}.course-lecture-plan-scroll th{background:#fff;font-weight:600}';
     style.textContent += '.course-lecture-plan-controls{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;width:100%}.course-lecture-plan-controls .course-lecture-plan-search{width:min(280px,100%);min-width:180px;margin-right:auto}.course-lecture-plan-controls input[type=search]{box-sizing:border-box}.course-lecture-plan-controls [hidden]{display:none!important}';
     style.textContent += '.course-lecture-clear-file{display:flex;align-items:center;gap:8px;font-weight:500}.course-lecture-clear-file input{width:16px;height:16px;margin:0;flex:none}';
-    style.textContent += '.course-rich-field{grid-column:1/-1;display:grid;gap:6px}.course-rich-label{font-weight:500}.course-rich-toolbar{display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid #d0d5dd;border-bottom:0;border-radius:6px 6px 0 0;background:#f8fafc}.course-rich-toolbar button{min-width:34px;min-height:32px;padding:4px 9px;border:1px solid #d0d5dd;border-radius:4px;background:#fff;color:#344054;cursor:pointer}.course-rich-toolbar button:hover{background:#eef2ff}.course-rich-editor{min-height:120px;max-height:320px;overflow:auto;padding:10px 12px;border:1px solid #d0d5dd;border-radius:0 0 6px 6px;background:#fff;outline:none}.course-rich-editor:focus{border-color:#635bff;box-shadow:0 0 0 2px #635bff22}.course-rich-editor p{margin:0 0 8px}';
+    style.textContent += '.course-lecture-plan-modal{max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain}.course-rich-field{grid-column:1/-1;display:grid;gap:6px}.course-rich-label{font-weight:500}.course-rich-toolbar{display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid #d0d5dd;border-bottom:0;border-radius:6px 6px 0 0;background:#f8fafc}.course-rich-toolbar button{min-width:34px;min-height:32px;padding:4px 8px;border:1px solid #d0d5dd;border-radius:4px;background:#fff;color:#344054;cursor:pointer}.course-rich-toolbar button:hover,.course-rich-toolbar button[aria-pressed=true]{background:#eef2ff}.course-rich-separator{width:1px;margin:3px 2px;background:#d0d5dd}.course-rich-editor{min-height:120px;max-height:320px;overflow:auto;padding:10px 12px;border:1px solid #d0d5dd;border-radius:0 0 6px 6px;background:#fff;outline:none}.course-rich-editor:focus{border-color:#635bff;box-shadow:0 0 0 2px #635bff22}.course-rich-editor p{margin:0 0 8px}.course-rich-editor table{width:100%;border-collapse:collapse}.course-rich-editor td,.course-rich-editor th{min-width:60px;border:1px solid #98a2b3;padding:6px 8px}.course-rich-popover{display:flex;align-items:end;flex-wrap:wrap;gap:8px;padding:10px;border:1px solid #d0d5dd;border-radius:6px;background:#fff;box-shadow:0 4px 16px #10182822}.course-rich-popover[hidden]{display:none}.course-rich-popover label{display:grid;gap:4px;font-size:13px}.course-rich-popover input{max-width:280px;min-height:32px;padding:5px 8px}.course-rich-feedback{flex-basis:100%;margin:0;color:#b42318;font-size:13px}.course-rich-specials{display:flex;flex-wrap:wrap;gap:4px}.course-rich-specials button{min-width:36px}.course-rich-field.is-expanded{position:fixed;inset:8px;z-index:99999;overflow:auto;padding:14px;border:1px solid #d0d5dd;border-radius:10px;background:#fff;box-shadow:0 12px 40px #10182844}.course-rich-field.is-expanded .course-rich-editor{min-height:calc(100vh - 260px);max-height:none}';
     style.textContent += '@media(max-width:640px){#breadcrumb{white-space:nowrap;overflow-x:auto;max-width:100%}.course-lecture-plan-panel .course-lecture-plan-controls{flex-direction:row;align-items:center;justify-content:flex-start;gap:6px}.course-lecture-plan-controls .course-lecture-plan-search{flex:1 1 100%;width:100%;min-width:0;margin:0}.course-lecture-plan-controls>button{flex:0 0 auto;padding:8px 10px}}';
     document.head.append(style);
   }
@@ -1765,27 +1765,139 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       editor.innerHTML = sanitizeCourseRichText(value || '');
       const savedValue = document.createElement('textarea'); savedValue.name = name; savedValue.hidden = true; savedValue.value = sanitizeCourseRichText(value || '');
       const toolbar = document.createElement('div'); toolbar.className = 'course-rich-toolbar'; toolbar.setAttribute('role', 'toolbar'); toolbar.setAttribute('aria-label', `${labelText} định dạng`);
+      let savedRange = null;
+      const rememberSelection = () => {
+        const selection = window.getSelection();
+        if (selection?.rangeCount && editor.contains(selection.anchorNode)) savedRange = selection.getRangeAt(0).cloneRange();
+      };
+      const restoreSelection = () => {
+        editor.focus();
+        if (!savedRange || !editor.contains(savedRange.commonAncestorContainer)) return false;
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(savedRange);
+        return true;
+      };
       const sync = () => {
+        // Keep the live editable DOM intact so saved selections remain valid; paste and save still sanitize at their boundaries.
         const safeHtml = sanitizeCourseRichText(editor.innerHTML);
-        if (editor.innerHTML !== safeHtml) editor.innerHTML = safeHtml;
         savedValue.value = safeHtml;
       };
-      [['Đậm', 'bold'], ['Nghiêng', 'italic'], ['Gạch chân', 'underline'], ['Danh sách số', 'insertOrderedList'], ['Danh sách chấm', 'insertUnorderedList']].forEach(([buttonLabel, command]) => {
-        const button = document.createElement('button'); button.type = 'button'; button.textContent = buttonLabel; button.setAttribute('aria-label', buttonLabel); button.title = buttonLabel;
-        button.addEventListener('mousedown', event => event.preventDefault());
-        button.addEventListener('click', () => { editor.focus(); document.execCommand(command, false); sync(); });
-        toolbar.append(button);
+      const button = (buttonLabel, title = buttonLabel) => {
+        const control = document.createElement('button'); control.type = 'button'; control.textContent = buttonLabel; control.setAttribute('aria-label', title); control.title = title;
+        control.addEventListener('mousedown', event => { rememberSelection(); event.preventDefault(); });
+        toolbar.append(control); return control;
+      };
+      const separator = () => { const rule = document.createElement('span'); rule.className = 'course-rich-separator'; rule.setAttribute('aria-hidden', 'true'); toolbar.append(rule); };
+      const runCommand = command => { if (!restoreSelection()) return; document.execCommand(command, false); sync(); rememberSelection(); };
+      [
+        ['B', 'Đậm', 'bold'], ['I', 'Nghiêng', 'italic'], ['U', 'Gạch chân', 'underline'], ['S', 'Gạch ngang', 'strikeThrough'],
+        ['x₂', 'Chỉ số dưới', 'subscript'], ['x²', 'Chỉ số trên', 'superscript'],
+      ].forEach(([symbol, labelText, command]) => button(symbol, labelText).addEventListener('click', () => runCommand(command)));
+      separator();
+      [['1.', 'Danh sách số', 'insertOrderedList'], ['•', 'Danh sách chấm', 'insertUnorderedList'], ['→', 'Tăng thụt lề', 'indent'], ['←', 'Giảm thụt lề', 'outdent']]
+        .forEach(([symbol, labelText, command]) => button(symbol, labelText).addEventListener('click', () => runCommand(command)));
+      separator();
+      [['↶', 'Hoàn tác', 'undo'], ['↷', 'Làm lại', 'redo'], ['—', 'Đường kẻ', 'insertHorizontalRule'], ['×↗', 'Bỏ liên kết', 'unlink']]
+        .forEach(([symbol, labelText, command]) => button(symbol, labelText).addEventListener('click', () => runCommand(command)));
+
+      const linkPanel = document.createElement('div'); linkPanel.className = 'course-rich-popover'; linkPanel.hidden = true; linkPanel.setAttribute('role', 'group'); linkPanel.setAttribute('aria-label', 'Chèn liên kết');
+      const linkLabel = document.createElement('label'); linkLabel.append(document.createTextNode('Địa chỉ liên kết'));
+      const linkInput = document.createElement('input'); linkInput.type = 'url'; linkInput.maxLength = 2048; linkInput.placeholder = 'https://'; linkLabel.append(linkInput);
+      const linkFeedback = document.createElement('p'); linkFeedback.className = 'course-rich-feedback'; linkFeedback.setAttribute('aria-live', 'polite');
+      const applyLink = document.createElement('button'); applyLink.type = 'button'; applyLink.textContent = 'Chèn liên kết';
+      const cancelLink = document.createElement('button'); cancelLink.type = 'button'; cancelLink.textContent = 'Hủy';
+      [applyLink, cancelLink].forEach(control => control.addEventListener('mousedown', event => event.preventDefault()));
+      const linkButton = button('↗', 'Liên kết');
+      linkButton.addEventListener('click', () => {
+        rememberSelection(); linkPanel.hidden = false; linkInput.value = ''; linkFeedback.textContent = '';
+        if (!savedRange || !savedRange.toString().trim()) linkFeedback.textContent = 'Bôi đen đoạn chữ cần gắn liên kết trước.';
+        linkInput.focus();
       });
-      editor.addEventListener('input', sync);
+      applyLink.addEventListener('click', () => {
+        const target = linkInput.value.trim(); let parsed;
+        try { parsed = new URL(target); } catch { parsed = null; }
+        if (!parsed || !['http:', 'https:'].includes(parsed.protocol)) { linkFeedback.textContent = 'Liên kết phải bắt đầu bằng http:// hoặc https://.'; return; }
+        if (!savedRange || !savedRange.toString().trim()) { linkFeedback.textContent = 'Bôi đen đoạn chữ cần gắn liên kết trước.'; return; }
+        if (!restoreSelection()) { linkFeedback.textContent = 'Không còn vùng văn bản được chọn. Hãy chọn lại nội dung.'; return; }
+        const range = savedRange.cloneRange();
+        const anchor = document.createElement('a'); anchor.href = parsed.href; anchor.rel = 'noopener noreferrer';
+        anchor.append(range.extractContents()); range.insertNode(anchor); sync();
+        const caret = document.createRange(); caret.setStartAfter(anchor); caret.collapse(true);
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(caret);
+        savedRange = caret.cloneRange(); linkPanel.hidden = true;
+      });
+      cancelLink.addEventListener('click', () => { linkPanel.hidden = true; linkFeedback.textContent = ''; });
+      linkPanel.append(linkLabel, applyLink, cancelLink, linkFeedback);
+
+      const tablePanel = document.createElement('div'); tablePanel.className = 'course-rich-popover'; tablePanel.hidden = true; tablePanel.setAttribute('role', 'group'); tablePanel.setAttribute('aria-label', 'Chèn bảng');
+      const numberField = (fieldLabel, defaultValue) => {
+        const fieldLabelNode = document.createElement('label'); fieldLabelNode.append(document.createTextNode(fieldLabel));
+        const input = document.createElement('input'); input.type = 'number'; input.min = '1'; input.max = '10'; input.step = '1'; input.value = String(defaultValue); fieldLabelNode.append(input); tablePanel.append(fieldLabelNode); return input;
+      };
+      const tableRows = numberField('Số hàng (1–10)', 2); const tableColumns = numberField('Số cột (1–10)', 2);
+      const insertTable = document.createElement('button'); insertTable.type = 'button'; insertTable.textContent = 'Chèn bảng';
+      const cancelTable = document.createElement('button'); cancelTable.type = 'button'; cancelTable.textContent = 'Hủy';
+      [insertTable, cancelTable].forEach(control => control.addEventListener('mousedown', event => event.preventDefault()));
+      const tableFeedback = document.createElement('p'); tableFeedback.className = 'course-rich-feedback'; tableFeedback.setAttribute('aria-live', 'polite');
+      const tableButton = button('▦', 'Bảng');
+      tableButton.addEventListener('click', () => { rememberSelection(); tablePanel.hidden = false; tableFeedback.textContent = ''; tableRows.focus(); });
+      insertTable.addEventListener('click', () => {
+        const rowCount = Number(tableRows.value); const columnCount = Number(tableColumns.value);
+        if (!Number.isInteger(rowCount) || rowCount < 1 || rowCount > 10 || !Number.isInteger(columnCount) || columnCount < 1 || columnCount > 10) { tableFeedback.textContent = 'Chọn từ 1 đến 10 hàng và cột.'; return; }
+        if (!restoreSelection()) { tableFeedback.textContent = 'Không còn vị trí chèn. Hãy đặt con trỏ trong nội dung.'; return; }
+        const range = savedRange.cloneRange(); range.deleteContents();
+        const table = document.createElement('table'); const body = document.createElement('tbody');
+        Array.from({ length: rowCount }, () => {
+          const row = document.createElement('tr');
+          Array.from({ length: columnCount }, () => { const cell = document.createElement('td'); cell.append(document.createElement('br')); row.append(cell); });
+          body.append(row);
+        });
+        table.append(body); const followingParagraph = document.createElement('p'); followingParagraph.append(document.createElement('br'));
+        const fragment = document.createDocumentFragment(); fragment.append(table, followingParagraph); range.insertNode(fragment); sync();
+        const caret = document.createRange(); caret.setStart(followingParagraph, 0); caret.collapse(true);
+        const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(caret);
+        savedRange = caret.cloneRange(); tablePanel.hidden = true;
+      });
+      cancelTable.addEventListener('click', () => { tablePanel.hidden = true; tableFeedback.textContent = ''; });
+      tablePanel.append(insertTable, cancelTable, tableFeedback);
+
+      const specialPanel = document.createElement('div'); specialPanel.className = 'course-rich-popover course-rich-specials'; specialPanel.hidden = true; specialPanel.setAttribute('role', 'group'); specialPanel.setAttribute('aria-label', 'Ký tự đặc biệt');
+      const specialButton = button('Ω', 'Ký tự');
+      specialButton.addEventListener('click', () => { rememberSelection(); specialPanel.hidden = !specialPanel.hidden; });
+      ['©', '®', '™', '€', '£', '→', '←', '✓', '—', '…'].forEach(character => {
+        const control = document.createElement('button'); control.type = 'button'; control.textContent = character; control.setAttribute('aria-label', `Chèn ký tự ${character}`); control.title = character;
+        control.addEventListener('mousedown', event => { rememberSelection(); event.preventDefault(); });
+        control.addEventListener('click', () => {
+          if (!restoreSelection()) return;
+          const range = savedRange.cloneRange(); range.deleteContents(); const text = document.createTextNode(character); range.insertNode(text);
+          range.setStartAfter(text); range.collapse(true); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+          sync(); specialPanel.hidden = true; savedRange = range.cloneRange();
+        });
+        specialPanel.append(control);
+      });
+      const fullScreen = button('⛶', 'Toàn màn hình');
+      fullScreen.setAttribute('aria-pressed', 'false');
+      fullScreen.addEventListener('click', () => {
+        const expanded = wrapper.classList.toggle('is-expanded'); const labelText = expanded ? 'Thu nhỏ' : 'Toàn màn hình';
+        fullScreen.setAttribute('aria-pressed', String(expanded)); fullScreen.setAttribute('aria-label', labelText); fullScreen.title = labelText; fullScreen.textContent = expanded ? labelText : '⛶';
+        if (expanded) editor.focus();
+      });
+      editor.addEventListener('input', () => { sync(); rememberSelection(); });
+      editor.addEventListener('mouseup', rememberSelection); editor.addEventListener('keyup', rememberSelection);
       editor.addEventListener('paste', event => {
         event.preventDefault();
         const html = event.clipboardData?.getData('text/html') || '';
         const plain = event.clipboardData?.getData('text/plain') || '';
         const fragment = sanitizeCourseRichText(html || plain.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/\r?\n/g, '<br>'));
-        document.execCommand('insertHTML', false, fragment);
-        sync();
+        if (!restoreSelection()) return;
+        const parsed = new DOMParser().parseFromString(fragment, 'text/html'); const inserted = document.createDocumentFragment();
+        while (parsed.body.firstChild) inserted.append(parsed.body.firstChild);
+        const range = savedRange.cloneRange(); range.deleteContents();
+        const lastNode = inserted.lastChild; range.insertNode(inserted);
+        if (lastNode) range.setStartAfter(lastNode);
+        range.collapse(true); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
+        sync(); savedRange = range.cloneRange();
       });
-      wrapper.append(toolbar, editor, savedValue); grid.append(wrapper);
+      wrapper.append(toolbar, linkPanel, tablePanel, specialPanel, editor, savedValue); grid.append(wrapper);
       return { editor, savedValue };
     };
     const planTitle = field('Tên giáo án *', 'title', plan?.title || ''); planTitle.required = true; planTitle.maxLength = 160;

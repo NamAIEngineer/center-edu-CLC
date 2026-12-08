@@ -1,5 +1,5 @@
 (() => {
-  const ALLOWED_TAGS = new Set(['B','STRONG','I','EM','U','UL','OL','LI','BR','P','DIV','SPAN','A','H1','H2','H3','H4','BLOCKQUOTE']);
+  const ALLOWED_TAGS = new Set(['B','STRONG','I','EM','U','S','STRIKE','SUB','SUP','UL','OL','LI','BR','HR','P','DIV','SPAN','A','H1','H2','H3','H4','BLOCKQUOTE','TABLE','THEAD','TBODY','TR','TH','TD']);
   const ALLOWED_ATTRS = { A: new Set(['href']) };
   const isSafeUrl = value => {
     const stripped = String(value || '').replace(/[\u0000-\u001F\u007F\s]+/g, '');

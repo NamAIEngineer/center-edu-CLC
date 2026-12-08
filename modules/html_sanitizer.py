@@ -9,9 +9,10 @@ from urllib.parse import urlsplit
 
 _ALLOWED_TAGS = frozenset({
     "a", "b", "blockquote", "br", "div", "em", "h1", "h2", "h3", "h4",
-    "i", "li", "ol", "p", "span", "strong", "u", "ul",
+    "hr", "i", "li", "ol", "p", "span", "s", "strike", "strong", "sub", "sup", "table",
+    "tbody", "td", "th", "thead", "tr", "u", "ul",
 })
-_VOID_TAGS = frozenset({"br"})
+_VOID_TAGS = frozenset({"br", "hr"})
 _DROP_CONTENT_TAGS = frozenset({"iframe", "math", "object", "script", "style", "svg", "template"})
 
 
