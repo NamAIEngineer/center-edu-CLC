@@ -84,6 +84,67 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         self.assertEqual(self.admin.request("POST", f"/api/finance/bills/{bill_id}", update)[0], 409)
         self.assertEqual(self.server.service.db.execute("SELECT COUNT(*) FROM finance_bill_lines WHERE bill_id=?", (bill_id,)).fetchone()[0], 1)
 
+    def test_course_and_inventory_sources_persist_through_invoice_edit(self) -> None:
+        course_status, course_response = self.admin.request("POST", "/api/courses", {
+            "code": "INVOICE-LINKED-COURSE", "name": "Invoice Linked Course", "level": "A1",
+            "sessions_count": 8, "hours": 12, "fee_method": "Theo khóa", "fee": 500000, "unit": "Khóa",
+        })
+        self.assertEqual(course_status, 201, course_response)
+        course_id = course_response["data"]["id"]
+        item_status, item_response = self.admin.request("POST", "/api/finance/items", {
+            "code": "INVOICE-BOOK-1", "fullname": "Invoice Course Book", "category": "Học liệu",
+            "branch": "Invoice Center", "unit": "quyển", "quantity": 4, "sale_price": 75000,
+            "status": "Hoạt động",
+        })
+        self.assertEqual(item_status, 201, item_response)
+        item_id = item_response["data"]["id"]
+
+        payload = self.payload()
+        payload.update({"invoice_code": "INV-COURSE-STOCK-1", "lines": [
+            {"course_id": course_id, "description": "Invoice Linked Course", "quantity": 1, "unit_price": 500000},
+            {"inventory_item_id": item_id, "description": "Invoice Course Book", "quantity": 1, "unit_price": 75000},
+        ], "payments": [{"method": "cash", "amount": 100000}],
+            "due_dates": [{"due_date": "2026-12-15", "amount": 400000, "note": "Đợt sau"}]})
+        status, response = self.admin.request("POST", "/api/finance/bills", payload)
+        self.assertEqual(status, 201, response)
+        bill = response["data"]
+        self.assertEqual([line["course_id"] for line in bill["lines"]], [course_id, None])
+        self.assertEqual([line["inventory_item_id"] for line in bill["lines"]], [None, item_id])
+        listed_bill = self.admin.request("GET", "/api/finance/bills?q=INV-COURSE-STOCK-1")[1]["data"][0]
+        self.assertEqual(listed_bill["item_amount"], 75000)
+        compat = dict(payload)
+        compat.update({"invoice_code": "INV-COURSE-COMPAT-1", "lines": [
+            {"catalog_item_id": f"COURSE:{course_id}", "description": "Invoice Linked Course", "quantity": 1, "unit_price": 500000},
+        ], "payments": [], "due_dates": []})
+        compat_status, compat_response = self.admin.request("POST", "/api/finance/bills", compat)
+        self.assertEqual(compat_status, 201, compat_response)
+        self.assertEqual(compat_response["data"]["lines"][0]["course_id"], course_id)
+        pause_status, pause_response = self.admin.request("POST", f"/api/finance/items/{item_id}", {"status": "Tạm khóa"})
+        self.assertEqual(pause_status, 200, pause_response)
+
+        update = dict(payload)
+        update.update({"version": bill["version"], "full_body": True})
+        update["lines"] = [dict(payload["lines"][0], quantity=2), payload["lines"][1]]
+        status, response = self.admin.request("POST", f"/api/finance/bills/{bill['id']}", update)
+        self.assertEqual(status, 200, response)
+        self.assertEqual([line["course_id"] for line in response["data"]["lines"]], [course_id, None])
+        self.assertEqual([line["inventory_item_id"] for line in response["data"]["lines"]], [None, item_id])
+        self.assertEqual(self.admin.request("GET", "/api/finance/bills?q=INV-COURSE-STOCK-1")[1]["data"][0]["item_amount"], 75000)
+        self.assertEqual(self.admin.request("GET", f"/api/finance/bills/{bill['id']}")[1]["data"]["lines"][0]["quantity"], 2)
+        new_paused = dict(payload)
+        new_paused.update({"invoice_code": "INV-PAUSED-ITEM-1", "lines": [
+            {"inventory_item_id": item_id, "description": "Invoice Course Book", "quantity": 1, "unit_price": 75000},
+        ], "payments": [], "due_dates": []})
+        self.assertEqual(self.admin.request("POST", "/api/finance/bills", new_paused)[0], 404)
+
+        invalid = dict(payload)
+        invalid.update({"version": response["data"]["version"], "full_body": True})
+        invalid["lines"] = [dict(payload["lines"][0], inventory_item_id=item_id), payload["lines"][1]]
+        status, _ = self.admin.request("POST", f"/api/finance/bills/{bill['id']}", invalid)
+        self.assertEqual(status, 400)
+        persisted = self.admin.request("GET", f"/api/finance/bills/{bill['id']}")[1]["data"]["lines"]
+        self.assertEqual((persisted[0]["course_id"], persisted[0]["inventory_item_id"]), (course_id, None))
+
     def test_invalid_financial_totals_do_not_create_or_overwrite(self) -> None:
         invalid = self.payload()
         invalid["payments"] = [{"method": "cash", "amount": 1000000}]
@@ -144,13 +205,19 @@ class FinanceBillWorkflowTests(unittest.TestCase):
                     "note TEXT NOT NULL DEFAULT '', invoice_date TEXT, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, "
                     "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, version INTEGER NOT NULL DEFAULT 1)")
         old.execute("INSERT INTO finance_bills(invoice_code,payment_amount) VALUES('OLD-INV-1',123000)")
+        old.execute("CREATE TABLE finance_bill_lines (id INTEGER PRIMARY KEY AUTOINCREMENT, bill_id INTEGER NOT NULL, "
+                    "catalog_item_id INTEGER, description TEXT NOT NULL, quantity INTEGER NOT NULL, unit_price INTEGER NOT NULL, "
+                    "discount INTEGER NOT NULL DEFAULT 0, amount INTEGER NOT NULL, position INTEGER NOT NULL)")
+        old.execute("INSERT INTO finance_bill_lines(bill_id,description,quantity,unit_price,amount,position) "
+                    "VALUES(1,'Old invoice line',1,123000,123000,0)")
         old.commit()
         old.close()
         migrated = connect(path)
         try:
             row = migrated.execute("SELECT invoice_code,payment_amount,customer_type,customer_id,total_amount FROM finance_bills").fetchone()
             self.assertEqual((row["invoice_code"], row["payment_amount"], row["customer_type"]), ("OLD-INV-1", 123000, None))
-            self.assertEqual(migrated.execute("SELECT COUNT(*) FROM finance_bill_lines").fetchone()[0], 0)
+            line = migrated.execute("SELECT description,course_id,inventory_item_id FROM finance_bill_lines").fetchone()
+            self.assertEqual(tuple(line), ("Old invoice line", None, None))
         finally:
             migrated.close()
 

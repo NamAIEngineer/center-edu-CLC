@@ -223,6 +223,13 @@ try {
   await capture(page, '04-contract-saved');
 
   const savedRow = page.locator('#screen tbody tr').filter({ hasText: contractCode });
+  const invoiceItemResult = await api(page, '/api/finance/items', 'POST', {
+    code: `QA-INVOICE-ITEM-${suffix}`, fullname: 'Synthetic Invoice Book', category: 'Học liệu',
+    branch: 'QA Center', unit: 'quyển', quantity: 4, sale_price: 75000, status: 'Hoạt động',
+  });
+  assert.equal(invoiceItemResult.status, 201, invoiceItemResult.body.message);
+  const invoiceItemId = invoiceItemResult.body.data.id;
+
   await savedRow.locator('details summary').click();
   await savedRow.locator('.contract-action-view').click();
   const view = page.locator('.modal-backdrop').last();
@@ -244,11 +251,18 @@ try {
   assert.equal(await invoice.locator('.bill-due-date').nth(1).inputValue(), '15/01/2027');
   assert.ok(await invoice.locator('.bill-due-date').first().evaluate(el => el.getBoundingClientRect().width) >= 140, 'invoice schedule date must be wide enough to display dd/mm/yyyy');
   assert.equal(await invoice.locator('.finance-bill-lines tbody tr').count(), 2);
+  assert.equal(await invoice.locator('.bill-catalog').first().inputValue(), `COURSE:${fixture.course_id}`, 'contract course source must stay linked on the invoice line');
   assert.match(await invoice.locator('.bill-description').first().inputValue(), /^Buổi · /);
   assert.equal(await invoice.locator('.bill-quantity').first().inputValue(), '24');
   assert.equal(await invoice.locator('.bill-price').first().inputValue(), '350000');
+  await invoice.locator('.finance-bill-add-line').click();
+  const physicalLine = invoice.locator('.finance-bill-lines tbody tr').nth(2);
+  await physicalLine.locator('.bill-catalog').selectOption(`ITEM:${invoiceItemId}`);
+  assert.equal(await physicalLine.locator('.bill-description').inputValue(), 'Synthetic Invoice Book');
+  assert.equal(await physicalLine.locator('.bill-price').inputValue(), '75000');
+  assert.equal(await physicalLine.locator('.bill-catalog-hint').innerText(), 'Tồn kho hiện tại: 4 quyển');
   assert.equal(await invoice.locator('.finance-bill-due tbody tr').count(), 2);
-  assert.match(await invoice.locator('[data-total]').innerText(), /7\.570\.000 VND/);
+  assert.match(await invoice.locator('[data-total]').innerText(), /7\.645\.000 VND/);
   await invoice.locator('.form-actions .primary').click();
   assert.match(await invoice.locator('.modal-error').innerText(), /Hợp đồng ghi nhận 1\.000\.000 VND đã thu/);
   await invoice.locator('[data-payment="cash"]').fill('1000000');
@@ -264,17 +278,37 @@ try {
   const bills = await api(page, '/api/finance/bills');
   const savedBill = bills.body.data.find(bill => bill.invoice_code === invoiceCode);
   assert.ok(savedBill, 'invoice from the contract must be persisted');
-  assert.equal(savedBill.total_amount, 7570000);
+  assert.equal(savedBill.total_amount, 7645000);
   assert.equal(savedBill.payment_amount, 1000000);
   assert.equal(savedBill.contract_code, contractCode);
   const billDetail = await api(page, `/api/finance/bills/${savedBill.id}`);
-  assert.equal(billDetail.body.data.lines.length, 2);
-  assert.equal(billDetail.body.data.lines.reduce((sum, line) => sum + line.amount, 0), 7570000);
+  assert.equal(billDetail.body.data.lines.length, 3);
+  assert.equal(billDetail.body.data.lines[0].course_id, fixture.course_id, 'saved invoice must retain its source course ID');
+  assert.equal(billDetail.body.data.lines[2].inventory_item_id, invoiceItemId, 'saved invoice must retain its inventory item ID');
+  assert.equal(billDetail.body.data.lines.reduce((sum, line) => sum + line.amount, 0), 7645000);
   assert.equal(billDetail.body.data.lines.reduce((sum, line) => sum + line.discount, 0), 1830000);
   assert.equal(billDetail.body.data.due_dates.length, 2);
   await page.goto(`${base}/finance/bill/index`, { waitUntil: 'networkidle' });
   await page.locator('#screen tbody tr').filter({ hasText: invoiceCode }).waitFor();
+  assert.match(await page.locator('.finance-summary').innerText(), /Số tiền vật phẩm:\s*75\.000 VND/);
   await capture(page, '08-invoice-saved-list');
+  const pauseInvoiceItem = await api(page, `/api/finance/items/${invoiceItemId}`, 'POST', { status: 'Tạm khóa' });
+  assert.equal(pauseInvoiceItem.status, 200, pauseInvoiceItem.body.message);
+  const invoiceRow = page.locator('#screen tbody tr').filter({ hasText: invoiceCode });
+  await invoiceRow.locator('.finance-bill-edit').last().click();
+  const billEdit = page.locator('.finance-bill-dialog');
+  await billEdit.waitFor();
+  const pausedProductLine = billEdit.locator('.finance-bill-lines tbody tr').nth(2);
+  assert.equal(await pausedProductLine.locator('.bill-catalog').inputValue(), `ITEM:${invoiceItemId}`);
+  assert.equal(await pausedProductLine.locator('.bill-catalog-hint').innerText(), 'Tồn kho hiện tại: 4 quyển · Tạm khóa');
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await capture(page, '08a-invoice-edit-paused-inventory');
+  await pausedProductLine.locator('.bill-description').fill('Edited Synthetic Invoice Book');
+  await billEdit.locator('.form-actions .primary').click();
+  await billEdit.waitFor({ state: 'detached' });
+  const editedBill = await api(page, `/api/finance/bills/${savedBill.id}`);
+  assert.equal(editedBill.body.data.lines[2].inventory_item_id, invoiceItemId);
+  assert.equal(editedBill.body.data.lines[2].description, 'Edited Synthetic Invoice Book');
 
   await page.goto(`${base}/finance/contract`, { waitUntil: 'networkidle' });
   await page.locator('#screen tbody tr').filter({ hasText: contractCode }).waitFor();
@@ -312,7 +346,7 @@ try {
     contractCode,
     courseCode,
     courseId: fixture.course_id,
-    checks: ['active course appears once in contract catalogue', 'two UI line items with class links persist', 'server calculates line, direct and additive promotion discounts', 'partial actual collection, two additive promotions and a valid two-date schedule persist', 'invoice opens prefilled and saves with matching lines and due dates', 'edit reload preserves all contract sections', 'reload keeps contract and line identity'],
+    checks: ['active course appears once in contract catalogue', 'two UI line items with class links persist', 'server calculates line, direct and additive promotion discounts', 'partial actual collection, two additive promotions and a valid two-date schedule persist', 'invoice opens with linked course and physical stock selection', 'inventory balance is visible on the selected invoice line', 'invoice preserves course and inventory IDs after save', 'invoice summary reports linked inventory line amount', 'editing preserves a linked inventory item after it is paused', 'edit reload preserves all contract sections', 'reload keeps contract and line identity'],
     screenshots,
     pageErrors,
   }, null, 2));

@@ -715,6 +715,8 @@ CREATE TABLE IF NOT EXISTS finance_bill_lines (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     bill_id INTEGER NOT NULL REFERENCES finance_bills(id) ON DELETE CASCADE,
     catalog_item_id INTEGER REFERENCES finance_catalog_items(id) ON DELETE SET NULL,
+    course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
+    inventory_item_id INTEGER REFERENCES finance_items(id) ON DELETE SET NULL,
     description TEXT NOT NULL,
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     unit_price INTEGER NOT NULL CHECK (unit_price >= 0),
@@ -1448,6 +1450,10 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "customer_type": "TEXT CHECK (customer_type IN ('STUDENT','LEAD'))",
             "customer_id": "INTEGER",
             "total_amount": "INTEGER",
+        },
+        "finance_bill_lines": {
+            "course_id": "INTEGER REFERENCES courses(id) ON DELETE SET NULL",
+            "inventory_item_id": "INTEGER REFERENCES finance_items(id) ON DELETE SET NULL",
         },
         "app_registrations": {
             "invoice_id": "INTEGER REFERENCES finance_bills(id) ON DELETE SET NULL",
@@ -7923,7 +7929,12 @@ class CenterEduService:
         creator: str = "",
     ) -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
-        sql = "SELECT f.*,u.full_name AS created_by_name FROM finance_bills f LEFT JOIN users u ON u.id=f.created_by"
+        sql = (
+            "SELECT f.*,u.full_name AS created_by_name, "
+            "COALESCE((SELECT SUM(line.amount) FROM finance_bill_lines line "
+            "WHERE line.bill_id=f.id AND line.inventory_item_id IS NOT NULL),0) AS item_amount "
+            "FROM finance_bills f LEFT JOIN users u ON u.id=f.created_by"
+        )
         filters: List[str] = []
         params: List[Any] = []
         if query:
@@ -7972,7 +7983,7 @@ class CenterEduService:
     def finance_bill_detail(self, actor: sqlite3.Row, bill_id: Any) -> Dict[str, Any]:
         bill = dict(self._finance_bill(actor, bill_id))
         bill["lines"] = rows_dict(self.db.execute(
-            "SELECT catalog_item_id,description,quantity,unit_price,discount,amount "
+            "SELECT catalog_item_id,course_id,inventory_item_id,description,quantity,unit_price,discount,amount "
             "FROM finance_bill_lines WHERE bill_id=? ORDER BY position", (bill["id"],)
         ).fetchall())
         bill["due_dates"] = rows_dict(self.db.execute(
@@ -7993,7 +8004,9 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", f"{field} must be an integer VND amount")
         return int(amount)
 
-    def _finance_bill_sections(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+    def _finance_bill_sections(
+        self, actor: sqlite3.Row, payload: Dict[str, Any], *, existing_bill_id: Optional[int] = None
+    ) -> Dict[str, Any]:
         customer_type = clean_text(payload.get("customer_type"), 16).upper()
         try:
             customer_id = int(payload.get("customer_id"))
@@ -8012,6 +8025,17 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "invoice requires 1 to 100 lines")
         if not isinstance(raw_payments, list) or len(raw_payments) > 6 or not isinstance(raw_due_dates, list) or len(raw_due_dates) > 100:
             raise AppError(400, "VALIDATION_ERROR", "invalid invoice payments or due dates")
+        existing_sources = {"catalog": set(), "course": set(), "inventory": set()}
+        if existing_bill_id is not None:
+            for row in self.db.execute(
+                "SELECT catalog_item_id,course_id,inventory_item_id FROM finance_bill_lines WHERE bill_id=?", (existing_bill_id,)
+            ).fetchall():
+                if row["catalog_item_id"] is not None:
+                    existing_sources["catalog"].add(int(row["catalog_item_id"]))
+                if row["course_id"] is not None:
+                    existing_sources["course"].add(int(row["course_id"]))
+                if row["inventory_item_id"] is not None:
+                    existing_sources["inventory"].add(int(row["inventory_item_id"]))
         lines: List[Tuple[Any, ...]] = []
         for position, line in enumerate(raw_lines):
             if not isinstance(line, dict):
@@ -8023,16 +8047,51 @@ class CenterEduService:
             amount = quantity * unit_price - discount
             if not description or amount < 0 or amount > 10**12:
                 raise AppError(400, "VALIDATION_ERROR", "invalid invoice line amount or description")
-            item_id = line.get("catalog_item_id") or None
+            item_id = line.get("catalog_item_id")
+            course_id = line.get("course_id")
+            inventory_item_id = line.get("inventory_item_id")
+            item_id = None if item_id in (None, "") else item_id
+            course_id = None if course_id in (None, "") else course_id
+            inventory_item_id = None if inventory_item_id in (None, "") else inventory_item_id
+            # Older clients represented an unmapped course as COURSE:<id> in
+            # catalog_item_id. Accept that shape while persisting an explicit FK.
+            if isinstance(item_id, str) and item_id.startswith("COURSE:") and course_id is None:
+                course_id = item_id.partition(":")[2]
+                if not course_id:
+                    raise AppError(400, "VALIDATION_ERROR", "course_id is required for a COURSE source")
+                item_id = None
+            source_count = sum(value not in (None, "") for value in (item_id, course_id, inventory_item_id))
+            if source_count > 1:
+                raise AppError(400, "VALIDATION_ERROR", "invoice line can reference only one catalog, course, or inventory item")
             if item_id is not None:
                 try:
                     item_id = int(item_id)
                 except (TypeError, ValueError) as exc:
                     raise AppError(400, "VALIDATION_ERROR", "catalog_item_id must be numeric") from exc
-                if self.db.execute("SELECT 1 FROM finance_catalog_items WHERE id=? AND status='ACTIVE'", (item_id,)).fetchone() is None:
+                if self.db.execute("SELECT 1 FROM finance_catalog_items WHERE id=? AND status='ACTIVE'", (item_id,)).fetchone() is None and item_id not in existing_sources["catalog"]:
                     raise AppError(404, "CATALOG_ITEM_NOT_FOUND", "catalog item not found")
-            lines.append((item_id, description, quantity, unit_price, discount, amount, position))
-        total = sum(line[5] for line in lines)
+            if course_id is not None:
+                try:
+                    course_id = int(course_id)
+                except (TypeError, ValueError) as exc:
+                    raise AppError(400, "VALIDATION_ERROR", "course_id must be numeric") from exc
+                active_course = self.db.execute(
+                    "SELECT 1 FROM courses WHERE id=? AND active=1", (course_id,)
+                ).fetchone()
+                if course_id < 1 or (active_course is None and course_id not in existing_sources["course"]):
+                    raise AppError(404, "COURSE_NOT_FOUND", "active course not found")
+            if inventory_item_id is not None:
+                try:
+                    inventory_item_id = int(inventory_item_id)
+                except (TypeError, ValueError) as exc:
+                    raise AppError(400, "VALIDATION_ERROR", "inventory_item_id must be numeric") from exc
+                active_item = self.db.execute(
+                    "SELECT 1 FROM finance_items WHERE id=? AND status='Hoạt động'", (inventory_item_id,)
+                ).fetchone()
+                if inventory_item_id < 1 or (active_item is None and inventory_item_id not in existing_sources["inventory"]):
+                    raise AppError(404, "FINANCE_ITEM_NOT_FOUND", "active inventory item not found")
+            lines.append((item_id, course_id, inventory_item_id, description, quantity, unit_price, discount, amount, position))
+        total = sum(line[7] for line in lines)
         if total > 10**12:
             raise AppError(400, "VALIDATION_ERROR", "invoice total exceeds the allowed amount")
         payments: List[Tuple[str, int]] = []
@@ -8068,7 +8127,7 @@ class CenterEduService:
         for table in ("finance_bill_lines", "finance_bill_due_dates", "finance_bill_payments"):
             self.db.execute(f"DELETE FROM {table} WHERE bill_id=?", (bill_id,))
         self.db.executemany(
-            "INSERT INTO finance_bill_lines(bill_id,catalog_item_id,description,quantity,unit_price,discount,amount,position) VALUES(?,?,?,?,?,?,?,?)",
+            "INSERT INTO finance_bill_lines(bill_id,catalog_item_id,course_id,inventory_item_id,description,quantity,unit_price,discount,amount,position) VALUES(?,?,?,?,?,?,?,?,?,?)",
             [(bill_id, *line) for line in sections["lines"]],
         )
         self.db.executemany(
@@ -8134,7 +8193,7 @@ class CenterEduService:
         status = clean_text(payload.get("confirmation_status", current["confirmation_status"]), 16).upper()
         if not invoice_code or status not in {"PENDING", "CONFIRMED", "REJECTED"}:
             raise AppError(400, "VALIDATION_ERROR", "invoice_code and a valid confirmation_status are required")
-        sections = self._finance_bill_sections(actor, payload) if "lines" in payload else None
+        sections = self._finance_bill_sections(actor, payload, existing_bill_id=int(current["id"])) if "lines" in payload else None
         linked_app_registration = self.db.execute(
             "SELECT id,student_id,fee_amount FROM app_registrations "
             "WHERE invoice_id=? AND deleted_at IS NULL", (current["id"],)

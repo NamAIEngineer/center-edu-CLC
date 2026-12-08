@@ -600,7 +600,7 @@ textarea {
 @media(max-width:640px){.course-wizard-panel{padding:16px}.course-wizard-toolbar{align-items:flex-start;flex-direction:column}.course-wizard-modal .form-grid{grid-template-columns:1fr}}
 .student-template-link{display:inline-flex;align-items:center;text-decoration:none}
 /* Finance bill workflow: keep calculations, schedule and payment methods readable. */
-.finance-bill-dialog{width:min(1020px,96vw);max-width:1020px;max-height:92vh;overflow:auto;padding:0;border-radius:4px}
+.finance-bill-dialog{width:min(1180px,96vw);max-width:1180px;max-height:92vh;overflow:auto;padding:0;border-radius:4px}
 .finance-bill-header{display:flex;align-items:center;justify-content:space-between;background:#54c497;color:#fff;padding:16px 24px}
 .finance-bill-header h2{margin:0;font-size:17px;font-weight:500}
 .finance-bill-close{background:transparent;color:#fff;font-size:25px;line-height:1;padding:0 4px}
@@ -618,6 +618,9 @@ textarea {
 .finance-bill-dialog .bill-due-date{min-width:140px}
 .finance-bill-dialog .bill-description{min-width:180px}
 .finance-bill-dialog .bill-line-amount{white-space:nowrap}
+.finance-bill-dialog .finance-bill-lines th:first-child{min-width:190px}
+.finance-bill-dialog .finance-bill-lines .bill-catalog{min-width:175px}
+.finance-bill-dialog .bill-catalog-hint{display:block;min-height:1.35em;margin-top:4px;font-size:11px}
 .finance-contract-dialog{width:min(1420px,98vw);max-width:1420px;max-height:94vh;overflow:auto;padding:0;border-radius:4px}
 .finance-contract-dialog>h2{position:sticky;top:0;z-index:2;margin:0;padding:20px 24px;background:#fff;border-bottom:1px solid var(--line)}
 .finance-contract-dialog form{display:grid;gap:18px;padding:24px}
