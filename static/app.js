@@ -982,6 +982,10 @@ async function normalizeObservedControls(screen, route) {
   // "Danh mục vật phẩm"/"Phiếu nhập kho"/"Phiếu xuất kho" tabs, which have no
   // status field to filter by.
   if (route === '/finance/item' || route === '/finance/category') return;
+  // The finance transfer module renders its own list search, page-size menu,
+  // and pager. Matching the observed spec after that render adds a second
+  // search strip below the table and leaves two competing filter controls.
+  if (route === '/finance/transfer/index') return;
   // Center special renderers own their complete control sequence. The generic
   // spec pass otherwise appends a second select/search strip after the owner.
   if (route === '/center/options' || route === '/center/document-permission' || route === '/center/tool/center/index') return;

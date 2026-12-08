@@ -212,6 +212,49 @@ class FinanceContractBalanceTests(unittest.TestCase):
         updated = self.admin.request("GET", f"/api/finance/contracts/{contract_id}")[1]["data"]
         self.assertEqual(updated["contract_status"], "TRANSFERRED")
 
+    def test_transfer_list_uses_student_profiles_when_legacy_name_columns_are_empty(self) -> None:
+        service = self.server.service
+        actor = service.db.execute("SELECT * FROM users WHERE username='admin'").fetchone()
+        branch = service.db.execute("SELECT id FROM bm_branches WHERE status='active' ORDER BY id LIMIT 1").fetchone()
+        source = service.add_student(actor, {
+            "student_code": "QA-XFER-PROFILE-FROM", "full_name": "Học viên chuyển từ hồ sơ",
+            "date_of_birth": "2012-04-05", "phone": "0900000001",
+            "email": "qa-xfer-from@example.test", "branch_id": branch["id"],
+        })
+        recipient = service.add_student(actor, {
+            "student_code": "QA-XFER-PROFILE-TO", "full_name": "Học viên nhận từ hồ sơ",
+            "date_of_birth": "2011-06-07", "phone": "0900000002",
+            "email": "qa-xfer-to@example.test", "branch_id": branch["id"],
+        })
+        existing = {row[1] for row in service.db.execute("PRAGMA table_info(finance_transfers)")}
+        for column in ("from_student_name", "to_student_name"):
+            if column not in existing:
+                service.db.execute(f"ALTER TABLE finance_transfers ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+        transfer = service.add_finance_transfer(actor, {
+            "transfer_code": "QA-XFER-PROFILE-001", "transfer_date": dt.date.today().isoformat(),
+            "from_student_id": source["id"], "to_student_id": recipient["id"],
+            "amount_received": 250_000, "status": "PROCESSED",
+        })
+        service.db.execute(
+            "UPDATE finance_transfers SET from_student_name='',to_student_name='' WHERE id=?",
+            (transfer["id"],),
+        )
+        service.db.commit()
+
+        status, response = self.admin.request("GET", "/api/finance/transfers?q=QA-XFER-PROFILE-001")
+        self.assertEqual(status, 200, response)
+        row = response["data"][0]
+        self.assertEqual(row["from_student_name"], source["full_name"])
+        self.assertEqual(row["to_student_name"], recipient["full_name"])
+        self.assertEqual(
+            (row["from_student_code"], row["from_student_date_of_birth"], row["from_student_phone"], row["from_student_email"]),
+            (source["student_code"], "2012-04-05", "0900000001", "qa-xfer-from@example.test"),
+        )
+        self.assertEqual(
+            (row["to_student_code"], row["to_student_date_of_birth"], row["to_student_phone"], row["to_student_email"]),
+            (recipient["student_code"], "2011-06-07", "0900000002", "qa-xfer-to@example.test"),
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

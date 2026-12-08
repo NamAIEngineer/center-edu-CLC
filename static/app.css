@@ -658,6 +658,31 @@ textarea {
 @media(max-width:700px){.finance-bill-payments{grid-template-columns:1fr 1fr}.finance-bill-dialog{width:100vw;max-height:100vh}}
 @media(max-width:700px){.finance-contract-dialog{width:100vw;max-height:100vh}.finance-contract-dialog form{padding:14px}.finance-contract-dialog .finance-contract-summary{grid-template-columns:1fr 1fr}}
 @media print{body>*:not(#finance-bill-print){display:none!important}#finance-bill-print{display:block;padding:20px;color:#111;background:#fff}#finance-bill-print table{width:100%;border-collapse:collapse}#finance-bill-print th,#finance-bill-print td{border:1px solid #aaa;padding:8px;text-align:left}}
+
+.finance-transfer-screen>.ref-tabs{margin:0 0 18px;}
+.finance-transfer-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:16px 0 22px;}
+.finance-transfer-search{display:block;flex:0 1 170px;min-width:160px;margin:0;}
+.finance-transfer-search input{width:100%;}
+.finance-transfer-screen .finance-transfer-toolbar>.primary{margin-left:auto;}
+.finance-transfer-screen [data-finance-transfer-export]{display:inline-flex;align-items:center;gap:7px;background:#18ad82;}
+.finance-transfer-screen [data-finance-transfer-export]:hover{background:#128d6b;}
+.finance-transfer-screen [data-finance-transfer-export] svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:2;}
+.finance-transfer-screen .table-wrap{overflow-x:auto;}
+.finance-transfer-screen table{width:100%;min-width:1040px;border-collapse:collapse;}
+.finance-transfer-screen th,.finance-transfer-screen td{padding:12px 10px;border:1px solid #e8ebf2;text-align:left;vertical-align:middle;}
+.finance-transfer-screen th{font-weight:600;background:#fafbfc;}
+.finance-transfer-person b,.finance-transfer-person small{display:block;line-height:1.5;}
+.finance-transfer-person small{color:#68758a;font-size:12px;}
+.finance-transfer-print{display:inline-grid;width:30px;height:30px;place-items:center;border:0;border-radius:4px;background:transparent;color:#199de0;cursor:pointer;}
+.finance-transfer-print:hover,.finance-transfer-print:focus-visible{background:#eaf6fd;outline:2px solid #9bd6f4;}
+.finance-transfer-print svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8;}
+.finance-transfer-empty{text-align:center!important;color:#778399;}
+.finance-transfer-footer{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:14px;color:#6d788a;font-size:13px;}
+.finance-transfer-pagination{display:flex;align-items:center;gap:4px;}
+.finance-transfer-pagination button{min-width:32px;min-height:32px;border:1px solid #dce2ec;border-radius:4px;background:#fff;color:#516075;cursor:pointer;}
+.finance-transfer-pagination button.active{border-color:#4f46e5;background:#4f46e5;color:#fff;}
+.finance-transfer-pagination button:disabled{cursor:default;opacity:.45;}
+@media(max-width:760px){.finance-transfer-toolbar{align-items:stretch;flex-direction:column;}.finance-transfer-search{flex:1 1 auto;width:100%;}.finance-transfer-screen .finance-transfer-toolbar>.primary{align-self:flex-end;margin-left:0;}.finance-transfer-footer{align-items:flex-start;flex-direction:column;}}
 .teacher-avatar-field{display:flex;align-items:center;flex-wrap:wrap;gap:10px 16px;padding:12px;margin-bottom:14px;border:1px solid var(--line);border-radius:8px}
 .teacher-avatar-field label{display:grid;gap:5px}
 .teacher-avatar-field small{color:var(--muted)}

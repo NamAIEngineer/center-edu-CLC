@@ -8527,8 +8527,10 @@ class CenterEduService:
     def finance_transfers(self, actor: sqlite3.Row, query: str = "", status: str = "") -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")
         sql = (
-            "SELECT t.*,tf.student_code AS from_student_code,tf.full_name AS from_student_name,"
-            "tt.student_code AS to_student_code,tt.full_name AS to_student_name,"
+            "SELECT t.*,tf.student_code AS from_student_code,tf.full_name AS from_student_profile_name,"
+            "tf.date_of_birth AS from_student_date_of_birth,tf.phone AS from_student_phone,tf.email AS from_student_email,"
+            "tt.student_code AS to_student_code,tt.full_name AS to_student_profile_name,"
+            "tt.date_of_birth AS to_student_date_of_birth,tt.phone AS to_student_phone,tt.email AS to_student_email,"
             "f.contract_code,co.code AS course_code,co.name AS course_name,u.full_name AS created_by_name "
             "FROM finance_transfers t LEFT JOIN students tf ON tf.id=t.from_student_id "
             "LEFT JOIN students tt ON tt.id=t.to_student_id LEFT JOIN finance_contracts f ON f.id=t.contract_id "
@@ -8548,7 +8550,11 @@ class CenterEduService:
         if filters:
             sql += " WHERE " + " AND ".join(filters)
         sql += " ORDER BY t.transfer_date DESC,t.id DESC"
-        return rows_dict(self.db.execute(sql, params).fetchall())
+        rows = rows_dict(self.db.execute(sql, params).fetchall())
+        for row in rows:
+            row["from_student_name"] = row.pop("from_student_profile_name", None) or row.get("from_student_name", "")
+            row["to_student_name"] = row.pop("to_student_profile_name", None) or row.get("to_student_name", "")
+        return rows
 
     def add_finance_transfer(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
