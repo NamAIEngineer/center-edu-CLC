@@ -48,11 +48,11 @@ Prior before/after and live-demo references remain under `docs/qa/assessment-fil
 
 ## Production deployment
 
-- Latest verified production code release (2026-12-08): `b88a382d30a75835ad3dd93b9c10f775ef141716` from `origin/main`; `/srv/center-edu/current` resolves to `/srv/center-edu/releases/b88a382d30a75835ad3dd93b9c10f775ef141716`.
-- At the start of this rollout the VPS was actually serving `0a464510a30bd249069041e5d8883cdde7866fdb`; this supersedes the older release SHA previously recorded in this report.
-- Pre-switch online SQLite backup: `/var/lib/center-edu/backups/center-edu.sqlite3.before-b88a382.20261208T045417Z.bak` (mode `0600`, `PRAGMA integrity_check=ok`). The existing production database was preserved. The new additive migration is present (`timetable_sessions.classroom_id`).
-- `center-edu.service` is active. Loopback and public HTTPS `/api/health` returned `ok`. Public assets match release assets: `/app.js` `7dfd88b52364bcdd5950cee3e717892b8d8150e0d3599717a3e39d32846b7368`, `/app.css` `23a858112968b3c063ec3aab6dec7789f098a89666118f719bc894a5dddaee2b`, `/modules/training_routes.js` `7398b274e435e37a5b86ae7a5e69ab51d8f86e33681af86153d7daead92794b8`.
-- Rollback target: `/srv/center-edu/releases/0a464510a30bd249069041e5d8883cdde7866fdb`. Production post-checks verified release, schema, health, and assets; CRUD remains verified on synthetic local data.
+- Latest production release (2026-12-08): `106f6cd7ac383a43d162d2d094fd4e0b64fd8be6` from `origin/main`; `/srv/center-edu/current` resolves to `/srv/center-edu/releases/106f6cd7ac383a43d162d2d094fd4e0b64fd8be6`.
+- Before switching, the online SQLite backup `/var/lib/center-edu/backups/center-edu.sqlite3.before-106f6cd.20261208T0552Z.bak` was created with mode `0600` and passed `PRAGMA integrity_check`. Existing production data was retained.
+- `center-edu.service` is active. Loopback and public HTTPS `/api/health` returned `ok`; the production database reports `integrity_check=ok`. The additive invoice migration is present (`finance_bill_lines.course_id`, `finance_bill_lines.inventory_item_id`).
+- Public `/app.js` hash `d760b3c9e4241a07d644a0221ce2bd51afedb4c16e138a5ee419dad3579260bf` and `/app.css` hash `aa52c8be313af28e90d2c0d519727d91273c8c7b1a1f7abeda242febc6438551` match the local release artifacts. No production CRUD rows were created.
+- Rollback target: `/srv/center-edu/releases/b88a382d30a75835ad3dd93b9c10f775ef141716`.
 
 ## Full route table comparison — 2026-12-08
 

@@ -40,3 +40,12 @@ Scope: invoice line source selection and persistence only; this is not a full-ap
 
 - The demo form was not submitted, so invoice confirmation, payment posting, inventory decrement timing, cancellation, and deletion are not compared here.
 - Other finance routes and the outstanding app-wide parity routes remain outside this QA slice.
+
+## Production release
+
+- Commit `106f6cd7ac383a43d162d2d094fd4e0b64fd8be6` was pushed to `main` and independently verified on the remote branch before deployment.
+- Production now serves `/srv/center-edu/releases/106f6cd7ac383a43d162d2d094fd4e0b64fd8be6`; `center-edu.service` is active and both loopback and public `/api/health` return `ok`.
+- Before switching releases, an online backup was created at `/var/lib/center-edu/backups/center-edu.sqlite3.before-106f6cd.20261208T0552Z.bak`; it is mode `0600` and passed `PRAGMA integrity_check`. The existing production database was retained.
+- After startup migration, production SQLite reports `integrity_check=ok` and `finance_bill_lines` contains both `course_id` and `inventory_item_id`.
+- Public `/app.js` and `/app.css` both return HTTP 200 and their SHA-256 hashes match the deployed release. No production CRUD rows were created.
+- Rollback release: `b88a382d30a75835ad3dd93b9c10f775ef141716`.
