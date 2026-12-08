@@ -34,4 +34,5 @@ This is a bounded class-create UI and QA slice. It does not resolve the other op
 - Commit `ac5d4bc9fe19ded228b82caf8266114a783f09ae` was pushed to `main` and deployed to `/srv/center-edu/releases/ac5d4bc9fe19ded228b82caf8266114a783f09ae`.
 - The active symlink points to that release; `center-edu.service` is active and `/api/health` returns 200.
 - `/app.css` and `/modules/training_routes.js` return 200 in production; both downloaded asset hashes match the deployed release files.
+- A separate read-only headless browser smoke loaded the production sign-in page (HTTP 200), found the password field and `/app.css`, and recorded zero page errors. Screenshot: `screenshots/production-login-20261208.png`. No login attempt or production CRUD was made during this smoke.
 - A SQLite backup was created outside the release tree using the SQLite backup API before the restart and passed `PRAGMA integrity_check`. No schema or database content changes were included in this release.
