@@ -59,4 +59,4 @@ If schedule saving fails, the class remains saved and the user can retry. Initia
 
 ### Release status
 
-These follow-up code and QA changes are on the isolated branch `fix/active-class-flow-parity-20261208`; they have not been committed, pushed, or deployed yet. The previously documented deployment above is historical and does not include this follow-up.
+The class wizard changes are committed as `3c8ce8e` and have been pushed to `origin/main`. Their browser and unit checks pass on a disposable SQLite database; a production release switch and live asset check are still pending. The inline-image editor improvement described in the separate lesson-plan report is another local candidate and is not yet included in `main` in this report snapshot. The earlier deployment section above is historical and does not include the class wizard follow-up.

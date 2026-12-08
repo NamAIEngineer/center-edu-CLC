@@ -29,11 +29,23 @@ const COURSE_DRILLDOWN_ROUTES = Object.freeze([
 const sanitizeCourseRichText = value => {
   const sanitize = globalThis.CenterEduHtml?.sanitize;
   if (typeof sanitize !== 'function') throw new Error('Bộ lọc nội dung chưa sẵn sàng. Hãy tải lại trang.');
-  return sanitize(value);
+  return sanitize(value, { allowInlineImages: true });
+};
+const validateCourseRichText = value => {
+  const html = sanitizeCourseRichText(value);
+  const textAndFormatting = html.replace(/<img\b[^>]*>/gi, '');
+  if (textAndFormatting.length > 10000) throw new Error('Nội dung bài giảng và bài tập tối đa 10.000 ký tự, không tính ảnh.');
+  if (html.length > 400000) throw new Error('Nội dung bài giảng và bài tập tối đa 400.000 ký tự, bao gồm ảnh.');
+  return html;
 };
 const courseRichTextPlain = value => {
   const toText = globalThis.CenterEduHtml?.toText;
-  return typeof toText === 'function' ? toText(value) : '';
+  return typeof toText === 'function' ? toText(value, { allowInlineImages: true }) : '';
+};
+const courseRichTextForExport = value => {
+  const parsed = new DOMParser().parseFromString(sanitizeCourseRichText(value), 'text/html');
+  parsed.body.querySelectorAll('img').forEach(image => image.replaceWith(document.createTextNode(image.alt ? `[Ảnh: ${image.alt}]` : '[Ảnh]')));
+  return parsed.body.innerHTML;
 };
 
 export const CLASS_CREATE_ROUTE = '/training/class/create';
@@ -1571,7 +1583,7 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
     style.textContent += '.course-lecture-plan-scroll th,.course-lecture-plan-scroll td{border:1px solid #e4e8f0;padding:12px 14px;vertical-align:top}.course-lecture-plan-scroll th{background:#fff;font-weight:600}';
     style.textContent += '.course-lecture-plan-controls{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;width:100%}.course-lecture-plan-controls .course-lecture-plan-search{width:min(280px,100%);min-width:180px;margin-right:auto}.course-lecture-plan-controls input[type=search]{box-sizing:border-box}.course-lecture-plan-controls [hidden]{display:none!important}';
     style.textContent += '.course-lecture-clear-file{display:flex;align-items:center;gap:8px;font-weight:500}.course-lecture-clear-file input{width:16px;height:16px;margin:0;flex:none}';
-    style.textContent += '.course-lecture-plan-modal{max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain}.course-rich-field{grid-column:1/-1;display:grid;gap:6px}.course-rich-label{font-weight:500}.course-rich-toolbar{display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid #d0d5dd;border-bottom:0;border-radius:6px 6px 0 0;background:#f8fafc}.course-rich-toolbar button{min-width:34px;min-height:32px;padding:4px 8px;border:1px solid #d0d5dd;border-radius:4px;background:#fff;color:#344054;cursor:pointer}.course-rich-toolbar button:hover,.course-rich-toolbar button[aria-pressed=true]{background:#eef2ff}.course-rich-separator{width:1px;margin:3px 2px;background:#d0d5dd}.course-rich-editor{min-height:120px;max-height:320px;overflow:auto;padding:10px 12px;border:1px solid #d0d5dd;border-radius:0 0 6px 6px;background:#fff;outline:none}.course-rich-editor:focus{border-color:#635bff;box-shadow:0 0 0 2px #635bff22}.course-rich-editor p{margin:0 0 8px}.course-rich-editor table{width:100%;border-collapse:collapse}.course-rich-editor td,.course-rich-editor th{min-width:60px;border:1px solid #98a2b3;padding:6px 8px}.course-rich-popover{display:flex;align-items:end;flex-wrap:wrap;gap:8px;padding:10px;border:1px solid #d0d5dd;border-radius:6px;background:#fff;box-shadow:0 4px 16px #10182822}.course-rich-popover[hidden]{display:none}.course-rich-popover label{display:grid;gap:4px;font-size:13px}.course-rich-popover input{max-width:280px;min-height:32px;padding:5px 8px}.course-rich-feedback{flex-basis:100%;margin:0;color:#b42318;font-size:13px}.course-rich-specials{display:flex;flex-wrap:wrap;gap:4px}.course-rich-specials button{min-width:36px}.course-rich-field.is-expanded{position:fixed;inset:8px;z-index:99999;overflow:auto;padding:14px;border:1px solid #d0d5dd;border-radius:10px;background:#fff;box-shadow:0 12px 40px #10182844}.course-rich-field.is-expanded .course-rich-editor{min-height:calc(100vh - 260px);max-height:none}';
+    style.textContent += '.course-lecture-plan-modal{max-height:calc(100vh - 32px);overflow-y:auto;overscroll-behavior:contain}.course-rich-field{grid-column:1/-1;display:grid;gap:6px}.course-rich-label{font-weight:500}.course-rich-toolbar{display:flex;flex-wrap:wrap;gap:4px;padding:5px;border:1px solid #d0d5dd;border-bottom:0;border-radius:6px 6px 0 0;background:#f8fafc}.course-rich-toolbar button{min-width:34px;min-height:32px;padding:4px 8px;border:1px solid #d0d5dd;border-radius:4px;background:#fff;color:#344054;cursor:pointer}.course-rich-toolbar button:hover,.course-rich-toolbar button[aria-pressed=true]{background:#eef2ff}.course-rich-separator{width:1px;margin:3px 2px;background:#d0d5dd}.course-rich-editor{min-height:120px;max-height:320px;overflow:auto;padding:10px 12px;border:1px solid #d0d5dd;border-radius:0 0 6px 6px;background:#fff;outline:none}.course-rich-editor:focus{border-color:#635bff;box-shadow:0 0 0 2px #635bff22}.course-rich-editor p{margin:0 0 8px}.course-rich-editor table{width:100%;border-collapse:collapse}.course-rich-editor td,.course-rich-editor th{min-width:60px;border:1px solid #98a2b3;padding:6px 8px}.course-rich-editor img,.course-lecture-plan-panel td img,.modal-wide section img{max-width:100%;height:auto;max-height:480px;object-fit:contain}.course-rich-popover{display:flex;align-items:end;flex-wrap:wrap;gap:8px;padding:10px;border:1px solid #d0d5dd;border-radius:6px;background:#fff;box-shadow:0 4px 16px #10182822}.course-rich-popover[hidden]{display:none}.course-rich-popover label{display:grid;gap:4px;font-size:13px}.course-rich-popover input{max-width:280px;min-height:32px;padding:5px 8px}.course-rich-feedback{flex-basis:100%;margin:0;color:#b42318;font-size:13px}.course-rich-specials{display:flex;flex-wrap:wrap;gap:4px}.course-rich-specials button{min-width:36px}.course-rich-field.is-expanded{position:fixed;inset:8px;z-index:99999;overflow:auto;padding:14px;border:1px solid #d0d5dd;border-radius:10px;background:#fff;box-shadow:0 12px 40px #10182844}.course-rich-field.is-expanded .course-rich-editor{min-height:calc(100vh - 260px);max-height:none}';
     style.textContent += '@media(max-width:640px){#breadcrumb{white-space:nowrap;overflow-x:auto;max-width:100%}.course-lecture-plan-panel .course-lecture-plan-controls{flex-direction:row;align-items:center;justify-content:flex-start;gap:6px}.course-lecture-plan-controls .course-lecture-plan-search{flex:1 1 100%;width:100%;min-width:0;margin:0}.course-lecture-plan-controls>button{flex:0 0 auto;padding:8px 10px}}';
     document.head.append(style);
   }
@@ -1701,7 +1713,7 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       exportRows.addEventListener('click', () => {
         const values = [['No.', 'Tên bài giảng', 'Nội dung', 'Bài tập', 'Trang, thiết bị', 'File bài giảng', 'Hành động'], ...tableRows.map(({ lesson, plan }) => [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || '', ''])];
         const escapeCell = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
-        const tableHtml = `<table border="1"><thead><tr>${values[0].map((value) => `<th>${escapeCell(value)}</th>`).join('')}</tr></thead><tbody>${values.slice(1).map((row) => `<tr>${row.map((value, index) => `<td>${index === 2 || index === 3 ? sanitizeCourseRichText(value) : escapeCell(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+        const tableHtml = `<table border="1"><thead><tr>${values[0].map((value) => `<th>${escapeCell(value)}</th>`).join('')}</tr></thead><tbody>${values.slice(1).map((row) => `<tr>${row.map((value, index) => `<td>${index === 2 || index === 3 ? courseRichTextForExport(value) : escapeCell(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
         const workbookHtml = '\ufeff<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Danh sách giáo án (Khoá học)</x:Name><x:WorksheetOptions><x:Panes></x:Panes></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml></head><body>' + tableHtml + '</body></html>';
         const blob = new Blob([workbookHtml], { type: 'application/vnd.ms-excel;charset=utf-8' });
         const url = URL.createObjectURL(blob); const link = document.createElement('a'); link.href = url; link.download = 'Danh sách giáo án (Khoá học).xls'; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
@@ -1872,6 +1884,48 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       cancelTable.addEventListener('click', () => { tablePanel.hidden = true; tableFeedback.textContent = ''; });
       tablePanel.append(insertTable, cancelTable, tableFeedback);
 
+      const imagePanel = document.createElement('div'); imagePanel.className = 'course-rich-popover'; imagePanel.hidden = true; imagePanel.setAttribute('role', 'group'); imagePanel.setAttribute('aria-label', 'Chèn ảnh');
+      const imageFileLabel = document.createElement('label'); imageFileLabel.append(document.createTextNode('Tệp ảnh (PNG, JPG hoặc WEBP · tối đa 256 KiB)'));
+      const imageInput = document.createElement('input'); imageInput.type = 'file'; imageInput.accept = 'image/png,image/jpeg,image/webp'; imageInput.setAttribute('aria-label', 'Chọn tệp ảnh'); imageFileLabel.append(imageInput);
+      const imageAltLabel = document.createElement('label'); imageAltLabel.append(document.createTextNode('Mô tả ảnh'));
+      const imageAlt = document.createElement('input'); imageAlt.type = 'text'; imageAlt.maxLength = 200; imageAlt.placeholder = 'Mô tả ngắn giúp người đọc hiểu ảnh'; imageAltLabel.append(imageAlt);
+      const insertImage = document.createElement('button'); insertImage.type = 'button'; insertImage.textContent = 'Chèn ảnh';
+      const cancelImage = document.createElement('button'); cancelImage.type = 'button'; cancelImage.textContent = 'Hủy';
+      [insertImage, cancelImage].forEach(control => control.addEventListener('mousedown', event => event.preventDefault()));
+      const imageNote = document.createElement('small'); imageNote.textContent = 'Ảnh sẽ hiển thị cùng nội dung bài giảng hoặc bài tập.';
+      const imageFeedback = document.createElement('p'); imageFeedback.className = 'course-rich-feedback'; imageFeedback.setAttribute('aria-live', 'polite');
+      const imageButton = button('▧', 'Chèn ảnh');
+      imageButton.addEventListener('click', () => { rememberSelection(); imagePanel.hidden = false; imageFeedback.textContent = ''; imageInput.focus(); });
+      imageInput.addEventListener('change', () => {
+        const file = imageInput.files?.[0];
+        imageFeedback.textContent = file && file.size > 256 * 1024 ? 'Ảnh vượt quá giới hạn 256 KiB.' : '';
+      });
+      insertImage.addEventListener('click', () => {
+        const file = imageInput.files?.[0]; const alt = imageAlt.value.trim();
+        if (!file) { imageFeedback.textContent = 'Chọn một tệp ảnh trước.'; return; }
+        if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) { imageFeedback.textContent = 'Chỉ hỗ trợ ảnh PNG, JPG hoặc WEBP.'; return; }
+        if (file.size < 1 || file.size > 256 * 1024) { imageFeedback.textContent = 'Ảnh phải lớn hơn 0 và tối đa 256 KiB.'; return; }
+        if (!alt) { imageFeedback.textContent = 'Nhập mô tả ảnh để người đọc dùng trình đọc màn hình có thể hiểu nội dung.'; imageAlt.focus(); return; }
+        const range = savedRange?.cloneRange();
+        if (!range || !editor.contains(range.commonAncestorContainer)) { imageFeedback.textContent = 'Không còn vị trí chèn. Hãy đặt con trỏ trong nội dung.'; return; }
+        const reader = new FileReader();
+        reader.onerror = () => { imageFeedback.textContent = 'Không đọc được tệp ảnh. Hãy chọn lại.'; };
+        reader.onload = () => {
+          const rawImage = document.createElement('img'); rawImage.src = String(reader.result || ''); rawImage.alt = alt;
+          const safeHtml = sanitizeCourseRichText(rawImage.outerHTML);
+          const parsed = new DOMParser().parseFromString(safeHtml, 'text/html'); const image = parsed.body.querySelector('img');
+          if (!image) { imageFeedback.textContent = 'Ảnh không hợp lệ hoặc vượt quá giới hạn cho phép.'; return; }
+          if (!editor.contains(range.commonAncestorContainer)) { imageFeedback.textContent = 'Vị trí chèn đã thay đổi. Hãy chọn lại vị trí trong nội dung.'; return; }
+          range.deleteContents(); range.insertNode(image);
+          const caret = document.createRange(); caret.setStartAfter(image); caret.collapse(true);
+          const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(caret);
+          savedRange = caret.cloneRange(); sync(); imagePanel.hidden = true; imageInput.value = ''; imageAlt.value = ''; imageFeedback.textContent = '';
+        };
+        reader.readAsDataURL(file);
+      });
+      cancelImage.addEventListener('click', () => { imagePanel.hidden = true; imageInput.value = ''; imageFeedback.textContent = ''; });
+      imagePanel.append(imageFileLabel, imageAltLabel, insertImage, cancelImage, imageNote, imageFeedback);
+
       const specialPanel = document.createElement('div'); specialPanel.className = 'course-rich-popover course-rich-specials'; specialPanel.hidden = true; specialPanel.setAttribute('role', 'group'); specialPanel.setAttribute('aria-label', 'Ký tự đặc biệt');
       const specialButton = button('Ω', 'Ký tự');
       specialButton.addEventListener('click', () => { rememberSelection(); specialPanel.hidden = !specialPanel.hidden; });
@@ -1909,7 +1963,7 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
         range.collapse(true); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range);
         sync(); savedRange = range.cloneRange();
       });
-      wrapper.append(toolbar, linkPanel, tablePanel, specialPanel, editor, savedValue); grid.append(wrapper);
+      wrapper.append(toolbar, linkPanel, tablePanel, imagePanel, specialPanel, editor, savedValue); grid.append(wrapper);
       return { editor, savedValue };
     };
     const planTitle = field('Tên giáo án *', 'title', plan?.title || ''); planTitle.required = true; planTitle.maxLength = 160;
@@ -1933,8 +1987,7 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       save.disabled = true; save.textContent = 'Đang lưu…'; error.hidden = true;
       try {
         richEditors.forEach(({ editor, savedValue }) => {
-          savedValue.value = sanitizeCourseRichText(editor.innerHTML);
-          if (savedValue.value.length > 10000) throw new Error('Nội dung bài giảng và bài tập tối đa 10.000 ký tự.');
+          savedValue.value = validateCourseRichText(editor.innerHTML);
         });
         const payload = Object.fromEntries(new FormData(form));
         delete payload.attachment; delete payload.clear_attachment;

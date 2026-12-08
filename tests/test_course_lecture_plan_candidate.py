@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import create_server, password_hash
+from modules.html_sanitizer import sanitize_rich_text
 from test_app import ApiClient
 
 
@@ -165,6 +166,36 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
         self.assertEqual(fetched["content"], "<p>Legacy safe text</p>")
         self.assertNotIn("onload", fetched["content"])
 
+    def test_inline_images_are_scoped_to_course_plans_and_bounded(self):
+        course_id, _ = self.create_course_with_session("LECTURE-INLINE-IMAGE")
+        plan_url = f"/api/courses/{course_id}/lectures"
+        image_bytes = (Path(__file__).parent.parent / "static" / "images" / "reference-logo.png").read_bytes()
+        self.assertLessEqual(len(image_bytes), 256 * 1024)
+        image_data = base64.b64encode(image_bytes).decode("ascii")
+        data_url = f"data:image/png;base64,{image_data}"
+        plan = self.request("POST", plan_url, {
+            "session_number": 1,
+            "title": "Inline image lesson",
+            "content": (
+                '<p>See the diagram</p>'
+                f'<img src="{data_url}" alt="Course diagram &amp; steps" onerror="alert(1)">'
+                '<img src="https://example.com/tracker.png" alt="external">'
+                '<img src="data:image/svg+xml;base64,PHN2Zy8+" alt="svg">'
+            ),
+        }, 201)
+        self.assertIn(f'<img src="{data_url}" alt="Course diagram &amp; steps" loading="lazy" referrerpolicy="no-referrer">', plan["content"])
+        self.assertEqual(plan["content"].count("<img "), 1)
+        for marker in ("onerror", "tracker.png", "image/svg+xml", "javascript:"):
+            self.assertNotIn(marker, plan["content"])
+        self.assertEqual(self.request("GET", plan_url)[0]["content"], plan["content"])
+
+        # The shared/public sanitizer continues to deny images unless the
+        # course-lesson boundary explicitly opts into its bounded image rule.
+        self.assertEqual(sanitize_rich_text(f'<img src="{data_url}" alt="public">'), "")
+        oversized = b"\x89PNG\r\n\x1a\n" + (b"x" * (256 * 1024 - 7))
+        too_large = "data:image/png;base64," + base64.b64encode(oversized).decode("ascii")
+        self.assertNotIn("<img", sanitize_rich_text(f'<img src="{too_large}" alt="large">', allow_inline_images=True))
+
     def test_course_read_scope_and_write_role(self):
         course_id, _ = self.create_course_with_session("LECTURE-RBAC")
         scoped_attachment = b"%PDF-1.4\nscoped attachment"
@@ -273,6 +304,7 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
         create_form_screenshot = artifact_dir / "lesson-plan-create-form.png"
         created_list_screenshot = artifact_dir / "lesson-plan-after-create.png"
         edit_form_screenshot = artifact_dir / "lesson-plan-edit-form.png"
+        inline_image_screenshot = artifact_dir / "lesson-plan-inline-image-insert.png"
         empty_plans_screenshot = artifact_dir / "lesson-plan-empty-without-sessions.png"
         artifact_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
@@ -285,6 +317,7 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
             "CENTER_EDU_TEST_SCREENSHOT_CREATE_FORM": str(create_form_screenshot),
             "CENTER_EDU_TEST_SCREENSHOT_CREATED_LIST": str(created_list_screenshot),
             "CENTER_EDU_TEST_SCREENSHOT_EDIT_FORM": str(edit_form_screenshot),
+            "CENTER_EDU_TEST_SCREENSHOT_INLINE_IMAGE": str(inline_image_screenshot),
             "CENTER_EDU_TEST_SCREENSHOT_EMPTY_PLANS": str(empty_plans_screenshot),
         })
         result = subprocess.run(
@@ -292,5 +325,5 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
             env=env, text=True, capture_output=True, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        for evidence in (screenshot, mobile_screenshot, create_list_screenshot, create_form_screenshot, created_list_screenshot, edit_form_screenshot):
+        for evidence in (screenshot, mobile_screenshot, create_list_screenshot, create_form_screenshot, created_list_screenshot, edit_form_screenshot, inline_image_screenshot):
             self.assertTrue(evidence.is_file(), evidence)

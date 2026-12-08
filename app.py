@@ -5736,9 +5736,15 @@ class CenterEduService:
     def _course_lecture_rich_text(value: Any, field: str) -> str:
         text = value if isinstance(value, str) else ("" if value is None else str(value))
         text = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-        if "\x00" in text or len(text) > 10000:
-            raise AppError(400, "VALIDATION_ERROR", f"{field} must be at most 10000 characters")
-        return sanitize_rich_text(text)
+        if "\x00" in text:
+            raise AppError(400, "VALIDATION_ERROR", f"{field} must be valid text")
+        if len(text) > 400_000:
+            raise AppError(413, "PAYLOAD_TOO_LARGE", f"{field} content exceeds the allowed size")
+        non_image_text = re.sub(r"<img\b[^>]*>", "", text, flags=re.IGNORECASE)
+        sanitized = sanitize_rich_text(text, allow_inline_images=True)
+        if len(non_image_text) > 10_000 or len(sanitized) > 400_000:
+            raise AppError(400, "VALIDATION_ERROR", f"{field} text must be at most 10000 characters and inline images must be within the size limit")
+        return sanitized
 
     @staticmethod
     def _course_lecture_attachment_values(
@@ -5809,8 +5815,8 @@ class CenterEduService:
         ).fetchall()
         plans = rows_dict(rows)
         for plan in plans:
-            plan["content"] = sanitize_rich_text(plan["content"] or "")
-            plan["homework"] = sanitize_rich_text(plan["homework"] or "")
+            plan["content"] = sanitize_rich_text(plan["content"] or "", allow_inline_images=True)
+            plan["homework"] = sanitize_rich_text(plan["homework"] or "", allow_inline_images=True)
         return plans
 
     def course_lecture_file(self, actor: sqlite3.Row, course_id: Any, lecture_id: Any) -> Dict[str, str]:
@@ -7860,8 +7866,8 @@ class CenterEduService:
         ).fetchall()
         plans = rows_dict(rows)
         for plan in plans:
-            plan["content"] = sanitize_rich_text(plan["content"] or "")
-            plan["homework"] = sanitize_rich_text(plan["homework"] or "")
+            plan["content"] = sanitize_rich_text(plan["content"] or "", allow_inline_images=True)
+            plan["homework"] = sanitize_rich_text(plan["homework"] or "", allow_inline_images=True)
         return plans
 
     def homework_submission_rows(
@@ -12291,12 +12297,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             if length < 0:
                 raise AppError(400, "INVALID_CONTENT_LENGTH", "Content-Length must not be negative")
             request_path = urlparse(self.path).path.rstrip("/")
-            bounded_course_file = (
-                re.fullmatch(r"/api/courses/[^/]+/syllabus/document", request_path)
-                or re.fullmatch(r"/api/courses/[^/]+/lectures(?:/\d+)?", request_path)
-            )
+            bounded_course_lecture = re.fullmatch(r"/api/courses/[^/]+/lectures(?:/\d+)?", request_path)
+            bounded_course_file = bounded_course_lecture or re.fullmatch(r"/api/courses/[^/]+/syllabus/document", request_path)
             bounded_homework_file = request_path == "/api/homework/submit"
-            limit = 7_100_000 if bounded_course_file or bounded_homework_file else 1_000_000
+            limit = 8_000_000 if bounded_course_lecture else 7_100_000 if bounded_course_file or bounded_homework_file else 1_000_000
             if length > limit:
                 raise AppError(413, "PAYLOAD_TOO_LARGE", "request body is too large")
             raw = self.rfile.read(length) if length else b"{}"

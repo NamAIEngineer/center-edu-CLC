@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
@@ -10,6 +11,7 @@ const screenshots = {
   createForm: process.env.CENTER_EDU_TEST_SCREENSHOT_CREATE_FORM,
   createdList: process.env.CENTER_EDU_TEST_SCREENSHOT_CREATED_LIST,
   editForm: process.env.CENTER_EDU_TEST_SCREENSHOT_EDIT_FORM,
+  inlineImage: process.env.CENTER_EDU_TEST_SCREENSHOT_INLINE_IMAGE,
   emptyPlans: process.env.CENTER_EDU_TEST_SCREENSHOT_EMPTY_PLANS,
   desktop: process.env.CENTER_EDU_TEST_SCREENSHOT,
   mobile: process.env.CENTER_EDU_TEST_SCREENSHOT_MOBILE,
@@ -19,6 +21,7 @@ if (!base || !password || Object.values(screenshots).some(value => !value) || ![
 }
 
 const browser = await chromium.launch({ headless: true });
+const inlineImageFixture = await readFile(new URL('../../static/images/reference-logo.png', import.meta.url));
 const context = await browser.newContext({ acceptDownloads: true, viewport: { width: 1440, height: 1000 } });
 const page = await context.newPage();
 page.setDefaultTimeout(10000);
@@ -33,6 +36,12 @@ try {
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
   assert.equal(await page.evaluate(() => CenterEduHtml.sanitize('<img src=x onerror="alert(1)"><script>alert(2)</script><b>safe</b>')), '<b>safe</b>');
+  const imageFixtureData = `data:image/png;base64,${inlineImageFixture.toString('base64')}`;
+  const safeInlineHtml = await page.evaluate(source => CenterEduHtml.sanitize(`<img src="${source}" alt="Test &amp; diagram" onerror="alert(1)">`, { allowInlineImages: true }), imageFixtureData);
+  assert.match(safeInlineHtml, /^<img src="data:image\/png;base64,/);
+  assert.match(safeInlineHtml, /alt="Test &amp; diagram" loading="lazy" referrerpolicy="no-referrer">$/);
+  assert.doesNotMatch(await page.evaluate(source => CenterEduHtml.sanitize(`<img src="${source}" alt="blocked">`, { allowInlineImages: true }), 'https://example.test/image.png'), /<img/);
+  assert.doesNotMatch(await page.evaluate(() => CenterEduHtml.sanitize('<img src="data:image/svg+xml;base64,PHN2Zy8+" alt="blocked">', { allowInlineImages: true })), /<img/);
   await page.evaluate(() => navigate('/training/course'));
   await page.getByRole('button', { name: 'Thêm mới' }).click();
   await page.waitForURL('**/training/course/create');
@@ -134,6 +143,24 @@ try {
   await contentField.getByRole('button', { name: 'Toàn màn hình' }).click();
   assert.equal(await contentField.evaluate(node => node.classList.contains('is-expanded')), true);
   await contentField.getByRole('button', { name: 'Thu nhỏ' }).click();
+  await contentEditor.evaluate(editor => {
+    const range = document.createRange(); range.selectNodeContents(editor); range.collapse(false);
+    const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); editor.focus();
+  });
+  await contentField.locator('.course-rich-toolbar').getByRole('button', { name: 'Chèn ảnh' }).click();
+  const imagePanel = contentField.locator('.course-rich-popover[aria-label="Chèn ảnh"]');
+  await imagePanel.waitFor({ state: 'visible' });
+  await imagePanel.locator('input[type=file]').setInputFiles({ name: 'course-diagram.png', mimeType: 'image/png', buffer: inlineImageFixture });
+  await imagePanel.getByLabel('Mô tả ảnh').fill('Sơ đồ khóa học');
+  await capture(screenshots.inlineImage);
+  await imagePanel.getByRole('button', { name: 'Chèn ảnh' }).click();
+  const insertedImage = contentEditor.locator('img[alt="Sơ đồ khóa học"]');
+  await insertedImage.waitFor();
+  await insertedImage.evaluate(image => new Promise((resolve, reject) => {
+    if (image.complete && image.naturalWidth > 0) return resolve();
+    image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', reject, { once: true });
+  }));
+  assert.match(await insertedImage.getAttribute('src'), /^data:image\/png;base64,/);
   const homeworkEditor = planDialog.locator('[data-rich-text=homework]');
   await homeworkEditor.fill('cross out\nH2O\nE=mc2\nItalic and underline\nnumbered item\nbulleted item\nremove link\nWorkbook page 8');
   const homeworkField = planDialog.locator('[data-field=homework]');
@@ -188,20 +215,23 @@ try {
   await homeworkField.getByRole('button', { name: 'Bỏ liên kết' }).click();
   assert.equal(await homeworkEditor.locator('a').count(), 0);
   await planDialog.locator('[name=equipment]').fill('Whiteboard');
-  await planDialog.locator('input[type=file]').setInputFiles({
+  await planDialog.locator('input[name=attachment]').setInputFiles({
     name: 'lesson.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nlesson attachment'),
   });
   await planDialog.getByRole('button', { name: 'Lưu giáo án' }).click();
   let lessonPlanRow = page.locator('.course-lecture-plan-panel tbody tr').filter({ hasText: 'Demo lecture plan' });
   await lessonPlanRow.waitFor();
   assert.match(await lessonPlanRow.innerText(), /Workbook page 8/);
-  const createdRichHtml = await lessonPlanRow.locator('td').nth(2).innerHTML();
+  const lessonCells = () => lessonPlanRow.locator(':scope > td');
+  const createdRichHtml = await lessonCells().nth(2).innerHTML();
   assert.match(createdRichHtml, /<(?:strong|b)>/);
   assert.match(createdRichHtml, /<a href="https:\/\/example\.com\/lesson"/);
   assert.match(createdRichHtml, /Explain and practice/, createdRichHtml);
   assert.ok(createdRichHtml.indexOf('<table>') > createdRichHtml.indexOf('</a>'), createdRichHtml);
   assert.match(createdRichHtml, /<hr>/);
-  assert.match(await lessonPlanRow.locator('td').nth(2).innerText(), /✓/);
+  assert.match(createdRichHtml, /<img src="data:image\/png;base64,/);
+  assert.match(createdRichHtml, /alt="Sơ đồ khóa học"/);
+  assert.match(await lessonCells().nth(2).innerText(), /✓/);
   await capture(screenshots.createdList);
 
   await lessonPlanRow.getByRole('button', { name: 'Sửa' }).click();
@@ -209,8 +239,20 @@ try {
   await capture(screenshots.editForm);
   await planDialog.locator('[name=title]').fill('Demo lecture plan edited');
   const editContentEditor = planDialog.locator('[data-rich-text=content]');
-  await editContentEditor.fill('Edited lesson steps <review> & support');
-  await editContentEditor.selectText();
+  await editContentEditor.locator('a').selectText();
+  await page.keyboard.type('Edited lesson steps <review> & support');
+  const editedPhraseSelected = await editContentEditor.evaluate((editor, value) => {
+    const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
+    let textNode;
+    while ((textNode = walker.nextNode())) {
+      const start = textNode.nodeValue.indexOf(value);
+      if (start < 0) continue;
+      const range = document.createRange(); range.setStart(textNode, start); range.setEnd(textNode, start + value.length);
+      editor.focus(); const selection = window.getSelection(); selection.removeAllRanges(); selection.addRange(range); return true;
+    }
+    return false;
+  }, 'Edited lesson steps <review> & support');
+  assert.equal(editedPhraseSelected, true, 'edited lesson text should remain selectable');
   await planDialog.locator('[data-field=content]').getByRole('button', { name: 'Nghiêng' }).click();
   await planDialog.getByRole('button', { name: 'Lưu giáo án' }).click();
   lessonPlanRow = page.locator('.course-lecture-plan-panel tbody tr').filter({ hasText: 'Demo lecture plan edited' });
@@ -227,8 +269,9 @@ try {
   await lessonPlanRow.waitFor();
   assert.match(await lessonPlanRow.innerText(), /Edited lesson steps/);
   assert.match(await lessonPlanRow.innerText(), /Workbook page 8/);
-  assert.match(await lessonPlanRow.locator('td').nth(2).innerHTML(), /<(?:em|i)>/);
-  const reloadedHomeworkHtml = await lessonPlanRow.locator('td').nth(3).innerHTML();
+  assert.match(await lessonCells().nth(2).innerHTML(), /<(?:em|i)>/);
+  assert.equal(await lessonCells().nth(2).locator('img[alt="Sơ đồ khóa học"]').count(), 1);
+  const reloadedHomeworkHtml = await lessonCells().nth(3).innerHTML();
   assert.match(reloadedHomeworkHtml, /<strike>cross out<\/strike>/);
   assert.match(reloadedHomeworkHtml, /<sub>H2O<\/sub>/);
   assert.match(reloadedHomeworkHtml, /<sup>E=mc2<\/sup>/);
@@ -250,6 +293,8 @@ try {
   assert.match(workbookHtml, /<th>Trang, thiết bị<\/th><th>File bài giảng<\/th><th>Hành động<\/th>/);
   assert.match(workbookHtml, /Edited lesson steps/);
   assert.match(workbookHtml, /&lt;review&gt; &amp; support/);
+  assert.match(workbookHtml, /\[Ảnh: Sơ đồ khóa học\]/);
+  assert.doesNotMatch(workbookHtml, /data:image\//);
   assert.match(workbookHtml, /Workbook page 8/);
 
   await page.setViewportSize({ width: 390, height: 844 });
