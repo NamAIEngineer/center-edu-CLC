@@ -44,4 +44,12 @@ This release slice covers `/finance/transfer/index`, its item-transfer and class
 
 - The live demo's second and third tabs still need a successful visual comparison. The local item-transfer view had no item-transfer rows in its disposable fixture; the screenshot proves the empty state only, not end-to-end item-transfer CRUD.
 - This slice does not verify CRUD for every screen and role. The existing 137-route audit is navigation/visible-header evidence, not per-role, per-route CRUD acceptance. The broader product goal remains active.
-- No demo write, production CRUD, production database cleanup, or production schema change was made by these checks. Production deployment still needs the usual pre-release backup, health check and rollback target verification.
+- No demo write, production CRUD, or production database cleanup was made by these checks.
+
+## Production deployment
+
+- `main` contains release commit `42a4fed863354d4b1dccb6219da4c721ccc4190f`; `/srv/center-edu/current` points to the matching release and `center-edu.service` is active.
+- Before switching releases, the live SQLite database was backed up to `/var/lib/center-edu/backups/center-edu.sqlite3.before-42a4fed.20261208.bak`, mode `0600`. The backup passed the script's integrity check.
+- A canary started on a temporary copy of that backup, returned health `200`, passed `PRAGMA integrity_check`, and was stopped; the canary database and log were removed.
+- Post-release public `/api/health` returned `200`. Public `/app.js` and `/app.css` hashes match the tested release artifacts.
+- Read-only integrity checks on both backup and live SQLite returned `ok`; row counts matched across all 78 tables. No production business rows were created or deleted.
