@@ -25,6 +25,8 @@ The demo was inspected read-only. No class, room, student, or timetable record w
 - Full Python suites on this candidate: **414/414 passed** (`110` root, `276` in `tests/`, `28` in `modules/tests/`).
 - Browser workflow on disposable SQLite: **PASS**. Opened the class wizard from the class list; selected two differently coded rooms with the same visible name; created the class and roster; edited the recurring schedule; checked room placements across both stored lesson weeks; and exercised syllabus, reschedule, cancel and replacement. Browser console/page errors: **0**.
 - A seven-room fixture (including the duplicate-name pair) renders **9 headers**, matching the demo's observed two fixed columns plus seven room columns; the duplicate rooms stay separate and are individually identified by room code.
+- Cross-module Teacher regression `attendance-session-teacher-workflow.mjs`: **PASS**. The assigned teacher marked the assigned session, filtered homework, recorded student departure, and was denied attendance writes outside the teacher's assigned date; class-teacher access still worked.
+- Whole-app first-action route smoke on a separate empty disposable database: **137/137 routes**, **108** empty screens with a working entry action, and **0 page errors**. It did not measure viewport overflow.
 - Python compilation, JavaScript syntax checks and `git diff --check`: **PASS**.
 - All CRUD verification used an isolated temporary SQLite database that the browser test removes at exit. The workspace database and demo database were not used.
 
@@ -37,11 +39,12 @@ Synthetic local browser captures (no real student data):
 - [Class after save](screenshots/class-list-after-save.png)
 - [Saved class roster](screenshots/class-roster-after-save.png)
 - [Same-name rooms kept in separate timetable columns](screenshots/timetable-duplicate-room-identities.png)
+- Teacher scope: [assigned session roster](screenshots/teacher-role/01-session-teacher-roster.png), [saved attendance](screenshots/teacher-role/02-session-teacher-saved.png), [homework after reload](screenshots/teacher-role/03-homework-filter-after-reload.png), [departure selection](screenshots/teacher-role/04-departure-assigned-session.png), [departure saved](screenshots/teacher-role/05-departure-saved.png), and [unassigned date denied](screenshots/teacher-role/06-unassigned-date-denied.png).
 
 The local screenshots are captured from synthetic fixtures. Demo screenshots are kept outside the repository because the demo contains real account data.
 
 ## Release status and limits
 
-Commit `50ffaca` is pushed to `origin/main`. Public production health remains `ok`, but the public JavaScript and training-module hashes still match base `0a46451`, so this commit is not live. Batch SSH key authentication was refused; no production backup was made and no production files, service, or database were changed. Deployment requires an authenticated VPS session, an integrity-checked online database backup, the release switch, and health/asset verification.
+Commits `50ffaca` and `0d2be77` are pushed to `origin/main`. Public production health remains `ok`, but the public JavaScript and training-module hashes still match base `0a46451`, so these commits are not live. Batch SSH key authentication was refused; no production backup was made and no production files, service, or database were changed. Deployment requires an authenticated VPS session, an integrity-checked online database backup, the release switch, and health/asset verification.
 
 This report proves the room-identity and class-schedule slice only. It does not claim full app or every-role parity. Other route-level and role-level acceptance items remain in the broader release audit.
