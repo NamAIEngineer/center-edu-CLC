@@ -76,7 +76,7 @@ try {
     await page.goto(`${base}/training/homework`, { waitUntil: 'networkidle' });
     await page.locator('#homework-prerequisite').waitFor();
     assert.equal(await page.locator('#homework-prerequisite').innerText(), 'Tạo khóa học trước');
-    await page.getByRole('heading', { name: 'Homework' }).waitFor({ state: 'visible' });
+    await page.getByRole('heading', { name: 'Bài tập về nhà' }).waitFor({ state: 'visible' });
     await save(page, 'homework-first-run-prerequisite.png');
 
     await page.locator('#homework-prerequisite').click();
@@ -154,6 +154,7 @@ try {
     await save(page, 'test-results-saved.png');
 
     await page.goto(`${base}/training/homework`, { waitUntil: 'networkidle' });
+    await page.getByRole('tab', { name: 'Quản lý bài tập' }).click();
     await page.locator('#add-homework').click();
     const homeworkForm = page.locator('.modal-backdrop').filter({ hasText: 'Tạo bài tập' });
     await homeworkForm.waitFor();
@@ -173,6 +174,7 @@ try {
     await waitForToastToClose(page);
     await save(page, 'homework-created-row.png');
     await page.reload({ waitUntil: 'networkidle' });
+    await page.getByRole('tab', { name: 'Quản lý bài tập' }).click();
     const homeworkRow = page.locator('#screen table tbody tr').filter({ hasText: 'Bài tập kiểm thử' });
     await homeworkRow.waitFor();
     await page.locator('#homework-status-filter').selectOption('OPEN');
@@ -189,11 +191,12 @@ try {
     const homeworkFailure = '**/api/homework';
     await page.route(homeworkFailure, route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'QA_FAILURE', message: 'temporary test failure' } }) }));
     await page.goto(`${base}/training/homework`, { waitUntil: 'networkidle' });
-    await page.locator('#homework-retry').waitFor();
+    await page.getByRole('tab', { name: 'Quản lý bài tập' }).click();
+    await page.locator('#homework-assignment-retry').waitFor();
     await page.getByRole('alert').getByText('Không thể tải danh sách bài tập.').waitFor();
     await save(page, 'homework-load-error-retry.png');
     await page.unroute(homeworkFailure);
-    await page.locator('#homework-retry').click();
+    await page.locator('#homework-assignment-retry').click();
     await page.locator('#add-homework').waitFor();
     page.on('response', onResponse);
     assert.deepEqual(errors, []);

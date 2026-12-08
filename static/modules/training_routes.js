@@ -4625,7 +4625,7 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
     '/training/absent-v2': 'Xin nghỉ', '/training/course': 'Khóa học', '/training/timetable': 'Thời khóa biểu',
     '/training/attendance': 'Điểm danh', '/training/daily-evaluation-v2': 'Đánh giá hàng ngày',
     '/training/announcement': 'Thông báo', '/training/event': 'Sự kiện đào tạo', '/training/post': 'Bài viết',
-    '/training/test': 'Kiểm tra', '/training/homework': 'Homework', '/training/elearn/topic': 'Bộ đề',
+    '/training/test': 'Kiểm tra', '/training/homework': 'Bài tập về nhà', '/training/elearn/topic': 'Bộ đề',
     '/training/elearn/exam_first_test': 'Danh sách bài test đầu vào', '/training/class_enroll_trail_wait': 'Danh sách khách hàng đăng ký học thử',
     '/training/confirm': 'Xác nhận ghi danh', '/training/customer_test': 'Danh sách test / hẹn test',
     '/training/pending_enrollment/index': 'Đăng ký chờ lớp',

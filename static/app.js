@@ -2530,24 +2530,177 @@ async function tests(el){
   attachServerTableFilters(el,tableId,['test-class-filter','test-status-filter','test-date-from','test-date-to','test-filter-clear'],'/api/tests',v=>{const q=new URLSearchParams();if(v['test-class-filter'])q.set('class',v['test-class-filter']);if(v['test-status-filter'])q.set('status',v['test-status-filter']);if(v['test-date-from'])q.set('date_from',v['test-date-from']);if(v['test-date-to'])q.set('date_to',v['test-date-to']);return q;},'tests');
   el.onclick=e=>{const result=e.target.closest('.test-results');if(result)testResultsModal(result.dataset.id,canCreate);};
 }
+const homeworkScreenState={classId:'',sessionId:'',studentStatus:'ALL',submissionStatus:'ALL',query:'',tab:'sessions'};
 async function homework(el){
   el.classList.add('training-assessments-screen');
-  let list,classesList,coursesList;
-  try{[list,classesList,coursesList]=await Promise.all([load('/api/homework','homework'),load('/api/classes','classes'),load('/api/courses','courses')]);}
-  catch(_error){
-    el.innerHTML=head('Homework','Bài tập theo lớp và hạn nộp.')+'<div class="card empty" role="alert"><p>Không thể tải danh sách bài tập.</p><button class="ghost" type="button" id="homework-retry">Thử lại</button></div>';
+  let classesList=[],coursesList=[];
+  try{
+    classesList=await load('/api/classes','classes');
+    if(state.user.role!=='STUDENT')coursesList=await load('/api/courses','courses');
+  }catch(_error){
+    el.innerHTML=head('Bài tập về nhà','Theo dõi bài tập theo từng buổi học.')+'<div class="card empty" role="alert"><p>Không thể tải dữ liệu bài tập.</p><button class="ghost" type="button" id="homework-retry">Thử lại</button></div>';
     $('#homework-retry')?.addEventListener('click',()=>render());
     return;
   }
-  const canCreate=['ADMIN','TEACHER'].includes(state.user.role)||(state.user.role==='STAFF'&&canAction('create'));
+  const role=state.user.role;
+  const canManage=['ADMIN','TEACHER'].includes(role)||(role==='STAFF'&&canAction('create'));
+  const canGrade=['ADMIN','TEACHER'].includes(role)||(role==='STAFF'&&canAction('update'));
+  const canComment=['ADMIN','TEACHER','STUDENT'].includes(role)||(role==='STAFF'&&canAction('update'));
   const hasClasses=classesList.length>0;
-  const canStartClass=!hasClasses&&canCreate&&state.user.role!=='TEACHER';
-  const action=hasClasses&&canCreate?'<button class="primary" id="add-homework">Tạo bài tập</button>':canStartClass?`<button class="primary" id="homework-prerequisite">${coursesList.length?'Tạo lớp trước':'Tạo khóa học trước'}</button>`:'';
-  el.innerHTML=head('Homework','Bài tập theo lớp và hạn nộp.',action)+(!hasClasses?`<div class="card empty assessment-prerequisite" role="status"><p>${canStartClass?'Muốn tạo bài tập, cần có khóa học và lớp học trước.':'Chưa có lớp được phân công để hiển thị bài tập.'}</p></div>`:'')+`<div class="filter-strip"><label>Lớp<select id="homework-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="homework-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Hạn từ<input id="homework-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Hạn đến<input id="homework-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="homework-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài tập',[{label:'Hạn nộp',key:'due_date'},{label:'Tiêu đề',key:'title'},{label:'Lớp',key:'class_code'},{label:'Người tạo',key:'created_by_name'},{label:'Trạng thái',key:'status'}],list);
-  $('#add-homework')?.addEventListener('click',()=>homeworkModal());
-  $('#homework-prerequisite')?.addEventListener('click',()=>navigate(coursesList.length?'/training/class/create':'/training/course'));
-  const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
-  attachServerTableFilters(el,tableId,['homework-class-filter','homework-status-filter','homework-date-from','homework-date-to','homework-filter-clear'],'/api/homework',v=>{const q=new URLSearchParams();if(v['homework-class-filter'])q.set('class',v['homework-class-filter']);if(v['homework-status-filter'])q.set('status',v['homework-status-filter']);if(v['homework-date-from'])q.set('date_from',v['homework-date-from']);if(v['homework-date-to'])q.set('date_to',v['homework-date-to']);return q;},'homework');
+  const savedClass=classesList.some(x=>String(x.id)===String(homeworkScreenState.classId))?String(homeworkScreenState.classId):String(classesList[0]?.id||'');
+  homeworkScreenState.classId=savedClass;
+  const canOpenAssignments=role!=='STUDENT';
+  const initialTab=canOpenAssignments?homeworkScreenState.tab:'sessions';
+  el.innerHTML=head('Bài tập về nhà','Theo dõi bài nộp theo lớp và từng buổi học.')+`<div class="tab-strip homework-tabs" role="tablist" aria-label="Màn hình bài tập"><button type="button" class="ref-tab ${initialTab==='sessions'?'active':''}" role="tab" aria-selected="${initialTab==='sessions'}" data-homework-tab="sessions">Bài tập theo buổi</button>${canOpenAssignments?'<button type="button" class="ref-tab '+(initialTab==='assignments'?'active':'')+'" role="tab" aria-selected="'+(initialTab==='assignments')+'" data-homework-tab="assignments">Quản lý bài tập</button>':''}</div><section id="homework-session-view" role="tabpanel" ${initialTab==='sessions'?'':'hidden'}></section>${canOpenAssignments?'<section id="homework-assignment-view" role="tabpanel" '+(initialTab==='assignments'?'':'hidden')+'></section>':''}`;
+  const sessionView=el.querySelector('#homework-session-view');
+  const assignmentView=el.querySelector('#homework-assignment-view');
+  el.querySelectorAll('[data-homework-tab]').forEach(button=>button.addEventListener('click',()=>{
+    homeworkScreenState.tab=button.dataset.homeworkTab;
+    el.querySelectorAll('[data-homework-tab]').forEach(tab=>{const active=tab===button;tab.classList.toggle('active',active);tab.setAttribute('aria-selected',String(active));});
+    sessionView.hidden=homeworkScreenState.tab!=='sessions';
+    if(assignmentView)assignmentView.hidden=homeworkScreenState.tab!=='assignments';
+    if(homeworkScreenState.tab==='assignments'&&assignmentView&&!assignmentView.dataset.loaded)renderHomeworkAssignments(assignmentView,classesList,coursesList,canManage);
+  }));
+  if(!hasClasses){
+    const canStartClass=canManage&&role!=='TEACHER';
+    sessionView.innerHTML=`<div class="card empty assessment-prerequisite" role="status"><p>${canStartClass?'Muốn theo dõi bài tập, hãy tạo khóa học và lớp học trước.':'Chưa có lớp học được phân công để hiển thị.'}</p>${canStartClass?`<button class="primary" id="homework-prerequisite">${coursesList.length?'Tạo lớp học trước':'Tạo khóa học trước'}</button>`:''}</div>`;
+    $('#homework-prerequisite')?.addEventListener('click',()=>navigate(coursesList.length?'/training/class/create':'/training/course'));
+  }else{
+    homeworkScreenState.tab=initialTab;
+    await renderHomeworkSessionView(sessionView,classesList,{role,canGrade,canComment});
+  }
+  if(initialTab==='assignments'&&assignmentView)await renderHomeworkAssignments(assignmentView,classesList,coursesList,canManage);
+}
+
+async function renderHomeworkSessionView(panel,classesList,{role,canGrade,canComment}){
+  const selectedClass=classesList.find(x=>String(x.id)===String(homeworkScreenState.classId));
+  panel.innerHTML=`<div class="filter-strip homework-filters"><label>Tìm học viên<input id="homework-student-search" type="search" value="${esc(homeworkScreenState.query)}" placeholder="Tìm kiếm học viên…"></label><label>Lớp<select id="homework-session-class">${classesList.map(x=>`<option value="${x.id}" ${String(x.id)===String(homeworkScreenState.classId)?'selected':''}>${esc(x.code)} — ${esc(x.course_name||x.name)}</option>`).join('')}</select></label><label>Buổi học<select id="homework-session-select" disabled><option>Đang tải buổi học…</option></select></label>${role==='STUDENT'?'':`<label>Trạng thái học viên<select id="homework-student-status"><option value="ALL">Tất cả</option><option value="ENROLLED">Đang học</option><option value="COMPLETED">Đã học</option></select></label>`}<label>Trạng thái bài nộp<select id="homework-submission-status"><option value="ALL">Tất cả</option><option value="SUBMITTED">Đã trả bài</option><option value="MISSING">Chưa trả bài</option></select></label></div><div id="homework-session-content" aria-live="polite"><div class="card empty homework-loading"><span class="homework-spinner" aria-hidden="true"></span> Đang tải danh sách học viên…</div></div>`;
+  const classSelect=panel.querySelector('#homework-session-class');
+  const sessionSelect=panel.querySelector('#homework-session-select');
+  const searchInput=panel.querySelector('#homework-student-search');
+  const studentStatus=panel.querySelector('#homework-student-status');
+  const submissionStatus=panel.querySelector('#homework-submission-status');
+  const content=panel.querySelector('#homework-session-content');
+  if(studentStatus)studentStatus.value=homeworkScreenState.studentStatus;
+  submissionStatus.value=homeworkScreenState.submissionStatus;
+  let sessions=[];
+  const fillSessions=async preserve=>{
+    const classId=classSelect.value;
+    homeworkScreenState.classId=classId;
+    sessionSelect.disabled=true;
+    sessionSelect.innerHTML='<option value="">Đang tải buổi học…</option>';
+    content.innerHTML='<div class="card empty homework-loading"><span class="homework-spinner" aria-hidden="true"></span> Đang tải danh sách học viên…</div>';
+    try{
+      const data=await api(`/api/homework/sessions?class_id=${encodeURIComponent(classId)}`);
+      sessions=data.data||[];
+      const existing=sessions.find(x=>String(x.id)===String(homeworkScreenState.sessionId));
+      homeworkScreenState.sessionId=preserve&&existing?String(existing.id):String(sessions[0]?.id||'');
+      sessionSelect.innerHTML=sessions.length?sessions.map(s=>`<option value="${s.id}" ${String(s.id)===homeworkScreenState.sessionId?'selected':''}>Buổi ${esc(s.session_number)} · ${esc(formatDateValue(s.session_date))} (${esc(s.start_time)}–${esc(s.end_time)})${s.status==='CANCELLED'?' · Đã hủy':''}</option>`).join(''):'<option value="">Chưa có buổi học</option>';
+      sessionSelect.disabled=!sessions.length;
+      if(sessions.length)await refreshRows();
+      else content.innerHTML='<div class="card empty" role="status"><p>Lớp này chưa có lịch buổi học.</p></div>';
+    }catch(error){
+      sessionSelect.innerHTML='<option value="">Không tải được buổi học</option>';
+      content.innerHTML=`<div class="card empty" role="alert"><p>${esc(error.message||'Không thể tải buổi học.')}</p><button class="ghost" type="button" id="homework-session-retry">Thử lại</button></div>`;
+      panel.querySelector('#homework-session-retry')?.addEventListener('click',()=>fillSessions(true));
+    }
+  };
+  const refreshRows=async()=>{
+    const sessionId=sessionSelect.value||homeworkScreenState.sessionId;
+    if(!sessionId){content.innerHTML='<div class="card empty" role="status"><p>Chọn buổi học để xem bài nộp.</p></div>';return;}
+    homeworkScreenState.sessionId=String(sessionId);
+    homeworkScreenState.studentStatus=studentStatus?.value||'ALL';
+    homeworkScreenState.submissionStatus=submissionStatus.value;
+    content.innerHTML='<div class="card empty homework-loading"><span class="homework-spinner" aria-hidden="true"></span> Đang tải danh sách học viên…</div>';
+    homeworkScreenState.query=searchInput.value.trim();
+    const query=new URLSearchParams({session_id:sessionId,submission_status:homeworkScreenState.submissionStatus});
+    if(homeworkScreenState.query)query.set('q',homeworkScreenState.query);
+    if(studentStatus)query.set('student_status',homeworkScreenState.studentStatus);
+    try{
+      const data=await api(`/api/homework/submissions?${query}`);
+      const rows=data.data||[];
+      const selectedSession=sessions.find(x=>String(x.id)===String(sessionId));
+      const table=rows.length?`<div class="table-wrap homework-table-wrap"><table class="homework-submission-table"><thead><tr><th>No.</th><th>Học viên</th><th>Nội dung bài tập</th><th>Thời gian nộp bài</th><th>Nội dung bài làm</th><th>Đính kèm</th><th>Điểm</th><th>Nội dung trao đổi</th>${role==='STUDENT'?'<th>Thao tác</th>':''}</tr></thead><tbody>${rows.map((row,index)=>`<tr data-student-id="${row.student_id}" data-submission-id="${row.submission_id||''}"><td>${index+1}</td><td><strong>${esc(row.full_name)}</strong><small>${esc(row.student_code)} · ${row.student_status==='COMPLETED'?'Đã học':'Đang học'}</small></td><td class="homework-content-cell">${row.homework_content?esc(row.homework_content):'<span class="muted">Chưa nhập nội dung bài tập cho buổi này.</span>'}</td><td>${row.submitted_at?esc(homeworkTimestamp(row.submitted_at)):'Chưa nộp'}</td><td class="homework-answer-cell">${row.answer?esc(row.answer):'—'}</td><td>${row.attachment_name&&row.submission_id?`<button class="small-action homework-attachment" type="button" data-id="${row.submission_id}">${esc(row.attachment_name)}</button>`:'—'}</td><td>${canGrade?`<div class="homework-score-control"><input aria-label="Điểm của ${esc(row.full_name)}" class="homework-score-input" type="number" min="0" step="any" value="${row.score===null?'':esc(row.score)}"><button class="small-action homework-score-save" type="button">Lưu</button></div>`:row.score===null?'—':esc(row.score)}</td><td><button class="small-action homework-comment" type="button" data-student-id="${row.student_id}" data-student-name="${esc(row.full_name)}">Bình luận${row.comment_count?` (${row.comment_count})`:''}</button></td>${role==='STUDENT'?`<td><button class="small-action homework-submit" type="button" data-student-id="${row.student_id}">${row.submitted_at?'Cập nhật bài':'Nộp bài'}</button></td>`:''}</tr>`).join('')}</tbody></table></div>`:'<div class="card empty" role="status"><p>Không có học viên khớp với bộ lọc của buổi học này.</p></div>';
+      content.innerHTML=`<div class="homework-session-summary"><span>${esc(selectedSession?.class_code||'')}</span><span>Buổi ${esc(selectedSession?.session_number||'')}</span><span>${esc(formatDateValue(selectedSession?.session_date||''))}</span><span>${rows.length} học viên</span></div>${table}`;
+    }catch(error){
+      content.innerHTML=`<div class="card empty" role="alert"><p>${esc(error.message||'Không thể tải danh sách học viên.')}</p><button class="ghost" type="button" id="homework-rows-retry">Thử lại</button></div>`;
+      content.querySelector('#homework-rows-retry')?.addEventListener('click',refreshRows);
+    }
+  };
+  classSelect.addEventListener('change',()=>{homeworkScreenState.sessionId='';fillSessions(false);});
+  sessionSelect.addEventListener('change',refreshRows);
+  studentStatus?.addEventListener('change',refreshRows);
+  submissionStatus.addEventListener('change',refreshRows);
+  let searchTimer=0;searchInput.addEventListener('input',()=>{clearTimeout(searchTimer);searchTimer=setTimeout(refreshRows,250);});
+  panel.addEventListener('click',async event=>{
+    const scoreButton=event.target.closest('.homework-score-save');
+    const commentButton=event.target.closest('.homework-comment');
+    const submitButton=event.target.closest('.homework-submit');
+    const attachmentButton=event.target.closest('.homework-attachment');
+    if(scoreButton){
+      const row=scoreButton.closest('tr');const input=row.querySelector('.homework-score-input');
+      scoreButton.disabled=true;scoreButton.textContent='Đang lưu…';
+      try{await api('/api/homework/score',{method:'POST',body:{session_id:homeworkScreenState.sessionId,student_id:row.dataset.studentId,score:input.value}});toast('Đã lưu điểm');await refreshRows();}
+      catch(error){scoreButton.disabled=false;scoreButton.textContent='Lưu';toast(error.message||'Không thể lưu điểm');}
+    }else if(commentButton){
+      homeworkCommentModal(homeworkScreenState.sessionId,commentButton.dataset.studentId,commentButton.dataset.studentName,canComment,refreshRows);
+    }else if(submitButton){
+      const row=submitButton.closest('tr');homeworkSubmitModal(homeworkScreenState.sessionId,row,refreshRows);
+    }else if(attachmentButton){
+      try{await downloadHomeworkAttachment(attachmentButton.dataset.id);}
+      catch(error){toast(error.message||'Không thể tải tệp bài làm');}
+    }
+  });
+  await fillSessions(true);
+}
+
+async function renderHomeworkAssignments(panel,classesList,coursesList,canCreate){
+  panel.dataset.loaded='1';
+  let list;
+  try{list=await load('/api/homework','homework');}
+  catch(_error){panel.innerHTML='<div class="card empty" role="alert"><p>Không thể tải danh sách bài tập.</p><button class="ghost" type="button" id="homework-assignment-retry">Thử lại</button></div>';panel.querySelector('#homework-assignment-retry')?.addEventListener('click',()=>renderHomeworkAssignments(panel,classesList,coursesList,canCreate));return;}
+  const action=classesList.length&&canCreate?'<button class="primary" id="add-homework">Tạo bài tập</button>':'';
+  panel.innerHTML=`<div class="homework-panel-heading"><p class="muted">Danh mục bài tập theo lớp và hạn nộp.</p>${action}</div><div class="filter-strip"><label>Lớp<select id="homework-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${esc(x.code)}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="homework-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Hạn từ<input id="homework-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Hạn đến<input id="homework-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="homework-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài tập',[{label:'Hạn nộp',key:'due_date'},{label:'Tiêu đề',key:'title'},{label:'Lớp',key:'class_code'},{label:'Người tạo',key:'created_by_name'},{label:'Trạng thái',key:'status'}],list);
+  panel.querySelector('#add-homework')?.addEventListener('click',()=>homeworkModal());
+  const tableId=panel.querySelector('[data-table-card]')?.dataset.tableCard;
+  attachServerTableFilters(panel,tableId,['homework-class-filter','homework-status-filter','homework-date-from','homework-date-to','homework-filter-clear'],'/api/homework',v=>{const q=new URLSearchParams();if(v['homework-class-filter'])q.set('class',v['homework-class-filter']);if(v['homework-status-filter'])q.set('status',v['homework-status-filter']);if(v['homework-date-from'])q.set('date_from',v['homework-date-from']);if(v['homework-date-to'])q.set('date_to',v['homework-date-to']);return q;},'homework');
+  wireDateInputs(panel);
+}
+
+function homeworkTimestamp(value){const raw=String(value||'').replace('T',' ');const date=raw.slice(0,10);const time=raw.slice(11,16);return `${formatDateValue(date)}${time?` ${time}`:''}`;}
+
+async function homeworkCommentModal(sessionId,studentId,studentName,canComment,onSaved){
+  const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal homework-modal" role="dialog" aria-modal="true" aria-labelledby="homework-comment-title"><h2 id="homework-comment-title">Trao đổi bài tập · ${esc(studentName)}</h2><div class="homework-comment-list" aria-live="polite"><div class="homework-loading"><span class="homework-spinner" aria-hidden="true"></span> Đang tải trao đổi…</div></div>${canComment?'<form class="homework-comment-form"><label for="homework-comment-body">Bình luận</label><textarea id="homework-comment-body" name="body" maxlength="2000" rows="3" required placeholder="Nhập nội dung trao đổi"></textarea><p class="error modal-error" role="alert"></p><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button><button class="primary homework-submit-action">Gửi bình luận</button></div></form>':'<div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div>'}</div>`;
+  document.body.append(wrap);
+  wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+  const list=wrap.querySelector('.homework-comment-list');
+  const loadComments=async()=>{try{const q=new URLSearchParams({session_id:sessionId,student_id:studentId});const data=await api(`/api/homework/comments?${q}`);const comments=data.data||[];list.innerHTML=comments.length?comments.map(x=>`<article class="homework-comment-item"><div><strong>${esc(x.author_name)}</strong><time>${esc(homeworkTimestamp(x.created_at))}</time></div><p>${esc(x.body)}</p></article>`).join(''):'<p class="empty-row">Chưa có bình luận nào.</p>';}
+    catch(error){list.innerHTML=`<p class="error" role="alert">${esc(error.message||'Không thể tải trao đổi.')}</p>`;}};
+  await loadComments();
+  const form=wrap.querySelector('.homework-comment-form');
+  form?.addEventListener('submit',async event=>{event.preventDefault();const button=form.querySelector('.homework-submit-action');button.disabled=true;button.innerHTML='<span class="homework-spinner homework-spinner-light" aria-hidden="true"></span> Đang gửi…';form.querySelector('.modal-error').textContent='';try{await api('/api/homework/comments',{method:'POST',body:{session_id:sessionId,student_id:studentId,body:form.elements.body.value}});form.reset();await loadComments();await onSaved?.();toast('Đã gửi bình luận');}
+    catch(error){form.querySelector('.modal-error').textContent=error.message||'Không thể gửi bình luận.';}
+    finally{button.disabled=false;button.textContent='Gửi bình luận';}});
+  form?.querySelector('textarea')?.focus();
+}
+
+async function homeworkSubmitModal(sessionId,row,onSaved){
+  const answer=row.querySelector('.homework-answer-cell')?.textContent.trim()||'';
+  const attachmentName=row.querySelector('.homework-attachment')?.textContent.trim()||'';
+  const isSubmitted=row.querySelector('.homework-submit')?.textContent.trim()==='Cập nhật bài';
+  const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal homework-modal" role="dialog" aria-modal="true" aria-labelledby="homework-submit-title"><h2 id="homework-submit-title">${isSubmitted?'Cập nhật bài tập':'Nộp bài tập'}</h2><p class="muted">Bài nộp sẽ được lưu cho buổi học đang chọn.</p><form><label for="homework-answer">Nội dung bài làm</label><textarea id="homework-answer" name="answer" maxlength="10000" rows="5" placeholder="Nhập bài làm">${esc(answer==='—'?'':answer)}</textarea>${attachmentName?`<label class="homework-clear-file"><input type="checkbox" name="clear_attachment"> Gỡ tệp hiện tại: ${esc(attachmentName)}</label>`:''}<label for="homework-upload">Đính kèm tệp (PDF, DOCX, PPTX, XLSX, PNG, JPG, WEBP; tối đa 5 MiB)<input id="homework-upload" type="file" accept=".pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.webp"></label><p class="error modal-error" role="alert"></p><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary homework-submit-action">${isSubmitted?'Lưu cập nhật':'Nộp bài'}</button></div></form></div>`;
+  document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+  wrap.querySelector('form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget;const button=form.querySelector('.homework-submit-action');const file=form.querySelector('#homework-upload').files?.[0];const answerText=form.elements.answer.value.trim();const error=form.querySelector('.modal-error');error.textContent='';if(file&&file.size>5*1024*1024){error.textContent='Tệp bài làm tối đa 5 MiB';return;}if(!answerText&&!file&&!(form.elements.clear_attachment?.checked===false&&attachmentName)){error.textContent='Hãy nhập bài làm hoặc đính kèm tệp';return;}
+    button.disabled=true;button.innerHTML='<span class="homework-spinner homework-spinner-light" aria-hidden="true"></span> Đang lưu…';
+    try{const body={session_id:sessionId,answer:answerText,clear_attachment:!!form.elements.clear_attachment?.checked};if(file){const encoded=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||'').split(',')[1]||'');reader.onerror=()=>reject(new Error('Không thể đọc tệp bài làm'));reader.readAsDataURL(file);});body.attachment_name=file.name;body.attachment_base64=encoded;}await api('/api/homework/submit',{method:'POST',body});wrap.remove();toast('Đã nộp bài');await onSaved?.();}
+    catch(errorValue){error.textContent=errorValue.message||'Không thể nộp bài.';button.disabled=false;button.textContent='Nộp bài';}};
+  wrap.querySelector('#homework-answer')?.focus();
+}
+
+async function downloadHomeworkAttachment(id){
+  const data=(await api(`/api/homework/submissions/${encodeURIComponent(id)}/attachment`)).data;
+  const bytes=Uint8Array.from(atob(data.file_base64),character=>character.charCodeAt(0));
+  const blob=new Blob([bytes],{type:data.file_type||'application/octet-stream'});const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download=data.file_name||'bai-lam';document.body.append(link);link.click();link.remove();URL.revokeObjectURL(url);
 }
 async function trials(el){
   const list=await load('/api/trial-registrations','trials');

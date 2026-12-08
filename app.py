@@ -631,6 +631,36 @@ CREATE TABLE IF NOT EXISTS homework (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Homework on the reference screen belongs to a scheduled class session and
+-- has one submission per enrolled student. Keep this separate from the
+-- course-level assignment catalogue above, which remains available to staff.
+CREATE TABLE IF NOT EXISTS homework_submissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES timetable_sessions(id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    answer TEXT NOT NULL DEFAULT '',
+    submitted_at TEXT,
+    score REAL CHECK(score IS NULL OR score >= 0),
+    attachment_name TEXT NOT NULL DEFAULT '',
+    attachment_type TEXT NOT NULL DEFAULT '',
+    attachment_data BLOB,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(session_id, student_id)
+);
+
+CREATE TABLE IF NOT EXISTS homework_comments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id INTEGER NOT NULL REFERENCES timetable_sessions(id) ON DELETE CASCADE,
+    student_id INTEGER NOT NULL REFERENCES students(id) ON DELETE CASCADE,
+    author_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    author_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_homework_comments_session_student
+    ON homework_comments(session_id, student_id, id);
+
 CREATE TABLE IF NOT EXISTS trial_registrations (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     full_name TEXT NOT NULL,
@@ -7755,6 +7785,239 @@ class CenterEduService:
         sql += " ORDER BY h.due_date DESC"
         return rows_dict(self.db.execute(sql, params).fetchall())
 
+    def _homework_session_for_actor(self, actor: sqlite3.Row, session_id: Any) -> sqlite3.Row:
+        parsed_id = self._integer(session_id, "session_id", minimum=1)
+        session = self.db.execute(
+            "SELECT t.id,t.class_id,t.session_number,t.session_date,t.start_time,t.end_time,t.status,"
+            "t.teacher_id,c.teacher_id AS class_teacher_id,c.course_id,c.code AS class_code,co.name AS course_name "
+            "FROM timetable_sessions t JOIN classes c ON c.id=t.class_id "
+            "JOIN courses co ON co.id=c.course_id WHERE t.id=?",
+            (parsed_id,),
+        ).fetchone()
+        if session is None:
+            raise AppError(404, "HOMEWORK_SESSION_NOT_FOUND", "Không tìm thấy buổi học")
+        if actor["role"] == "TEACHER":
+            if session["teacher_id"] != actor["id"] and not (
+                session["teacher_id"] is None and session["class_teacher_id"] == actor["id"]
+            ):
+                raise AppError(403, "FORBIDDEN", "giáo viên không được phân công buổi học này")
+        elif actor["role"] == "STUDENT":
+            enrolled = self.db.execute(
+                "SELECT 1 FROM enrollments e JOIN students s ON s.id=e.student_id "
+                "WHERE e.class_id=? AND e.status IN ('ENROLLED','COMPLETED') AND s.user_id=?",
+                (session["class_id"], actor["id"]),
+            ).fetchone()
+            if enrolled is None:
+                raise AppError(404, "HOMEWORK_SESSION_NOT_FOUND", "Không tìm thấy buổi học")
+        else:
+            self.require_entity_scope(actor, "class", session["class_id"])
+        return session
+
+    def homework_sessions(self, actor: sqlite3.Row, class_id: Any) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "STUDENT", "BRANCH_MANAGER")
+        parsed_class_id = self._integer(class_id, "class_id", minimum=1)
+        classroom = self.db.execute("SELECT id,teacher_id,course_id FROM classes WHERE id=?", (parsed_class_id,)).fetchone()
+        if classroom is None:
+            raise AppError(404, "CLASS_NOT_FOUND", "class not found")
+        params: List[Any] = [parsed_class_id]
+        filters = ["t.class_id=?"]
+        if actor["role"] == "TEACHER":
+            filters.append("(t.teacher_id=? OR (t.teacher_id IS NULL AND c.teacher_id=?))")
+            params.extend((actor["id"], actor["id"]))
+        elif actor["role"] == "STUDENT":
+            filters.append(
+                "EXISTS (SELECT 1 FROM enrollments e JOIN students s ON s.id=e.student_id "
+                "WHERE e.class_id=t.class_id AND e.status IN ('ENROLLED','COMPLETED') AND s.user_id=?)"
+            )
+            params.append(actor["id"])
+        else:
+            self.require_entity_scope(actor, "class", parsed_class_id)
+        rows = self.db.execute(
+            "SELECT t.id,t.class_id,t.session_number,t.session_date,t.start_time,t.end_time,t.status,"
+            "c.code AS class_code,co.name AS course_name,COALESCE(p.homework,'') AS homework_content "
+            "FROM timetable_sessions t JOIN classes c ON c.id=t.class_id "
+            "JOIN courses co ON co.id=c.course_id "
+            "LEFT JOIN course_lecture_plans p ON p.id=(SELECT p2.id FROM course_lecture_plans p2 "
+            "WHERE p2.course_id=c.course_id AND p2.session_number=t.session_number "
+            "ORDER BY p2.updated_at DESC,p2.id DESC LIMIT 1) "
+            "WHERE " + " AND ".join(filters) + " ORDER BY t.session_date DESC,t.start_time DESC,t.id DESC LIMIT 1000",
+            params,
+        ).fetchall()
+        return rows_dict(rows)
+
+    def homework_submission_rows(
+        self, actor: sqlite3.Row, session_id: Any, student_status: str = "", submission_status: str = "", query: str = "",
+    ) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "STUDENT", "BRANCH_MANAGER")
+        session = self._homework_session_for_actor(actor, session_id)
+        student_status = clean_text(student_status, 16).upper()
+        submission_status = clean_text(submission_status, 16).upper()
+        if student_status and student_status not in {"ALL", "ENROLLED", "COMPLETED"}:
+            raise AppError(400, "VALIDATION_ERROR", "student_status is invalid")
+        if submission_status and submission_status not in {"ALL", "SUBMITTED", "MISSING"}:
+            raise AppError(400, "VALIDATION_ERROR", "submission_status is invalid")
+        query = clean_text(query, 160).strip()
+        sql = (
+            "SELECT s.id AS student_id,s.student_code,s.full_name,e.status AS student_status,"
+            "hs.id AS submission_id,COALESCE(hs.answer,'') AS answer,hs.submitted_at,"
+            "CASE WHEN ?='STUDENT' AND hs.submitted_at IS NULL THEN NULL ELSE hs.score END AS score,"
+            "hs.attachment_name,hs.attachment_type,COALESCE(hc.comment_count,0) AS comment_count,"
+            "COALESCE(p.homework,'') AS homework_content "
+            "FROM enrollments e JOIN students s ON s.id=e.student_id "
+            "LEFT JOIN homework_submissions hs ON hs.session_id=? AND hs.student_id=s.id "
+            "LEFT JOIN (SELECT session_id,student_id,COUNT(*) AS comment_count FROM homework_comments "
+            "WHERE session_id=? GROUP BY session_id,student_id) hc ON hc.student_id=s.id "
+            "LEFT JOIN course_lecture_plans p ON p.id=(SELECT p2.id FROM course_lecture_plans p2 "
+            "WHERE p2.course_id=? AND p2.session_number=? ORDER BY p2.updated_at DESC,p2.id DESC LIMIT 1) "
+            "WHERE e.class_id=? AND e.status IN ('ENROLLED','COMPLETED')"
+        )
+        params: List[Any] = [actor["role"], session["id"], session["id"], session["course_id"], session["session_number"], session["class_id"]]
+        if actor["role"] == "STUDENT":
+            sql += " AND s.user_id=?"
+            params.append(actor["id"])
+        elif student_status in {"ENROLLED", "COMPLETED"}:
+            sql += " AND e.status=?"
+            params.append(student_status)
+        if query:
+            sql += " AND (s.full_name LIKE ? OR s.student_code LIKE ?)"
+            params.extend((f"%{query}%", f"%{query}%"))
+        if submission_status == "SUBMITTED":
+            sql += " AND hs.submitted_at IS NOT NULL"
+        elif submission_status == "MISSING":
+            sql += " AND hs.submitted_at IS NULL"
+        sql += " ORDER BY s.full_name,s.id"
+        return rows_dict(self.db.execute(sql, params).fetchall())
+
+    def submit_homework(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "STUDENT")
+        session = self._homework_session_for_actor(actor, payload.get("session_id"))
+        if session["status"] == "CANCELLED":
+            raise AppError(409, "HOMEWORK_SESSION_CANCELLED", "Không thể nộp bài cho buổi học đã hủy")
+        student = self.db.execute("SELECT id FROM students WHERE user_id=?", (actor["id"],)).fetchone()
+        if student is None:
+            raise AppError(403, "FORBIDDEN", "tài khoản chưa được liên kết với học viên")
+        self._enrolled_student(session["class_id"], student["id"])
+        current = self.db.execute(
+            "SELECT * FROM homework_submissions WHERE session_id=? AND student_id=?",
+            (session["id"], student["id"]),
+        ).fetchone()
+        answer = self._course_lecture_text(payload.get("answer", ""), "answer")
+        file_name, file_type, file_data = self._course_lecture_attachment_values(payload, current)
+        if not answer and file_data is None:
+            raise AppError(400, "VALIDATION_ERROR", "Hãy nhập bài làm hoặc đính kèm tệp")
+        self.db.execute(
+            "INSERT INTO homework_submissions(session_id,student_id,answer,submitted_at,attachment_name,attachment_type,attachment_data) "
+            "VALUES(?,?,?,CURRENT_TIMESTAMP,?,?,?) ON CONFLICT(session_id,student_id) DO UPDATE SET "
+            "answer=excluded.answer,submitted_at=CURRENT_TIMESTAMP,attachment_name=excluded.attachment_name,"
+            "attachment_type=excluded.attachment_type,attachment_data=excluded.attachment_data,updated_at=CURRENT_TIMESTAMP",
+            (session["id"], student["id"], answer, file_name, file_type, file_data),
+        )
+        self.db.commit()
+        row = self.db.execute(
+            "SELECT id,session_id,student_id,answer,submitted_at,score,attachment_name,attachment_type,updated_at "
+            "FROM homework_submissions WHERE session_id=? AND student_id=?",
+            (session["id"], student["id"]),
+        ).fetchone()
+        self.audit(actor["id"], "SUBMIT", "homework_submission", row["id"] if row else None, {"session_id": session["id"]})
+        return row_dict(row) or {}
+
+    def score_homework(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        session = self._homework_session_for_actor(actor, payload.get("session_id"))
+        student_id = self._integer(payload.get("student_id"), "student_id", minimum=1)
+        student = self.db.execute(
+            "SELECT id FROM students WHERE id=? AND EXISTS (SELECT 1 FROM enrollments e "
+            "WHERE e.student_id=students.id AND e.class_id=? AND e.status IN ('ENROLLED','COMPLETED'))",
+            (student_id, session["class_id"]),
+        ).fetchone()
+        if student is None:
+            raise AppError(400, "NOT_ENROLLED", "học viên không thuộc lớp của buổi học này")
+        submission = self.db.execute(
+            "SELECT id,submitted_at FROM homework_submissions WHERE session_id=? AND student_id=?",
+            (session["id"], student_id),
+        ).fetchone()
+        if submission is None or submission["submitted_at"] is None:
+            raise AppError(409, "HOMEWORK_NOT_SUBMITTED", "Chỉ có thể chấm điểm sau khi học viên nộp bài")
+        if "score" not in payload:
+            raise AppError(400, "VALIDATION_ERROR", "score is required")
+        score = None if payload["score"] in (None, "") else self._number(payload["score"], "score", minimum=0)
+        self.db.execute(
+            "INSERT INTO homework_submissions(session_id,student_id,score) VALUES(?,?,?) "
+            "ON CONFLICT(session_id,student_id) DO UPDATE SET score=excluded.score,updated_at=CURRENT_TIMESTAMP",
+            (session["id"], student_id, score),
+        )
+        self.db.commit()
+        row = self.db.execute(
+            "SELECT id,session_id,student_id,answer,submitted_at,score,attachment_name,attachment_type,updated_at "
+            "FROM homework_submissions WHERE session_id=? AND student_id=?",
+            (session["id"], student_id),
+        ).fetchone()
+        self.audit(actor["id"], "SCORE", "homework_submission", row["id"] if row else None, {"session_id": session["id"], "student_id": student_id, "score": score})
+        return row_dict(row) or {}
+
+    def homework_comments(self, actor: sqlite3.Row, session_id: Any, student_id: Any) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "STUDENT", "BRANCH_MANAGER")
+        session = self._homework_session_for_actor(actor, session_id)
+        parsed_student_id = self._integer(student_id, "student_id", minimum=1)
+        student = self.db.execute(
+            "SELECT id,user_id FROM students WHERE id=? AND EXISTS (SELECT 1 FROM enrollments e "
+            "WHERE e.student_id=students.id AND e.class_id=? AND e.status IN ('ENROLLED','COMPLETED'))",
+            (parsed_student_id, session["class_id"]),
+        ).fetchone()
+        if student is None or (actor["role"] == "STUDENT" and student["user_id"] != actor["id"]):
+            raise AppError(404, "HOMEWORK_STUDENT_NOT_FOUND", "Không tìm thấy học viên trong buổi học")
+        rows = self.db.execute(
+            "SELECT id,author_name,body,created_at FROM homework_comments "
+            "WHERE session_id=? AND student_id=? ORDER BY id",
+            (session["id"], parsed_student_id),
+        ).fetchall()
+        return rows_dict(rows)
+
+    def add_homework_comment(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "STUDENT")
+        session = self._homework_session_for_actor(actor, payload.get("session_id"))
+        student_id = self._integer(payload.get("student_id"), "student_id", minimum=1)
+        student = self.db.execute(
+            "SELECT id,user_id FROM students WHERE id=? AND EXISTS (SELECT 1 FROM enrollments e "
+            "WHERE e.student_id=students.id AND e.class_id=? AND e.status IN ('ENROLLED','COMPLETED'))",
+            (student_id, session["class_id"]),
+        ).fetchone()
+        if student is None or (actor["role"] == "STUDENT" and student["user_id"] != actor["id"]):
+            raise AppError(404, "HOMEWORK_STUDENT_NOT_FOUND", "Không tìm thấy học viên trong buổi học")
+        body = clean_text(payload.get("body", ""), 2000)
+        if not body:
+            raise AppError(400, "VALIDATION_ERROR", "Nội dung bình luận không được để trống")
+        author = self.db.execute("SELECT full_name FROM users WHERE id=?", (actor["id"],)).fetchone()
+        cur = self.db.execute(
+            "INSERT INTO homework_comments(session_id,student_id,author_id,author_name,body) VALUES(?,?,?,?,?)",
+            (session["id"], student_id, actor["id"], str(author["full_name"] if author else "Người dùng"), body),
+        )
+        self.db.commit()
+        row = self.db.execute("SELECT id,author_name,body,created_at FROM homework_comments WHERE id=?", (cur.lastrowid,)).fetchone()
+        self.audit(actor["id"], "COMMENT", "homework_submission", cur.lastrowid, {"session_id": session["id"], "student_id": student_id})
+        return row_dict(row) or {}
+
+    def homework_submission_file(self, actor: sqlite3.Row, submission_id: Any) -> Dict[str, str]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "STUDENT", "BRANCH_MANAGER")
+        parsed_id = self._integer(submission_id, "submission_id", minimum=1)
+        row = self.db.execute(
+            "SELECT h.id,h.session_id,h.student_id,h.attachment_name,h.attachment_type,h.attachment_data "
+            "FROM homework_submissions h WHERE h.id=?",
+            (parsed_id,),
+        ).fetchone()
+        if row is None or row["attachment_data"] is None:
+            raise AppError(404, "HOMEWORK_ATTACHMENT_NOT_FOUND", "Không tìm thấy tệp bài làm")
+        session = self._homework_session_for_actor(actor, row["session_id"])
+        if actor["role"] == "STUDENT":
+            owner = self.db.execute("SELECT user_id FROM students WHERE id=?", (row["student_id"],)).fetchone()
+            if owner is None or owner["user_id"] != actor["id"]:
+                raise AppError(404, "HOMEWORK_ATTACHMENT_NOT_FOUND", "Không tìm thấy tệp bài làm")
+        return {
+            "file_name": str(row["attachment_name"]),
+            "file_type": str(row["attachment_type"]),
+            "file_base64": base64.b64encode(bytes(row["attachment_data"])).decode("ascii"),
+        }
+
     def trial_registrations(
         self,
         actor: sqlite3.Row,
@@ -11845,6 +12108,7 @@ _STAFF_READ_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("/api/pending-enrollments", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
     ("/api/call-history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
     ("/api/callcenter/history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
+    ("/api/homework", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
 )
 
 
@@ -12012,7 +12276,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 re.fullmatch(r"/api/courses/[^/]+/syllabus/document", request_path)
                 or re.fullmatch(r"/api/courses/[^/]+/lectures(?:/\d+)?", request_path)
             )
-            limit = 7_100_000 if bounded_course_file else 1_000_000
+            bounded_homework_file = request_path == "/api/homework/submit"
+            limit = 7_100_000 if bounded_course_file or bounded_homework_file else 1_000_000
             if length > limit:
                 raise AppError(413, "PAYLOAD_TOO_LARGE", "request body is too large")
             raw = self.rfile.read(length) if length else b"{}"
@@ -12487,6 +12752,28 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path.startswith("/api/tests/") and path.endswith("/results"):
                 test_id = path.split("/")[-2]
                 self.send_json(200, {"ok": True, "data": self.service.test_results(user, test_id)})
+            elif path == "/api/homework/sessions":
+                params = parse_qs(parsed.query)
+                self.send_json(200, {"ok": True, "data": self.service.homework_sessions(
+                    user, params.get("class_id", [""])[0],
+                )})
+            elif path == "/api/homework/submissions":
+                params = parse_qs(parsed.query)
+                self.send_json(200, {"ok": True, "data": self.service.homework_submission_rows(
+                    user,
+                    params.get("session_id", [""])[0],
+                    params.get("student_status", [""])[0],
+                    params.get("submission_status", [""])[0],
+                    params.get("q", [""])[0],
+                )})
+            elif path == "/api/homework/comments":
+                params = parse_qs(parsed.query)
+                self.send_json(200, {"ok": True, "data": self.service.homework_comments(
+                    user, params.get("session_id", [""])[0], params.get("student_id", [""])[0],
+                )})
+            elif re.fullmatch(r"/api/homework/submissions/\d+/attachment", path):
+                submission_id = path.split("/")[-2]
+                self.send_json(200, {"ok": True, "data": self.service.homework_submission_file(user, submission_id)})
             elif path == "/api/homework":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.homework(
@@ -13229,6 +13516,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(201, {"ok": True, "data": self.service.add_test(user, payload)})
             elif path == "/api/test-results":
                 self.send_json(200, {"ok": True, "data": self.service.upsert_test_result(user, payload)})
+            elif path == "/api/homework/submit":
+                self.send_json(200, {"ok": True, "data": self.service.submit_homework(user, payload)})
+            elif path == "/api/homework/score":
+                self.send_json(200, {"ok": True, "data": self.service.score_homework(user, payload)})
+            elif path == "/api/homework/comments":
+                self.send_json(201, {"ok": True, "data": self.service.add_homework_comment(user, payload)})
             elif path == "/api/homework":
                 self.send_json(201, {"ok": True, "data": self.service.add_homework(user, payload)})
             elif path == "/api/trial-registrations":
