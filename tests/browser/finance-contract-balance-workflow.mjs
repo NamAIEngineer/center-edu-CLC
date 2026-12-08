@@ -58,10 +58,26 @@ try {
     const due = new Date();
     due.setDate(due.getDate() - 1);
     const dueDate = `${due.getFullYear()}-${String(due.getMonth() + 1).padStart(2, '0')}-${String(due.getDate()).padStart(2, '0')}`;
+    const branch = (await api('/api/branch-manager/branches')).data[0];
+    const student = (await api('/api/students', { method: 'POST', body: {
+      student_code: `QA-BALANCE-${suffix}`, full_name: 'Học viên kiểm thử cân đối',
+      email: `qa-balance-${suffix}@example.test`, branch_id: branch.id,
+    } })).data;
+    const course = (await api('/api/courses', { method: 'POST', body: {
+      code: `QA-BALANCE-${suffix}`, name: 'Khóa kiểm thử cân đối', sessions_count: 10,
+      fee_method: 'BY_COURSE', fee: 1000000,
+    } })).data;
+    const classroom = (await api('/api/classes', { method: 'POST', body: {
+      course_id: course.id, code: `QA-BALANCE-${suffix}`, name: 'Lớp kiểm thử cân đối',
+      branch_id: branch.id, status: 'OPEN',
+    } })).data;
     const record = (await api('/api/finance/contracts', { method: 'POST', body: {
       contract_code: `QA-BALANCE-${suffix}`,
       created_date: new Date().toISOString().slice(0, 10),
+      customer_type: 'STUDENT', student_id: student.id, account_id: student.id,
+      course_id: course.id, class_id: classroom.id,
       payment_due_date: dueDate,
+      payment_due_amount: 750000,
       total_amount: 1000000,
       paid_amount: 250000,
       payment_status: 'PAID',
@@ -81,22 +97,26 @@ try {
   await row.getByRole('button', { name: 'Chỉnh sửa hợp đồng' }).click();
   const modal = page.locator('.modal').filter({ has: page.getByRole('heading', { name: 'Sửa hợp đồng' }) });
   await modal.waitFor();
-  assert.equal(await modal.locator('[name=version]').inputValue(), '1');
-  await capture('contract-edit-with-version.png');
+  await capture('contract-edit-before-conflict.png');
   await page.evaluate(async id => api(`/api/finance/contracts/${id}`, { method: 'POST', body: { version: 1, note: 'Đã cập nhật từ cửa sổ khác' } }), fixture.id);
   await modal.locator('[name=paid_amount]').fill('1000000');
+  const staleRequest = page.waitForRequest(request => request.url().includes(`/api/finance/contracts/${fixture.id}`) && request.method() === 'POST');
   const staleUpdate = page.waitForResponse(response => response.url().includes(`/api/finance/contracts/${fixture.id}`) && response.request().method() === 'POST');
   await modal.getByRole('button', { name: 'Lưu' }).click();
+  assert.equal((await staleRequest).postDataJSON().version, 1);
   assert.equal((await staleUpdate).status(), 409);
+  await capture('contract-edit-conflict-reload.png');
   await modal.getByRole('button', { name: 'Tải lại' }).click();
   const refreshedModal = page.locator('.modal').filter({ has: page.getByRole('heading', { name: 'Sửa hợp đồng' }) });
   await refreshedModal.waitFor();
-  assert.equal(await refreshedModal.locator('[name=version]').inputValue(), '2');
   assert.equal(await refreshedModal.locator('[name=note]').inputValue(), 'Đã cập nhật từ cửa sổ khác');
   await capture('contract-edit-conflict-reloaded.png');
   await refreshedModal.locator('[name=paid_amount]').fill('1000000');
+  await refreshedModal.locator('.contract-due-remove').click();
+  const refreshedRequest = page.waitForRequest(request => request.url().includes(`/api/finance/contracts/${fixture.id}`) && request.method() === 'POST');
   const update = page.waitForResponse(response => response.url().includes(`/api/finance/contracts/${fixture.id}`) && response.request().method() === 'POST');
   await refreshedModal.getByRole('button', { name: 'Lưu' }).click();
+  assert.equal((await refreshedRequest).postDataJSON().version, 2);
   assert.equal((await update).status(), 200);
   await row.locator('.badge').filter({ hasText: 'Đã thanh toán' }).waitFor();
   await row.getByText('0 VND', { exact: true }).waitFor();

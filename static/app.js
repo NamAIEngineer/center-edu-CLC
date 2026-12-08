@@ -2796,7 +2796,10 @@ async function financeContractBuilderModal({record=null,prefill={}}={}){
       const saved=(await api(record?`/api/finance/contracts/${record.id}`:'/api/finance/contracts',{method:'POST',body})).data;
       wrap.remove();toast(record?'Đã cập nhật hợp đồng':'Đã tạo hợp đồng');render();
       if(submitter?.dataset.action==='invoice')await financeContractBillModal(saved.id);
-    }catch(err){wrap.querySelector('.modal-error').textContent=err.message;restore();}
+    }catch(err){
+      if(!record||!conflictMessage(err,wrap,()=>financeContractEditModal(record.id))) wrap.querySelector('.modal-error').textContent=err.message;
+      restore();
+    }
   };
   updateTotals();return wrap;
 }
