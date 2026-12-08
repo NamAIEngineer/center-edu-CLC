@@ -26,4 +26,7 @@ Screenshots: [demo editor](screenshots/demo-edit-lecture-reference.png), [local 
 
 ## Release
 
-Pending: deploy only after the code commit is pushed, a production backup is verified, and the public service/assets are checked against the release commit.
+- Code commit `67db2f71fd5a3a8849b0b34f2c5a05e7c8aecbc8` was pushed fast-forward to `main` and is active at `/srv/center-edu/releases/67db2f71fd5a3a8849b0b34f2c5a05e7c8aecbc8`.
+- Before switching, `/var/lib/center-edu/backups/center-edu.sqlite3.before-67db2f7-20261208.bak` passed SQLite integrity checks and has mode `0600`.
+- After restart, `center-edu.service` was active and `/api/health` returned healthy. The home page and public-registration HTML returned HTTP 200; deployed entrypoint, registration, training, sanitizer, app.js, and app.css hashes matched the release.
+- Live and backup SQLite databases both passed `PRAGMA integrity_check`; all 80 table row counts matched (74 rows total). This release adds no schema migration and changed no production business data.
