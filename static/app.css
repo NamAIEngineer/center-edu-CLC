@@ -802,7 +802,8 @@ textarea {
 .training-class-info-panel .training-wizard-radio-group { position: relative; display: block; min-width: 0; }
 .training-class-info-panel .training-wizard-radio-group legend { position: absolute; top: 50%; left: 0; width: 34%; margin: 0; padding: 0; text-align: right; transform: translateY(-50%); }
 .training-class-info-panel .training-wizard-radio-options { gap: 8px 14px; margin-left: calc(34% + 10px); }
-.training-class-info-panel .training-wizard-field:has(textarea) { grid-column: 1 / -1; grid-template-columns: minmax(120px, 16%) minmax(0, 1fr); }
+.training-class-info-panel .training-wizard-field:has(textarea) { grid-column: auto; grid-template-columns: minmax(0, 1fr); gap: 6px; }
+.training-class-info-panel .training-wizard-field:has(textarea) > span:first-child { text-align: left; }
 @media (max-width: 700px) {
   .training-create-wizard { padding: 16px; }
   .training-class-create-wizard { padding: 0; }

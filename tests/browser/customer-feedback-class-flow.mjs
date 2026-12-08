@@ -128,6 +128,25 @@ try {
   await form.locator('[name=primary_manager]').fill('CM kiểm thử chính');
   await form.locator('[name=secondary_manager]').fill('CM kiểm thử phụ');
   await form.locator('[name=course_id]').selectOption(String(setup.course.id));
+  const demoFieldRows = await form.evaluate(node => {
+    const top = name => Math.round(node.querySelector(`.training-wizard-field:has([name="${name}"])`).getBoundingClientRect().top);
+    return {
+      sessionAndHours: [top('number_of_session'), top('number_of_hours')],
+      teacherSessionCounts: [top('number_of_session_vietnam_teacher'), top('number_of_session_foreign_teacher')],
+      capacityAndNote: [top('max_student'), top('note')],
+      noteBounds: (() => {
+        const capacity = node.querySelector('.training-wizard-field:has([name="max_student"])').getBoundingClientRect();
+        const note = node.querySelector('.training-wizard-field:has([name="note"])').getBoundingClientRect();
+        const panel = node.querySelector('.training-class-info-panel').getBoundingClientRect();
+        return { capacityLeft: capacity.left, noteLeft: note.left, noteWidth: note.width, panelWidth: panel.width };
+      })(),
+    };
+  });
+  assert.equal(demoFieldRows.sessionAndHours[0], demoFieldRows.sessionAndHours[1], 'session count and total hours should share the demo row');
+  assert.equal(demoFieldRows.teacherSessionCounts[0], demoFieldRows.teacherSessionCounts[1], 'teacher session counts should share the demo row');
+  assert.equal(demoFieldRows.capacityAndNote[0], demoFieldRows.capacityAndNote[1], 'capacity and notes should share the demo row');
+  assert.ok(demoFieldRows.noteBounds.noteLeft > demoFieldRows.noteBounds.capacityLeft, 'notes should stay in the right column beside capacity');
+  assert.ok(demoFieldRows.noteBounds.noteWidth < demoFieldRows.noteBounds.panelWidth * 0.65, 'notes should not expand across both desktop columns');
   assert.equal(await form.locator('[name=daily_evaluation]').evaluate(node => node.tagName), 'SELECT');
   assert.equal(await form.locator('[name=daily_evaluation]').inputValue(), 'Đánh giá chuẩn');
   assert.equal(await form.locator('[name=type_cost][value="0"]').isChecked(), true);

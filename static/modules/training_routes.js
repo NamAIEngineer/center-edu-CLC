@@ -1018,7 +1018,13 @@ async function renderClassCreate(target, { api } = {}) {
     teacherLink.textContent = 'Tạo tài khoản giáo viên';
     teacherHelp.append(teacherLink);
   } else teacherHelp.textContent = 'Cần thêm giáo viên? Liên hệ quản trị viên.';
-  CLASS_CREATE_NUMBER_FIELDS.slice(0, 4).forEach(([name, label]) => classPanel.append(classCreateInput(label, name, 'number', '', name === 'number_of_session')));
+  const numberFields = new Map(CLASS_CREATE_NUMBER_FIELDS.map(([name, label]) => [
+    name, classCreateInput(label, name, 'number', '', name === 'number_of_session'),
+  ]));
+  const appendNumberFields = (names) => names.forEach((name) => classPanel.append(numberFields.get(name)));
+  // Keep each desktop row paired like the demo: sessions with total hours,
+  // then Vietnamese and foreign-teacher session counts.
+  appendNumberFields(['number_of_session', 'number_of_hours', 'number_of_session_vietnam_teacher', 'number_of_session_foreign_teacher']);
   classPanel.append(classCreateInput('Ngày bắt đầu', 'open_at', 'date', '', true));
   const endDateField = classCreateInput('Ngày kết thúc dự kiến', 'close_at', 'date');
   classPanel.append(endDateField);
@@ -1028,11 +1034,12 @@ async function renderClassCreate(target, { api } = {}) {
     .map((value) => ({ value, label: value }));
   const evaluationSelect = classCreateSelect('Đánh giá hằng ngày', 'daily_evaluation', [{ value: '', label: 'Chọn bài đánh giá' }, ...evaluationOptions]);
   classPanel.append(evaluationSelect);
-  classPanel.append(teacherField, teacherHelp);
-  CLASS_CREATE_NUMBER_FIELDS.slice(4).forEach(([name, label]) => classPanel.append(classCreateInput(label, name, 'number')));
+  appendNumberFields(['max_student']);
+  classPanel.append(classCreateInput('Ghi chú', 'note', 'textarea'));
+  appendNumberFields(['max_student_per_session']);
   classPanel.append(classCreateInput('CM chính', 'primary_manager'));
   classPanel.append(classCreateInput('CM phụ', 'secondary_manager'));
-  classPanel.append(classCreateInput('Ghi chú', 'note', 'textarea'));
+  classPanel.append(teacherField, teacherHelp);
   panels.push(classPanel);
   form.append(classPanel);
 

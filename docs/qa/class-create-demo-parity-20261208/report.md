@@ -60,3 +60,9 @@ If schedule saving fails, the class remains saved and the user can retry. Initia
 ### Release status
 
 The class wizard changes (`3c8ce8e`) and course lesson-editor inline-image improvement (`a6f936a`) are both on `origin/main`. The combined class-flow browser test, 32 timetable/training tests, and nine lesson-plan/registration tests pass on disposable SQLite databases. Production has not yet been switched or verified for these commits; the earlier deployment section above is historical and does not include them.
+
+## 2026-12-09 visual parity follow-up
+
+Compared the retained live-demo Step 1 screenshot (`screenshots/demo-reference/class-create-step1-20261208.png`) with a fresh 1440×1000 local browser capture (`screenshots/2026-12-09/class-info-viewport.png`). The local form had drifted in its two-column field order: total hours did not sit beside session count, and notes spanned both columns. Reordered only the rendered fields, preserving their API names and values, so session count/hours, Vietnamese/foreign teacher session counts, and student capacity/notes now pair like the demo. The note field remains responsive and collapses to one column on mobile.
+
+The browser test now asserts those desktop row pairings and that notes remain in the right column. `tests/browser/customer-feedback-class-flow.mjs` passed after the change, covering create, two weekly slots, enrollment, schedule edit, syllabus, session history, mobile layout and clean browser errors. `tests.test_class_weekly_slots`, `tests.test_class_weekly_schedule_feedback`, and `tests.test_training_supervision` passed (**32 tests**); JavaScript syntax checks and `git diff --check` passed. All CRUD used the test's disposable SQLite database, which the test removed. No demo or production data was changed for this follow-up.
