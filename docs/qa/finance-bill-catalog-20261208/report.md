@@ -28,6 +28,14 @@ Scope: invoice line source selection and persistence only; this is not a full-ap
 - `tests/browser/finance-contract-course-catalog-flow.mjs`: **PASS** on an isolated SQLite database. It created a contract with an unmapped course, selected a physical inventory item on its invoice, checked the visible stock hint, saved, reloaded, verified both source IDs and totals, and checked the invoice list's inventory amount summary. Browser page errors: **0**.
 - `python3 -m py_compile`, `node --check`, and `git diff --check`: passed.
 
+## Validation rerun — 2026-12-09
+
+- Re-ran `python3 -m unittest tests.test_finance_bill_workflow tests.test_finance_item_export`: **9/9 passed**.
+- Re-ran `tests/browser/finance-contract-course-catalog-flow.mjs`: **PASS**, using a fresh disposable SQLite database; the test's `finally` block stopped the server and removed its temporary directory. It created a contract, invoice, payment schedule, promotions and inventory line, then verified save/edit/reload persistence and the invoice confirmation action. Browser page errors: **0**.
+- Captured 13 workflow screenshots in [the confirmation rerun evidence folder](screenshots/2026-12-09/contract-course-catalog-confirmation-2/). Visually inspected the contract line-item form, invoice prefilled from the contract, pending and confirmed invoice summaries, edited invoice with paused inventory, and contract after reload.
+- Before confirmation, the 1,000,000 VND payment was shown on the invoice while `Tiền thu được` remained 0 VND and the status was `Cần xác nhận`. After using the confirmation action, the status changed to `Đã xác nhận` and the total changed to 1,000,000 VND. This verifies the local behavior; the demo's post-save/confirmation behavior was not exercised in this rerun.
+- No CRUD was performed against the demo, workspace database, or production database.
+
 ## Screenshots
 
 - [Demo invoice form, opened read-only](screenshots/demo-invoice-form-read-only.png)

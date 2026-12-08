@@ -291,7 +291,19 @@ try {
   await page.goto(`${base}/finance/bill/index`, { waitUntil: 'networkidle' });
   await page.locator('#screen tbody tr').filter({ hasText: invoiceCode }).waitFor();
   assert.match(await page.locator('.finance-summary').innerText(), /Số tiền vật phẩm:\s*75\.000 VND/);
+  const pendingInvoiceRow = page.locator('#screen tbody tr').filter({ hasText: invoiceCode });
+  assert.match(await pendingInvoiceRow.innerText(), /Cần xác nhận/);
+  assert.match(await pendingInvoiceRow.innerText(), /1\.000\.000/);
+  assert.match(await page.locator('.finance-summary').innerText(), /Tiền thu được:\s*0 VND/);
   await capture(page, '08-invoice-saved-list');
+  const confirmResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/api/finance/bills/${savedBill.id}/confirm`) && response.request().method() === 'POST');
+  await pendingInvoiceRow.locator('.finance-bill-confirm').click();
+  assert.equal((await confirmResponse).status(), 200);
+  const confirmedInvoiceRow = page.locator('#screen tbody tr').filter({ hasText: invoiceCode });
+  await confirmedInvoiceRow.getByText('Đã xác nhận').waitFor();
+  const confirmedSummary = (await page.locator('.finance-summary').innerText()).replace(/\s+/g, ' ');
+  assert.match(confirmedSummary, /Tiền thu được:\s*1\.000\.000 VND/);
+  await capture(page, '08b-invoice-confirmed-summary');
   const pauseInvoiceItem = await api(page, `/api/finance/items/${invoiceItemId}`, 'POST', { status: 'Tạm khóa' });
   assert.equal(pauseInvoiceItem.status, 200, pauseInvoiceItem.body.message);
   const invoiceRow = page.locator('#screen tbody tr').filter({ hasText: invoiceCode });
@@ -346,7 +358,7 @@ try {
     contractCode,
     courseCode,
     courseId: fixture.course_id,
-    checks: ['active course appears once in contract catalogue', 'two UI line items with class links persist', 'server calculates line, direct and additive promotion discounts', 'partial actual collection, two additive promotions and a valid two-date schedule persist', 'invoice opens with linked course and physical stock selection', 'inventory balance is visible on the selected invoice line', 'invoice preserves course and inventory IDs after save', 'invoice summary reports linked inventory line amount', 'editing preserves a linked inventory item after it is paused', 'edit reload preserves all contract sections', 'reload keeps contract and line identity'],
+    checks: ['active course appears once in contract catalogue', 'two UI line items with class links persist', 'server calculates line, direct and additive promotion discounts', 'partial actual collection, two additive promotions and a valid two-date schedule persist', 'invoice opens with linked course and physical stock selection', 'inventory balance is visible on the selected invoice line', 'invoice preserves course and inventory IDs after save', 'pending invoice is excluded from collected total until confirmed', 'confirmation updates invoice status and collected total', 'editing preserves a linked inventory item after it is paused', 'edit reload preserves all contract sections', 'reload keeps contract and line identity'],
     screenshots,
     pageErrors,
   }, null, 2));
