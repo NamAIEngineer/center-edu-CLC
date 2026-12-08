@@ -24,6 +24,7 @@ The demo was inspected read-only. No class, room, student, or timetable record w
 - `test_class_weekly_schedule_feedback.py`: **8/8 passed**, including recurring schedule validation, role check and restart persistence.
 - Full Python suites on this candidate: **414/414 passed** (`110` root, `276` in `tests/`, `28` in `modules/tests/`).
 - Browser workflow on disposable SQLite: **PASS**. Opened the class wizard from the class list; selected two differently coded rooms with the same visible name; created the class and roster; edited the recurring schedule; checked room placements across both stored lesson weeks; and exercised syllabus, reschedule, cancel and replacement. Browser console/page errors: **0**.
+- A seven-room fixture (including the duplicate-name pair) renders **9 headers**, matching the demo's observed two fixed columns plus seven room columns; the duplicate rooms stay separate and are individually identified by room code.
 - Python compilation, JavaScript syntax checks and `git diff --check`: **PASS**.
 - All CRUD verification used an isolated temporary SQLite database that the browser test removes at exit. The workspace database and demo database were not used.
 
@@ -41,4 +42,6 @@ The local screenshots are captured from synthetic fixtures. Demo screenshots are
 
 ## Release status and limits
 
-This report proves the room-identity and class-schedule slice only. It does not claim full app or every-role parity. The candidate is not deployed yet; production release still requires fetching the current `main`, creating and integrity-checking an online backup, deploying the verified commit, and checking health plus served asset hashes. Other route-level and role-level acceptance items remain in the broader release audit.
+Commit `50ffaca` is pushed to `origin/main`. Public production health remains `ok`, but the public JavaScript and training-module hashes still match base `0a46451`, so this commit is not live. Batch SSH key authentication was refused; no production backup was made and no production files, service, or database were changed. Deployment requires an authenticated VPS session, an integrity-checked online database backup, the release switch, and health/asset verification.
+
+This report proves the room-identity and class-schedule slice only. It does not claim full app or every-role parity. Other route-level and role-level acceptance items remain in the broader release audit.

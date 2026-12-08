@@ -75,6 +75,9 @@ try {
     await CenterEdu.api(`/api/courses/${created.id}/syllabus/sessions`, { method: 'POST', body: { session_number: 1, title: 'Bài chào hỏi', content: 'Nội dung buổi đầu' } });
     const roomA = (await CenterEdu.api('/api/classrooms', { method: 'POST', body: { code: 'R-A', name: 'Phòng kiểm thử trùng tên' } })).data;
     const roomB = (await CenterEdu.api('/api/classrooms', { method: 'POST', body: { code: 'R-B', name: 'Phòng kiểm thử trùng tên' } })).data;
+    for (const suffix of ['C', 'D', 'E', 'F', 'G']) {
+      await CenterEdu.api('/api/classrooms', { method: 'POST', body: { code: `R-${suffix}`, name: `Phòng kiểm thử ${suffix}` } });
+    }
     const branch = (await CenterEdu.api('/api/branch-manager/branches')).data[0];
     const student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
       student_code: 'FEEDBACK-STUDENT', full_name: 'Học viên kiểm thử', email: 'class-feedback@example.test', branch_id: branch.id,
@@ -305,6 +308,8 @@ try {
   await page.evaluate(() => navigate('/training/timetable'));
   const matrix = page.locator('.timetable-matrix-card table');
   await matrix.waitFor();
+  assert.equal(await matrix.locator('thead th').count(), 9, 'seven room records plus two fixed columns should match the demo timetable width');
+  assert.equal(await matrix.locator('thead th[data-classroom-id]').count(), 7, 'same-name room records must remain separate room identities');
   const futureWeeks = await page.evaluate(async classId => {
     const sessions = (await CenterEdu.api(`/api/classes/${classId}/sessions`)).data.filter(item => item.status === 'SCHEDULED');
     const format = value => `${value.slice(8, 10)}/${value.slice(5, 7)}`;
