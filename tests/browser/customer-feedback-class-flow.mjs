@@ -32,7 +32,7 @@ try {
     if (attempt === 79) throw new Error(`Server did not start: ${serverOutput}`);
   }
   browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'vi-VN' });
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -66,7 +66,7 @@ try {
   assert.equal(mobileHeader.branchScope.hidden, false);
   assert.ok(mobileHeader.branchScope.left >= 0 && mobileHeader.branchScope.right <= 390, `branch selector is clipped: ${JSON.stringify(mobileHeader.branchScope)}`);
   assert.ok(mobileHeader.actions.every(item => item.left >= 0 && item.right <= 390), `header actions are clipped: ${JSON.stringify(mobileHeader.actions)}`);
-  await capture('class-mobile-header.png');
+  await capture('dashboard-mobile-header.png');
   await page.setViewportSize({ width: 1440, height: 900 });
   const setup = await page.evaluate(async () => {
     const created = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'FEEDBACK-UI', name: 'Feedback UI', sessions_count: 3, fee_method: 'Theo khóa', daily_evaluation: 'Đánh giá chuẩn' } })).data;
