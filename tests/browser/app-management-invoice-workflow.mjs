@@ -26,9 +26,9 @@ const server = spawn('python3', [join(appRoot, 'app.py'), '--host', '127.0.0.1',
 let serverOutput = '';
 server.stdout.on('data', chunk => { serverOutput += String(chunk); });
 server.stderr.on('data', chunk => { serverOutput += String(chunk); });
-const save = async (page, name) => {
+const save = async (page, name, fullPage = true) => {
   mkdirSync(captureDir, { recursive: true });
-  await page.screenshot({ path: join(captureDir, name), fullPage: true });
+  await page.screenshot({ path: join(captureDir, name), fullPage });
 };
 const waitForToastToClose = page => page.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 6000 });
 let browser;
@@ -225,9 +225,20 @@ try {
   assert.equal(await page.locator('#screen table tbody tr').filter({ hasText: 'Học viên đăng ký app chưa hóa đơn' }).count(), 0);
 
   await page.setViewportSize({ width: 390, height: 844 });
-  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-  assert.ok(overflow <= 1, `mobile app-management screen overflows horizontally by ${overflow}px`);
-  await save(page, '15-mobile-paid-registration.png');
+  await page.waitForFunction(() => document.querySelector('#sidebar')?.getBoundingClientRect().right <= 0.5, null, { timeout: 1000 });
+  const mobileLayout = await page.evaluate(() => {
+    const sidebar = document.querySelector('#sidebar').getBoundingClientRect();
+    const screen = document.querySelector('#screen').getBoundingClientRect();
+    return {
+      overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      sidebarRight: sidebar.right,
+      screenLeft: screen.left,
+      menuExpanded: document.querySelector('#sidebar-toggle')?.getAttribute('aria-expanded') === 'true',
+    };
+  });
+  assert.ok(mobileLayout.overflow <= 1, `mobile app-management screen overflows horizontally by ${mobileLayout.overflow}px`);
+  assert.ok(!mobileLayout.menuExpanded && mobileLayout.sidebarRight <= mobileLayout.screenLeft + 1, `mobile navigation should not cover app-management content: ${JSON.stringify(mobileLayout)}`);
+  await save(page, '15-mobile-paid-registration.png', false);
   await page.setViewportSize({ width: 1440, height: 960 });
   assert.deepEqual(errors, []);
 
@@ -259,7 +270,7 @@ try {
   await page.unroute('**/api/app-registrations**');
   await page.locator('#app-retry').click();
   await page.locator('#screen table tbody tr').filter({ hasText: 'Học viên phí app kiểm thử' }).waitFor();
-  console.log(JSON.stringify({ result: 'PASS', flow: 'register -> activate -> create linked app-fee invoice -> partial/full payment sync -> lock/unlock -> delete unlinked -> staff action permission', mobileOverflow: overflow, invoiceCode, screenshots: captureDir }));
+  console.log(JSON.stringify({ result: 'PASS', flow: 'register -> activate -> create linked app-fee invoice -> partial/full payment sync -> lock/unlock -> delete unlinked -> staff action permission', mobileOverflow: mobileLayout.overflow, invoiceCode, screenshots: captureDir }));
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');

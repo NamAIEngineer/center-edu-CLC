@@ -52,3 +52,10 @@ Các ghi chú chặn triển khai phía trên là trạng thái trước lần S
 - Kiểm tra SQLite chỉ đọc sau restart: `PRAGMA quick_check` trả `ok`; schema có `invoice_id` và `app_registrations_invoice_unique_idx`.
 - Trước khi đổi release, online backup đã qua integrity check tại `/var/lib/center-edu/backups/center-edu.sqlite3.before-29338db.20261207T115350Z.bak` (chế độ `0600`). Không chủ ý sửa/xóa bản ghi production; migration khởi động đã áp dụng schema của release. Không đọc nội dung hồ sơ.
 - SSH key tạm dùng cho lần deploy đã được gỡ khỏi `/root/.ssh/authorized_keys` (đúng một dòng trước khi gỡ, không còn dòng đó sau khi gỡ).
+
+## Retest — 2026-12-09
+
+- `node tests/browser/app-management-invoice-workflow.mjs` — **PASS**. Tạo đăng ký, bật app, lập hóa đơn phí app liên kết, đồng bộ thu một phần/đủ, khóa/mở app, xóa đăng ký chưa gắn hóa đơn, xác nhận quyền Sale và thử lại sau lỗi tải; không có lỗi trang/API được ghi nhận. Tràn ngang tại viewport 390 px: **0 px**.
+- Ảnh `15-mobile-paid-registration.png` giờ chụp đúng viewport 390×844 sau khi transition sidebar 180 ms kết thúc; ảnh xác nhận menu không phủ nội dung và chỉ dẫn vuốt ngang vẫn hiện. Ảnh full-page trước đó khiến menu cố định trông như đang phủ màn hình nên không dùng làm bằng chứng bố cục mobile.
+- `python3 -m unittest tests.test_app_management tests.test_finance_bill_workflow tests.test_finance_pending_delete tests.test_staff_permission_groups` — **23 tests passed**. `node --check tests/browser/app-management-invoice-workflow.mjs` và `git diff --check` — **passed**.
+- Test tạo SQLite riêng dưới `/tmp` và xóa thư mục cùng sidecar trong `finally`; database workspace, demo và production không được dùng hay thay đổi.
