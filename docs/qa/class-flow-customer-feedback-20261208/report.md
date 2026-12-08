@@ -6,7 +6,7 @@ Environment: local app with a fresh SQLite database in a temporary directory; th
 
 ## Live demo comparison
 
-The live demo was opened at `/training/class` and `/training/class/create`. Screenshots are `screenshots/demo-class-list-live.png` and `screenshots/demo-class-create-step-1-live.png`.
+The read-only demo review covered `/training/class` and `/training/class/create`. The paired reference images retained in this QA worktree were captured on 2026-12-05; they are dated separately below and are not presented as a new 2026-12-08 capture. The earlier draft named two live screenshots that were not present in the clean worktree, so those broken references are removed.
 
 - Both versions use the same three-step class flow: class information, schedule, then students.
 - The captured demo viewport shows center, course, class name and code as separate fields, session counts, Vietnamese/foreign teacher session counts, start/end dates, a radio group for fee method and a daily-evaluation dropdown. The local form now follows that visible field order, marks required fields, uses a native date picker, shows fee-method radio buttons and selects daily evaluation from the selected course's saved value. It also retains the optional teacher, capacity and CM fields supported by the local data model.
@@ -31,8 +31,28 @@ The focused Python suites `test_class_weekly_schedule_feedback` and `test_traini
 
 ## Evidence
 
-Local screenshots: `class-mobile-header.png`, `class-list-before-create.png`, `class-create-opened-from-list.png`, `class-mobile-create-step.png`, `class-reference-load-error.png`, `class-reference-load-recovered.png`, `class-info-viewport.png`, `class-info.png`, `class-duplicate-code-error.png`, `class-schedule.png`, `class-schedule-mobile.png`, `class-students-step.png`, `class-list-after-save.png`, `class-roster-after-save.png`, `class-edit.png`, and `class-edit-mobile.png`.
+Demo references:
+
+- [Demo class form, first step (2026-12-05)](screenshots/demo-reference/demo-class-create-live-20261205.png)
+- [Demo form with entered values and native date pickers (2026-12-05)](screenshots/demo-reference/demo-class-filled-before-save.png)
+
+Local screenshots from the 2026-12-08 rerun:
+
+- [Empty class list and visible “Thêm mới” action](screenshots/class-list-before-create.png)
+- [Wizard opened from the list](screenshots/class-create-opened-from-list.png)
+- [Class information step](screenshots/class-info.png)
+- [Two weekly schedule slots](screenshots/class-schedule.png)
+- [Student selection step](screenshots/class-students-step.png)
+- [Saved class list](screenshots/class-list-after-save.png)
+- [Class roster after save](screenshots/class-roster-after-save.png)
+- [Edit form including both recurring days](screenshots/class-edit.png)
+- [Reference-load failure and recovery](screenshots/class-reference-load-error.png), [recovered form](screenshots/class-reference-load-recovered.png)
+- [Duplicate-code correction message](screenshots/class-duplicate-code-error.png)
+- [Mobile form](screenshots/class-mobile-create-step.png), [mobile schedule](screenshots/class-schedule-mobile.png), [mobile edit](screenshots/class-edit-mobile.png)
+- [Timetable with duplicate room names kept as separate room identities](screenshots/timetable-duplicate-room-identities.png)
 
 ## Remaining parity gap
 
-The save/next-step failure and weekly schedule operations pass locally. This pass does not capture live demo Step 2/3 or role coverage for every training route, and no write was made to the demo. Local screenshots cover desktop and mobile first-step views plus the remaining local steps. No production deployment is claimed by this report.
+The save/next-step failure and weekly schedule operations pass locally. The runtime code was already deployed in production release `106f6cd7ac383a43d162d2d094fd4e0b64fd8be6`; the service, health endpoint, schema and public asset hashes were verified after that release. This rerun changed no runtime code and created no production records, so it required no additional deployment.
+
+Fresh live-demo screenshots for steps 2/3 and browser CRUD coverage for every training role remain open. The demo was not written to; the retained demo references above are from 2026-12-05.
