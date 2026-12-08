@@ -1,6 +1,6 @@
 # Attendance departure workflow QA
 
-Date: 2026-12-07  
+Original run: 2026-12-07; browser rerun: 2026-12-08
 Scope: mark a student as having left after their attendance-in record is PRESENT or LATE; verify role, class and session boundaries.  
 Environment: disposable local SQLite database for code/browser tests; the reference demo was inspected and changed only through its visible UI.
 
@@ -38,4 +38,19 @@ Environment: disposable local SQLite database for code/browser tests; the refere
 
 ## Limits
 
-This verifies the departure workflow and selected local permission boundaries. It does not prove every role across every app route, full app CRUD parity, or production deployment. The code remains in the integration worktree; production has not been updated.
+The original 2026-12-07 run did not establish production deployment or full-app parity. The 2026-12-08 release rerun below records the currently verified production state.
+
+## 2026-12-08 release rerun
+
+- `tests/browser/attendance-departure-workflow.mjs`: **PASS** on a fresh temporary SQLite database. It saved arrival, selected a class and session, saved departure, reloaded to verify the returned status, and checked the mobile screen with zero browser errors.
+- Production code release `106f6cd7ac383a43d162d2d094fd4e0b64fd8be6` already contains this workflow and is active. Public health returned HTTP 200. This rerun made no runtime changes and created no production rows.
+- The demo was not modified in this rerun. Fresh demo screenshots were not taken; the visual comparison above is the earlier recorded read-only observation.
+
+New screenshots from the rerun:
+
+- [Arrival saved](../attendance-departure-20261208/screenshots/01-arrival-saved.png)
+- [Departure roster](../attendance-departure-20261208/screenshots/02-departure-roster.png)
+- [Departure status dialog](../attendance-departure-20261208/screenshots/03-departure-dialog.png)
+- [Saving state](../attendance-departure-20261208/screenshots/04-saving-departure.png)
+- [Departure saved](../attendance-departure-20261208/screenshots/05-departure-saved.png)
+- [Mobile departure screen](../attendance-departure-20261208/screenshots/06-departure-mobile.png)
