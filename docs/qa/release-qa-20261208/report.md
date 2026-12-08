@@ -70,3 +70,10 @@ Prior before/after and live-demo references remain under `docs/qa/assessment-fil
 - Both code commits and screenshot evidence are on `origin/main`. Their local QA passed; production activation and live asset checks are pending private SSH authentication. No workspace, demo, or production database was used by these latest QA runs.
 
 App-wide parity remains open. The route inventory is not CRUD acceptance, and some demo row actions, dashboards, reports, and role/route combinations still lack direct live comparison.
+
+## Production spot-check — 2026-12-09
+
+- Public `/api/health` returned `{"ok":true,"service":"center-edu-rebuild","database":"sqlite"}`.
+- A cache-busted GET still served `static/app.css` hash `c17ef99df2d7150b0ae5eb61b9339bf1ea14ab813b56121db29f17cc378c7879` and `/modules/training_routes.js` hash `28e7facb2df057b0bbdd1f0530b7f8f270bb109560cc4d97e26beb112fb8d950`, which match commit `f8413ad`. Current `main` serves local hashes `e1aefcee3b276a6aed88aa9c81073ddaef9a0991ca81463102df50375ccaff67` and `94ed2fc39aa80bbd1002309c14a60283b985e0d943276a0f17206c3ff1d2eb5d`, respectively. `/app.js` hash matches, but that file hash alone does not prove the release is current. The class-form CSS and training route module are therefore not verified as deployed.
+- The prior release command reported `live_integrity=ok`, `backup_integrity=ok`, `tables=80`, `rows=76`, then `database_unchanged=no` and stopped at an assertion. The cause of that comparison failure is unverified. No successful release-switch receipt or post-switch asset match was observed; do not report this attempt as a completed deployment.
+- No additional database operations were performed during this spot-check. The public app remained healthy. SSH is back at a password prompt, so the next authenticated deployment step still requires the owner to complete the private terminal login; credentials were not copied into commands or logs.
