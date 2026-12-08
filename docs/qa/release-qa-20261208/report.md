@@ -48,11 +48,11 @@ Prior before/after and live-demo references remain under `docs/qa/assessment-fil
 
 ## Production deployment
 
-- Latest production release (2026-12-08): `106f6cd7ac383a43d162d2d094fd4e0b64fd8be6` from `origin/main`; `/srv/center-edu/current` resolves to `/srv/center-edu/releases/106f6cd7ac383a43d162d2d094fd4e0b64fd8be6`.
-- Before switching, the online SQLite backup `/var/lib/center-edu/backups/center-edu.sqlite3.before-106f6cd.20261208T0552Z.bak` was created with mode `0600` and passed `PRAGMA integrity_check`. Existing production data was retained.
-- `center-edu.service` is active. Loopback and public HTTPS `/api/health` returned `ok`; the production database reports `integrity_check=ok`. The additive invoice migration is present (`finance_bill_lines.course_id`, `finance_bill_lines.inventory_item_id`).
-- Public `/app.js` hash `d760b3c9e4241a07d644a0221ce2bd51afedb4c16e138a5ee419dad3579260bf` and `/app.css` hash `aa52c8be313af28e90d2c0d519727d91273c8c7b1a1f7abeda242febc6438551` match the local release artifacts. No production CRUD rows were created.
-- Rollback target: `/srv/center-edu/releases/b88a382d30a75835ad3dd93b9c10f775ef141716`.
+- Latest production code release (2026-12-08): `f8413ad26c42cbff8f11467500fe878bb8ef6e50`, pushed to `main`; `/srv/center-edu/current` resolves to `/srv/center-edu/releases/f8413ad26c42cbff8f11467500fe878bb8ef6e50`.
+- Immediately before switching, the online SQLite backup `/var/lib/center-edu/backups/center-edu.sqlite3.before-f8413ad-redeploy-20261208T132216Z.bak` was created with mode `0600` and passed `PRAGMA integrity_check`. It captured the then-current production database (80 tables, 137 rows), including the already-created `AUDIT-1208` acceptance records. No earlier database snapshot was restored.
+- `center-edu.service` is active. Loopback and public HTTPS `/api/health` returned `ok`; the public home page and `/public-registration.html` returned HTTP 200. Production database integrity passed and all 80 table schemas matched the pre-switch snapshot.
+- Public hashes matched the release for `/`, `/public-registration.html`, `/html-sanitizer.js`, `/public-registration.js`, and `/modules/training_routes.js`. After the snapshot, one existing `sessions` row changed only in `last_seen_at` while the row count stayed 2; the change was preserved and not treated as a deployment-owned business-data write.
+- Rollback target: `/srv/center-edu/releases/67db2f71fd5a3a8849b0b34f2c5a05e7c8aecbc8`. Rollback policy is code-only; keep the current production database and the pre-switch backup.
 
 ## Full route table comparison — 2026-12-08
 

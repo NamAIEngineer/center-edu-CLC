@@ -22,16 +22,16 @@ Screenshots: [demo editor](screenshots/demo-edit-lecture-reference.png), [local 
 - `python3 -m unittest tests.test_registration_forms -v` — 2 passed.
 - The public-registration browser XSS regression flow passed against its own temporary SQLite database.
 - Python compilation, JavaScript syntax checks, and `git diff --check` passed.
-- No production or demo records were created, changed, or deleted during this verification.
+- Local and demo verification created, changed, or deleted no production or demo records. During the later production deployment, the existing live database was snapshotted before switching; post-switch comparison found one existing `sessions.last_seen_at` update and no table-schema change. No database restore was run.
 
 ## Release
 
-- Code commit `67db2f71fd5a3a8849b0b34f2c5a05e7c8aecbc8` was pushed fast-forward to `main` and is active at `/srv/center-edu/releases/67db2f71fd5a3a8849b0b34f2c5a05e7c8aecbc8`.
-- Before switching, `/var/lib/center-edu/backups/center-edu.sqlite3.before-67db2f7-20261208.bak` passed SQLite integrity checks and has mode `0600`.
-- After restart, `center-edu.service` was active and `/api/health` returned healthy. The home page and public-registration HTML returned HTTP 200; deployed entrypoint, registration, training, sanitizer, app.js, and app.css hashes matched the release.
-- Live and backup SQLite databases both passed `PRAGMA integrity_check`; all 80 table row counts matched (74 rows total). This release adds no schema migration and changed no production business data.
+- Code commit `f8413ad26c42cbff8f11467500fe878bb8ef6e50` was pushed to `main` and is active at `/srv/center-edu/releases/f8413ad26c42cbff8f11467500fe878bb8ef6e50`.
+- Immediately before switching, `/var/lib/center-edu/backups/center-edu.sqlite3.before-f8413ad-redeploy-20261208T132216Z.bak` passed SQLite integrity checks and has mode `0600`; it contains the existing production data and `AUDIT-1208` acceptance records.
+- After restart, `center-edu.service` was active; loopback and public `/api/health` returned healthy. The public home page and registration page returned HTTP 200. Deployed entrypoint, registration, sanitizer, and training-module hashes match the release.
+- Live database integrity passed; all 80 table schemas match the pre-switch snapshot and 137 rows remain. One existing session's `last_seen_at` changed after the snapshot while the session count stayed 2. The change and all existing records were retained; no database restore was run.
 
-## Follow-up release candidate
+## Remaining editor gap
 
-- Adds the remaining safe formatting controls listed above, except inline image insertion.
-- Local browser screenshots and tests are refreshed after the selection-preservation fix. The currently deployed production release remains `67db2f7` until this follow-up is pushed and deployed.
+- The text selection/insertion fix and safe rich-text controls are deployed in `f8413ad`; local browser screenshots and tests are refreshed after the selection-preservation fix.
+- Inline image insertion is still missing locally. The editor does not yet have full parity with the demo, and this editor remains one of the incomplete app areas.
