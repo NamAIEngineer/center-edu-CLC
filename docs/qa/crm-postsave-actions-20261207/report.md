@@ -44,3 +44,9 @@ The post-save scenario was rerun against a fresh production-bootstrap SQLite dat
 ![Sale post-save actions](screenshots/2026-12-09/11-sale-created-customer-actions.png)
 
 ![Sale care form](screenshots/2026-12-09/12-sale-created-customer-care-form.png)
+
+### Verification on current main candidate — 2026-12-09
+
+- Re-ran the Admin and Sale browser flow on candidate commit `9dc68b6` using an isolated app process and disposable SQLite database. Result: **PASS**. The post-save menus survived page reload; Sale saved care history, finance write requests returned `403`, and lead deletion preserved its separate contract. No browser page or console errors were recorded.
+- Re-ran `tests.test_r19b_people_and_potential`, `tests.test_crm_http_role_guards`, `tests.test_crm_supervision`, `tests.test_crm_bulk_potential_transfer`, `tests.test_crm_customer_subroutes`, and `tests.test_hfa02_customer_care`: **30 tests passed**.
+- Fresh screenshots are in [`screenshots/2026-12-09/`](screenshots/2026-12-09/); selected Admin/Sale menus, Sale care form and deletion confirmation were visually reviewed. All records and the app database belonged to the temporary test environment and were removed after the run.
