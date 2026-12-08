@@ -37,8 +37,15 @@
 
 ![Survey persisted after reload](screenshots/survey-reload-persisted.png)
 
+![Live demo survey builder empty state](screenshots/demo-survey-builder-empty.png)
+
+![Live demo survey question editor](screenshots/demo-survey-question-added.png)
+
+![Live demo survey settings](screenshots/demo-survey-settings.png)
+
 ## Limits
 
-- This run verified the local workflow only. It did not capture a paired live-demo survey screen, so visual parity with the demo remains unverified.
+- The live demo was compared at `/survey` and `/survey/create_survey`. Its create action opens a full-canvas editor with a default first page and question toolbox; local opens a separate create form and then a centered modal builder. The demo settings visibly include title/description, title visibility, edit/read-only mode, logo and navigation options; local settings expose name, due date, status and description. The demo list also has per-row statistics, results, send, export, trial, edit, clone and delete actions; local has fewer row actions. Survey UI parity remains partial; this fix addresses local save/validation defects and does not close that gap.
+- Clicking a question type in the demo auto-saved a new unnamed survey. I identified it by its fresh 09/12/2026 timestamp and zero sent/responded counts, deleted that exact QA record through the UI, then verified the demo list returned to its original two records. No other demo record was changed.
 - Survey invitations, delivery channels, analytics, other roles, and the broader application acceptance suite were not covered by this slice.
-- Production deployment is not established by these local tests.
+- Production deployment is not established by these tests.
