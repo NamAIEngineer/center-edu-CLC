@@ -165,7 +165,16 @@ def teacher_hours_rows(
     to_date = filters["to_date"]
     name_query = _date_filter(filters, "nhap_ten_giao_vien", "teacher_query", "teacher", "q")
 
-    sql = """
+    session_conditions = ["t.teacher_id=u.id"]
+    params: list[Any] = []
+    if from_date:
+        session_conditions.append("t.session_date>=?")
+        params.append(from_date)
+    if to_date:
+        session_conditions.append("t.session_date<=?")
+        params.append(to_date)
+
+    sql = f"""
         SELECT u.id AS teacher_id,
                u.full_name AS teacher_name,
                t.id AS session_id,
@@ -177,7 +186,7 @@ def teacher_hours_rows(
                c.teacher_id AS primary_teacher_id,
                COUNT(DISTINCT CASE WHEN e.status='ENROLLED' AND a.status IN ('PRESENT','LATE') THEN e.student_id END) AS attended_students
         FROM users u
-        LEFT JOIN timetable_sessions t ON t.teacher_id=u.id
+        LEFT JOIN timetable_sessions t ON {' AND '.join(session_conditions)}
         LEFT JOIN classes c ON c.id=t.class_id
         LEFT JOIN enrollments e ON e.class_id=c.id
         LEFT JOIN attendance a ON a.class_id=e.class_id
@@ -185,13 +194,6 @@ def teacher_hours_rows(
           AND a.session_date=t.session_date
         WHERE u.role='TEACHER' AND u.active=1
     """
-    params: list[Any] = []
-    if from_date:
-        sql += " AND (t.session_date IS NULL OR t.session_date>=?)"
-        params.append(from_date)
-    if to_date:
-        sql += " AND (t.session_date IS NULL OR t.session_date<=?)"
-        params.append(to_date)
     if name_query:
         sql += " AND (u.full_name LIKE ? OR u.username LIKE ?)"
         needle = f"%{name_query}%"

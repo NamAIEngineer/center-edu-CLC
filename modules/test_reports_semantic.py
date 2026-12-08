@@ -50,6 +50,12 @@ class ReportSemanticTest(unittest.TestCase):
         self.assertGreaterEqual(rows[0]["tong_so_ca_day"], 0)
         self.assertNotIn(rows[0]["giao_vien"], {"UNKNOWN", "Chưa cập nhật"})
 
+        empty_period = teacher_hours_rows(self.service.db, {
+            "from_date": "2099-01-01", "to_date": "2099-01-02",
+        })
+        self.assertEqual(len(empty_period), len(rows), "teachers remain listed when no sessions match the date range")
+        self.assertTrue(all(row["tong_so_ca_day"] == 0 and row["tong_so_gio_day"] == 0 for row in empty_period))
+
     def test_crm_customer_report_uses_persisted_customer_identity_and_vi_status(self):
         adapter = self.service.report_engine_v2.provider.crm_adapter
         rows = list(adapter.query_report(entity="report_crm_customer_report_index", filters={}))
