@@ -9,8 +9,9 @@ User=centeredu
 Group=centeredu
 WorkingDirectory=/srv/center-edu/current
 Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=CENTER_EDU_DB=/var/lib/center-edu/center-edu.sqlite3
 EnvironmentFile=/etc/center-edu/center-edu.env
-ExecStart=/usr/bin/python3 /srv/center-edu/current/app.py --host 127.0.0.1 --port 8000 --db /var/lib/center-edu/center-edu.sqlite3
+ExecStart=/usr/bin/python3 /srv/center-edu/current/app.py --host 127.0.0.1 --port 8000 --db ${CENTER_EDU_DB}
 Restart=on-failure
 RestartSec=3
 UMask=0077

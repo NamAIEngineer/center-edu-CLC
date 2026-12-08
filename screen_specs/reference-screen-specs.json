@@ -15056,7 +15056,15 @@
         "Đánh giá hàng ngày"
       ],
       "entity": "report_training_daily_evaluation_index",
-      "columns": [],
+      "columns": [
+        {"label": "STT", "key": "no", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
+        {"label": "Ngày", "key": "ngay", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
+        {"label": "Lớp học", "key": "lop_hoc", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
+        {"label": "Họ tên học viên", "key": "ho_ten", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
+        {"label": "Trạng thái", "key": "trang_thai", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
+        {"label": "Điểm", "key": "diem", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
+        {"label": "Nhận xét", "key": "ghi_chu", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"}
+      ],
       "filters": [
         {
           "label": "",
@@ -15176,7 +15184,8 @@
         "observed": true
       },
       "unknowns": [
-        "reference private API, role matrix and mutation semantics"
+        "reference private API, role matrix and mutation semantics",
+        "demo report columns were not captured; displayed columns are inferred from local evaluation fields and remain unverified against the live demo"
       ],
       "source_refs": [
         "/Users/nam/claude-center-audit/ref/reference-inventory.json",

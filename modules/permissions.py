@@ -37,9 +37,10 @@ _READ_COMMON = (
 )
 
 _STAFF_COMMON = ("/", "/change_profile")
+_TRAINING_FINANCIAL_REPORTS = ("/report/training/tuition_class/index", "/report/training/reserve_training/index")
 _STAFF_GROUP_ROUTES = {
     "Nhân viên sale": ("/sale/*", "/callcenter/*", "/dashboard/sale"),
-    "Quản lý tài chính": ("/finance/*", "/dashboard/finance", "/report/finance/*", "/crm/discount", "/crm/packet"),
+    "Quản lý tài chính": ("/finance/*", "/dashboard/finance", "/report/finance/*", "/crm/discount", "/crm/packet", *_TRAINING_FINANCIAL_REPORTS),
     "Quản lý đào tạo": (
         "/training/*", "/dashboard/training", "/report/training/*", "/report/teacher/*",
         "/survey*", "/setup/classroom", "/setup/facility", "/setup/daily-evaluation",
@@ -56,7 +57,7 @@ _ENROLLMENT_ROUTES = ("/training/pending_enrollment/*", "/training/class_enroll_
 
 _POLICIES = {
     "ADMIN": RolePolicy(("*",), ("read", "create", "update", "delete", "import", "export")),
-    "TEACHER": RolePolicy(_READ_COMMON, ("read",)),
+    "TEACHER": RolePolicy(_READ_COMMON, ("read",), _TRAINING_FINANCIAL_REPORTS),
     "STUDENT": RolePolicy(
         ("/", "/dashboard/training", "/change_profile", "/training/*"),
         ("read",), ("/training/attendance/departure",),
@@ -82,6 +83,8 @@ def policy_for_role(role: str | None, groups: tuple[str, ...] | list[str] = ()) 
         denied = []
         if "Quản lý trung tâm" not in valid_groups:
             denied.append("/center/manager/index")
+        if "Quản lý tài chính" not in valid_groups:
+            denied.extend(_TRAINING_FINANCIAL_REPORTS)
         if "Đào tạo không ghi danh" in valid_groups and "Quản lý đào tạo" not in valid_groups:
             denied.extend(_ENROLLMENT_ROUTES)
         actions = ("read", "create", "update", "delete", "import", "export") if valid_groups else ("read",)

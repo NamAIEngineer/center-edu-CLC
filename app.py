@@ -12900,7 +12900,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
                 if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
                     raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
-                if user["role"] in {"TEACHER", "STUDENT"} and not (route.startswith("/report/training/") or route.startswith("/report/teacher/")):
+                if user["role"] in {"TEACHER", "STUDENT"} and not route_allowed(user["role"], route):
                     raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 filters = {key: values[0] for key, values in params.items() if key not in {"route", "group_by", "limit"}}
                 # Keep the configuration-driven report adapter subject to the
@@ -12916,7 +12916,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
                 if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
                     raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
-                if user["role"] in {"TEACHER", "STUDENT"} and not (route.startswith("/report/training/") or route.startswith("/report/teacher/")):
+                if user["role"] in {"TEACHER", "STUDENT"} and not route_allowed(user["role"], route):
                     raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
                 if not self.service.report_export_enabled(route):
                     raise AppError(403, "EXPORT_DISABLED", "Excel export is disabled for this report")

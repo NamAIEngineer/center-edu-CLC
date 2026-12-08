@@ -216,6 +216,10 @@ def test_report_rows(db: Any, filters: Mapping[str, Any] | None = None) -> list[
         where.append("(s.full_name LIKE ? OR s.student_code LIKE ?)")
         needle = f"%{str(student_query).strip()}%"
         params.extend([needle, needle])
+    scope_sql, scope_params = _actor_scope(filters, student_alias="s")
+    if scope_sql:
+        where.append(scope_sql)
+        params.extend(scope_params)
     date_from = _first_filter(filters, "date_from", "from_date")
     date_to = _first_filter(filters, "date_to", "to_date")
     if date_from:
@@ -361,17 +365,21 @@ def _with_index(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return rows
 
 
-def _actor_scope(filters: Mapping[str, Any], class_alias: str = "c") -> tuple[str, list[Any]]:
-    """Return the modeled teacher/student ownership predicate for report joins."""
+def _actor_scope(
+    filters: Mapping[str, Any], class_alias: str = "c", student_alias: str | None = None,
+) -> tuple[str, list[Any]]:
+    """Return the teacher-class or student-row ownership predicate for report joins."""
     role = str(filters.get("_actor_role") or "").strip().upper()
     if role not in {"TEACHER", "STUDENT"}:
         return "", []
     try:
         actor_id = int(filters.get("_actor_id"))
     except (TypeError, ValueError):
-        return "", []
+        return "0=1", []
     if role == "TEACHER":
         return f"{class_alias}.teacher_id=?", [actor_id]
+    if student_alias:
+        return f"{student_alias}.user_id=?", [actor_id]
     return (
         f"EXISTS (SELECT 1 FROM enrollments visible_e "
         f"JOIN students visible_s ON visible_s.id=visible_e.student_id "
@@ -388,8 +396,6 @@ def _attendance_rows(db: Any, filters: Mapping[str, Any]) -> list[dict[str, Any]
     query_sql, query_args = _student_filter(filters)
     where = ["e.status='ENROLLED'"]
     args: list[Any] = []
-    if date_sql:
-        where.append(date_sql); args.extend(date_args)
     if query_sql:
         where.append(query_sql); args.extend(query_args)
     class_id = _query(filters, "class_id", "filter_2", "tim_lop_hoc")
@@ -398,6 +404,9 @@ def _attendance_rows(db: Any, filters: Mapping[str, Any]) -> list[dict[str, Any]
             where.append("c.id=?"); args.append(int(class_id))
         elif class_id.casefold() not in {"tất cả", "chọn lớp học"}:
             where.append("c.code=?"); args.append(class_id)
+    scope_sql, scope_args = _actor_scope(filters, student_alias="s")
+    if scope_sql:
+        where.append(scope_sql); args.extend(scope_args)
     sql = """
         SELECT s.student_code,s.full_name,c.code AS class_code,
           COALESCE(SUM(CASE WHEN a.status IN ('PRESENT','LATE') THEN 1 ELSE 0 END),0) AS present,
@@ -410,9 +419,6 @@ def _attendance_rows(db: Any, filters: Mapping[str, Any]) -> list[dict[str, Any]
     # Date predicates belong to the LEFT JOIN to preserve zero-count rows.
     if date_sql:
         sql = sql.replace("LEFT JOIN attendance a ON a.class_id=e.class_id AND a.student_id=s.id", "LEFT JOIN attendance a ON a.class_id=e.class_id AND a.student_id=s.id AND " + date_sql)
-        args = query_args + ([int(class_id)] if class_id and class_id.isdigit() else ([class_id] if class_id and class_id.casefold() not in {"tất cả", "chọn lớp học"} else []))
-        where = ["e.status='ENROLLED'"]
-        if query_sql: where.append(query_sql)
     sql += " WHERE " + " AND ".join(where) + " GROUP BY s.id,c.id ORDER BY s.full_name,s.id"
     result = []
     for row in _rows(db, sql, date_args + args if date_sql else args):
@@ -433,6 +439,9 @@ def _enrollment_rows(db: Any, filters: Mapping[str, Any], *, paused: bool = Fals
         elif mapped in {"ENROLLED", "COMPLETED", "DROPPED"}:
             where.append("e.status=?"); args.append(mapped)
     if query_sql: where.append(query_sql); args.extend(query_args)
+    scope_sql, scope_args = _actor_scope(filters, student_alias="s")
+    if scope_sql:
+        where.append(scope_sql); args.extend(scope_args)
     date_sql, date_args = _date_clause(filters, "e.enrolled_at")
     if date_sql: where.append(date_sql); args.extend(date_args)
     contract_columns = """
@@ -517,11 +526,14 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
           + " GROUP BY co.id ORDER BY co.name", scope_args)
         return _with_index([{"trung_tam": "Trung tâm CenterOnline - Demo", "khoa_hoc": r["course_name"], "tong_so_lop": r["class_count"], "tao_moi_trong_thang": r["created_this_month"], "lop_ang_hoc": r["in_progress"], "lop_chua_hoc": r["planned"], "a_hoc_ket_thuc": r["completed"], "huy_lop": r["cancelled"], "lop_sap_ket_thuc": r["ending"], "lop_chua_co_lich": r["without_schedule"], "chi_tiet": "Xem chi tiết"} for r in rows])
     if kind.endswith("tuition_class_index"):
+        scope_sql, scope_args = _actor_scope(filters)
         rows = _rows(db, """SELECT c.code AS class_code,co.subject AS subject,
           SUM(CASE WHEN f.payment_status='PAID' THEN 1 ELSE 0 END) AS paid,
           SUM(CASE WHEN COALESCE(f.payment_status,'')<>'PAID' THEN 1 ELSE 0 END) AS unpaid,
           COUNT(f.id) AS total FROM classes c JOIN courses co ON co.id=c.course_id
-          LEFT JOIN finance_contracts f ON f.class_id=c.id GROUP BY c.id ORDER BY c.code""")
+          LEFT JOIN finance_contracts f ON f.class_id=c.id"""
+          + (" WHERE " + scope_sql if scope_sql else "")
+          + " GROUP BY c.id ORDER BY c.code", scope_args)
         return _with_index([{"lop_hoc": r["class_code"], "mon_hoc": r["subject"] or "", "a_ong": r["paid"], "chua_ong_tien": r["unpaid"], "tong": r["total"], "chi_tiet": ""} for r in rows])
     if kind.endswith("daily_evaluation_index"):
         where, args = [], []
@@ -534,6 +546,9 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
             if class_choice.isdigit(): where.append("c.id=?")
             else: where.append("c.code=?")
             args.append(int(class_choice) if class_choice.isdigit() else class_choice)
+        scope_sql, scope_args = _actor_scope(filters, student_alias="s")
+        if scope_sql:
+            where.append(scope_sql); args.extend(scope_args)
         rows = _rows(db, """SELECT e.session_date,e.status,e.score,e.note,c.code AS class_code,s.full_name
           FROM evaluations e JOIN classes c ON c.id=e.class_id JOIN students s ON s.id=e.student_id
           """ + (" WHERE " + " AND ".join(where) if where else "") + " ORDER BY e.session_date DESC,e.id DESC", args)
@@ -547,6 +562,8 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
                 clauses.append(column + "=?"); params.append(int(value))
         student_sql, student_args = _student_filter(filters)
         if student_sql: clauses.append(student_sql); params.extend(student_args)
+        scope_sql, scope_args = _actor_scope(filters)
+        if scope_sql: clauses.append(scope_sql); params.extend(scope_args)
         rows = _rows(db, """SELECT c.code AS class_code,s.full_name,s.date_of_birth,s.gender,c.start_date,c.end_date,
           COUNT(DISTINCT h.id) AS homework_count,
           COUNT(DISTINCT CASE WHEN h.status='CLOSED' THEN h.id END) AS submitted
@@ -563,43 +580,56 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
         return []
     if kind.endswith("attendance_center_index"):
         rows = _attendance_rows(db, filters)
-        details = _rows(db, "SELECT s.student_code,s.date_of_birth,s.gender,c.code AS class_code FROM students s JOIN enrollments e ON e.student_id=s.id JOIN classes c ON c.id=e.class_id WHERE e.status='ENROLLED'")
+        scope_sql, scope_args = _actor_scope(filters)
+        details = _rows(db, "SELECT s.student_code,s.date_of_birth,s.gender,c.code AS class_code FROM students s JOIN enrollments e ON e.student_id=s.id JOIN classes c ON c.id=e.class_id WHERE e.status='ENROLLED'" + (" AND " + scope_sql if scope_sql else ""), scope_args)
         by_code = {(r["student_code"], r["class_code"]): r for r in details}
         return [{"no":r["no"],"lop_hoc":r.get("lop_hoc"),"ho_ten":r["ten_hoc_sinh"],"ngay_sinh":by_code.get((r["ma_hoc_sinh"],r.get("lop_hoc")),{}).get("date_of_birth"),"gioi_tinh":_gender_vi(by_code.get((r["ma_hoc_sinh"],r.get("lop_hoc")),{}).get("gender")),"so_buoi_thuc_hoc":r["so_buoi_i_hoc"],"so_buoi_hien_tai":r["so_buoi_i_hoc"],"tong_so_buoi_hoc":sum(r.get(k,0) or 0 for k in ("so_buoi_i_hoc","vang_co_phep","vang_khong_phep")),"ti_le_chuyen_can":round((r["so_buoi_i_hoc"] or 0)*100/max(1,sum(r.get(k,0) or 0 for k in ("so_buoi_i_hoc","vang_co_phep","vang_khong_phep"))),2)} for r in rows]
     if kind.endswith("using_course_index"):
-        schools = _rows(db, "SELECT c.course_id, GROUP_CONCAT(DISTINCT NULLIF(s.school,'')) AS schools FROM classes c JOIN enrollments e ON e.class_id=c.id AND e.status='ENROLLED' JOIN students s ON s.id=e.student_id GROUP BY c.course_id")
+        teacher_scope, teacher_scope_args = _actor_scope(filters) if str(filters.get("_actor_role") or "").upper() == "TEACHER" else ("", [])
+        schools = _rows(db, "SELECT c.course_id, GROUP_CONCAT(DISTINCT NULLIF(s.school,'')) AS schools FROM classes c JOIN enrollments e ON e.class_id=c.id AND e.status='ENROLLED' JOIN students s ON s.id=e.student_id" + (" WHERE " + teacher_scope if teacher_scope else "") + " GROUP BY c.course_id", teacher_scope_args)
         school_by_course = {r["course_id"]: r["schools"] or "" for r in schools}
+        class_join_scope = " AND " + teacher_scope if teacher_scope else ""
         rows = _rows(db, """SELECT co.id AS course_id,co.name AS course_name,COUNT(DISTINCT c.id) AS class_count,
           COUNT(DISTINCT e.student_id) AS student_count,MIN(c.start_date) AS start_date,MAX(c.end_date) AS end_date
-          FROM courses co LEFT JOIN classes c ON c.course_id=co.id
-          LEFT JOIN enrollments e ON e.class_id=c.id AND e.status='ENROLLED' GROUP BY co.id ORDER BY co.name""")
+          FROM courses co LEFT JOIN classes c ON c.course_id=co.id""" + class_join_scope + """
+          LEFT JOIN enrollments e ON e.class_id=c.id AND e.status='ENROLLED' GROUP BY co.id ORDER BY co.name""", teacher_scope_args)
         return _with_index([{"ten_chuong_trinh":r["course_name"],"truong_hoc":school_by_course.get(r["course_id"],""),"so_lop":r["class_count"],"so_hoc_vien":r["student_count"],"thoi_gian_bat_au":r["start_date"],"thoi_gian_ket_thuc":r["end_date"]} for r in rows])
     if kind.endswith("reserve_training_index"):
         query = _query(filters, "nhap_ten_hoc_vien", "q", "query")
         where = ["1=1"]; args: list[Any] = []
         if query:
-            where.append("(student_name LIKE ? OR contract_code LIKE ? OR course_name LIKE ?)"); args.extend((f"%{query}%",)*3)
+            where.append("(r.student_name LIKE ? OR r.contract_code LIKE ? OR r.course_name LIKE ?)"); args.extend((f"%{query}%",)*3)
         start = _query(filters, "from_date", "date_absent")
         end = _query(filters, "to_date", "date_absent_2", "date_absent_3")
-        if start: where.append("reserve_date>=?"); args.append(start)
-        if end: where.append("reserve_date<=?"); args.append(end)
-        rows = _rows(db, "SELECT student_name,reserve_date,amount_or_days,course_name,status,note FROM finance_reserves WHERE " + " AND ".join(where) + " ORDER BY reserve_date DESC,id DESC", args)
+        if start: where.append("r.reserve_date>=?"); args.append(start)
+        if end: where.append("r.reserve_date<=?"); args.append(end)
+        joins = ""
+        if str(filters.get("_actor_role") or "").upper() == "TEACHER":
+            scope_sql, scope_args = _actor_scope(filters)
+            joins = " JOIN finance_contracts fc ON fc.contract_code=r.contract_code JOIN classes c ON c.id=fc.class_id"
+            where.append(scope_sql)
+            args.extend(scope_args)
+        rows = _rows(db, "SELECT r.student_name,r.reserve_date,r.amount_or_days,r.course_name,r.status,r.note FROM finance_reserves r" + joins + " WHERE " + " AND ".join(where) + " ORDER BY r.reserve_date DESC,r.id DESC", args)
         return _with_index([{"ten_hoc_vien":r["student_name"],"ngay_bao_luu":r["reserve_date"],"ly_do":None,"lop_hoc_khoa_hoc":r["course_name"],"so_tien_so_buoi_bao_luu":r["amount_or_days"],"so_buoi_a_hoc":None,"so_buoi_ang_ky":None,"ngay_het_han":None,"ghi_chu_sau_bao_luu":r["note"],"trang_thai":_vi_status(r["status"]),"cong_cu":""} for r in rows])
     if kind.endswith("diligence_index"):
         date_sql, date_args = _date_clause(filters, "a.session_date")
-        where = (" WHERE " + date_sql) if date_sql else ""
+        where_clauses = [date_sql] if date_sql else []
+        scope_sql, scope_args = _actor_scope(filters)
+        if scope_sql: where_clauses.append(scope_sql)
+        where = (" WHERE " + " AND ".join(where_clauses)) if where_clauses else ""
         rows = _rows(db, """SELECT c.code AS class_code,co.name AS course_name,
           COUNT(a.id) AS total,SUM(CASE WHEN a.status='PRESENT' THEN 1 ELSE 0 END) AS present,
           SUM(CASE WHEN a.status='LATE' THEN 1 ELSE 0 END) AS late,SUM(CASE WHEN a.status='EXCUSED' THEN 1 ELSE 0 END) AS excused,
           SUM(CASE WHEN a.status='ABSENT' THEN 1 ELSE 0 END) AS absent FROM classes c JOIN courses co ON co.id=c.course_id
-          LEFT JOIN attendance a ON a.class_id=c.id""" + where + " GROUP BY c.id ORDER BY c.code", date_args)
+          LEFT JOIN attendance a ON a.class_id=c.id""" + where + " GROUP BY c.id ORDER BY c.code", date_args + scope_args)
         def pct(v,t): return round((v or 0)*100/max(1,t or 0),2)
         return _with_index([{"lop":r["class_code"],"khoa_hoc":r["course_name"],"ty_le_tham_gia_ung_gio":pct(r["present"],r["total"]),"ti_le_muon":pct(r["late"],r["total"]),"ti_le_vang_co_phep":pct(r["excused"],r["total"]),"ti_le_vang_khong_phep":pct(r["absent"],r["total"])} for r in rows])
     if kind.endswith("schedule_index"):
+        scope_sql, scope_args = _actor_scope(filters)
         rows = _rows(db, """SELECT t.session_date,t.start_time,t.end_time,t.room,c.code AS class_code,co.name AS course_name,
           u.full_name AS teacher,c.start_date,c.end_date,COUNT(e.id) AS enrolled FROM timetable_sessions t
           JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id LEFT JOIN users u ON u.id=t.teacher_id
-          LEFT JOIN enrollments e ON e.class_id=c.id AND e.status='ENROLLED' GROUP BY t.id ORDER BY t.session_date,t.start_time""")
+          LEFT JOIN enrollments e ON e.class_id=c.id AND e.status='ENROLLED'""" + (" WHERE " + scope_sql if scope_sql else "") + " GROUP BY t.id ORDER BY t.session_date,t.start_time", scope_args)
         date_keys = tuple((key, date_value) for key, _, date_value in schedule_week_dates())
         weekdays = (("thu_2", 0), ("thu_3", 1), ("thu_4", 2), ("thu_5", 3), ("thu_6", 4), ("thu_7", 5), ("chu_nhat", 6))
         out = []
@@ -612,10 +642,11 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
             out.append(item)
         return _with_index(out)
     if kind == "training_timetable" or kind.endswith("/training_timetable"):
+        scope_sql, scope_args = _actor_scope(filters)
         rows = _rows(db, """SELECT t.session_date,t.room,t.start_time,t.end_time,c.code AS class_code,
           co.name AS course_name,u.full_name AS teacher FROM timetable_sessions t
           JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id
-          LEFT JOIN users u ON u.id=t.teacher_id ORDER BY t.session_date,t.start_time,t.id""")
+          LEFT JOIN users u ON u.id=t.teacher_id""" + (" WHERE " + scope_sql if scope_sql else "") + " ORDER BY t.session_date,t.start_time,t.id", scope_args)
         return _with_index([{"ngay":r["session_date"],"phong_hoc_ca_hoc":r["room"],
           "ca_hoc":f"{r['start_time']}-{r['end_time']}","lop_hoc":r["class_code"],
           "khoa_hoc":r["course_name"],"giao_vien":r["teacher"]} for r in rows])
@@ -640,7 +671,11 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
     if kind.endswith("student_pause"):
         return _enrollment_rows(db, filters, paused=True)
     if kind.endswith("student_training_v2"):
-        rows = _rows(db, "SELECT student_code,full_name,date_of_birth,school,gender,status FROM students ORDER BY full_name")
+        scope_sql, scope_args = _actor_scope(filters)
+        student_scope = ""
+        if scope_sql:
+            student_scope = " WHERE EXISTS (SELECT 1 FROM enrollments visible_e JOIN classes c ON c.id=visible_e.class_id WHERE visible_e.student_id=s.id AND visible_e.status='ENROLLED' AND " + scope_sql + ")"
+        rows = _rows(db, "SELECT s.student_code,s.full_name,s.date_of_birth,s.school,s.gender,s.status FROM students s" + student_scope + " ORDER BY s.full_name", scope_args)
         return _with_index([{"ma_hoc_vien":r["student_code"],"ho_ten":r["full_name"],"ngay_sinh":r["date_of_birth"],"truong_hoc":r["school"],"gioi_tinh":_gender_vi(r["gender"]),"trang_thai":_vi_status(r["status"])} for r in rows])
     if kind.endswith("enroll_index") or kind.endswith("allocation_student_index") or kind.endswith("allocation_hours_index") or kind.endswith("due_date_student"):
         if kind.endswith(("allocation_student_index", "allocation_hours_index")):
@@ -651,12 +686,13 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
             filters["_allocation_year"] = raw_year
         return _enrollment_rows(db, filters)
     if kind.endswith("absent_classes"):
+        scope_sql, scope_args = _actor_scope(filters)
         rows = _rows(db, """SELECT c.code AS class_code,c.code AS class_name,c.status,
           COUNT(DISTINCT CASE WHEN e.status='ENROLLED' THEN e.student_id END) AS enrolled,
           COUNT(CASE WHEN a.status IN ('ABSENT','EXCUSED') THEN 1 END) AS absent,
           COUNT(CASE WHEN a.status='EXCUSED' THEN 1 END) AS excused,
           COUNT(CASE WHEN a.status='ABSENT' THEN 1 END) AS unexcused,
-          c.schedule,(SELECT MIN(t.start_time || '-' || t.end_time) FROM timetable_sessions t WHERE t.class_id=c.id) AS session_time FROM classes c LEFT JOIN enrollments e ON e.class_id=c.id LEFT JOIN attendance a ON a.class_id=c.id GROUP BY c.id ORDER BY c.code""")
+          c.schedule,(SELECT MIN(t.start_time || '-' || t.end_time) FROM timetable_sessions t WHERE t.class_id=c.id) AS session_time FROM classes c LEFT JOIN enrollments e ON e.class_id=c.id LEFT JOIN attendance a ON a.class_id=c.id""" + (" WHERE " + scope_sql if scope_sql else "") + " GROUP BY c.id ORDER BY c.code", scope_args)
         return _with_index([{"ma_lop":r["class_code"],"lop_hoc":r["class_name"],"trang_thai":_vi_status(r["status"]),"hoc_vien_ang_hoc":r["enrolled"],"ngay_hoc_trong_tuan":r["schedule"],"ca_hoc":r["session_time"] or "-","so_luong_vang":r["absent"],"so_luong_co_phep":r["excused"],"so_luong_khong_phep":r["unexcused"]} for r in rows])
     if kind.endswith("top_notebook"):
         date_sql, date_args = _date_clause(filters, "e.session_date")
@@ -669,6 +705,10 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
         if query_sql:
             where_clauses.append(query_sql)
             params.extend(query_args)
+        scope_sql, scope_args = _actor_scope(filters)
+        if scope_sql:
+            where_clauses.append(scope_sql)
+            params.extend(scope_args)
         rows = _rows(db, """SELECT e.session_date,e.score,e.note,e.status,c.code AS class_code,s.full_name
           FROM evaluations e JOIN classes c ON c.id=e.class_id JOIN students s ON s.id=e.student_id"""
           + (" WHERE " + " AND ".join(where_clauses) if where_clauses else "")
@@ -678,7 +718,8 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
         # Local students.status has no DROPPED enum. INACTIVE is the persisted
         # terminal state used by this rebuild for dropped learners.
         wanted = "INACTIVE" if kind.endswith("student_drop_index") else "ACTIVE"
-        rows = _rows(db, "SELECT s.student_code,s.full_name,s.english_name,s.date_of_birth,s.gender,s.parent1_name,s.parent1_phone,s.status,s.note,s.created_at,c.code AS class_code,c.start_date,u.full_name AS teacher FROM students s LEFT JOIN enrollments e ON e.student_id=s.id LEFT JOIN classes c ON c.id=e.class_id LEFT JOIN users u ON u.id=c.teacher_id WHERE s.status=? ORDER BY s.created_at DESC", (wanted,))
+        scope_sql, scope_args = _actor_scope(filters)
+        rows = _rows(db, "SELECT s.student_code,s.full_name,s.english_name,s.date_of_birth,s.gender,s.parent1_name,s.parent1_phone,s.status,s.note,s.created_at,c.code AS class_code,c.start_date,u.full_name AS teacher FROM students s LEFT JOIN enrollments e ON e.student_id=s.id LEFT JOIN classes c ON c.id=e.class_id LEFT JOIN users u ON u.id=c.teacher_id WHERE s.status=?" + (" AND " + scope_sql if scope_sql else "") + " ORDER BY s.created_at DESC", [wanted, *scope_args])
         if kind.endswith("new_enrollment_index"):
             return _with_index([{
                 "trung_tam": "Trung tâm CenterOnline - Demo",
@@ -691,15 +732,16 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
             } for r in rows])
         return _with_index([{"ma_hoc_vien":r["student_code"],"ho_ten":r["full_name"],"ten_tieng_anh":r["english_name"] or "-","ngay_sinh":r["date_of_birth"] or "-","phu_huynh":r["parent1_name"] or "-","sdt_phu_huynh":r["parent1_phone"] or "-","trang_thai":_vi_status(r["status"]),"ghi_chu":r["note"] or "-","ngay_drop":r["created_at"],"lop_cuoi_cung_a_hoc":r["class_code"] or "-","ten_on_vi":"Trung tâm CenterOnline - Demo","giao_vien":r["teacher"] or "-"} for r in rows])
     if kind.endswith("examination_month_index"):
+        scope_sql, scope_args = _actor_scope(filters)
         rows = _rows(db, """SELECT co.name AS course_name,c.code AS class_code,t.name,t.test_date,u.full_name AS teacher
           FROM tests t JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id LEFT JOIN users u ON u.id=c.teacher_id
-          ORDER BY t.test_date DESC,t.id DESC""")
+          """ + (" WHERE " + scope_sql if scope_sql else "") + " ORDER BY t.test_date DESC,t.id DESC", scope_args)
         return _with_index([{"khoa_hoc":r["course_name"],"lop_hoc":r["class_code"],"ten_bai_kiem_tra":r["name"],"thoi_gian_dien_ra":r["test_date"],"giao_vien":r["teacher"]} for r in rows])
     if kind.endswith("instead_teacher"):
+        scope_sql, scope_args = _actor_scope(filters)
         rows = _rows(db, """SELECT t.session_date,t.start_time,t.end_time,t.room,c.code AS class_code,
           u.full_name AS teacher FROM timetable_sessions t JOIN classes c ON c.id=t.class_id
-          LEFT JOIN users u ON u.id=c.teacher_id WHERE t.status='CANCELLED'
-          ORDER BY t.session_date DESC,t.id DESC""")
+          LEFT JOIN users u ON u.id=c.teacher_id WHERE t.status='CANCELLED'""" + (" AND " + scope_sql if scope_sql else "") + " ORDER BY t.session_date DESC,t.id DESC", scope_args)
         return _with_index([{"chi_nhanh":"Trung tâm CenterOnline - Demo", "giao_vien_day_chinh":r["teacher"],
           "ngay_nghi":r["session_date"], "lop_nghi_day":r["class_code"], "so_gio_nghi":None,
           "ca_day":f"{r['start_time']}-{r['end_time']}", "thu":None, "ly_do_nghi":None,

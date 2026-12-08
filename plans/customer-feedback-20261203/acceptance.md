@@ -19,3 +19,11 @@ V2. Focused API tests for new records, date calculations, status transitions, pe
 V3. Browser attendance/material and app-management CRUD checks; no console/runtime errors.
 V4. Independent read-only review of integrated final changes after last edit.
 V5. Git main and production revision/assets/service verified after deploy; compare production database counts before and after.
+
+A7. Expose the verified daily-evaluation, homework, report, and evaluation-setup routes in the local navigation; the daily-evaluation report renders its local source fields and empty state, while unverified entrance-test content stays hidden.
+A8. Teacher report reads and exports are restricted to the authenticated teacher's assigned classes; students cannot run or export reports.
+
+C5. Do not change the workspace, demo, or production business database while performing these checks; use disposable local databases and remove their temporary records after each run.
+
+V6. Full Python test suite, focused role-scope API assertions for positive and negative visibility, and browser navigation/CRUD/retry checks on disposable databases; save screenshots of the exercised screens.
+V7. Independent read-only review of the final report authorization, SQL scoping, inferred-column metadata, and evidence after the last change.

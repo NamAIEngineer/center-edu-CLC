@@ -220,6 +220,256 @@ class HeaderApiRowsTests(unittest.TestCase):
         self.assertEqual(status, 403, payload)
         self.assertEqual(payload["error"]["code"], "ROLE_FORBIDDEN")
 
+    def test_training_reports_scope_teacher_rows_and_deny_student_report_access(self) -> None:
+        db = self.server.service.db
+        teacher_a = db.execute("SELECT id FROM users WHERE username='teacher'").fetchone()
+        self.assertIsNotNone(teacher_a)
+        teacher_b = db.execute(
+            "INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)",
+            ("TEST_SCOPE_TEACHER_B", "TEST_SCOPE_TEACHER_B@example.test", "TEST_SCOPE_TEACHER_B", "x", "TEACHER"),
+        ).lastrowid
+        course_id = db.execute("SELECT id FROM courses ORDER BY id LIMIT 1").fetchone()[0]
+        admin_id = db.execute("SELECT id FROM users WHERE role='ADMIN' ORDER BY id LIMIT 1").fetchone()[0]
+        class_a = db.execute(
+            "INSERT INTO classes(course_id,code,teacher_id,status) VALUES(?,?,?,'OPEN')",
+            (course_id, "TEST_SCOPE_CLASS_A", teacher_a[0]),
+        ).lastrowid
+        class_b = db.execute(
+            "INSERT INTO classes(course_id,code,teacher_id,status) VALUES(?,?,?,'OPEN')",
+            (course_id, "TEST_SCOPE_CLASS_B", teacher_b),
+        ).lastrowid
+        student_a = db.execute(
+            "INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)",
+            ("TEST_SCOPE_STUDENT_A", "TEST_SCOPE_STUDENT_A", "TEST_SCOPE_STUDENT_A@example.test"),
+        ).lastrowid
+        student_b = db.execute(
+            "INSERT INTO students(student_code,full_name,email) VALUES(?,?,?)",
+            ("TEST_SCOPE_STUDENT_B", "TEST_SCOPE_STUDENT_B", "TEST_SCOPE_STUDENT_B@example.test"),
+        ).lastrowid
+        db.execute("INSERT INTO enrollments(class_id,student_id,status) VALUES(?,?, 'ENROLLED')", (class_a, student_a))
+        db.execute("INSERT INTO enrollments(class_id,student_id,status) VALUES(?,?, 'ENROLLED')", (class_b, student_b))
+        db.execute(
+            "INSERT INTO evaluations(class_id,student_id,session_date,status,score,note,marked_by) VALUES(?,?,?,'PUBLISHED',?,?,?)",
+            (class_a, student_a, "2026-12-08", 8, "TEST_SCOPE_OWN_NOTE", admin_id),
+        )
+        db.execute(
+            "INSERT INTO attendance(class_id,student_id,session_date,status,marked_by) VALUES(?,?,?,'PRESENT',?)",
+            (class_a, student_a, "2026-12-08", admin_id),
+        )
+        db.execute(
+            "INSERT INTO evaluations(class_id,student_id,session_date,status,score,note,marked_by) VALUES(?,?,?,'PUBLISHED',?,?,?)",
+            (class_b, student_b, "2026-12-08", 9, "TEST_SCOPE_NOTE", admin_id),
+        )
+        db.execute(
+            "INSERT INTO attendance(class_id,student_id,session_date,status,marked_by) VALUES(?,?,?,'PRESENT',?)",
+            (class_b, student_b, "2026-12-08", admin_id),
+        )
+        db.execute(
+            "INSERT INTO attendance(class_id,student_id,session_date,status,marked_by) VALUES(?,?,?,'ABSENT',?)",
+            (class_a, student_a, "2026-12-07", admin_id),
+        )
+        db.execute(
+            "INSERT INTO attendance(class_id,student_id,session_date,status,marked_by) VALUES(?,?,?,'ABSENT',?)",
+            (class_b, student_b, "2026-12-07", admin_id),
+        )
+        db.execute(
+            "INSERT INTO homework(class_id,title,due_date,created_by) VALUES(?,?,?,?)",
+            (class_b, "TEST_SCOPE_HOMEWORK", "2026-12-15", admin_id),
+        )
+        db.execute(
+            "INSERT INTO timetable_sessions(class_id,session_date,start_time,end_time,teacher_id,status) VALUES(?,?,?,?,?,'SCHEDULED')",
+            (class_a, "2026-12-08", "18:00", "19:00", teacher_a[0]),
+        )
+        db.execute(
+            "INSERT INTO timetable_sessions(class_id,session_date,start_time,end_time,teacher_id,status) VALUES(?,?,?,?,?,'SCHEDULED')",
+            (class_b, "2026-12-08", "18:00", "19:00", teacher_b),
+        )
+        db.execute(
+            "INSERT INTO timetable_sessions(class_id,session_date,start_time,end_time,teacher_id,status) VALUES(?,?,?,?,?,'CANCELLED')",
+            (class_a, "2026-12-09", "18:00", "19:00", teacher_a[0]),
+        )
+        db.execute(
+            "INSERT INTO timetable_sessions(class_id,session_date,start_time,end_time,teacher_id,status) VALUES(?,?,?,?,?,'CANCELLED')",
+            (class_b, "2026-12-09", "18:00", "19:00", teacher_b),
+        )
+        for class_id, suffix in ((class_a, "A"), (class_b, "B")):
+            db.execute(
+                "INSERT INTO finance_contracts(contract_code,class_id,created_date,created_by,total_amount,paid_amount,debt_amount,payment_status) VALUES(?,?,?,?,100,0,100,'PENDING')",
+                (f"TEST_SCOPE_CONTRACT_{suffix}", class_id, "2026-12-08", admin_id),
+            )
+        db.execute(
+            "INSERT INTO finance_reserves(reserve_code,student_name,reserve_date,amount_or_days,contract_code,course_name,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            ("TEST_SCOPE_RESERVE_A", "TEST_SCOPE_STUDENT_A", "2026-12-08", 1, "TEST_SCOPE_CONTRACT_A", "Test", "QA", "2026-12-08", "2026-12-08"),
+        )
+        db.execute(
+            "INSERT INTO finance_reserves(reserve_code,student_name,reserve_date,amount_or_days,contract_code,course_name,created_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            ("TEST_SCOPE_RESERVE_B", "TEST_SCOPE_STUDENT_B", "2026-12-08", 1, "TEST_SCOPE_CONTRACT_B", "Test", "QA", "2026-12-08", "2026-12-08"),
+        )
+        test_id = db.execute(
+            "INSERT INTO tests(class_id,name,test_date,max_score,status) VALUES(?,?,?,10,'OPEN')",
+            (class_b, "TEST_SCOPE_TEST", "2026-12-08"),
+        ).lastrowid
+        db.execute(
+            "INSERT INTO test_results(test_id,student_id,score,marked_by) VALUES(?,?,9,?)",
+            (test_id, student_b, admin_id),
+        )
+        own_test_id = db.execute(
+            "INSERT INTO tests(class_id,name,test_date,max_score,status) VALUES(?,?,?,10,'OPEN')",
+            (class_a, "TEST_SCOPE_OWN_TEST", "2026-12-08"),
+        ).lastrowid
+        db.execute(
+            "INSERT INTO test_results(test_id,student_id,score,marked_by) VALUES(?,?,8,?)",
+            (own_test_id, student_a, admin_id),
+        )
+        db.commit()
+
+        daily_route = "/report/training/daily_evaluation/index"
+        daily_query = f"/api/reports/run?route={quote(daily_route, safe='')}&filter_3=TEST_SCOPE_CLASS_B"
+        status, admin_daily = self.client.request("GET", daily_query)
+        self.assertEqual(status, 200, admin_daily)
+        self.assertEqual(len(admin_daily["data"]["rows"]), 1)
+        teacher = ApiClient(self.server)
+        self.assertEqual(teacher.request("POST", "/api/auth/login", {"login": "teacher", "password": TEST_PASSWORD})[0], 200)
+        status, teacher_daily = teacher.request("GET", daily_query)
+        self.assertEqual(status, 200, teacher_daily)
+        self.assertEqual(teacher_daily["data"]["rows"], [], "teacher must not read another teacher's evaluation row count")
+        own_daily_query = f"/api/reports/run?route={quote(daily_route, safe='')}&filter_3=TEST_SCOPE_CLASS_A"
+        status, teacher_own_daily = teacher.request("GET", own_daily_query)
+        self.assertEqual(status, 200, teacher_own_daily)
+        self.assertEqual(len(teacher_own_daily["data"]["rows"]), 1)
+        self.assertIn("TEST_SCOPE_STUDENT_A", json.dumps(teacher_own_daily, ensure_ascii=False))
+        export_query = f"/api/reports/export?route={quote(daily_route, safe='')}&filter_3=TEST_SCOPE_CLASS_B"
+        export_status, export_headers, export_body = teacher.request_raw("GET", export_query)
+        self.assertEqual(export_status, 200, export_body)
+        self.assertIn("text/csv", export_headers.get("Content-Type", ""))
+        self.assertNotIn(b"TEST_SCOPE_STUDENT_B", export_body)
+
+        attendance_query = "/api/reports/run?route=%2Freport%2Ftraining%2Fattendance&filter_2=TEST_SCOPE_CLASS_B"
+        status, admin_attendance = self.client.request("GET", attendance_query)
+        self.assertEqual(status, 200, admin_attendance)
+        self.assertEqual(len(admin_attendance["data"]["rows"]), 1)
+        status, teacher_attendance = teacher.request("GET", attendance_query)
+        self.assertEqual(status, 200, teacher_attendance)
+        self.assertEqual(teacher_attendance["data"]["rows"], [])
+        own_attendance_query = "/api/reports/run?route=%2Freport%2Ftraining%2Fattendance&filter_2=TEST_SCOPE_CLASS_A"
+        status, teacher_own_attendance = teacher.request("GET", own_attendance_query)
+        self.assertEqual(status, 200, teacher_own_attendance)
+        self.assertEqual(len(teacher_own_attendance["data"]["rows"]), 1)
+        self.assertIn("TEST_SCOPE_STUDENT_A", json.dumps(teacher_own_attendance, ensure_ascii=False))
+
+        test_query = "/api/reports/run?route=%2Freport%2Ftraining%2Ftest&filter_2=TEST_SCOPE_CLASS_B"
+        status, admin_tests = self.client.request("GET", test_query)
+        self.assertEqual(status, 200, admin_tests)
+        self.assertIn("TEST_SCOPE_STUDENT_B", json.dumps(admin_tests, ensure_ascii=False))
+        status, teacher_tests = teacher.request("GET", test_query)
+        self.assertEqual(status, 200, teacher_tests)
+        self.assertNotIn("TEST_SCOPE_STUDENT_B", json.dumps(teacher_tests, ensure_ascii=False))
+        own_test_query = "/api/reports/run?route=%2Freport%2Ftraining%2Ftest&filter_2=TEST_SCOPE_CLASS_A"
+        status, teacher_own_tests = teacher.request("GET", own_test_query)
+        self.assertEqual(status, 200, teacher_own_tests)
+        self.assertIn("TEST_SCOPE_STUDENT_A", json.dumps(teacher_own_tests, ensure_ascii=False))
+
+        enrollment_route = "/report/training/register_learning"
+        enrollment_query = f"/api/reports/run?route={quote(enrollment_route, safe='')}&nhap_ten_hoc_vien=TEST_SCOPE_STUDENT_B"
+        status, admin_enrollment = self.client.request("GET", enrollment_query)
+        self.assertEqual(status, 200, admin_enrollment)
+        self.assertIn("TEST_SCOPE_STUDENT_B", json.dumps(admin_enrollment, ensure_ascii=False))
+        status, teacher_enrollment = teacher.request("GET", enrollment_query)
+        self.assertEqual(status, 200, teacher_enrollment)
+        self.assertNotIn("TEST_SCOPE_STUDENT_B", json.dumps(teacher_enrollment, ensure_ascii=False))
+        own_enrollment_query = f"/api/reports/run?route={quote(enrollment_route, safe='')}&nhap_ten_hoc_vien=TEST_SCOPE_STUDENT_A"
+        status, teacher_own_enrollment = teacher.request("GET", own_enrollment_query)
+        self.assertEqual(status, 200, teacher_own_enrollment)
+        self.assertIn("TEST_SCOPE_STUDENT_A", json.dumps(teacher_own_enrollment, ensure_ascii=False))
+
+        report_provider = self.server.service.report_engine_v2.provider
+        def report_rows(
+            entity: str,
+            role: str = "TEACHER",
+            extra_filters: dict[str, object] | None = None,
+        ) -> list[dict[str, object]]:
+            filters: dict[str, object] = {"_actor_role": role, "_actor_id": teacher_a[0]}
+            filters.update(extra_filters or {})
+            return list(report_provider.query_report(
+                entity=entity,
+                filters=filters,
+            ))
+
+        scoped_cases = (
+            ("report_training_tuition_class_index", "TEST_SCOPE_CLASS_A", "TEST_SCOPE_CLASS_B"),
+            ("report_training_homework_ratio_index", "TEST_SCOPE_STUDENT_A", "TEST_SCOPE_STUDENT_B"),
+            ("report_training_attendance_center_index", "TEST_SCOPE_STUDENT_A", "TEST_SCOPE_STUDENT_B"),
+            ("report_training_diligence_index", "TEST_SCOPE_CLASS_A", "TEST_SCOPE_CLASS_B"),
+            ("report_training_schedule_index", "TEST_SCOPE_CLASS_A", "TEST_SCOPE_CLASS_B"),
+            ("report_training_absent_classes", "TEST_SCOPE_CLASS_A", "TEST_SCOPE_CLASS_B"),
+            ("report_training_top_notebook", "TEST_SCOPE_STUDENT_A", "TEST_SCOPE_STUDENT_B"),
+            ("report_training_new_enrollment_index", "TEST_SCOPE_STUDENT_A", "TEST_SCOPE_STUDENT_B"),
+            ("report_training_examination_month_index", "TEST_SCOPE_OWN_TEST", "TEST_SCOPE_TEST"),
+            ("report_training_instead_teacher", "TEST_SCOPE_CLASS_A", "TEST_SCOPE_CLASS_B"),
+            ("report_teacher_rest_learning", "TEST_SCOPE_STUDENT_A", "TEST_SCOPE_STUDENT_B"),
+        )
+        for entity, own_marker, other_marker in scoped_cases:
+            with self.subTest(entity=entity):
+                rows = report_rows(entity)
+                serialized = json.dumps(rows, ensure_ascii=False)
+                self.assertIn(own_marker, serialized)
+                self.assertNotIn(other_marker, serialized)
+
+        teacher_classes = report_rows("report_training_class_v2")
+        all_classes = report_rows("report_training_class_v2", "ADMIN")
+        course_name = db.execute("SELECT name FROM courses WHERE id=?", (course_id,)).fetchone()[0]
+        teacher_course = next(row for row in teacher_classes if row["khoa_hoc"] == course_name)
+        all_course = next(row for row in all_classes if row["khoa_hoc"] == course_name)
+        self.assertLess(teacher_course["tong_so_lop"], all_course["tong_so_lop"])
+
+        teacher_courses = report_rows("report_training_using_course_index")
+        all_courses = report_rows("report_training_using_course_index", "ADMIN")
+        teacher_course = next(row for row in teacher_courses if row["ten_chuong_trinh"] == course_name)
+        all_course = next(row for row in all_courses if row["ten_chuong_trinh"] == course_name)
+        self.assertLess(teacher_course["so_lop"], all_course["so_lop"])
+
+        teacher_reserves = json.dumps(report_rows("report_training_reserve_training_index"), ensure_ascii=False)
+        self.assertIn("TEST_SCOPE_STUDENT_A", teacher_reserves)
+        self.assertNotIn("TEST_SCOPE_STUDENT_B", teacher_reserves)
+        self.assertIn("TEST_SCOPE_STUDENT_B", json.dumps(report_rows("report_training_reserve_training_index", "ADMIN"), ensure_ascii=False))
+        own_contract_search = json.dumps(report_rows(
+            "report_training_reserve_training_index",
+            extra_filters={"query": "TEST_SCOPE_CONTRACT_A"},
+        ), ensure_ascii=False)
+        self.assertIn("TEST_SCOPE_STUDENT_A", own_contract_search)
+        self.assertNotIn("TEST_SCOPE_STUDENT_B", own_contract_search)
+        admin_other_contract_search = json.dumps(report_rows(
+            "report_training_reserve_training_index",
+            role="ADMIN",
+            extra_filters={"query": "TEST_SCOPE_CONTRACT_B"},
+        ), ensure_ascii=False)
+        self.assertIn("TEST_SCOPE_STUDENT_B", admin_other_contract_search)
+
+        scoped_students = json.dumps(report_rows("report_training_student_training_v2"), ensure_ascii=False)
+        self.assertIn("TEST_SCOPE_STUDENT_A", scoped_students)
+        self.assertNotIn("TEST_SCOPE_STUDENT_B", scoped_students)
+
+        db.execute("UPDATE students SET status='INACTIVE' WHERE id=?", (student_b,))
+        db.commit()
+        dropped_students = json.dumps(report_rows("report_training_student_drop_index"), ensure_ascii=False)
+        self.assertNotIn("TEST_SCOPE_STUDENT_B", dropped_students)
+
+        hours = json.dumps(report_rows("report_teacher_sth_index"), ensure_ascii=False)
+        teacher_name = db.execute("SELECT full_name FROM users WHERE id=?", (teacher_a[0],)).fetchone()[0]
+        self.assertIn(teacher_name, hours)
+        self.assertNotIn("TEST_SCOPE_TEACHER_B", hours)
+
+        for route in ("/report/training/tuition_class/index", "/report/training/reserve_training/index"):
+            query = "?route=" + quote(route, safe="")
+            with self.subTest(financial_route=route):
+                self.assertEqual(teacher.request("GET", "/api/reports/run" + query)[0], 403)
+                self.assertEqual(teacher.request("GET", "/api/reports/export" + query)[0], 403)
+
+        student = ApiClient(self.server)
+        self.assertEqual(student.request("POST", "/api/auth/login", {"login": "student", "password": TEST_PASSWORD})[0], 200)
+        self.assertEqual(student.request("GET", "/api/reports/run?route=" + quote(daily_route, safe=""))[0], 403)
+        self.assertEqual(student.request("GET", "/api/reports/export?route=" + quote(daily_route, safe=""))[0], 403)
+
 
 if __name__ == "__main__":
     unittest.main()

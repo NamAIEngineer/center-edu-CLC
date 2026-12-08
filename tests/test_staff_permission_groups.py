@@ -331,6 +331,11 @@ class StaffPermissionGroupTests(unittest.TestCase):
         for route in ("/center/manager/index", "/center/staff", "/center/options", "/finance/spend/index"):
             with self.subTest(route=route):
                 self.assertFalse(route_allowed("STAFF", route, group))
+        for route in ("/report/training/tuition_class/index", "/report/training/reserve_training/index"):
+            with self.subTest(route=route):
+                self.assertFalse(route_allowed("STAFF", route, group))
+                self.assertTrue(route_allowed("STAFF", route, ("Quản lý tài chính",)))
+                self.assertFalse(route_allowed("TEACHER", route))
         self.assertTrue(route_allowed("TEACHER", "/training/attendance/departure"))
         self.assertTrue(route_allowed("STAFF", "/training/attendance/departure", ("Đào tạo không ghi danh",)))
         self.assertFalse(route_allowed("STUDENT", "/training/attendance/departure"))

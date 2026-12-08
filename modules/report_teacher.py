@@ -199,6 +199,13 @@ def teacher_hours_rows(
         needle = f"%{name_query}%"
         params.extend((needle, needle))
     teacher_id = filters.get("teacher_id")
+    if str(filters.get("_actor_role") or "").strip().upper() == "TEACHER":
+        try:
+            # The authenticated actor is authoritative over any requested
+            # teacher filter so this report can only return the caller's row.
+            teacher_id = int(filters.get("_actor_id"))
+        except (TypeError, ValueError):
+            return []
     if teacher_id not in (None, ""):
         try:
             teacher_id = int(teacher_id)
@@ -326,6 +333,13 @@ def teacher_rest_learning_rows(
     if class_end_to:
         where.append("c.end_date<=?")
         args.append(class_end_to)
+    if str(filters.get("_actor_role") or "").strip().upper() == "TEACHER":
+        try:
+            actor_id = int(filters.get("_actor_id"))
+        except (TypeError, ValueError):
+            return []
+        where.append("c.teacher_id=?")
+        args.append(actor_id)
     sql = """
         SELECT s.full_name AS student_name,COALESCE(NULLIF(s.parent1_name,''),p.full_name,'') AS parent_name,c.code AS class_code,
                c.end_date,a.session_date,a.status,a.note,t.start_time,t.end_time,

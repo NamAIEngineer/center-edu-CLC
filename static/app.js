@@ -380,7 +380,7 @@ function navigationGroups() {
     if (!merged[group]) merged[group] = [];
     for (const item of rawItems) {
       const route = referenceNavPath(item.route);
-      if (['/training/daily-evaluation-v2','/setup/daily-evaluation','/report/training/daily_evaluation/index','/training/homework','/training/elearn/exam_first_test'].includes(route)) continue;
+      if (route === '/training/elearn/exam_first_test') continue;
       if (!canReadRoute(route)) continue;
       if (merged[group].some(existing => referenceNavPath(existing.route) === route)) continue;
       merged[group].push({...item, label: navLabel(item)});

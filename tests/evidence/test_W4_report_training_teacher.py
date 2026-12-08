@@ -85,7 +85,9 @@ class W4ReportTrainingTeacherTest(unittest.TestCase):
         self.assertTrue(all(rows[0]["ho_ten"].split()[-1] in item["ho_ten"] for item in filtered))
 
     def test_teacher_hours_aggregates_duration_and_reference_date_column(self):
-        rows = teacher_hours_rows(self.service.db)
+        rows = teacher_hours_rows(
+            self.service.db, {"from_date": "2026-11-01", "to_date": "2026-11-10"}
+        )
         self.assertGreater(len(rows), 0)
         row = next(item for item in rows if item["tong_so_ca_day"] > 0)
         self.assertGreater(row["tong_so_gio_day"], 0)

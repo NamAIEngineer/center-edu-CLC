@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
@@ -37,6 +37,12 @@ try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.setDefaultTimeout(10000);
   const errors = [];
+  const capture = async name => {
+    if (!process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) return;
+    await page.waitForFunction(() => document.querySelector('#request-feedback')?.hidden === true, null, { timeout: 8000 });
+    mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, name), fullPage: true });
+  };
   page.on('pageerror', (error) => errors.push(error.message));
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()); });
   await page.goto(base);
@@ -47,12 +53,38 @@ try {
 
   await page.evaluate(() => navigate('/training/elearn/topic'));
   await page.locator('#screen h1').filter({ hasText: 'Tài liệu' }).waitFor();
+  await page.waitForFunction(() => document.querySelector('.material-list-card')?.innerText.includes('Chưa có tài liệu'));
   assert.match(await page.locator('.material-list-card').innerText(), /Chưa có tài liệu/);
   assert.equal(await page.locator('#reference-nav .nav-item[data-route="/training/elearn/topic"]').count(), 1);
-  assert.equal(await page.locator('#reference-nav .nav-item[data-route="/training/homework"]').count(), 0);
-  assert.equal(await page.locator('#reference-nav .nav-item[data-route="/training/daily-evaluation-v2"]').count(), 0);
-  assert.equal(await page.locator('#reference-nav .nav-item[data-route="/setup/daily-evaluation"]').count(), 0);
-  assert.equal(await page.locator('#reference-nav .nav-item[data-route="/report/training/daily_evaluation/index"]').count(), 0);
+  assert.equal(await page.locator('#reference-nav .nav-item[data-route="/training/homework"]').count(), 1);
+  assert.equal(await page.locator('#reference-nav .nav-item[data-route="/training/daily-evaluation-v2"]').count(), 1);
+  assert.equal(await page.locator('#reference-nav .nav-item[data-route="/setup/daily-evaluation"]').count(), 1);
+  assert.equal(await page.locator('#reference-nav .nav-item[data-route="/report/training/daily_evaluation/index"]').count(), 1);
+  assert.equal(await page.locator('#reference-nav .nav-item[data-route="/training/elearn/exam_first_test"]').count(), 0, 'the incomplete entrance-test document screen stays out of the menu until its workflow is aligned');
+  const openFromMenu = async (groupName, route, heading) => {
+    const group = page.locator(`#reference-nav .nav-rail-group[data-group="${groupName}"]`);
+    await group.locator('.nav-rail-item').click();
+    const item = group.locator(`.nav-item[data-route="${route}"]`);
+    await item.waitFor({ state: 'visible' });
+    const routeSlug = route.slice(1).replaceAll('/', '-').replaceAll('_', '-');
+    await capture(`${routeSlug}-menu-open.png`);
+    await item.click();
+    await page.waitForFunction(target => location.pathname === target, route);
+    await page.locator('#screen h1').filter({ hasText: heading }).waitFor();
+    await page.waitForFunction(() => document.querySelector('#request-feedback')?.hidden === true, null, { timeout: 8000 });
+    await capture(`${routeSlug}-screen.png`);
+  };
+  await openFromMenu('Đào tạo', '/training/daily-evaluation-v2', 'Đánh giá hàng ngày');
+  await page.locator('#evaluation-class-filter').waitFor();
+  await page.locator('#evaluation-status-filter').waitFor();
+  await openFromMenu('Đào tạo', '/training/homework', 'Bài tập về nhà');
+  await page.locator('#screen [data-homework-tab="sessions"]').waitFor();
+  await openFromMenu('Báo cáo', '/report/training/daily_evaluation/index', 'Báo cáo đánh giá hàng ngày');
+  await page.locator('#screen .report-route-report-training-daily-evaluation-index').waitFor();
+  assert.equal(await page.locator('#screen [role="alert"]').count(), 0, 'daily evaluation report must load from the menu');
+  assert.deepEqual(await page.locator('#screen [data-report-table] thead th').allTextContents(), ['STT', 'Ngày', 'Lớp học', 'Họ tên học viên', 'Trạng thái', 'Điểm', 'Nhận xét']);
+  await page.evaluate(() => navigate('/training/elearn/topic'));
+  await page.locator('#screen h1').filter({ hasText: 'Tài liệu' }).waitFor();
   const name = `TEST-A4-BROWSER-${Date.now()}`;
   await page.locator('.material-toolbar button').click();
   const form = page.locator('.material-modal form');
@@ -95,7 +127,7 @@ try {
   await reloaded.locator('select[data-homework-index="0"]').waitFor();
   assert.equal(await reloaded.locator('select[data-homework-index="0"]').inputValue(), 'PARTIAL');
   assert.deepEqual(errors, []);
-  console.log('PASS material UI create/edit/reload/delete; attendance completion save/reload; nav; no console or page errors');
+  console.log('PASS menu navigation to daily evaluation, homework, and daily evaluation report; material CRUD/reload/delete; attendance completion save/reload; no console or page errors');
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');
