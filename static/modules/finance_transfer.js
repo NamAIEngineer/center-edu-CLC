@@ -44,9 +44,12 @@ const studentCell = (row, prefix) => {
   ].filter(Boolean);
   return `${name ? `<b>${escapeHtml(name)}</b>` : ''}${details.map(line => `<small>${escapeHtml(line)}</small>`).join('')}`;
 };
-const tableRow = (row, index) => {
+const tableRow = (row, index, itemView = false) => {
   const action = `<button type="button" class="finance-transfer-print" data-id="${escapeHtml(row.id)}" aria-label="In phiếu chuyển nhượng" title="In phiếu chuyển nhượng"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8V3h10v5M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2M7 14h10v7H7z"/><path d="M18 11h.01"/></svg></button>`;
-  return `<tr><td>${index + 1}</td><td>${escapeHtml(row.transfer_code || '')}</td><td>${displayDate(row.transfer_date)}</td><td class="finance-transfer-person">${studentCell(row, 'from')}</td><td>${escapeHtml(row.contract_code || '')}</td><td>${escapeHtml(row.course_name || row.course_code || '')}</td><td class="finance-transfer-person">${studentCell(row, 'to')}</td><td><b>${money(row.amount_received)}</b></td><td>${escapeHtml(row.note || '')}</td><td>${action}</td></tr>`;
+  const courseOrItem = itemView
+    ? [row.item_name, row.item_receipt_code].filter(Boolean).map(escapeHtml).join(' · ')
+    : escapeHtml(row.course_name || row.course_code || '');
+  return `<tr><td>${index + 1}</td><td>${escapeHtml(row.transfer_code || '')}</td><td>${displayDate(row.transfer_date)}</td><td class="finance-transfer-person">${studentCell(row, 'from')}</td><td>${escapeHtml(row.contract_code || '')}</td><td>${courseOrItem}</td><td class="finance-transfer-person">${studentCell(row, 'to')}</td><td><b>${money(row.amount_received)}</b></td><td>${escapeHtml(row.note || '')}</td><td>${action}</td></tr>`;
 };
 
 function printTransfer(row) {
@@ -126,12 +129,12 @@ async function renderFinanceTransfers(screen, context = {}) {
   const response = await context.api('/api/finance/transfers');
   const itemView = new URLSearchParams(location.search).get('view') === 'item';
   let rows = (Array.isArray(response?.data) ? response.data : []).filter(row => (row.transfer_kind || 'contract') === (itemView ? 'item' : 'contract'));
-  const columns = itemView ? financeTransfer.columns.map((label,index)=>index===4?'Phiếu thu vật phẩm':index===5?'Vật phẩm':label) : financeTransfer.columns;
+  const columns = itemView ? financeTransfer.columns.map((label,index)=>index===4?'Hợp đồng':index===5?'Vật phẩm/ Khoản thu':label) : financeTransfer.columns;
   let page = 1, pageSize = 5;
   let filteredRows = rows;
   const renderRows = () => {
     const start = (page - 1) * pageSize;
-    screen.querySelector('tbody').innerHTML = filteredRows.slice(start, start + pageSize).map((row,index) => tableRow(itemView ? {...row,contract_code:row.item_receipt_code,course_name:row.item_name} : row,start+index)).join('') || `<tr><td class="finance-transfer-empty" colspan="${columns.length}">Không tìm thấy dữ liệu</td></tr>`;
+    screen.querySelector('tbody').innerHTML = filteredRows.slice(start, start + pageSize).map((row,index) => tableRow(row,start+index,itemView)).join('') || `<tr><td class="finance-transfer-empty" colspan="${columns.length}">Không tìm thấy dữ liệu</td></tr>`;
     const end = Math.min(start + pageSize, filteredRows.length);
     screen.querySelector('.finance-transfer-count').textContent = `Hiển thị ${filteredRows.length ? start + 1 : 0} đến ${end} của ${filteredRows.length} bản ghi`;
     const pages = Math.max(1, Math.ceil(filteredRows.length / pageSize));
@@ -142,6 +145,7 @@ async function renderFinanceTransfers(screen, context = {}) {
   const tabs = financeTransfer.tabs.map((label, index) => `<button type="button" class="ref-tab${index === 0 ? ' active' : ''}" role="tab" aria-selected="${index === 0 ? 'true' : 'false'}">${escapeHtml(label)}</button>`).join('');
   const headers = columns.map(label => `<th>${escapeHtml(label)}</th>`).join('');
   screen.innerHTML = `<section class="card finance-transfer-screen"><div class="ref-tabs" role="tablist">${tabs}</div><div class="finance-transfer-toolbar"><label class="finance-transfer-search"><input class="finance-transfer-query" placeholder="Tìm trong bảng..." aria-label="Tìm trong bảng..."></label><button class="primary" type="button" data-finance-transfer-export><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12m0 0 4-4m-4 4-4-4M4 17v4h16v-4"/></svg>Xuất Excel</button></div><div class="table-wrap"><table><thead><tr>${headers}</tr></thead><tbody></tbody></table></div><div class="finance-transfer-footer"><span class="finance-transfer-count"></span><nav class="finance-transfer-pagination" aria-label="Phân trang"><button type="button" class="finance-transfer-prev" aria-label="Trang trước">‹</button><span class="finance-transfer-pages"></span><button type="button" class="finance-transfer-next" aria-label="Trang sau">›</button></nav></div></section>`;
+  if (itemView) screen.querySelector('[data-finance-transfer-export]')?.remove();
   const input = screen.querySelector('.finance-transfer-query');
   input?.addEventListener('input', async () => { const query = String(input.value || '').trim(); const next = await context.api(`/api/finance/transfers${query ? `?q=${encodeURIComponent(query)}` : ''}`); rows = (Array.isArray(next?.data) ? next.data : []).filter(row=>(row.transfer_kind || 'contract')===(itemView?'item':'contract')); filteredRows = rows; page = 1; renderRows(); });
   screen.querySelector('.finance-transfer-prev')?.addEventListener('click', () => { if (page > 1) { page--; renderRows(); } });

@@ -186,10 +186,43 @@ try {
   await page.locator('#screen .ref-tabs .ref-tab').nth(1).click();
   await page.waitForURL('**/finance/transfer/index?view=item');
   await page.locator('#screen .finance-transfer-screen').waitFor();
-  assert.match(await page.locator('#screen thead').innerText(), /Phiếu thu vật phẩm/);
-  assert.match(await page.locator('#screen thead').innerText(), /Vật phẩm/);
+  assert.deepEqual(
+    await page.locator('#screen thead th').allTextContents(),
+    ['No.', 'Mã chuyển nhượng', 'Ngày chuyển nhượng', 'Học viên chuyển', 'Hợp đồng', 'Vật phẩm/ Khoản thu', 'Học viên nhận', 'Số tiền nhận', 'Ghi chú', 'Action'],
+    'the item-transfer tab matches the live demo column labels',
+  );
+  assert.equal(await page.locator('#screen [data-finance-transfer-export]').count(), 0, 'the item-transfer tab does not add the export button absent from the reference');
   assert.ok((await page.locator('#screen').innerText()).trim(), 'item-transfer view must render an explicit empty or populated state');
   await capture(page, 'transfer-items-view.png');
+
+  const itemFixture = {
+    id: 9001, transfer_kind: 'item', transfer_code: `QA-ITEM-XFER-${suffix}`,
+    transfer_date: new Date().toISOString().slice(0, 10),
+    from_student_name: fixture.from, to_student_name: fixture.to,
+    contract_code: `QA-ITEM-CONTRACT-${suffix}`,
+    item_receipt_code: `QA-ITEM-RECEIPT-${suffix}`, item_name: 'Sách QA kiểm thử',
+    amount_received: 250000, note: 'Dữ liệu tổng hợp dùng riêng cho trình duyệt kiểm thử',
+  };
+  await page.route('**/api/finance/transfers*', route => route.fulfill({
+    status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: [itemFixture] }),
+  }));
+  await page.locator('#screen .finance-transfer-query').fill(itemFixture.item_receipt_code);
+  await page.getByText(itemFixture.item_receipt_code, { exact: false }).waitFor();
+  const itemCells = page.locator('#screen tbody tr').first().locator('td');
+  assert.equal((await itemCells.nth(4).innerText()).trim(), itemFixture.contract_code);
+  assert.match(await itemCells.nth(5).innerText(), /Sách QA kiểm thử/);
+  assert.match(await itemCells.nth(5).innerText(), new RegExp(itemFixture.item_receipt_code));
+  await capture(page, 'transfer-items-populated.png');
+  const itemPrintPromise = page.waitForEvent('popup');
+  await page.locator('#screen .finance-transfer-print').click();
+  const itemPrint = await itemPrintPromise;
+  await itemPrint.locator('#receipts').waitFor();
+  const itemReceiptText = await itemPrint.locator('#receipts').innerText();
+  assert.match(itemReceiptText, /PHIẾU CHUYỂN NHƯỢNG KHOẢN THU VẬT PHẨM/);
+  assert.ok(itemReceiptText.includes(itemFixture.item_receipt_code) && itemReceiptText.includes(itemFixture.item_name));
+  await capture(itemPrint, 'transfer-item-print-preview.png');
+  await itemPrint.close();
+  await page.unroute('**/api/finance/transfers*');
 
   await page.locator('#screen .ref-tabs .ref-tab').nth(2).click();
   await page.waitForURL('**/finance/history_move_student');
