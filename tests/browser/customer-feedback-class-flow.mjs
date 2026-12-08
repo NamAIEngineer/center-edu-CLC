@@ -101,7 +101,7 @@ try {
   await page.waitForURL(/\/training\/class\/create$/);
   const loadError = page.locator('.training-class-reference-error');
   await loadError.waitFor();
-  assert.match(await loadError.innerText(), /Không thể tải dữ liệu cần thiết để tạo lớp/);
+  assert.match(await loadError.innerText(), /Không thể tải khóa học, giáo viên hoặc phòng học/);
   assert.doesNotMatch(await loadError.innerText(), /failed to fetch/i);
   assert.equal(await page.locator('.training-create-wizard').count(), 0, 'do not show an empty class form when required references failed');
   await capture('class-reference-load-error.png');
@@ -177,9 +177,26 @@ try {
   assert.ok(desktopRadio.captionRight < desktopRadio.optionsLeft, `desktop fee-method label should sit beside its options: ${JSON.stringify(desktopRadio)}`);
   await capture('class-info-viewport.png', false);
   await capture('class-info.png');
+  let rejectDuplicateOnce = true;
+  await page.route('**/api/classes', async route => {
+    if (route.request().method() === 'POST' && new URL(route.request().url()).pathname === '/api/classes' && rejectDuplicateOnce) {
+      rejectDuplicateOnce = false;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'DUPLICATE_CLASS', message: 'class code must be unique' } }) });
+      return;
+    }
+    await route.continue();
+  });
   await form.locator('.training-wizard-actions button[type=submit]').click();
-  assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).getAttribute('aria-selected'), 'true');
+  await form.getByRole('alert').getByText('Mã lớp này đã được sử dụng. Hãy sửa mã lớp rồi lưu lại.').waitFor();
+  assert.doesNotMatch(await form.getByRole('alert').innerText(), /class code must be unique/i);
+  await capture('class-duplicate-code-error.png');
+  await page.unroute('**/api/classes');
+  await form.locator('.training-wizard-actions button[type=submit]').click();
+  await page.waitForFunction(() => document.querySelector('[aria-label="2. Lịch học"]')?.getAttribute('aria-selected') === 'true');
   assert.equal(await form.locator('.training-wizard-actions button[type=submit]').innerText(), 'Lưu & đi tiếp', 'schedule step action should match the demo label');
+  const savedClassAfterStepOne = (await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data)).find(row => row.code === classCode);
+  assert.ok(savedClassAfterStepOne, 'step 1 must persist the class before moving to schedule setup');
+  assert.equal((await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, savedClassAfterStepOne.id)).length, 0, 'no timetable should exist before step 2 is saved');
   const slots = form.locator('[data-weekly-slot]');
   assert.equal(await slots.count(), 2);
   for (const slot of await slots.all()) {
@@ -209,26 +226,29 @@ try {
     await capture('class-schedule-mobile.png');
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
-  await form.locator('.training-wizard-actions button[type=submit]').click();
-  assert.equal(await form.getByRole('tab', { name: '3. Học viên' }).getAttribute('aria-selected'), 'true');
-  await form.locator(`[name=student_ids][value="${setup.student.id}"]`).check();
-  await capture('class-students-step.png');
-  let rejectDuplicateOnce = true;
-  await page.route('**/api/classes/workflow', async route => {
-    if (route.request().method() === 'POST' && rejectDuplicateOnce) {
-      rejectDuplicateOnce = false;
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'DUPLICATE_CLASS', message: 'class code must be unique' } }) });
+  let rejectScheduleOnce = true;
+  const schedulePath = `**/api/classes/${savedClassAfterStepOne.id}/schedule`;
+  await page.route(schedulePath, async route => {
+    if (route.request().method() === 'POST' && rejectScheduleOnce) {
+      rejectScheduleOnce = false;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'TEMPORARY_ERROR', message: 'Lịch kiểm thử chưa sẵn sàng.' } }) });
       return;
     }
     await route.continue();
   });
   await form.locator('.training-wizard-actions button[type=submit]').click();
-  await form.getByRole('alert').getByText('Mã lớp này đã được sử dụng. Hãy sửa mã lớp rồi lưu lại.').waitFor();
-  assert.doesNotMatch(await form.getByRole('alert').innerText(), /class code must be unique/i);
-  await capture('class-duplicate-code-error.png');
-  await page.unroute('**/api/classes/workflow');
+  await form.getByRole('alert').getByText('Lịch kiểm thử chưa sẵn sàng.').waitFor();
+  assert.equal((await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, savedClassAfterStepOne.id)).length, 0, 'a failed schedule save must leave the already-saved class available for retry');
+  await capture('class-schedule-save-error.png');
+  await page.unroute(schedulePath);
   await form.locator('.training-wizard-actions button[type=submit]').click();
-  await page.waitForURL(/\/training\/class\?study_status=all/);
+  await page.waitForFunction(() => document.querySelector('[aria-label="3. Học viên"]')?.getAttribute('aria-selected') === 'true');
+  assert.equal(await form.locator('[name=student_ids]').count(), 0, 'student enrollment should happen from the class roster, like the demo');
+  assert.match(await form.locator('.training-wizard-panel').nth(2).innerText(), /Lịch học đã được lưu/i);
+  assert.equal(await form.locator('.training-wizard-actions button[type=submit]').innerText(), 'Mở danh sách học viên');
+  await capture('class-students-step.png');
+  await form.locator('.training-wizard-actions button[type=submit]').click();
+  await page.waitForURL(/\/training\/class\/student\/list\/\d+$/);
   const classes = await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data);
   const classroom = classes.find(row => row.code === classCode);
   assert.ok(classroom, 'saved class is missing');
@@ -240,12 +260,25 @@ try {
   const createdSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, classroom.id);
   assert.deepEqual(createdSessions.map(item => item.classroom_id), [setup.roomB.id, setup.roomA.id, setup.roomB.id]);
   assert.deepEqual(createdSessions.map(item => item.room), ['Phòng kiểm thử trùng tên', 'Phòng kiểm thử trùng tên', 'Phòng kiểm thử trùng tên']);
-  const roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
+  let roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
+  assert.equal(roster.rows.length, 0, 'new class should open its empty roster before enrollment');
+  await capture('class-roster-empty.png');
+  await page.locator('#enroll-student').click();
+  const enrollment = page.locator('.modal-backdrop').filter({ hasText: 'Ghi danh học viên' });
+  await enrollment.locator('[name=student_id]').selectOption(String(setup.student.id));
+  await enrollment.locator('[name=start_date]').fill('2026-12-01');
+  await enrollment.locator('[name=sessions_count]').fill('3');
+  await enrollment.locator('[name=schedule]').fill('1,3');
+  await enrollment.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await page.getByText('Học viên kiểm thử').waitFor();
+  roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
   assert.ok(roster.rows.some(item => item.student_id === setup.student.id));
   const enrolled = roster.rows.find(item => item.student_id === setup.student.id);
   assert.equal(enrolled.start_date, '2026-12-01');
   assert.equal(enrolled.sessions_count, 3);
   assert.equal(enrolled.schedule, '1,3');
+  await capture('class-roster-after-enroll.png');
+  await page.goto(`${base}/training/class?study_status=all`);
   const row = page.locator('#screen tr').filter({ hasText: /Lớp phản hồi/i }).first();
   await row.waitFor();
   const weeklySchedule = await row.locator('td').nth(5).innerText();

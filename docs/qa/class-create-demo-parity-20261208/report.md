@@ -36,3 +36,27 @@ This is a bounded class-create UI and QA slice. It does not resolve the other op
 - `/app.css` and `/modules/training_routes.js` return 200 in production; both downloaded asset hashes match the deployed release files.
 - A separate read-only headless browser smoke loaded the production sign-in page (HTTP 200), found the password field and `/app.css`, and recorded zero page errors. Screenshot: `screenshots/production-login-20261208.png`. No login attempt or production CRUD was made during this smoke.
 - A SQLite backup was created outside the release tree using the SQLite backup API before the restart and passed `PRAGMA integrity_check`. No schema or database content changes were included in this release.
+
+## Follow-up demo workflow comparison — 2026-12-09
+
+The earlier note that demo steps 2 and 3 were unverified is superseded by this follow-up. I used one disposable QA class on the demo to inspect the full path: save class information, add each weekly session with its room and teacher, generate the timetable, open **Ghi danh học viên**, and return to the class roster. The QA class was deleted afterward; the demo class count returned to 28. No existing demo learner or class was edited or enrolled.
+
+The local wizard previously made both **Lưu & đi tiếp** actions change screens without persisting anything, then returned to the class list after its final save. That did not match what the buttons promised or where the demo took users. The local flow now:
+
+1. Saves the class information before opening schedule setup.
+2. Saves the two distinct weekly slots and generated timetable before opening the learner step.
+3. Opens the class roster; **Ghi danh** adds a learner and refreshes the roster immediately.
+
+If schedule saving fails, the class remains saved and the user can retry. Initial timetable generation can preserve a backdated class start date when the class has no timetable yet; once schedule history exists, edits remain future-only and attendance protections continue to apply.
+
+### Verification
+
+- `node tests/browser/customer-feedback-class-flow.mjs` with a disposable SQLite database and screenshots — **passed**. The browser created a class, exercised duplicate-code recovery, verified the class existed before scheduling, injected a schedule-save failure and retried, generated two weekly days, opened the empty roster, enrolled a learner, confirmed the roster after reload, and continued through schedule editing and session history. Browser console and page errors were empty.
+- `python3 -m unittest tests.test_class_weekly_slots tests.test_class_weekly_schedule_feedback tests.test_training_supervision` — **32 passed**. This includes a regression for a past start date on an initial schedule and rejection of later backdated edits.
+- `node --check` for the changed JavaScript and browser script, plus `python3 -m py_compile app.py` — **passed**.
+- New operation-by-operation screenshots are under [`screenshots/2026-12-09/`](screenshots/2026-12-09/), including [saved class information](screenshots/2026-12-09/class-info.png), [two weekly slots](screenshots/2026-12-09/class-schedule.png), [schedule retry state](screenshots/2026-12-09/class-schedule-save-error.png), [learner step](screenshots/2026-12-09/class-students-step.png), [empty roster](screenshots/2026-12-09/class-roster-empty.png), and [roster after enrollment](screenshots/2026-12-09/class-roster-after-enroll.png).
+- All local browser/API writes used the browser test's temporary SQLite file, removed at exit. Workspace and production databases were not used or changed.
+
+### Release status
+
+These follow-up code and QA changes are on the isolated branch `fix/active-class-flow-parity-20261208`; they have not been committed, pushed, or deployed yet. The previously documented deployment above is historical and does not include this follow-up.

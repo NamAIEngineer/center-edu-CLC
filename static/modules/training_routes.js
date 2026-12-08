@@ -41,7 +41,7 @@ export const COURSE_CREATE_ROUTE = '/training/course/create';
 export const CLASS_CREATE_STEPS = Object.freeze([
   { key: 'class', label: 'Lớp học', actionLabel: 'Lưu & đi tiếp' },
   { key: 'schedule', label: 'Lịch học', actionLabel: 'Lưu & đi tiếp' },
-  { key: 'students', label: 'Học viên', actionLabel: 'Lưu lớp và xem danh sách' },
+  { key: 'students', label: 'Học viên', actionLabel: 'Mở danh sách học viên' },
 ]);
 export const CLASS_CREATE_FIELDS = Object.freeze([
   { name: 'name', label: 'Tên lớp', required: true, type: 'text', payloadName: 'name' },
@@ -868,26 +868,27 @@ function classCreateStepIcon(stepIndex) {
 
 async function renderClassCreate(target, { api } = {}) {
   if (typeof api !== 'function') return false;
-  let courses = [], students = [], teachers = [], rooms = [], referenceDataLoaded = false;
+  let courses = [], teachers = [], rooms = [], referenceDataLoaded = false;
+  let savedClass = null;
+  let scheduleSaved = false;
   target.replaceChildren();
   const loadingHeading = document.createElement('h1');
   loadingHeading.textContent = 'Tạo lớp học';
   const referenceStatus = document.createElement('p');
   referenceStatus.className = 'training-wizard-help';
   referenceStatus.setAttribute('role', 'status');
-  referenceStatus.textContent = 'Đang tải khóa học, học viên, giáo viên và phòng học…';
+  referenceStatus.textContent = 'Đang tải khóa học, giáo viên và phòng học…';
   target.append(loadingHeading, referenceStatus);
   try {
-    const [coursePayload, studentPayload, teacherPayload, roomPayload] = await Promise.all([api('/api/courses'), api('/api/students'), api('/api/teachers'), api('/api/classrooms?status=ACTIVE')]);
+    const [coursePayload, teacherPayload, roomPayload] = await Promise.all([api('/api/courses'), api('/api/teachers'), api('/api/classrooms?status=ACTIVE')]);
     courses = coursePayload?.data || [];
-    students = studentPayload?.data || [];
     teachers = teacherPayload?.data || [];
     rooms = roomPayload?.data || [];
     referenceDataLoaded = true;
   } catch {
     referenceStatus.className = 'form-error training-class-reference-error';
     referenceStatus.setAttribute('role', 'alert');
-    referenceStatus.textContent = 'Không thể tải dữ liệu cần thiết để tạo lớp. Hãy kiểm tra kết nối hoặc quyền truy cập rồi thử lại.';
+    referenceStatus.textContent = 'Không thể tải khóa học, giáo viên hoặc phòng học. Hãy kiểm tra kết nối hoặc quyền truy cập rồi thử lại.';
     const retry = document.createElement('button');
     retry.type = 'button';
     retry.className = 'primary training-class-reference-retry';
@@ -936,7 +937,11 @@ async function renderClassCreate(target, { api } = {}) {
       button.disabled = buttonIndex > index;
       button.setAttribute('aria-disabled', String(button.disabled));
     });
-    if (save) save.textContent = CLASS_CREATE_STEPS[index].actionLabel;
+    if (save) {
+      save.textContent = CLASS_CREATE_STEPS[index].actionLabel;
+      save.disabled = false;
+      save.classList.remove('is-loading');
+    }
     if (back) back.hidden = index === 0;
   };
   CLASS_CREATE_STEPS.forEach((step, index) => {
@@ -1087,40 +1092,12 @@ async function renderClassCreate(target, { api } = {}) {
   studentsPanel.className = 'training-wizard-panel';
   studentsPanel.hidden = true;
   const studentTitle = document.createElement('h2');
-  studentTitle.textContent = 'Chọn học viên vào lớp';
+  studentTitle.textContent = 'Danh sách học viên của lớp';
   studentsPanel.append(studentTitle);
-  const studentFilter = document.createElement('input');
-  studentFilter.type = 'search';
-  studentFilter.placeholder = 'Tìm theo tên hoặc mã học viên';
-  studentFilter.setAttribute('aria-label', 'Tìm học viên');
-  studentsPanel.append(studentFilter);
-  const studentList = document.createElement('div');
-  studentList.className = 'training-wizard-students';
-  students.forEach((student) => {
-    const label = document.createElement('label');
-    label.dataset.studentLabel = `${student.full_name || ''} ${student.student_code || ''}`.toLowerCase();
-    const checkbox = document.createElement('input');
-    checkbox.type = 'checkbox';
-    checkbox.name = 'student_ids';
-    checkbox.value = String(student.id);
-    label.append(checkbox, document.createTextNode(` ${student.student_code || ''} — ${student.full_name || student.id}`));
-    studentList.append(label);
-  });
-  studentFilter.addEventListener('input', () => {
-    const needle = studentFilter.value.trim().toLowerCase();
-    studentList.querySelectorAll('[data-student-label]').forEach((label) => { label.hidden = Boolean(needle) && !label.dataset.studentLabel.includes(needle); });
-  });
-  studentsPanel.append(studentList);
-  if (!students.length) {
-    const empty = document.createElement('p');
-    empty.className = 'training-wizard-help';
-    empty.textContent = 'Chưa có học viên. Bạn vẫn có thể lưu lớp, sau đó thêm học viên từ danh sách lớp. ';
-    const link = document.createElement('a');
-    link.href = '/center/student/index';
-    link.textContent = 'Tạo hồ sơ học viên';
-    empty.append(link);
-    studentsPanel.append(empty);
-  }
+  const nextStep = document.createElement('p');
+  nextStep.className = 'training-wizard-help';
+  nextStep.textContent = 'Lịch học đã được lưu. Mở danh sách học viên của lớp để ghi danh, theo dõi trạng thái và tiếp tục các thao tác.';
+  studentsPanel.append(nextStep);
   panels.push(studentsPanel);
   form.append(studentsPanel);
 
@@ -1157,16 +1134,51 @@ async function renderClassCreate(target, { api } = {}) {
         if (!String(formData.number_of_session || '').trim() || Number(formData.number_of_session) < 1) throw new Error('Hãy nhập số buổi học hợp lệ');
         if (!String(formData.open_at || '').trim()) throw new Error('Hãy chọn ngày bắt đầu');
         if (!String(formData.type_cost || '').trim()) throw new Error('Hãy chọn hình thức học phí');
+        const classInput = { ...formData, branch_id: selectedBranchId() || undefined };
+        delete classInput.weekly_slots;
+        delete classInput.weekly_days;
+        delete classInput.sessions;
+        delete classInput.student_ids;
+        const payload = classWorkflowPayload(classInput);
+        save.disabled = true; save.classList.add('is-loading'); save.textContent = 'Đang lưu thông tin lớp…';
+        const result = savedClass
+          ? await api(`/api/classes/${savedClass.id}`, { method: 'POST', body: { ...payload, version: savedClass.version } })
+          : await api('/api/classes', { method: 'POST', body: payload });
+        const record = result?.data;
+        if (!Number.isInteger(Number(record?.id)) || Number(record.id) < 1 || record.name !== payload.name) {
+          throw new Error('Không xác nhận được thông tin lớp đã lưu. Hãy tải lại danh sách lớp để kiểm tra.');
+        }
+        savedClass = record;
         showStep(1);
         return;
       }
       const payload = classWorkflowPayload({ ...formData, branch_id: selectedBranchId() || undefined });
-      if (currentStep === 1) { showStep(2); return; }
-      save.disabled = true; save.classList.add('is-loading'); save.textContent = 'Đang lưu lớp…';
-      const result = await api('/api/classes/workflow', { method: 'POST', body: payload });
-      assertClassWorkflowName(result, payload.name);
+      if (!savedClass) throw new Error('Thông tin lớp chưa được lưu. Hãy quay lại bước Lớp học.');
+      if (currentStep === 1) {
+        if (!Array.isArray(payload.weekly_slots) || payload.weekly_slots.length !== 2) throw new Error('Hãy chọn đủ hai buổi học mỗi tuần.');
+        save.disabled = true; save.classList.add('is-loading'); save.textContent = 'Đang lưu lịch học…';
+        const todayParts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+          timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+        }).formatToParts(new Date()).map(part => [part.type, part.value]));
+        const vietnamToday = `${todayParts.year}-${todayParts.month}-${todayParts.day}`;
+        const effectiveFrom = scheduleSaved && payload.start_date < vietnamToday ? vietnamToday : payload.start_date;
+        const result = await api(`/api/classes/${savedClass.id}/schedule`, { method: 'POST', body: {
+          version: savedClass.version,
+          effective_from: effectiveFrom,
+          weekly_slots: payload.weekly_slots,
+        } });
+        savedClass = result?.data?.class;
+        if (!Number.isInteger(Number(savedClass?.id)) || Number(savedClass.id) < 1) {
+          throw new Error('Không xác nhận được lịch học đã lưu. Hãy mở lớp trong danh sách để kiểm tra.');
+        }
+        scheduleSaved = true;
+        showStep(2);
+        return;
+      }
+      if (!scheduleSaved) throw new Error('Hãy lưu lịch học trước khi mở danh sách học viên.');
+      const classId = Number(savedClass.id);
       save.disabled = true;
-      window.history.pushState({}, '', `/training/class?study_status=all&q=${encodeURIComponent(payload.code)}`);
+      window.history.pushState({}, '', `/training/class/student/list/${classId}`);
       window.dispatchEvent(new PopStateEvent('popstate'));
     } catch (reason) {
       scheduleValidationError = currentStep === 1;

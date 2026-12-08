@@ -6832,7 +6832,13 @@ class CenterEduService:
         # The customer-facing date picker uses local Vietnam dates; a VPS in
         # UTC must not reject the current Vietnam day around midnight.
         vietnam_today = dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).date().isoformat()
-        if effective_from < vietnam_today:
+        all_rows = self.db.execute(
+            "SELECT * FROM timetable_sessions WHERE class_id=? ORDER BY COALESCE(session_number,999999),session_date,id",
+            (current["id"],),
+        ).fetchall()
+        # Initial schedule generation may be for a class that started before
+        # today. Once any timetable history exists, edits remain future-only.
+        if effective_from < vietnam_today and all_rows:
             raise AppError(400, "VALIDATION_ERROR", "Ngày áp dụng lịch mới không được ở quá khứ")
         class_updates = payload.get("class_updates", {})
         if not isinstance(class_updates, dict):
@@ -6855,10 +6861,6 @@ class CenterEduService:
                 raise AppError(400, "VALIDATION_ERROR", "teacher_id must be numeric") from exc
             if requested_teacher != current["teacher_id"]:
                 self.require_entity_scope(actor, "teacher", requested_teacher)
-        all_rows = self.db.execute(
-            "SELECT * FROM timetable_sessions WHERE class_id=? ORDER BY COALESCE(session_number,999999),session_date,id",
-            (current["id"],),
-        ).fetchall()
         future = [row for row in all_rows if row["status"] == "SCHEDULED" and row["session_date"] >= effective_from]
         allowed_inactive_rooms = {int(row["classroom_id"]) for row in future if row["classroom_id"] is not None}
         slots = self._validated_weekly_slots(

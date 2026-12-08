@@ -161,14 +161,33 @@ class ClassWeeklySlotsTests(unittest.TestCase):
         self.assertEqual(result["class"]["name"], "Now scheduled")
         self.assertEqual(result["class"]["end_date"], result["sessions"][-1]["session_date"])
 
+    def test_initial_schedule_can_use_past_class_start_but_edits_remain_future_only(self):
+        start = (vietnam_today() - dt.timedelta(days=14)).isoformat()
+        classroom = self.service.add_class(self.admin, {
+            "course_id": self.course_id, "code": "BACKDATED-INITIAL-SCHEDULE", "name": "Backdated initial schedule",
+            "start_date": start, "sessions_count": 8,
+        })
+        created = self.service.update_class_schedule(self.admin, classroom["id"], {
+            "version": classroom["version"], "effective_from": start, "weekly_slots": two_slots(),
+        })
+        self.assertEqual(created["updated_count"], 8)
+        self.assertEqual(created["sessions"][0]["session_date"], weekly_session_dates(start, [1, 3], 1)[0])
+        with self.assertRaises(AppError) as edit:
+            self.service.update_class_schedule(self.admin, classroom["id"], {
+                "version": created["class"]["version"], "effective_from": start, "weekly_slots": two_slots(2, 4),
+            })
+        self.assertEqual(edit.exception.message, "Ngày áp dụng lịch mới không được ở quá khứ")
+
     def test_cancelled_history_unique_collision_rolls_back_every_change(self):
         start = (vietnam_today() + dt.timedelta(days=21)).isoformat()
         classroom = self.create(code="CANCELLED-KEY", start=start)["class"]
         class_id = classroom["id"]
         target_date = weekly_session_dates(start, [2, 4], 1)[0]
+        target_weekday = dt.date.fromisoformat(target_date).isoweekday()
+        target_slot = next(slot for slot in two_slots(2, 4) if slot["weekday"] == target_weekday)
         historical = self.service.add_timetable(self.admin, {
             "class_id": class_id, "session_date": target_date,
-            "start_time": "18:00", "end_time": "19:30", "room": "QA-ROOM-A",
+            "start_time": target_slot["start_time"], "end_time": target_slot["end_time"], "room": target_slot["room"],
         })
         self.service.cancel_timetable(self.admin, historical["id"])
         before_class = self.service.class_detail(class_id, self.admin)

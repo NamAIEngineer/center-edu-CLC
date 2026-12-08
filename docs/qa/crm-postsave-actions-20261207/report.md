@@ -29,4 +29,18 @@ The test then logged in as a Sale-only staff account, created a lead through the
 
 ## Limits
 
-This verifies the affected admin and Sale-only lead workflows locally. It does not prove full permission parity for every role or full CRUD parity across all app routes. The change is in the integration worktree and has not been pushed or deployed. No workspace database or demo data was touched.
+This verifies the affected admin and Sale-only lead workflows locally. It does not prove full permission parity for every role or full CRUD parity across all app routes. The original report recorded the state before publication; repository history confirms the CRM changes were included in `14a8911` and production release `f8413ad26c42cbff8f11467500fe878bb8ef6e50`. No workspace database or demo data was touched by these local browser runs.
+
+## Reverification — 2026-12-09
+
+The post-save scenario was rerun against a fresh production-bootstrap SQLite database in a temporary directory. The browser created a lead, reloaded the list, opened its action menu, and completed follow-up actions. Admin and Sale screenshots confirm that the relevant actions remain visible after reload; Sale can save care history, while contract and invoice actions are absent. Care, trial, test appointment, score, pending-class enrollment, call history, contract, invoice, and lead deletion checks all passed. Deleting the lead preserved its independent contract history.
+
+- Browser result: **PASS**, zero page errors or console errors.
+- Screenshots from this run are under [`screenshots/2026-12-09/`](screenshots/2026-12-09/), including the Admin action menu, Sale action menu, and Sale care form.
+- The SQLite database and sidecars were removed after the run. Workspace, demo, and production databases were not used.
+
+![Admin post-save actions](screenshots/2026-12-09/01-admin-post-save-actions.png)
+
+![Sale post-save actions](screenshots/2026-12-09/11-sale-created-customer-actions.png)
+
+![Sale care form](screenshots/2026-12-09/12-sale-created-customer-care-form.png)
