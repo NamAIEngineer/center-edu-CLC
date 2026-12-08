@@ -56,6 +56,7 @@ try {
   assert.match(await page.locator('#screen').innerText(), /Chưa có dữ liệu\./);
   assert.equal(await page.locator('#generated-add').innerText(), 'Tạo ưu đãi');
   assert.doesNotMatch(await page.locator('#screen').innerText(), /nhập dữ liệu để thử/i);
+  await page.locator('.request-feedback').waitFor({ state: 'hidden' });
   await shot('01-empty-state.png');
 
   await page.locator('#generated-add').click();

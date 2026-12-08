@@ -1,7 +1,7 @@
 # Ưu đãi CRM — so sánh form và kiểm thử local
 
 Ngày: 2026-12-08
-Mã nguồn kiểm thử: `origin/main` tại `0b38ed426dc63ea9dc57c1225f60dcf1306a069c`, cộng thay đổi nhỏ cho placeholder được ghi dưới đây.
+Mã nguồn kiểm thử: release `106f6cd7ac383a43d162d2d094fd4e0b64fd8be6` trên `main`.
 Database: SQLite mới trong `/tmp`; không dùng database workspace, demo hay production.
 
 ## Đối chiếu trực tiếp với demo
@@ -27,17 +27,25 @@ Kết quả: **PASS**, không có lỗi JavaScript/console. Test chỉ kiểm tr
 
 ## Ảnh local
 
-Ảnh được giữ trong thư mục QA trên máy và không đưa vào Git theo quy tắc bỏ qua PNG chung của repo.
+Các ảnh dưới đây được chụp lại trên lần chạy ổn định sau khi trạng thái tải dữ liệu đã kết thúc. Ảnh demo là bản tham chiếu chỉ đọc.
 
-- `screenshots/01-empty-state.png` — danh sách trống và nút tạo
-- `screenshots/02-create-form.png` — form tạo sau khi mở từ danh sách
-- `screenshots/03-invalid-date.png` — validation ngày
-- `screenshots/04-gifts-and-editable-value.png` — quà tặng và giá trị chỉnh được
-- `screenshots/05-saving.png` — nút lưu đang chạy
-- `screenshots/06-created-row.png` — bản ghi sau khi tạo
-- `screenshots/07-edited-after-reload.png` — bản ghi sau khi sửa và tải lại
-- `screenshots/10-promotion-list-mobile.png` và `screenshots/12-create-form-mobile-bottom.png` — danh sách và form trên màn hình di động
+- [Demo: form tạo ưu đãi](../crm-discount-form-20261207/demo-reference/01-live-create-form.png)
+- [Local: empty state không có CTA dữ liệu thử](screenshots/01-empty-state.png)
+- [Local: form tạo với nhãn tiếng Việt](screenshots/02-create-form.png)
+- [Local: validation ngày](screenshots/03-invalid-date.png)
+- [Local: quà tặng và giá trị có thể chỉnh](screenshots/04-gifts-and-editable-value.png)
+- [Local: trạng thái đang lưu](screenshots/05-saving.png)
+- [Local: bản ghi sau khi tạo](screenshots/06-created-row.png)
+- [Local: sau khi sửa và tải lại](screenshots/07-edited-after-reload.png)
+- [Local mobile: form](screenshots/11-create-form-mobile.png)
+- [Local mobile: nút lưu ở cuối form](screenshots/12-create-form-mobile-bottom.png)
 
 ## Giới hạn còn lại
 
 Menu hành động của danh sách ưu đãi vẫn là khoảng trống cần đối chiếu trực tiếp. Bài kiểm tra này không bao gồm quyền theo từng role, thao tác xóa hoặc so sánh mọi tab với demo.
+
+## Xác minh production
+
+- Sau deploy `106f6cd`, `https://easyupenglish.edu.vn/app.js` trả HTTP 200, chứa component `crmDiscountModal` và nhãn hiển thị tiếng Việt; chuỗi CTA cũ **“Nhập dữ liệu để thử”** không còn trong bundle.
+- `/`, `/app.js` và `/app.css` trả `Cache-Control: no-cache`; tab đang mở từ trước khi deploy vẫn cần tải lại để lấy bundle mới.
+- `/api/health` trả HTTP 200. Promotion CRUD chỉ chạy trên database SQLite tạm ở loopback, không chạy trên demo hoặc production.
