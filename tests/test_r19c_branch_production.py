@@ -253,6 +253,9 @@ class R19cProductionBranchTests(unittest.TestCase):
         self.assertEqual(update_status, 404, update_payload)
         report = manager_client.request("GET", "/api/report-engine?route=/report/training/class/v2")
         self.assertEqual(report[0], 200, report[1]); self.assertFalse(any(row.get("id") == classes["B"]["id"] for row in report[1]["data"]["rows"]))
+        self.assertEqual(manager_client.request(
+            "GET", "/api/report-engine?route=/report/finance/revenue_center",
+        )[0], 403)
         self.assertEqual(manager_client.request("GET", "/api/branch-manager/branches")[0], 403)
         anonymous = ApiClient(self.server)
         self.assertEqual(anonymous.request("GET", "/api/branch-manager/scope")[0], 401)

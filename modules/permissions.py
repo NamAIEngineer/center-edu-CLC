@@ -59,7 +59,7 @@ _POLICIES = {
     "ADMIN": RolePolicy(("*",), ("read", "create", "update", "delete", "import", "export")),
     "TEACHER": RolePolicy(_READ_COMMON, ("read",), _TRAINING_FINANCIAL_REPORTS),
     "STUDENT": RolePolicy(
-        ("/", "/dashboard/training", "/change_profile", "/training/*"),
+        ("/", "/dashboard/training", "/change_profile", "/training/*", "/report/training/attendance"),
         ("read",), ("/training/attendance/departure",),
     ),
     # Branch managers receive only the screens whose backend scope is proven.

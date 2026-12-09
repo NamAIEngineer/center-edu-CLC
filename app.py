@@ -13117,8 +13117,15 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/report-engine":
                 params = parse_qs(parsed.query)
                 route = params.get("route", ["/report/training/attendance"])[0]
-                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
-                    raise AppError(403, "FORBIDDEN", "report is not available for this role")
+                # Preserve the existing branch-manager class report, whose
+                # rows are filtered by branch immediately below. Other roles
+                # and report routes use the shared route policy.
+                branch_scoped_class_report = (
+                    user["role"] == "BRANCH_MANAGER"
+                    and route == "/report/training/class/v2"
+                )
+                if not branch_scoped_class_report:
+                    self.require_report_route(user, route)
                 data = self.service.report_engine(user, route, params.get("q", [""])[0], params.get("date_from", [""])[0], params.get("date_to", [""])[0], params.get("class_id", [""])[0], params.get("teacher", [""])[0])
                 if self.service.is_branch_manager(user):
                     data["rows"] = self.service.scope_report_rows(user, data.get("source_entity", ""), data.get("rows", []))

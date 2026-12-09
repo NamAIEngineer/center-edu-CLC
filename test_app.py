@@ -861,6 +861,22 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(row["total"], 0)
         self.assertEqual(row["present"], 0)
 
+        # The route fix must preserve owner scoping through both report APIs.
+        status, legacy_report = student.request(
+            "GET", "/api/report-engine?route=/report/training/attendance",
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(any(item["student_code"] == "HV-PEER" for item in legacy_report["data"]["rows"]))
+        status, generated_report = student.request(
+            "GET", "/api/reports/run?route=%2Freport%2Ftraining%2Fattendance",
+        )
+        self.assertEqual(status, 200)
+        self.assertFalse(any(item.get("ma_hoc_sinh") == "HV-PEER" for item in generated_report["data"]["rows"]))
+        self.assertEqual(
+            student.request("GET", "/api/report-engine?route=/report/training/class/v2")[0],
+            403,
+        )
+
     def test_student_course_list_and_detail_are_scope_limited(self):
         admin = ApiClient(self.server)
         self.assertEqual(admin.request("POST", "/api/auth/login", {"login": "admin", "password": TEST_PASSWORD})[0], 200)
