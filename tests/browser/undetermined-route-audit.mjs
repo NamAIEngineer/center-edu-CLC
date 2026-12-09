@@ -67,12 +67,21 @@ try {
           buttons: [...root.querySelectorAll('button,[role=button]')].filter(isVisible).map(controlText).filter(Boolean).slice(0, 35),
           inputs: [...root.querySelectorAll('input,select,textarea')].filter(isVisible).map(node => node.getAttribute('placeholder') || node.getAttribute('aria-label') || node.name || node.type).slice(0, 35),
           datePickerCount: [...root.querySelectorAll('input')].filter(isVisible).filter(node => [node.getAttribute('aria-label'), node.getAttribute('placeholder')].includes('Chọn ngày')).length,
+          financeLegend: (() => {
+            const legend = root.querySelector('.finance-dashboard-legend');
+            if (!legend) return null;
+            const style = getComputedStyle(legend);
+            return { display: style.display, columnGap: style.columnGap, count: [...legend.querySelectorAll('span')].filter(isVisible).length };
+          })(),
           tabs: [...root.querySelectorAll('[role=tab],.nav-link,.tab-link')].filter(isVisible).map(controlText).filter(Boolean).slice(0, 20),
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         };
       });
       if (route === '/dashboard/sale' && visible.datePickerCount !== 1) {
         errors.push(`Sale dashboard must have one date picker, found ${visible.datePickerCount}`);
+      }
+      if (route === '/dashboard/finance' && (visible.financeLegend?.display !== 'flex' || visible.financeLegend.count !== 3 || Number.parseFloat(visible.financeLegend.columnGap) < 8)) {
+        errors.push(`Finance dashboard legend must show three spaced entries, found ${JSON.stringify(visible.financeLegend)}`);
       }
       await screenshot(page, route, viewport.width, 'screen');
       const addButton = page.locator('#screen button:visible').filter({ hasText: /^(Thêm|Tạo|Thêm mới|Tạo mới|Đăng ký)/i }).first();
@@ -102,4 +111,5 @@ try {
 const output = process.env.CENTER_EDU_AUDIT_OUTPUT || '/tmp/center-edu-undetermined-route-audit.json';
 fs.writeFileSync(output, JSON.stringify(results, null, 2) + '\n');
 console.log(JSON.stringify({ output, routes: selected.length, viewports: 2, errors: results.filter(row => row.status !== 200 || row.errors.length || row.overflow > 1).map(row => ({ route: row.route, viewport: row.viewport, status: row.status, overflow: row.overflow, errors: row.errors })) }, null, 2));
-if (results.some(row => row.route === '/dashboard/sale' && row.datePickerCount !== 1)) process.exitCode = 1;
+if (results.some(row => row.route === '/dashboard/sale' && row.datePickerCount !== 1)
+  || results.some(row => row.route === '/dashboard/finance' && (row.financeLegend?.display !== 'flex' || row.financeLegend.count !== 3 || Number.parseFloat(row.financeLegend.columnGap) < 8))) process.exitCode = 1;
