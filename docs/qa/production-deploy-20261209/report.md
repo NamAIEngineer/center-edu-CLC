@@ -23,3 +23,13 @@
 - The previous production database and its backup remain available for rollback or later data recovery. The active service intentionally points only at the new empty database.
 - This is an incremental production release, not a claim of complete app-wide parity. The route comparison and CRUD/role audit still have unresolved demo comparisons and paths, recorded in `../release-qa-20261208/report.md` and its linked route reports.
 - Workspace and demo databases were not modified.
+
+## Student attendance report permission hotfix — 2026-12-09
+
+- Commit `8bbd542891b679dbc52bc5665bf31c2d57645d3d` adds the student attendance-report route to the explicit read policy and applies the shared route check to the legacy report API. The existing branch-manager class report remains available only through its branch-filtered path; other report routes stay denied to that role.
+- Regression coverage verifies that the student's attendance report loads without including a peer's attendance, the student cannot open a class-wide report, and the branch manager cannot use the legacy report API to read finance reports.
+- `python3 test_all.py` on the release commit passed: **110 root tests, 292 tests/, and 28 modules/tests/ (430 total)**. `git diff --check` passed.
+- The production SQLite database was backed up through SQLite's online backup API to `/var/lib/center-edu/backups/pre-8bbd542.sqlite3` before the release switch. No production CRUD was run. The existing database path remains `/var/lib/center-edu/center-edu-69f8a587.sqlite3`.
+- `/srv/center-edu/current` now resolves to `/srv/center-edu/releases/8bbd542`; `center-edu.service` is active. Local and public HTTPS health endpoints return HTTP 200; the public TLS certificate validates.
+- The first readiness probe ran before the restarted process began listening, so the guarded release command restored `69f8a58`. A second switch used a bounded readiness wait and succeeded. The previous release remains available for code rollback.
+- This hotfix was verified against disposable local test databases; no paired live-demo comparison or visual change applies to this route-policy correction. Overall screen-by-screen CRUD, role, and UI parity remains open; see `../release-qa-20261208/report.md`.
