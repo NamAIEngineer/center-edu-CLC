@@ -377,6 +377,21 @@ CREATE TABLE IF NOT EXISTS course_lecture_plans (
 CREATE INDEX IF NOT EXISTS idx_course_lecture_plans_course_session
     ON course_lecture_plans(course_id, session_number, id);
 
+CREATE TABLE IF NOT EXISTS course_lecture_plan_files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    lecture_id INTEGER NOT NULL REFERENCES course_lecture_plans(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    file_size INTEGER NOT NULL CHECK (file_size > 0),
+    file_data BLOB NOT NULL,
+    is_legacy INTEGER NOT NULL DEFAULT 0 CHECK (is_legacy IN (0,1)),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_course_lecture_plan_files_lecture
+    ON course_lecture_plan_files(lecture_id, id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_course_lecture_plan_files_legacy
+    ON course_lecture_plan_files(lecture_id) WHERE is_legacy=1;
+
 CREATE TABLE IF NOT EXISTS course_skills (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     course_id INTEGER NOT NULL REFERENCES courses(id) ON DELETE CASCADE,
@@ -1330,6 +1345,15 @@ def connect(db_path: Path) -> sqlite3.Connection:
     db.execute("PRAGMA foreign_keys = ON")
     db.execute("PRAGMA journal_mode = WAL")
     db.executescript(SCHEMA)
+    # Preserve files created by the single-file API used before this table.
+    # The partial unique index makes this copy idempotent across every restart.
+    db.execute(
+        "INSERT INTO course_lecture_plan_files(lecture_id,file_name,mime_type,file_size,file_data,is_legacy) "
+        "SELECT p.id,p.attachment_name,p.attachment_type,length(p.attachment_data),p.attachment_data,1 "
+        "FROM course_lecture_plans p WHERE p.attachment_data IS NOT NULL AND p.attachment_name<>'' "
+        "AND NOT EXISTS(SELECT 1 FROM course_lecture_plan_files f WHERE f.lecture_id=p.id AND f.is_legacy=1)"
+    )
+    db.commit()
     # Existing proof databases predate the evidence-backed course/class fields.
     # Add only nullable/defaulted columns; this preserves all existing rows and
     # keeps a restart/recovery safe after the next controlled deployment.
@@ -5773,19 +5797,7 @@ class CenterEduService:
         return sanitized
 
     @staticmethod
-    def _course_lecture_attachment_values(
-        payload: Dict[str, Any], current: Optional[sqlite3.Row],
-    ) -> Tuple[str, str, Optional[bytes]]:
-        name = str(current["attachment_name"] or "") if current else ""
-        media_type = str(current["attachment_type"] or "") if current else ""
-        data = bytes(current["attachment_data"]) if current and current["attachment_data"] is not None else None
-        if payload.get("clear_attachment") in (True, 1, "true", "1"):
-            name, media_type, data = "", "", None
-
-        encoded_file = payload.get("attachment_base64")
-        if encoded_file is None:
-            return name, media_type, data
-
+    def _course_lecture_file_values(raw_name: Any, encoded_file: Any) -> Tuple[str, str, bytes]:
         allowed_types = {
             ".pdf": "application/pdf",
             ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -5793,7 +5805,6 @@ class CenterEduService:
             ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
             ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
         }
-        raw_name = payload.get("attachment_name")
         if not isinstance(raw_name, str):
             raise AppError(400, "VALIDATION_ERROR", "attachment_name is required")
         file_name = re.split(r"[\\/]", raw_name)[-1]
@@ -5828,6 +5839,21 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "Nội dung tệp không khớp với phần mở rộng")
         return file_name, detected_type, decoded
 
+    @staticmethod
+    def _course_lecture_attachment_values(
+        payload: Dict[str, Any], current: Optional[sqlite3.Row],
+    ) -> Tuple[str, str, Optional[bytes]]:
+        name = str(current["attachment_name"] or "") if current else ""
+        media_type = str(current["attachment_type"] or "") if current else ""
+        data = bytes(current["attachment_data"]) if current and current["attachment_data"] is not None else None
+        if payload.get("clear_attachment") in (True, 1, "true", "1"):
+            name, media_type, data = "", "", None
+
+        encoded_file = payload.get("attachment_base64")
+        if encoded_file is None:
+            return name, media_type, data
+        return CenterEduService._course_lecture_file_values(payload.get("attachment_name"), encoded_file)
+
     def course_lecture_plans(self, actor: sqlite3.Row, course_id: Any) -> List[Dict[str, Any]]:
         self._require_course_lecture_route(actor)
         course = self.course(course_id, actor)
@@ -5840,27 +5866,102 @@ class CenterEduService:
             (course["id"],),
         ).fetchall()
         plans = rows_dict(rows)
+        file_rows = self.db.execute(
+            "SELECT f.id,f.lecture_id,f.file_name,f.mime_type,f.file_size,f.is_legacy "
+            "FROM course_lecture_plan_files f JOIN course_lecture_plans p ON p.id=f.lecture_id "
+            "WHERE p.course_id=? ORDER BY f.lecture_id,f.id",
+            (course["id"],),
+        ).fetchall()
+        files_by_lecture: Dict[int, List[Dict[str, Any]]] = {}
+        for file_row in file_rows:
+            file_item = row_dict(file_row) or {}
+            files_by_lecture.setdefault(int(file_item["lecture_id"]), []).append(file_item)
         for plan in plans:
             plan["content"] = sanitize_rich_text(plan["content"] or "", allow_inline_images=True)
             plan["homework"] = sanitize_rich_text(plan["homework"] or "", allow_inline_images=True)
+            attachments = files_by_lecture.get(int(plan["id"]), [])
+            plan["attachments"] = attachments
+            if attachments:
+                plan["attachment_name"] = attachments[0]["file_name"]
+                plan["attachment_type"] = attachments[0]["mime_type"]
         return plans
 
-    def course_lecture_file(self, actor: sqlite3.Row, course_id: Any, lecture_id: Any) -> Dict[str, str]:
+    def course_lecture_file(
+        self, actor: sqlite3.Row, course_id: Any, lecture_id: Any, attachment_id: Any = None,
+    ) -> Dict[str, str]:
         self._require_course_lecture_route(actor)
         course = self.course(course_id, actor)
         parsed_id = self._integer(lecture_id, "lecture id", minimum=1)
-        row = self.db.execute(
-            "SELECT attachment_name,attachment_type,attachment_data FROM course_lecture_plans "
-            "WHERE id=? AND course_id=?",
-            (parsed_id, course["id"]),
-        ).fetchone()
-        if row is None or row["attachment_data"] is None:
+        if attachment_id is not None:
+            file_id = self._integer(attachment_id, "attachment id", minimum=1)
+            row = self.db.execute(
+                "SELECT f.file_name,f.mime_type,f.file_data FROM course_lecture_plan_files f "
+                "JOIN course_lecture_plans p ON p.id=f.lecture_id "
+                "WHERE f.id=? AND p.id=? AND p.course_id=?",
+                (file_id, parsed_id, course["id"]),
+            ).fetchone()
+        else:
+            row = self.db.execute(
+                "SELECT p.attachment_name AS file_name,p.attachment_type AS mime_type,p.attachment_data AS file_data "
+                "FROM course_lecture_plans p WHERE p.id=? AND p.course_id=?",
+                (parsed_id, course["id"]),
+            ).fetchone()
+            if row is not None and row["file_data"] is None:
+                row = self.db.execute(
+                    "SELECT f.file_name,f.mime_type,f.file_data FROM course_lecture_plan_files f "
+                    "WHERE f.lecture_id=? ORDER BY f.id LIMIT 1",
+                    (parsed_id,),
+                ).fetchone()
+        if row is None or row["file_data"] is None:
             raise AppError(404, "LECTURE_PLAN_FILE_NOT_FOUND", "Không tìm thấy tệp giáo án")
         return {
-            "file_name": str(row["attachment_name"]),
-            "file_type": str(row["attachment_type"]),
-            "file_base64": base64.b64encode(bytes(row["attachment_data"])).decode("ascii"),
+            "file_name": str(row["file_name"]),
+            "file_type": str(row["mime_type"]),
+            "file_base64": base64.b64encode(bytes(row["file_data"])).decode("ascii"),
         }
+
+    def _course_lecture_plan_attachment_values(
+        self, lecture_id: Optional[int], payload: Any,
+    ) -> List[Dict[str, Any]]:
+        if not isinstance(payload, list):
+            raise AppError(400, "VALIDATION_ERROR", "attachments must be a list")
+        if len(payload) > 20:
+            raise AppError(400, "VALIDATION_ERROR", "Tối đa 20 tệp bài giảng")
+        existing_rows = self.db.execute(
+            "SELECT id,file_name,mime_type,file_size,file_data,is_legacy FROM course_lecture_plan_files "
+            "WHERE lecture_id=? ORDER BY id", (lecture_id,),
+        ).fetchall() if lecture_id is not None else []
+        existing_by_id = {int(row["id"]): row for row in existing_rows}
+        seen_ids = set()
+        values: List[Dict[str, Any]] = []
+        total_size = 0
+        for item in payload:
+            if not isinstance(item, dict):
+                raise AppError(400, "VALIDATION_ERROR", "Mỗi tệp bài giảng phải là một đối tượng")
+            raw_id = item.get("id")
+            if raw_id is not None:
+                file_id = self._integer(raw_id, "attachment id", minimum=1)
+                row = existing_by_id.get(file_id)
+                if row is None or file_id in seen_ids:
+                    raise AppError(404, "LECTURE_PLAN_FILE_NOT_FOUND", "Không tìm thấy tệp bài giảng")
+                seen_ids.add(file_id)
+                value = dict(row)
+                value["file_data"] = bytes(row["file_data"])
+            else:
+                name = item.get("file_name")
+                encoded = item.get("file_base64")
+                if name in (None, "") and encoded in (None, ""):
+                    continue
+                file_name, mime_type, file_data = self._course_lecture_file_values(name, encoded)
+                value = {
+                    "id": None, "file_name": file_name, "mime_type": mime_type,
+                    "file_size": len(file_data), "file_data": file_data, "is_legacy": 0,
+                }
+            total_size += int(value["file_size"])
+            if total_size > 5 * 1024 * 1024:
+                raise AppError(413, "PAYLOAD_TOO_LARGE", "Tổng dung lượng tệp bài giảng tối đa 5 MiB")
+            values.append(value)
+        return values
 
     def save_course_lecture_plan(
         self, actor: sqlite3.Row, course_id: Any, payload: Dict[str, Any], lecture_id: Any = None,
@@ -5899,7 +6000,17 @@ class CenterEduService:
             content = self._course_lecture_rich_text(payload.get("content", current["content"] if current else ""), "content")
             homework = self._course_lecture_rich_text(payload.get("homework", current["homework"] if current else ""), "homework")
             equipment = self._course_lecture_text(payload.get("equipment", current["equipment"] if current else ""), "equipment")
-            attachment_name, attachment_type, attachment_data = self._course_lecture_attachment_values(payload, current)
+            managed_attachments = None
+            if "attachments" in payload:
+                managed_attachments = self._course_lecture_plan_attachment_values(
+                    int(current["id"]) if current else None, payload.get("attachments"),
+                )
+                first_attachment = managed_attachments[0] if managed_attachments else None
+                attachment_name = str(first_attachment["file_name"]) if first_attachment else ""
+                attachment_type = str(first_attachment["mime_type"]) if first_attachment else ""
+                attachment_data = None
+            else:
+                attachment_name, attachment_type, attachment_data = self._course_lecture_attachment_values(payload, current)
 
             if current is None:
                 cursor = self.db.execute(
@@ -5917,9 +6028,38 @@ class CenterEduService:
                     (number, title, content, homework, equipment, attachment_name, attachment_type, attachment_data,
                      actor["id"], saved_id),
                 )
+            if managed_attachments is not None:
+                keep_ids = [int(item["id"]) for item in managed_attachments if item["id"] is not None]
+                if keep_ids:
+                    placeholders = ",".join("?" for _ in keep_ids)
+                    self.db.execute(
+                        f"DELETE FROM course_lecture_plan_files WHERE lecture_id=? AND id NOT IN ({placeholders})",
+                        (saved_id, *keep_ids),
+                    )
+                else:
+                    self.db.execute("DELETE FROM course_lecture_plan_files WHERE lecture_id=?", (saved_id,))
+                for item in managed_attachments:
+                    if item["id"] is None:
+                        cursor = self.db.execute(
+                            "INSERT INTO course_lecture_plan_files(lecture_id,file_name,mime_type,file_size,file_data,is_legacy) "
+                            "VALUES(?,?,?,?,?,0)",
+                            (saved_id, item["file_name"], item["mime_type"], item["file_size"], item["file_data"]),
+                        )
+                        item["id"] = int(cursor.lastrowid)
+            elif payload.get("attachment_base64") is not None:
+                self.db.execute(
+                    "INSERT INTO course_lecture_plan_files(lecture_id,file_name,mime_type,file_size,file_data,is_legacy) "
+                    "VALUES(?,?,?,?,?,1) ON CONFLICT(lecture_id) WHERE is_legacy=1 DO UPDATE SET "
+                    "file_name=excluded.file_name,mime_type=excluded.mime_type,file_size=excluded.file_size,"
+                    "file_data=excluded.file_data",
+                    (saved_id, attachment_name, attachment_type, len(attachment_data or b""), attachment_data),
+                )
+            elif payload.get("clear_attachment") in (True, 1, "true", "1"):
+                self.db.execute("DELETE FROM course_lecture_plan_files WHERE lecture_id=? AND is_legacy=1", (saved_id,))
             self.audit(actor["id"], action, "course_lecture_plan", saved_id, {
                 "course_id": course["id"], "session_number": number, "title": title,
                 "attachment_name": attachment_name,
+                "attachment_count": len(managed_attachments) if managed_attachments is not None else int(bool(attachment_name)),
             }, commit=False)
             self.db.commit()
         except Exception:
@@ -5932,7 +6072,16 @@ class CenterEduService:
             "ON s.course_id=p.course_id AND s.session_number=p.session_number WHERE p.id=?",
             (saved_id,),
         ).fetchone()
-        return row_dict(row) or {}
+        result = row_dict(row) or {}
+        file_rows = self.db.execute(
+            "SELECT id,file_name,mime_type,file_size,is_legacy FROM course_lecture_plan_files "
+            "WHERE lecture_id=? ORDER BY id", (saved_id,),
+        ).fetchall()
+        result["attachments"] = rows_dict(file_rows)
+        if result["attachments"]:
+            result["attachment_name"] = result["attachments"][0]["file_name"]
+            result["attachment_type"] = result["attachments"][0]["mime_type"]
+        return result
 
     def delete_course_lecture_plan(self, actor: sqlite3.Row, course_id: Any, lecture_id: Any) -> Dict[str, Any]:
         self._require_course_lecture_route(actor)
@@ -13092,7 +13241,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.course_lecture_plans(user, path.split("/")[3])})
             elif re.fullmatch(r"/api/courses/[^/]+/lectures/\d+/file", path):
                 parts = path.split("/")
-                self.send_json(200, {"ok": True, "data": self.service.course_lecture_file(user, parts[3], parts[5])})
+                attachment_id = parse_qs(parsed.query).get("attachment_id", [None])[0]
+                self.send_json(200, {"ok": True, "data": self.service.course_lecture_file(user, parts[3], parts[5], attachment_id)})
             elif path.startswith("/api/courses/") and path.endswith("/classes"):
                 course_id = path.split("/")[-2]
                 self.send_json(200, {"ok": True, "data": self.service.course_classes(user, course_id)})

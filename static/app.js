@@ -279,6 +279,7 @@ function canReadRoute(route = state.route) {
   if (path === '/change_password') path = '/change_profile';
   if (path === '/training/timetable-teacher') path = '/training/timetable';
   if (/^\/training\/class\/(student\/list|detail)\/\d+$/.test(path)) path = '/training/class';
+  if (/^\/training\/course\/curriculum\/edit-lecture\/\d+\/\d+$/.test(path)) path = '/training/course';
   if (/^\/training\/course\/(detail|curriculum\/(info|lecture)|skill\/info|assignment\/info|classes)\/\d+$/.test(path)) path = '/training/course';
   const matches = pattern => { const p=String(pattern||''); if (p==='*') return true; if (p.endsWith('*')) return path.startsWith(p.slice(0,-1)); return path===p; };
   if (Array.isArray(state.policy?.denied_routes) && state.policy.denied_routes.some(matches)) return false;
@@ -287,6 +288,9 @@ function canReadRoute(route = state.route) {
 function screenRendererForRoute(route) {
   const exact = screenRenderers.get(route);
   if (typeof exact === 'function') return exact;
+  if (/^\/training\/course\/curriculum\/edit-lecture\/\d+\/\d+$/.test(String(route || ''))) {
+    return screenRenderers.get('/training/course/curriculum/edit-lecture/:courseId/:lectureId');
+  }
   if (/^\/training\/course\/(detail|curriculum\/(info|lecture)|skill\/info|assignment\/info|classes)\/\d+$/.test(String(route || ''))) {
     return screenRenderers.get(String(route).replace(/\d+$/, ':id'));
   }

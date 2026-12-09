@@ -15,6 +15,7 @@ const screenshots = {
   emptyPlans: process.env.CENTER_EDU_TEST_SCREENSHOT_EMPTY_PLANS,
   desktop: process.env.CENTER_EDU_TEST_SCREENSHOT,
   mobile: process.env.CENTER_EDU_TEST_SCREENSHOT_MOBILE,
+  mobileEdit: process.env.CENTER_EDU_TEST_SCREENSHOT_EDIT_MOBILE,
 };
 if (!base || !password || Object.values(screenshots).some(value => !value) || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) {
   throw new Error('Use a disposable local database and provide screenshot paths');
@@ -73,22 +74,28 @@ try {
   await page.waitForURL('**/training/course');
   await page.locator('.course-open-page').filter({ hasText: courseName }).click();
   await page.waitForURL(/\/training\/course\/curriculum\/info\/\d+$/);
-  await page.getByRole('button', { name: 'Giáo án', exact: true }).waitFor({ state: 'visible' });
   const courseId = new URL(page.url()).pathname.split('/').at(-1);
   const courseTabs = ['Chương trình học', 'Bộ kỹ năng', 'Bài kiểm tra', 'Danh sách lớp'];
+  await page.goto(`${base}/training/course/detail/${courseId}`);
+  await page.locator('.course-drilldown-tabs').waitFor();
   assert.deepEqual(await page.locator('.course-drilldown-tabs button').allTextContents(), courseTabs);
-  assert.equal(await page.locator('.course-drilldown-tabs button[aria-current="page"]').innerText(), 'Chương trình học');
   for (const [label, suffix] of [
-    ['Chương trình học', 'curriculum/info'], ['Bộ kỹ năng', 'skill/info'],
+    ['Bộ kỹ năng', 'skill/info'],
     ['Bài kiểm tra', 'assignment/info'], ['Danh sách lớp', 'classes'],
   ]) {
     await page.getByRole('button', { name: label, exact: true }).click();
     await page.waitForURL(`**/training/course/${suffix}/${courseId}`);
     await page.locator('.course-drilldown-panel').locator('h2, .course-drilldown-summary, .course-wizard-empty').first().waitFor();
+    assert.deepEqual(await page.locator('.course-drilldown-tabs button').allTextContents(), courseTabs);
+    await page.goto(`${base}/training/course/detail/${courseId}`);
+    await page.locator('.course-drilldown-tabs').waitFor();
   }
   await page.getByRole('button', { name: 'Chương trình học', exact: true }).click();
   await page.waitForURL(`**/training/course/curriculum/info/${courseId}`);
-  await page.getByRole('button', { name: 'Giáo án', exact: true }).click();
+  assert.deepEqual(await page.locator('.course-drilldown-tabs button').allTextContents(), ['Chương trình học', 'Bài giảng']);
+  assert.equal(await page.locator('.course-drilldown-header .course-drilldown-tabs').count(), 1, 'curriculum tabs should share the course header like the demo');
+  assert.equal(await page.locator('.course-drilldown-tabs button[aria-current="page"]').innerText(), 'Chương trình học');
+  await page.getByRole('button', { name: 'Bài giảng', exact: true }).click();
   await page.waitForURL(`**/training/course/curriculum/lecture/${courseId}`);
   await page.locator('.course-lecture-plan-panel tbody tr').first().waitFor();
   assert.equal(await page.locator('.course-lecture-plan-panel tbody tr').first().locator('td').first().innerText(), '1');
@@ -107,15 +114,23 @@ try {
   assert.equal(syllabusDownload.suggestedFilename(), 'syllabus.pdf');
 
   await page.getByRole('button', { name: 'Thêm giáo án', exact: true }).click();
-  const planDialog = page.locator('.course-lecture-plan-modal');
-  await planDialog.waitFor();
+  await page.waitForURL(`**/training/course/curriculum/edit-lecture/${courseId}/0`);
+  const planEditor = page.locator('.course-lecture-plan-form');
+  await planEditor.waitFor();
+  assert.equal(await page.locator('.modal-backdrop').count(), 0, 'lesson editing must use its own route, not a modal');
+  assert.equal((await page.locator('#breadcrumb').innerText()).replace(/\s+/g, ' ').trim(), `Trang chủ - Danh sách khóa học - ${courseName} - Chương trình học - Giáo án - Thêm bài giảng`);
   await capture(screenshots.createForm);
-  await planDialog.locator('[name=session_number]').selectOption('1');
-  await planDialog.locator('[name=title]').fill('Demo lecture plan');
-  const contentEditor = planDialog.locator('[data-rich-text=content]');
+  await planEditor.getByRole('button', { name: 'Hủy', exact: true }).click();
+  await page.waitForURL(`**/training/course/curriculum/lecture/${courseId}`);
+  await page.getByRole('button', { name: 'Thêm giáo án', exact: true }).click();
+  await page.waitForURL(`**/training/course/curriculum/edit-lecture/${courseId}/0`);
+  await planEditor.waitFor();
+  await planEditor.locator('[name=session_number]').selectOption('1');
+  await planEditor.locator('[name=title]').fill('Demo lecture plan');
+  const contentEditor = planEditor.locator('[data-rich-text=content]');
   await contentEditor.fill('Explain and practice');
   await contentEditor.selectText();
-  const contentField = planDialog.locator('[data-field=content]');
+  const contentField = planEditor.locator('[data-field=content]');
   await contentField.getByRole('button', { name: 'Đậm' }).click();
   await contentEditor.selectText();
   await contentField.getByRole('button', { name: 'Liên kết', exact: true }).click();
@@ -161,9 +176,9 @@ try {
     image.addEventListener('load', resolve, { once: true }); image.addEventListener('error', reject, { once: true });
   }));
   assert.match(await insertedImage.getAttribute('src'), /^data:image\/png;base64,/);
-  const homeworkEditor = planDialog.locator('[data-rich-text=homework]');
+  const homeworkEditor = planEditor.locator('[data-rich-text=homework]');
   await homeworkEditor.fill('cross out\nH2O\nE=mc2\nItalic and underline\nnumbered item\nbulleted item\nremove link\nWorkbook page 8');
-  const homeworkField = planDialog.locator('[data-field=homework]');
+  const homeworkField = planEditor.locator('[data-field=homework]');
   const selectHomeworkPhrase = async phrase => homeworkEditor.evaluate((editor, value) => {
     const walker = document.createTreeWalker(editor, NodeFilter.SHOW_TEXT);
     let textNode;
@@ -214,11 +229,16 @@ try {
   await homeworkEditor.locator('a').selectText();
   await homeworkField.getByRole('button', { name: 'Bỏ liên kết' }).click();
   assert.equal(await homeworkEditor.locator('a').count(), 0);
-  await planDialog.locator('[name=equipment]').fill('Whiteboard');
-  await planDialog.locator('input[name=attachment]').setInputFiles({
+  await planEditor.locator('[name=equipment]').fill('Whiteboard');
+  await planEditor.locator('.course-lecture-file-row input[type=file]').nth(0).setInputFiles({
     name: 'lesson.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\nlesson attachment'),
   });
-  await planDialog.getByRole('button', { name: 'Lưu giáo án' }).click();
+  await planEditor.getByRole('button', { name: 'Thêm', exact: true }).click();
+  await planEditor.locator('.course-lecture-file-row input[type=file]').nth(1).setInputFiles({
+    name: 'diagram.png', mimeType: 'image/png', buffer: inlineImageFixture,
+  });
+  await planEditor.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await page.waitForURL(`**/training/course/curriculum/lecture/${courseId}`);
   let lessonPlanRow = page.locator('.course-lecture-plan-panel tbody tr').filter({ hasText: 'Demo lecture plan' });
   await lessonPlanRow.waitFor();
   assert.match(await lessonPlanRow.innerText(), /Workbook page 8/);
@@ -232,13 +252,33 @@ try {
   assert.match(createdRichHtml, /<img src="data:image\/png;base64,/);
   assert.match(createdRichHtml, /alt="Sơ đồ khóa học"/);
   assert.match(await lessonCells().nth(2).innerText(), /✓/);
+  assert.match(await lessonCells().nth(5).innerText(), /lesson\.pdf, diagram\.png/);
+  assert.equal(await lessonPlanRow.getByRole('button', { name: 'Tải tệp lesson.pdf', exact: true }).count(), 1);
+  assert.equal(await lessonPlanRow.getByRole('button', { name: 'Tải tệp diagram.png', exact: true }).count(), 1);
   await capture(screenshots.createdList);
 
+  for (const fileName of ['lesson.pdf', 'diagram.png']) {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      lessonPlanRow.getByRole('button', { name: `Tải tệp ${fileName}`, exact: true }).click(),
+    ]);
+    assert.equal(download.suggestedFilename(), fileName);
+  }
+
   await lessonPlanRow.getByRole('button', { name: 'Sửa' }).click();
-  await planDialog.waitFor();
+  await page.waitForURL(new RegExp(`/training/course/curriculum/edit-lecture/${courseId}/\\d+$`));
+  await planEditor.waitFor();
+  assert.equal(await page.locator('.modal-backdrop').count(), 0, 'editing an existing lesson must stay on the dedicated route');
+  assert.equal((await page.locator('#breadcrumb').innerText()).replace(/\s+/g, ' ').trim(), `Trang chủ - Danh sách khóa học - ${courseName} - Chương trình học - Giáo án - Chỉnh sửa bài giảng`);
   await capture(screenshots.editForm);
-  await planDialog.locator('[name=title]').fill('Demo lecture plan edited');
-  const editContentEditor = planDialog.locator('[data-rich-text=content]');
+  const editorRoute = page.url();
+  await page.reload();
+  await page.waitForURL(editorRoute);
+  await planEditor.waitFor();
+  assert.equal(await planEditor.locator('[name=title]').inputValue(), 'Demo lecture plan', 'the dedicated edit route must work after refresh');
+  assert.equal(await planEditor.locator('.course-lecture-file-row').count(), 2, 'both lesson files must survive a deep-link reload');
+  await planEditor.locator('[name=title]').fill('Demo lecture plan edited');
+  const editContentEditor = planEditor.locator('[data-rich-text=content]');
   await editContentEditor.locator('a').selectText();
   await page.keyboard.type('Edited lesson steps <review> & support');
   const editedPhraseSelected = await editContentEditor.evaluate((editor, value) => {
@@ -253,14 +293,18 @@ try {
     return false;
   }, 'Edited lesson steps <review> & support');
   assert.equal(editedPhraseSelected, true, 'edited lesson text should remain selectable');
-  await planDialog.locator('[data-field=content]').getByRole('button', { name: 'Nghiêng' }).click();
-  await planDialog.getByRole('button', { name: 'Lưu giáo án' }).click();
+  await planEditor.locator('[data-field=content]').getByRole('button', { name: 'Nghiêng' }).click();
+  await planEditor.getByRole('button', { name: 'Xóa tệp diagram.png', exact: true }).click();
+  assert.equal(await planEditor.locator('.course-lecture-file-row').count(), 1, 'removing an attachment should remove only that row');
+  await planEditor.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await page.waitForURL(`**/training/course/curriculum/lecture/${courseId}`);
   lessonPlanRow = page.locator('.course-lecture-plan-panel tbody tr').filter({ hasText: 'Demo lecture plan edited' });
   await lessonPlanRow.waitFor();
 
+  assert.equal(await lessonCells().nth(5).innerText(), 'lesson.pdf', 'saved attachment removal should persist');
   const [download] = await Promise.all([
     page.waitForEvent('download'),
-    lessonPlanRow.getByRole('button', { name: 'Tải tệp' }).click(),
+    lessonPlanRow.getByRole('button', { name: 'Tải tệp lesson.pdf', exact: true }).click(),
   ]);
   assert.equal(download.suggestedFilename(), 'lesson.pdf');
   await page.reload();
@@ -302,6 +346,17 @@ try {
   await capture(screenshots.mobile);
   const planTableWrap = page.locator('.course-lecture-plan-scroll');
   assert.ok(await planTableWrap.evaluate(node => node.scrollWidth > node.clientWidth), 'mobile plan table should be horizontally scrollable');
+
+  await lessonPlanRow.getByRole('button', { name: 'Sửa' }).click();
+  await page.waitForURL(new RegExp(`/training/course/curriculum/edit-lecture/${courseId}/\\d+$`));
+  await planEditor.waitFor();
+  const editorViewport = await page.evaluate(() => ({ width: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth }));
+  assert.equal(editorViewport.scrollWidth, editorViewport.width, 'mobile lesson editor must not overflow the viewport');
+  await capture(screenshots.mobileEdit);
+  await planEditor.getByRole('button', { name: 'Hủy', exact: true }).click();
+  await page.waitForURL(`**/training/course/curriculum/lecture/${courseId}`);
+  lessonPlanRow = page.locator('.course-lecture-plan-panel tbody tr').filter({ hasText: 'Demo lecture plan edited' });
+  await lessonPlanRow.waitFor();
 
   page.once('dialog', dialog => dialog.accept());
   await lessonPlanRow.getByRole('button', { name: 'Xóa' }).click();

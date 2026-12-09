@@ -9,6 +9,7 @@ export const TRAINING_ROUTES = Object.freeze([
   '/training/event', '/training/post', '/training/course', '/training/course/create', '/training/class',
   '/training/course/detail/:id', '/training/course/curriculum/info/:id',
   '/training/course/curriculum/lecture/:id', '/training/course/skill/info/:id',
+  '/training/course/curriculum/edit-lecture/:courseId/:lectureId',
   '/training/course/assignment/info/:id', '/training/course/classes/:id',
   '/training/class/create',
   '/training/timetable', '/training/timetable-teacher', '/training/attendance', '/training/attendance/departure', '/training/daily-evaluation-v2',
@@ -21,6 +22,7 @@ const COURSE_DRILLDOWN_ROUTES = Object.freeze([
   '/training/course/detail/:id',
   '/training/course/curriculum/info/:id',
   '/training/course/curriculum/lecture/:id',
+  '/training/course/curriculum/edit-lecture/:courseId/:lectureId',
   '/training/course/skill/info/:id',
   '/training/course/assignment/info/:id',
   '/training/course/classes/:id',
@@ -1544,10 +1546,15 @@ function courseWizardModal(title, fields, value, save) {
 }
 
 async function renderCourseSyllabus(panel, courseId, course, api, showError, {
-  showViewTabs = true, showPlans = true, initialView = 'lessons', titleText = '', onBack = null,
+  showViewTabs = true, showPlans = true, initialView = 'lessons', titleText = '', onBack = null, editLectureId = null,
 } = {}) {
   const endpoint = `/api/courses/${courseId}/syllabus`;
+  const allowedActions = globalThis.CenterEdu?.state?.policy?.allowed_actions || [];
+  const canCreatePlan = allowedActions.includes('create');
+  const canUpdatePlan = allowedActions.includes('update');
+  const canDeletePlan = allowedActions.includes('delete');
   const heading = document.createElement('h2'); heading.textContent = titleText || 'Giáo trình theo buổi học';
+  heading.hidden = editLectureId !== null;
   const hint = document.createElement('p'); hint.className = 'course-wizard-hint';
   hint.textContent = `Nhập nội dung cho từng buổi${course?.sessions_count ? ` (1–${course.sessions_count})` : ''}. Lịch lớp sẽ dùng số buổi này để đối chiếu bài học.`;
   hint.style.gridColumn = '1 / -1';
@@ -1651,14 +1658,27 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       ]);
       const lessons = syllabusResult?.data?.sessions || [];
       const plans = planResult?.data || [];
+      if (editLectureId !== null) {
+        const lectureId = Number(editLectureId);
+        if (!(lectureId ? canUpdatePlan : canCreatePlan)) throw new Error(lectureId ? 'Bạn không có quyền sửa giáo án.' : 'Bạn không có quyền tạo giáo án.');
+        const plan = lectureId ? plans.find((item) => Number(item.id) === lectureId) : null;
+        if (lectureId && !plan) throw new Error('Không tìm thấy bài giảng này trong khóa học.');
+        if (!lessons.length) throw new Error('Hãy thêm buổi học trong Chương trình học trước.');
+        const requestedSession = Number(new URLSearchParams(window.location.search).get('session_number'));
+        planPanel.replaceChildren();
+        openPlanEditor(lessons, plan, plan?.session_number || requestedSession || 1, {
+          inline: true, onCancel: onBack, onSaved: onBack,
+        });
+        return;
+      }
       const toolbar = document.createElement('div'); toolbar.className = 'course-wizard-toolbar course-lecture-plan-controls';
       const backToCurriculum = document.createElement('button'); backToCurriculum.type = 'button'; backToCurriculum.className = 'ghost'; backToCurriculum.textContent = 'Chương trình học';
       backToCurriculum.hidden = typeof onBack !== 'function';
       if (typeof onBack === 'function') backToCurriculum.addEventListener('click', onBack);
       const addPlan = document.createElement('button'); addPlan.type = 'button'; addPlan.className = 'primary'; addPlan.textContent = 'Thêm giáo án'; addPlan.disabled = lessons.length === 0;
-      addPlan.hidden = !canManage;
+      addPlan.hidden = !canCreatePlan;
       addPlan.title = lessons.length ? '' : 'Hãy thêm buổi học trong Giáo trình trước.';
-      addPlan.addEventListener('click', () => openPlanEditor(lessons, null));
+      addPlan.addEventListener('click', () => courseDrilldownGo(`/training/course/curriculum/edit-lecture/${courseId}/0`));
       const documentFileInput = document.createElement('input'); documentFileInput.type = 'file'; documentFileInput.accept = '.pdf,.docx,.xlsx,.csv'; documentFileInput.hidden = true;
       const downloadDocument = document.createElement('button'); downloadDocument.type = 'button'; downloadDocument.className = 'ghost'; downloadDocument.textContent = 'Tài liệu';
       downloadDocument.hidden = !syllabusResult?.data?.document;
@@ -1698,12 +1718,13 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       const head = document.createElement('thead'); const headRow = document.createElement('tr');
       ['No.', 'Tên bài giảng', 'Nội dung', 'Bài tập', 'Trang/thiết bị', 'File bài giảng', 'Hành động'].forEach((label) => { const cell = document.createElement('th'); cell.textContent = label; headRow.append(cell); }); head.append(headRow); table.append(head);
       const body = document.createElement('tbody');
+      const planFiles = plan => Array.isArray(plan?.attachments) ? plan.attachments : (plan?.attachment_name ? [{ file_name: plan.attachment_name }] : []);
       const tableRows = lessons.flatMap((lesson) => {
         const linkedPlans = plans.filter((plan) => Number(plan.session_number) === Number(lesson.session_number));
         return linkedPlans.length ? linkedPlans.map((plan) => ({ lesson, plan })) : [{ lesson, plan: null }];
       });
       exportRows.addEventListener('click', () => {
-        const values = [['No.', 'Tên bài giảng', 'Nội dung', 'Bài tập', 'Trang, thiết bị', 'File bài giảng', 'Hành động'], ...tableRows.map(({ lesson, plan }) => [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || '', ''])];
+        const values = [['No.', 'Tên bài giảng', 'Nội dung', 'Bài tập', 'Trang, thiết bị', 'File bài giảng', 'Hành động'], ...tableRows.map(({ lesson, plan }) => [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', planFiles(plan).map(file => file.file_name).join(', '), ''])];
         const escapeCell = (value) => String(value ?? '').replace(/[&<>"']/g, (character) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
         const tableHtml = `<table border="1"><thead><tr>${values[0].map((value) => `<th>${escapeCell(value)}</th>`).join('')}</tr></thead><tbody>${values.slice(1).map((row) => `<tr>${row.map((value, index) => `<td>${index === 2 || index === 3 ? courseRichTextForExport(value) : escapeCell(value)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
         const workbookHtml = '\ufeff<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><xml><x:ExcelWorkbook><x:ExcelWorksheets><x:ExcelWorksheet><x:Name>Danh sách giáo án (Khoá học)</x:Name><x:WorksheetOptions><x:Panes></x:Panes></x:WorksheetOptions></x:ExcelWorksheet></x:ExcelWorksheets></x:ExcelWorkbook></xml></head><body>' + tableHtml + '</body></html>';
@@ -1714,40 +1735,42 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
         const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop';
         const dialog = document.createElement('div'); dialog.className = 'modal modal-wide'; dialog.setAttribute('role', 'dialog'); dialog.setAttribute('aria-modal', 'true');
         const title = document.createElement('h2'); title.textContent = plan?.title || `Bài ${lesson.session_number} · ${lesson.title}`; dialog.append(title);
-        [['Nội dung', plan?.content, true], ['Bài tập', plan?.homework, true], ['Trang/thiết bị', plan?.equipment, false], ['File bài giảng', plan?.attachment_name, false]].forEach(([label, value, rich]) => { const section = document.createElement('section'); const heading = document.createElement('h3'); heading.textContent = label; const text = document.createElement('div'); if (rich) text.innerHTML = sanitizeCourseRichText(value || ''); else text.textContent = value || '—'; section.append(heading, text); dialog.append(section); });
+        [['Nội dung', plan?.content, true], ['Bài tập', plan?.homework, true], ['Trang/thiết bị', plan?.equipment, false], ['File bài giảng', planFiles(plan).map(file => file.file_name).join('\n'), false]].forEach(([label, value, rich]) => { const section = document.createElement('section'); const heading = document.createElement('h3'); heading.textContent = label; const text = document.createElement('div'); if (rich) text.innerHTML = sanitizeCourseRichText(value || ''); else { text.textContent = value || '—'; text.style.whiteSpace = 'pre-line'; } section.append(heading, text); dialog.append(section); });
         const actions = document.createElement('div'); actions.className = 'form-actions'; const close = document.createElement('button'); close.type = 'button'; close.className = 'primary'; close.textContent = 'Đóng'; close.addEventListener('click', () => backdrop.remove()); actions.append(close); dialog.append(actions); backdrop.append(dialog); document.body.append(backdrop);
       };
       const renderRows = () => {
         body.replaceChildren();
         const needle = search.value.trim().toLocaleLowerCase();
-        tableRows.filter(({ lesson, plan }) => [lesson.session_number, lesson.title, plan?.title, courseRichTextPlain(plan?.content), courseRichTextPlain(plan?.homework), plan?.equipment, plan?.attachment_name].some((value) => String(value ?? '').toLocaleLowerCase().includes(needle))).forEach(({ lesson, plan }) => {
+        tableRows.filter(({ lesson, plan }) => [lesson.session_number, lesson.title, plan?.title, courseRichTextPlain(plan?.content), courseRichTextPlain(plan?.homework), plan?.equipment, ...planFiles(plan).map(file => file.file_name)].some((value) => String(value ?? '').toLocaleLowerCase().includes(needle))).forEach(({ lesson, plan }) => {
           const row = document.createElement('tr');
-          [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', plan?.attachment_name || ''].forEach((value, index) => { const cell = document.createElement('td'); if (index === 2 || index === 3) cell.innerHTML = sanitizeCourseRichText(value); else cell.textContent = String(value); row.append(cell); });
+          [lesson.session_number, plan?.title || '', plan?.content || '', plan?.homework || '', plan?.equipment || '', planFiles(plan).map(file => file.file_name).join(', ')].forEach((value, index) => { const cell = document.createElement('td'); if (index === 2 || index === 3) cell.innerHTML = sanitizeCourseRichText(value); else cell.textContent = String(value); row.append(cell); });
           const actions = document.createElement('td');
           const view = document.createElement('button'); view.type = 'button'; view.className = 'small-action'; view.textContent = 'Xem'; view.disabled = !plan; view.addEventListener('click', () => showPlan(plan, lesson)); actions.append(view);
-          if (plan?.attachment_name) {
-            const downloadPlan = document.createElement('button'); downloadPlan.type = 'button'; downloadPlan.className = 'small-action'; downloadPlan.textContent = 'Tải tệp';
+          planFiles(plan).forEach(attachment => {
+            const downloadPlan = document.createElement('button'); downloadPlan.type = 'button'; downloadPlan.className = 'small-action course-lecture-file-download'; downloadPlan.textContent = attachment.file_name; downloadPlan.setAttribute('aria-label', `Tải tệp ${attachment.file_name}`);
             downloadPlan.addEventListener('click', async () => {
               downloadPlan.disabled = true; downloadPlan.textContent = 'Đang tải…';
               try {
-                const fileData = (await api(`/api/courses/${encodeURIComponent(courseId)}/lectures/${encodeURIComponent(plan.id)}/file`))?.data;
+                const query = attachment.id ? `?attachment_id=${encodeURIComponent(attachment.id)}` : '';
+                const fileData = (await api(`/api/courses/${encodeURIComponent(courseId)}/lectures/${encodeURIComponent(plan.id)}/file${query}`))?.data;
                 const binary = atob(fileData.file_base64); const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
                 const url = URL.createObjectURL(new Blob([bytes], { type: fileData.file_type })); const link = document.createElement('a'); link.href = url; link.download = fileData.file_name; link.click(); setTimeout(() => URL.revokeObjectURL(url), 60000);
               } catch (reason) { showError(reason); }
-              finally { downloadPlan.disabled = false; downloadPlan.textContent = 'Tải tệp'; }
+              finally { downloadPlan.disabled = false; downloadPlan.textContent = attachment.file_name; }
             }); actions.append(downloadPlan);
+          });
+          if ((plan && canUpdatePlan) || (!plan && canCreatePlan)) {
+            const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action'; edit.textContent = plan ? 'Sửa' : 'Thêm';
+            edit.addEventListener('click', () => courseDrilldownGo(`/training/course/curriculum/edit-lecture/${courseId}/${plan?.id || 0}${plan ? '' : `?session_number=${encodeURIComponent(lesson.session_number)}`}`)); actions.append(edit);
           }
-          if (canManage) {
-            const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action'; edit.textContent = 'Sửa'; edit.addEventListener('click', () => openPlanEditor(lessons, plan, lesson.session_number)); actions.append(edit);
-            if (plan) {
-              const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action'; remove.textContent = 'Xóa';
-              remove.addEventListener('click', async () => {
-                if (!window.confirm(`Xóa giáo án “${plan.title}” của buổi ${plan.session_number}?`)) return;
-                remove.disabled = true; remove.textContent = 'Đang xóa…';
-                try { await api(`/api/courses/${encodeURIComponent(courseId)}/lectures/${encodeURIComponent(plan.id)}`, { method: 'DELETE' }); await loadPlans(); }
-                catch (reason) { showError(reason); remove.disabled = false; remove.textContent = 'Xóa'; }
-              }); actions.append(remove);
-            }
+          if (plan && canDeletePlan) {
+            const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action'; remove.textContent = 'Xóa';
+            remove.addEventListener('click', async () => {
+              if (!window.confirm(`Xóa giáo án “${plan.title}” của buổi ${plan.session_number}?`)) return;
+              remove.disabled = true; remove.textContent = 'Đang xóa…';
+              try { await api(`/api/courses/${encodeURIComponent(courseId)}/lectures/${encodeURIComponent(plan.id)}`, { method: 'DELETE' }); await loadPlans(); }
+              catch (reason) { showError(reason); remove.disabled = false; remove.textContent = 'Xóa'; }
+            }); actions.append(remove);
           }
           row.append(actions); body.append(row);
         });
@@ -1758,15 +1781,19 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       planPanel.replaceChildren(); const error = document.createElement('p'); error.className = 'error'; error.setAttribute('role', 'alert'); error.textContent = reason?.message || 'Không thể tải giáo án.'; planPanel.append(error);
     }
   };
-  const openPlanEditor = (lessons, plan = null, selectedSessionNumber = null) => {
+  const openPlanEditor = (lessons, plan = null, selectedSessionNumber = null, { inline = false, onCancel = null, onSaved = null } = {}) => {
     if (!lessons.length) return;
-    const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop';
-    const form = document.createElement('form'); form.className = 'modal modal-wide course-lecture-plan-modal'; form.setAttribute('role', 'dialog'); form.setAttribute('aria-modal', 'true');
-    const title = document.createElement('h2'); title.textContent = plan ? 'Sửa giáo án' : 'Thêm giáo án'; form.append(title);
+    const backdrop = inline ? null : document.createElement('div');
+    if (backdrop) backdrop.className = 'modal-backdrop';
+    const form = document.createElement('form'); form.className = inline ? 'course-lecture-plan-form' : 'modal modal-wide course-lecture-plan-modal';
+    if (!inline) { form.setAttribute('role', 'dialog'); form.setAttribute('aria-modal', 'true'); }
+    const title = document.createElement('h2'); title.textContent = plan ? 'Sửa giáo án' : 'Thêm giáo án';
+    if (inline) { title.id = 'course-lecture-plan-editor-title'; form.setAttribute('aria-labelledby', title.id); }
+    form.append(title);
     const grid = document.createElement('div'); grid.className = 'form-grid';
-    const lessonLabel = document.createElement('label'); lessonLabel.append(document.createTextNode('Buổi học liên kết *'));
+    const lessonLabel = document.createElement('label'); lessonLabel.append(document.createTextNode('Chọn bài học *'));
     const lessonSelect = document.createElement('select'); lessonSelect.name = 'session_number'; lessonSelect.required = true;
-    lessons.forEach((lesson) => lessonSelect.add(new Option(`Buổi ${lesson.session_number} · ${lesson.title}`, String(lesson.session_number))));
+    lessons.forEach((lesson) => lessonSelect.add(new Option(`Bài ${lesson.session_number}`, String(lesson.session_number))));
     if (plan) lessonSelect.value = String(plan.session_number); else if (selectedSessionNumber != null) lessonSelect.value = String(selectedSessionNumber); lessonLabel.append(lessonSelect); grid.append(lessonLabel);
     const field = (labelText, name, value, type = 'text') => {
       const label = document.createElement('label'); label.append(document.createTextNode(labelText));
@@ -1958,22 +1985,53 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
       wrapper.append(toolbar, linkPanel, tablePanel, imagePanel, specialPanel, editor, savedValue); grid.append(wrapper);
       return { editor, savedValue };
     };
-    const planTitle = field('Tên giáo án *', 'title', plan?.title || ''); planTitle.required = true; planTitle.maxLength = 160;
+    const planTitle = field('Tên bài giảng *', 'title', plan?.title || ''); planTitle.required = true; planTitle.maxLength = 160;
     const richEditors = [richField('Nội dung bài giảng', 'content', plan?.content || ''), richField('Bài tập', 'homework', plan?.homework || '')];
-    field('Trang/thiết bị', 'equipment', plan?.equipment || '', 'textarea');
-    const file = field('Tệp đính kèm (tối đa 5 MiB)', 'attachment', '', 'file'); file.accept = '.pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.webp';
-    const fileNote = document.createElement('small'); fileNote.className = 'muted'; fileNote.textContent = plan?.attachment_name ? `Tệp hiện tại: ${plan.attachment_name}` : 'Có thể bỏ trống.'; file.closest('label').append(fileNote);
-    file.addEventListener('change', () => { const selected = file.files?.[0]; if (selected && selected.size > 5 * 1024 * 1024) { file.value = ''; fileNote.textContent = 'Tệp vượt quá giới hạn 5 MiB.'; } else if (selected) fileNote.textContent = `Tệp mới: ${selected.name}`; });
-    let clearFile = null;
-    if (plan?.attachment_name) {
-      const clearLabel = document.createElement('label'); clearLabel.className = 'wide course-lecture-clear-file'; clearFile = document.createElement('input'); clearFile.type = 'checkbox'; clearFile.name = 'clear_attachment'; clearFile.value = 'true';
-      clearLabel.append(clearFile, document.createTextNode(' Xóa tệp hiện tại khi lưu')); grid.append(clearLabel);
-    }
+    field('Trang, thiết bị', 'equipment', plan?.equipment || '', 'textarea');
+    const attachmentField = document.createElement('div'); attachmentField.className = 'course-lecture-files-field'; attachmentField.setAttribute('role', 'group'); attachmentField.setAttribute('aria-label', 'File bài giảng');
+    const attachmentLabel = document.createElement('span'); attachmentLabel.className = 'course-lecture-files-label'; attachmentLabel.textContent = 'File bài giảng';
+    const attachmentContent = document.createElement('div'); attachmentContent.className = 'course-lecture-files-content';
+    const attachmentRows = document.createElement('div'); attachmentRows.className = 'course-lecture-file-rows';
+    const fileNote = document.createElement('small'); fileNote.className = 'muted course-lecture-files-note'; fileNote.setAttribute('role', 'status'); fileNote.setAttribute('aria-live', 'polite'); fileNote.textContent = 'Tổng dung lượng tệp tối đa 5 MiB.';
+    const addAttachment = document.createElement('button'); addAttachment.type = 'button'; addAttachment.className = 'ghost course-lecture-add-file'; addAttachment.textContent = 'Thêm';
+    const existingFiles = Array.isArray(plan?.attachments) ? plan.attachments : (plan?.attachment_name ? [{ file_name: plan.attachment_name, id: null, file_size: 0 }] : []);
+    const syncAttachmentNote = () => {
+      const rows = [...attachmentRows.querySelectorAll('.course-lecture-file-row')];
+      const totalSize = rows.reduce((sum, row) => sum + Number(row.dataset.fileSize || 0), 0);
+      const files = rows.filter(row => row.dataset.fileName).length;
+      fileNote.textContent = `${files ? `${files} tệp · ${(totalSize / (1024 * 1024)).toFixed(2)} MiB / 5 MiB` : 'Có thể bỏ trống.'}`;
+    };
+    const addAttachmentRow = (existing = null) => {
+      const row = document.createElement('div'); row.className = 'course-lecture-file-row';
+      if (existing?.id) row.dataset.attachmentId = String(existing.id);
+      if (existing?.file_name) row.dataset.fileName = existing.file_name;
+      if (existing?.file_size) row.dataset.fileSize = String(existing.file_size);
+      const name = document.createElement('span'); name.className = 'course-lecture-file-name'; name.textContent = existing?.file_name || 'Chưa chọn tệp';
+      const input = document.createElement('input'); input.type = 'file'; input.hidden = true; input.accept = '.pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.webp'; input.setAttribute('aria-label', 'Chọn tệp bài giảng');
+      const uploadFile = document.createElement('button'); uploadFile.type = 'button'; uploadFile.className = 'ghost course-lecture-upload-file'; uploadFile.textContent = 'Upload'; uploadFile.addEventListener('click', () => input.click());
+      const removeFile = document.createElement('button'); removeFile.type = 'button'; removeFile.className = 'small-action course-lecture-remove-file'; removeFile.textContent = 'Xóa'; removeFile.setAttribute('aria-label', `Xóa tệp ${existing?.file_name || 'chưa chọn'}`); removeFile.addEventListener('click', () => { row.remove(); syncAttachmentNote(); });
+      input.addEventListener('change', () => {
+        const selected = input.files?.[0]; if (!selected) return;
+        if (selected.size < 1 || selected.size > 5 * 1024 * 1024) { input.value = ''; name.textContent = row.dataset.fileName || 'Chưa chọn tệp'; fileNote.textContent = 'Tệp phải lớn hơn 0 và tối đa 5 MiB.'; return; }
+        delete row.dataset.attachmentId; row.dataset.fileName = selected.name; row.dataset.fileSize = String(selected.size);
+        name.textContent = selected.name; removeFile.setAttribute('aria-label', `Xóa tệp ${selected.name}`); syncAttachmentNote();
+      });
+      row.append(name, input, uploadFile, removeFile); attachmentRows.append(row); syncAttachmentNote();
+    };
+    existingFiles.forEach(fileItem => addAttachmentRow(fileItem));
+    if (!existingFiles.length) addAttachmentRow();
+    addAttachment.addEventListener('click', () => {
+      if (attachmentRows.children.length >= 20) { fileNote.textContent = 'Tối đa 20 tệp bài giảng.'; return; }
+      addAttachmentRow();
+    });
+    attachmentContent.append(attachmentRows, addAttachment, fileNote); attachmentField.append(attachmentLabel, attachmentContent); grid.append(attachmentField);
     const error = document.createElement('p'); error.className = 'form-error'; error.setAttribute('role', 'alert'); error.hidden = true;
     const actions = document.createElement('div'); actions.className = 'form-actions';
-    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy'; cancel.addEventListener('click', () => backdrop.remove());
-    const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu giáo án'; actions.append(cancel, save);
-    form.append(grid, error, actions); backdrop.append(form); document.body.append(backdrop);
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy';
+    cancel.addEventListener('click', () => { if (inline) onCancel?.(); else backdrop.remove(); });
+    const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu'; actions.append(cancel, save);
+    form.append(grid, error, actions);
+    if (inline) planPanel.append(form); else { backdrop.append(form); document.body.append(backdrop); }
     form.addEventListener('submit', async (event) => {
       event.preventDefault(); if (!form.reportValidity()) return;
       save.disabled = true; save.textContent = 'Đang lưu…'; error.hidden = true;
@@ -1982,17 +2040,27 @@ async function renderCourseSyllabus(panel, courseId, course, api, showError, {
           savedValue.value = validateCourseRichText(editor.innerHTML);
         });
         const payload = Object.fromEntries(new FormData(form));
-        delete payload.attachment; delete payload.clear_attachment;
-        const selected = file.files?.[0];
-        if (selected) {
-          if (selected.size > 5 * 1024 * 1024) throw new Error('Tệp giáo án tối đa 5 MiB.');
-          const bytes = new Uint8Array(await selected.arrayBuffer()); let binary = '';
-          for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
-          payload.attachment_name = selected.name; payload.attachment_base64 = btoa(binary);
-        } else if (clearFile?.checked) payload.clear_attachment = true;
+        const attachments = [];
+        let totalAttachmentSize = 0;
+        for (const row of attachmentRows.querySelectorAll('.course-lecture-file-row')) {
+          const selected = row.querySelector('input[type=file]').files?.[0];
+          if (selected) {
+            totalAttachmentSize += selected.size;
+            const bytes = new Uint8Array(await selected.arrayBuffer()); let binary = '';
+            for (let offset = 0; offset < bytes.length; offset += 32768) binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+            attachments.push({ file_name: selected.name, file_base64: btoa(binary) });
+          } else if (row.dataset.attachmentId) {
+            totalAttachmentSize += Number(row.dataset.fileSize || 0);
+            attachments.push({ id: Number(row.dataset.attachmentId) });
+          }
+        }
+        if (attachments.length > 20) throw new Error('Tối đa 20 tệp bài giảng.');
+        if (totalAttachmentSize > 5 * 1024 * 1024) throw new Error('Tổng dung lượng tệp bài giảng tối đa 5 MiB.');
+        payload.attachments = attachments;
         const path = `/api/courses/${encodeURIComponent(courseId)}/lectures${plan ? `/${encodeURIComponent(plan.id)}` : ''}`;
-        await api(path, { method: 'POST', body: payload }); backdrop.remove(); await loadPlans();
-      } catch (reason) { error.textContent = reason?.message || 'Không thể lưu giáo án.'; error.hidden = false; save.disabled = false; save.textContent = 'Lưu giáo án'; }
+        await api(path, { method: 'POST', body: payload });
+        if (inline) onSaved?.(); else { backdrop.remove(); await loadPlans(); }
+      } catch (reason) { error.textContent = reason?.message || 'Không thể lưu giáo án.'; error.hidden = false; save.disabled = false; save.textContent = 'Lưu'; }
     });
     lessonSelect.focus();
   };
@@ -2184,6 +2252,8 @@ async function renderCourseCreate(target, { api } = {}) {
 }
 
 function courseDrilldownInfo(route) {
+  const editMatch = String(route || '').match(/^\/training\/course\/curriculum\/edit-lecture\/(\d+)\/(\d+)$/);
+  if (editMatch) return { section: 'curriculum/edit-lecture', id: Number(editMatch[1]), lectureId: Number(editMatch[2]) };
   const match = String(route || '').match(/^\/training\/course\/(detail|curriculum\/info|curriculum\/lecture|skill\/info|assignment\/info|classes)\/(\d+)$/);
   if (!match) return null;
   return { section: match[1], id: Number(match[2]) };
@@ -2197,7 +2267,8 @@ function courseDrilldownGo(path) {
 function courseDrilldownStyle() {
   if (document.querySelector('#course-drilldown-style')) return;
   const style = document.createElement('style'); style.id = 'course-drilldown-style';
-  style.textContent = '.course-drilldown{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box}.course-drilldown-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 18px}.course-drilldown-header h1{margin:0}.course-drilldown-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;min-width:0;margin:0 0 18px;border-bottom:1px solid #dce2eb}.course-drilldown-tabs .ref-tab{white-space:nowrap}.course-drilldown-tabs .ref-tab[aria-current="page"]{color:#5145df;border-bottom:2px solid #5145df}.course-drilldown-panel{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box}.course-drilldown-panel>h2{margin-top:0}.course-drilldown-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;width:100%;margin:0 0 18px}.course-drilldown-summary>div{display:grid;grid-template-columns:minmax(130px,1fr) 2fr;gap:8px;padding:10px 12px;border:1px solid #e4e8f0;border-radius:8px;min-width:0}.course-drilldown-summary b{overflow-wrap:anywhere}.course-drilldown-panel .table-wrap,.course-drilldown-panel .course-lecture-plan-scroll{width:100%;max-width:100%;min-width:0}.course-drilldown-panel table{width:100%}.course-drilldown-route-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;width:100%;margin:0 0 12px}@media(max-width:640px){.course-drilldown-summary{grid-template-columns:minmax(0,1fr)}.course-drilldown-summary>div{grid-template-columns:minmax(110px,1fr) 1.4fr}.course-drilldown-tabs{gap:4px}.course-drilldown-tabs .ref-tab{padding:8px 9px;font-size:13px}}';
+  style.textContent = '.course-drilldown{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box}.course-drilldown-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin:0 0 18px}.course-drilldown-header h1{margin:0}.course-drilldown-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;width:100%;min-width:0;margin:0 0 18px;border-bottom:1px solid #dce2eb}.course-drilldown-tabs .ref-tab{white-space:nowrap}.course-drilldown-tabs .ref-tab[aria-current="page"]{color:#5145df;border-bottom:2px solid #5145df}.course-drilldown-panel{display:block;width:100%;max-width:100%;min-width:0;box-sizing:border-box}.course-drilldown-panel>h2{margin-top:0}.course-drilldown-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;width:100%;margin:0 0 18px}.course-drilldown-summary>div{display:grid;grid-template-columns:minmax(130px,1fr) 2fr;gap:8px;padding:10px 12px;border:1px solid #e4e8f0;border-radius:8px;min-width:0}.course-drilldown-summary b{overflow-wrap:anywhere}.course-drilldown-panel .table-wrap,.course-drilldown-panel .course-lecture-plan-scroll{width:100%;max-width:100%;min-width:0}.course-drilldown-panel table{width:100%}.course-drilldown-route-actions{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;width:100%;margin:0 0 12px}.course-lecture-plan-form{width:100%;max-width:1100px;margin:0 auto}.course-lecture-plan-form .form-actions{display:flex;justify-content:flex-end;gap:12px;flex-wrap:wrap}.course-lecture-plan-form .course-rich-editor{min-height:180px}@media(max-width:640px){.course-drilldown-summary{grid-template-columns:minmax(0,1fr)}.course-drilldown-summary>div{grid-template-columns:minmax(110px,1fr) 1.4fr}.course-drilldown-tabs{gap:4px}.course-drilldown-tabs .ref-tab{padding:8px 9px;font-size:13px}.course-lecture-plan-form{max-width:none}.course-lecture-plan-form .form-grid{grid-template-columns:minmax(0,1fr)}}';
+  style.textContent += '.course-drilldown-header.is-curriculum-route{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center}.course-drilldown-header.is-curriculum-route .course-drilldown-tabs{width:auto;margin:0}.course-lecture-plan-form .form-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}.course-lecture-plan-form .form-grid>label{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:center;gap:14px;grid-column:1/-1}.course-lecture-plan-form .course-lecture-files-field{display:grid;grid-template-columns:110px minmax(0,1fr);align-items:start;gap:14px;grid-column:1/-1}.course-lecture-files-label{padding-top:8px}.course-lecture-files-content{display:grid;gap:10px;min-width:0}.course-lecture-file-rows{display:grid;gap:8px}.course-lecture-file-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;min-width:0}.course-lecture-file-name{overflow-wrap:anywhere;color:#344054}.course-lecture-files-note{display:block}.course-lecture-plan-form .course-rich-field{grid-template-columns:110px minmax(0,1fr);align-items:start}.course-lecture-plan-form .course-rich-label{grid-column:1;grid-row:1;padding-top:8px}.course-lecture-plan-form .course-rich-toolbar,.course-lecture-plan-form .course-rich-editor,.course-lecture-plan-form .course-rich-popover{grid-column:2}.course-lecture-plan-form .form-actions{margin-left:124px}.course-lecture-plan-form>h2{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}@media(max-width:640px){.course-drilldown-header.is-curriculum-route{grid-template-columns:minmax(0,1fr)}.course-drilldown-header.is-curriculum-route .course-drilldown-tabs{width:100%}.course-lecture-plan-form .form-grid>label{grid-template-columns:minmax(0,1fr);gap:6px}.course-lecture-plan-form .course-lecture-files-field{grid-template-columns:minmax(0,1fr);gap:6px}.course-lecture-files-label{padding-top:0}.course-lecture-file-row{grid-template-columns:minmax(0,1fr) auto auto;gap:6px}.course-lecture-plan-form .course-rich-field{grid-template-columns:minmax(0,1fr)}.course-lecture-plan-form .course-rich-label,.course-lecture-plan-form .course-rich-toolbar,.course-lecture-plan-form .course-rich-editor,.course-lecture-plan-form .course-rich-popover{grid-column:1/-1}.course-lecture-plan-form .form-actions{margin-left:0;justify-content:flex-start}}';
   document.head.append(style);
 }
 
@@ -2225,29 +2296,34 @@ async function renderCourseDrilldown(target, { api, route } = {}) {
   courseDrilldownStyle();
   target.classList.add('course-drilldown');
   target.replaceChildren();
-  const routeMap = [
+  const isCurriculumRoute = String(info.section).startsWith('curriculum/');
+  const routeMap = isCurriculumRoute ? [
+    ['Chương trình học', `/training/course/curriculum/info/${info.id}`, 'curriculum/info'],
+    ['Bài giảng', `/training/course/curriculum/lecture/${info.id}`, 'curriculum/lecture'],
+  ] : [
     ['Chương trình học', `/training/course/curriculum/info/${info.id}`, 'curriculum/info'],
     ['Bộ kỹ năng', `/training/course/skill/info/${info.id}`, 'skill/info'],
     ['Bài kiểm tra', `/training/course/assignment/info/${info.id}`, 'assignment/info'],
     ['Danh sách lớp', `/training/course/classes/${info.id}`, 'classes'],
   ];
-  const header = document.createElement('div'); header.className = 'course-drilldown-header';
+  const header = document.createElement('div'); header.className = `course-drilldown-header${isCurriculumRoute ? ' is-curriculum-route' : ''}`;
   const heading = document.createElement('h1'); heading.textContent = 'Thông tin khóa học'; header.append(heading);
   const tabs = document.createElement('nav'); tabs.className = 'course-drilldown-tabs'; tabs.setAttribute('aria-label', 'Các mục của khóa học');
-  const currentTab = info.section === 'curriculum/lecture' ? 'curriculum/info' : info.section;
+  const currentTab = info.section === 'curriculum/edit-lecture' ? 'curriculum/lecture' : info.section;
   routeMap.forEach(([label, path, section]) => {
     const tab = document.createElement('button'); tab.type = 'button'; tab.className = 'ref-tab'; tab.textContent = label;
     if (section === currentTab) tab.setAttribute('aria-current', 'page');
     tab.addEventListener('click', () => courseDrilldownGo(path)); tabs.append(tab);
   });
   const panel = document.createElement('section'); panel.className = 'course-drilldown-panel';
-  target.append(header, tabs, panel);
+  if (isCurriculumRoute) { header.append(tabs); target.append(header, panel); }
+  else target.append(header, tabs, panel);
   const showError = (reason) => { panel.replaceChildren(); const message = document.createElement('p'); message.className = 'error'; message.setAttribute('role', 'alert'); message.textContent = reason?.message || 'Không thể tải thông tin khóa học.'; panel.append(message); };
   let course;
   try { course = (await api(`/api/courses/${encodeURIComponent(info.id)}`))?.data; }
   catch (reason) { showError(reason); return true; }
   const courseName = String(course?.name || course?.code || 'Thông tin khóa học');
-  heading.textContent = info.section === 'curriculum/lecture' ? `Giáo án - ${courseName}` : courseName;
+  heading.textContent = courseName;
 
   const breadcrumb = document.getElementById('breadcrumb');
   if (breadcrumb) {
@@ -2256,8 +2332,10 @@ async function renderCourseDrilldown(target, { api, route } = {}) {
       ['/', 'Trang chủ'], ['/training/course', 'Danh sách khóa học'],
       [`/training/course/detail/${info.id}`, courseName],
     ];
-    if (info.section === 'curriculum/lecture') crumbs.push([`/training/course/curriculum/info/${info.id}`, 'Chương trình học']);
-    const current = info.section === 'curriculum/lecture' ? 'Giáo án'
+    if (['curriculum/lecture', 'curriculum/edit-lecture'].includes(info.section)) crumbs.push([`/training/course/curriculum/info/${info.id}`, 'Chương trình học']);
+    if (info.section === 'curriculum/edit-lecture') crumbs.push([`/training/course/curriculum/lecture/${info.id}`, 'Giáo án']);
+    const current = info.section === 'curriculum/edit-lecture' ? (info.lectureId ? 'Chỉnh sửa bài giảng' : 'Thêm bài giảng')
+      : info.section === 'curriculum/lecture' ? 'Giáo án'
       : info.section === 'curriculum/info' ? 'Chương trình học'
         : info.section === 'skill/info' ? 'Bộ kỹ năng'
           : info.section === 'assignment/info' ? 'Bài kiểm tra'
@@ -2288,9 +2366,6 @@ async function renderCourseDrilldown(target, { api, route } = {}) {
   }
 
   if (info.section === 'curriculum/info') {
-    const actions = document.createElement('div'); actions.className = 'course-drilldown-route-actions';
-    const lecture = document.createElement('button'); lecture.type = 'button'; lecture.className = 'primary'; lecture.textContent = 'Giáo án';
-    lecture.addEventListener('click', () => courseDrilldownGo(`/training/course/curriculum/lecture/${info.id}`)); actions.append(lecture); panel.append(actions);
     await renderCourseSyllabus(panel, info.id, course, api, showError, { showViewTabs: false, showPlans: false, titleText: 'Chương trình học' });
     return true;
   }
@@ -2298,7 +2373,14 @@ async function renderCourseDrilldown(target, { api, route } = {}) {
   if (info.section === 'curriculum/lecture') {
     await renderCourseSyllabus(panel, info.id, course, api, showError, {
       showViewTabs: false, initialView: 'plans', titleText: 'Giáo án',
-      onBack: () => courseDrilldownGo(`/training/course/curriculum/info/${info.id}`),
+    });
+    return true;
+  }
+
+  if (info.section === 'curriculum/edit-lecture') {
+    await renderCourseSyllabus(panel, info.id, course, api, showError, {
+      showViewTabs: false, initialView: 'plans', titleText: '',
+      onBack: () => courseDrilldownGo(`/training/course/curriculum/lecture/${info.id}`), editLectureId: info.lectureId,
     });
     return true;
   }

@@ -46,6 +46,13 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
         self.assertEqual(status, expected, result)
         return result.get("data", result.get("error"))
 
+    def test_lesson_plan_edit_uses_registered_two_id_route(self):
+        training_routes = (Path(__file__).parent.parent / "static/modules/training_routes.js").read_text()
+        app_routes = (Path(__file__).parent.parent / "static/app.js").read_text()
+        self.assertIn("/training/course/curriculum/edit-lecture/:courseId/:lectureId", training_routes)
+        self.assertIn("screenRenderers.get('/training/course/curriculum/edit-lecture/:courseId/:lectureId')", app_routes)
+        self.assertIn("curriculum\\/edit-lecture\\/\\d+\\/\\d+", app_routes)
+
     def create_course_with_session(self, code="LECTURE-PLAN"):
         course = self.request("POST", "/api/courses", {
             "code": code, "name": code, "sessions_count": 4,
@@ -102,6 +109,97 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
         self.request("DELETE", f"{syllabus_url}/sessions/1")
         self.assertEqual(self.request("GET", syllabus_url)["sessions"], [])
         self.assertEqual(self.request("GET", f"{syllabus_url}/document")["filename"], "original.pdf")
+
+    def test_multiple_lecture_files_crud_scope_and_aggregate_limit(self):
+        course_id, _ = self.create_course_with_session("LECTURE-MULTI-FILES")
+        plan_url = f"/api/courses/{course_id}/lectures"
+        pdf_bytes = b"%PDF-1.7\nlecture notes"
+        png_bytes = b"\x89PNG\r\n\x1a\nsmall fixture"
+        plan = self.request("POST", plan_url, {
+            "session_number": 1, "title": "Lesson files", "attachments": [
+                {"file_name": "notes.pdf", "file_base64": base64.b64encode(pdf_bytes).decode()},
+                {"file_name": "diagram.png", "file_base64": base64.b64encode(png_bytes).decode()},
+            ],
+        }, 201)
+        self.assertEqual([item["file_name"] for item in plan["attachments"]], ["notes.pdf", "diagram.png"])
+        file_ids = [item["id"] for item in plan["attachments"]]
+        self.assertEqual(len(set(file_ids)), 2)
+        for item, expected_bytes in zip(plan["attachments"], (pdf_bytes, png_bytes)):
+            file_data = self.request("GET", f"{plan_url}/{plan['id']}/file?attachment_id={item['id']}")
+            self.assertEqual(file_data["file_name"], item["file_name"])
+            self.assertEqual(base64.b64decode(file_data["file_base64"]), expected_bytes)
+
+        # The compatibility URL still downloads the first attachment.
+        default_file = self.request("GET", f"{plan_url}/{plan['id']}/file")
+        self.assertEqual(default_file["file_name"], "notes.pdf")
+        self.assertEqual(base64.b64decode(default_file["file_base64"]), pdf_bytes)
+
+        edited = self.request("POST", f"{plan_url}/{plan['id']}", {
+            "title": "Lesson files edited", "attachments": [{"id": file_ids[0]}],
+        })
+        self.assertEqual([item["file_name"] for item in edited["attachments"]], ["notes.pdf"])
+        self.assertEqual(self.request("GET", f"{plan_url}/{plan['id']}/file?attachment_id={file_ids[1]}", expected=404)["code"],
+                         "LECTURE_PLAN_FILE_NOT_FOUND")
+
+        other_course_id, _ = self.create_course_with_session("LECTURE-MULTI-FILES-SCOPE")
+        other_plan = self.request("POST", f"/api/courses/{other_course_id}/lectures", {
+            "session_number": 1, "title": "Scoped plan",
+        }, 201)
+        self.assertEqual(self.request(
+            "GET", f"/api/courses/{other_course_id}/lectures/{other_plan['id']}/file?attachment_id={file_ids[0]}",
+            expected=404,
+        )["code"], "LECTURE_PLAN_FILE_NOT_FOUND")
+        status, error = self.admin.request("POST", f"/api/courses/{other_course_id}/lectures/{other_plan['id']}", {
+            "attachments": [{"id": file_ids[0]}],
+        })
+        self.assertEqual((status, error["error"]["code"]), (404, "LECTURE_PLAN_FILE_NOT_FOUND"))
+
+        chunk = b"%PDF-" + (b"x" * (int(2.6 * 1024 * 1024) - len(b"%PDF-")))
+        status, error = self.admin.request("POST", f"/api/courses/{other_course_id}/lectures", {
+            "session_number": 1, "title": "Aggregate too large", "attachments": [
+                {"file_name": "first.pdf", "file_base64": base64.b64encode(chunk).decode()},
+                {"file_name": "second.pdf", "file_base64": base64.b64encode(chunk).decode()},
+            ],
+        })
+        self.assertEqual(status, 413, error)
+        self.assertEqual(error["error"]["message"], "Tổng dung lượng tệp bài giảng tối đa 5 MiB")
+        self.assertEqual(len(self.request("GET", f"/api/courses/{other_course_id}/lectures")), 1)
+
+    def test_legacy_attachment_backfill_is_idempotent(self):
+        course_id, _ = self.create_course_with_session("LECTURE-LEGACY-BACKFILL")
+        plan_url = f"/api/courses/{course_id}/lectures"
+        plan = self.request("POST", plan_url, {"session_number": 1, "title": "Old attachment"}, 201)
+        legacy_bytes = b"%PDF-1.4\nlegacy attachment"
+        self.server.service.db.execute(
+            "UPDATE course_lecture_plans SET attachment_name=?,attachment_type=?,attachment_data=? WHERE id=?",
+            ("legacy.pdf", "application/pdf", legacy_bytes, plan["id"]),
+        )
+        self.server.service.db.execute("DELETE FROM course_lecture_plan_files WHERE lecture_id=?", (plan["id"],))
+        self.server.service.db.commit()
+
+        self.stop_server()
+        self.start_server()
+        self.admin = ApiClient(self.server)
+        self.assertEqual(self.admin.request("POST", "/api/auth/login", {
+            "login": "admin", "password": "test-lecture-plan",
+        })[0], 200)
+        migrated = self.request("GET", plan_url)[0]["attachments"]
+        self.assertEqual(len(migrated), 1)
+        self.assertEqual(migrated[0]["file_name"], "legacy.pdf")
+        self.assertEqual(migrated[0]["is_legacy"], 1)
+        self.assertEqual(base64.b64decode(self.request(
+            "GET", f"{plan_url}/{plan['id']}/file?attachment_id={migrated[0]['id']}"
+        )["file_base64"]), legacy_bytes)
+
+        self.stop_server()
+        self.start_server()
+        self.admin = ApiClient(self.server)
+        self.assertEqual(self.admin.request("POST", "/api/auth/login", {
+            "login": "admin", "password": "test-lecture-plan",
+        })[0], 200)
+        self.assertEqual(self.server.service.db.execute(
+            "SELECT COUNT(*) FROM course_lecture_plan_files WHERE lecture_id=?", (plan["id"],),
+        ).fetchone()[0], 1)
 
     def test_invalid_plan_and_attachment_inputs_are_rejected(self):
         course_id, _ = self.create_course_with_session("LECTURE-VALIDATION")
@@ -300,6 +398,7 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
         artifact_dir = Path(__file__).parent.parent / "docs" / "qa" / "lesson-plan-rich-text-20261208" / "screenshots"
         screenshot = artifact_dir / "lesson-plan-after-edit-reload.png"
         mobile_screenshot = artifact_dir / "lesson-plan-mobile.png"
+        edit_mobile_screenshot = artifact_dir / "lesson-plan-edit-mobile.png"
         create_list_screenshot = artifact_dir / "lesson-plan-before-create.png"
         create_form_screenshot = artifact_dir / "lesson-plan-create-form.png"
         created_list_screenshot = artifact_dir / "lesson-plan-after-create.png"
@@ -313,6 +412,7 @@ class CourseLecturePlanCandidateTests(unittest.TestCase):
             "CENTER_EDU_TEST_PASSWORD": "test-lecture-plan",
             "CENTER_EDU_TEST_SCREENSHOT": str(screenshot),
             "CENTER_EDU_TEST_SCREENSHOT_MOBILE": str(mobile_screenshot),
+            "CENTER_EDU_TEST_SCREENSHOT_EDIT_MOBILE": str(edit_mobile_screenshot),
             "CENTER_EDU_TEST_SCREENSHOT_CREATE_LIST": str(create_list_screenshot),
             "CENTER_EDU_TEST_SCREENSHOT_CREATE_FORM": str(create_form_screenshot),
             "CENTER_EDU_TEST_SCREENSHOT_CREATED_LIST": str(created_list_screenshot),
