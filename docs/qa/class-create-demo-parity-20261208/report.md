@@ -84,3 +84,11 @@ Commit `c2870854bb10d22941ff9da952166d8fb900bb4e` was pushed to `main` and deplo
 The public root returned HTTP 200. The public `/modules/training_routes.js` SHA-256 matched the committed asset (`89aa30f516e9f13ea742bf1c1966c77259cfdabc009724824c4b67991d89c5c1`). The active SQLite database remained outside `/srv/center-edu`; a permission-restricted pre-deploy SQLite backup was created. Both live and backup databases passed `PRAGMA integrity_check`, and a logical comparison of schema and every table's rows matched exactly after deployment. No production records were changed by this release.
 
 This closes deployment verification for the class roster transition. It does not establish whole-application demo parity; remaining screens and roles still require their own comparison and acceptance evidence.
+
+## 2026-12-10 operation replay
+
+Re-ran `tests/browser/customer-feedback-class-flow.mjs` against a new disposable production-bootstrap SQLite database. The browser began at the class list and followed the visible create action through class details, two weekly sessions, student selection/roster, enrollment, class edit, syllabus, and session reschedule/cancel/replace. The end-to-end run passed with no page or console errors; its temporary database was removed after the run.
+
+The browser also exercised recovery paths: required reference data was temporarily unavailable and then reloaded, a duplicate-code response produced a localized correction message, a duplicate weekday was corrected and stale validation cleared, and a simulated schedule-save failure kept the class available for retry. At 390px the create form, schedule, and edit screen fit without horizontal overflow. Desktop screenshots confirm the date picker and two-slot layout match the retained demo reference; demo Step 2/3 operation and cleanup are recorded in the 2026-12-09 comparison above. This replay did not change demo data.
+
+Fresh operation screenshots are under [`screenshots/2026-12-10/`](screenshots/2026-12-10/), including the class-list entry point, create form, schedule retry state, direct learner roster, persisted enrollment, schedule editor, and mobile views. This replay made no runtime-code change; the class workflow already runs in production, so it required no redeploy. The production database and workspace database were not used.
