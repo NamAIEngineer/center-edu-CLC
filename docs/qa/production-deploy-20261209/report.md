@@ -44,3 +44,10 @@
 - The deployment used the existing project SSH identity; no password was sent through chat or shell output. No DNS change or application CRUD was performed during this release check.
 - Local verification for the CRM filter slice passed **434/434** Python tests plus its API and browser workflows, including Sale/Admin role views, filtering, reload persistence and mobile overflow. Local screenshots are in `/tmp/center-edu-main-qa-20261209/crm-filter-options/`; they are not committed. Live-demo comparison was read-only.
 - Full route-by-route workflow, UI and role parity remains open. See the route/CRUD limits in `../release-qa-20261208/report.md` and the feature reports for their individual boundaries.
+
+## Customer-visible smoke rerun — 2026-12-09
+
+- The local browser source matched the deployed `/app.js` and `/app.css` hashes. `tests/browser/empty-state-coverage.mjs` passed **137/137 routes**, found **106** empty screens with a working first action, and recorded **0** page errors. It also verified the old “Nhập dữ liệu để thử” CTA is absent and that the guide CTA opens.
+- The smoke test had a stale daily-evaluation assertion for date/status filters. The current, demo-aligned screen has class status, class, and lesson selectors; the test now checks those controls and injects a class-catalog network failure to verify the visible Vietnamese retry action and recovery. This changed the test only; the production UI was already using the current workflow.
+- The promotion browser workflow passed on a separate disposable database: localized fields, no internal field names, validation, gift totals, loading/duplicate-submit prevention, create/edit persistence after reload, and 390 px layout. No promotion or item was created in production.
+- Both temporary databases and their sidecars were removed. Screenshots are in `/tmp/center-edu-main-qa-20261209/customer-facing-rerun/`; they are not committed. These are local browser captures, not production screenshots.

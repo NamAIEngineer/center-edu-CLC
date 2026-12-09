@@ -84,11 +84,9 @@ try {
         headingVisible: !!(screen.querySelector('h1,h2,h3')?.getClientRects().length),
         breadcrumb: document.querySelector('#breadcrumb .breadcrumb-current')?.textContent?.trim() || '',
         evaluationControls: location.pathname === '/training/daily-evaluation-v2' ? {
+          classStatus: !!screen.querySelector('#evaluation-class-status'),
           classFilter: !!screen.querySelector('#evaluation-class-filter'),
-          statusFilter: !!screen.querySelector('#evaluation-status-filter'),
-          dateFrom: !!screen.querySelector('#evaluation-date-from'),
-          dateTo: !!screen.querySelector('#evaluation-date-to'),
-          attendanceSessionFilter: !!screen.querySelector('[name="session_id"], [aria-label="Chọn buổi học"]'),
+          sessionFilter: !!screen.querySelector('#evaluation-session-filter'),
         } : null,
         empty: markers.length,
         cta: screen.querySelectorAll('.empty-data-trigger').length,
@@ -113,7 +111,7 @@ try {
       assert.equal(state.headingVisible, true, 'daily evaluation heading must be visible');
       assert.equal(state.breadcrumb, 'Đánh giá hàng ngày');
       assert.equal(state.attendanceLog, false, 'daily evaluation route must not render the attendance log');
-      assert.deepEqual(state.evaluationControls, { classFilter: true, statusFilter: true, dateFrom: true, dateTo: true, attendanceSessionFilter: false }, 'daily evaluation must keep its own API-backed filters');
+      assert.deepEqual(state.evaluationControls, { classStatus: true, classFilter: true, sessionFilter: true }, 'daily evaluation must keep its class, status and lesson selectors');
       if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
         mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
         await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-filter-screen.png'), fullPage: true });
@@ -143,15 +141,22 @@ try {
     await page.keyboard.press('Escape');
   }
   if (routes.includes('/training/daily-evaluation-v2')) {
-    await page.route('**/api/evaluations*', route => route.abort());
+    await page.route('**/api/classes*', route => route.abort());
     await page.evaluate(target => navigate(target), '/training/daily-evaluation-v2');
-    await page.locator('#screen [role="alert"]').getByText('Không thể tải dữ liệu đánh giá.').waitFor();
+    await page.locator('#screen [role="alert"]').getByText('Không thể tải danh sách lớp.').waitFor();
     assert.equal(await page.locator('#screen #evaluation-retry').innerText(), 'Thử lại');
     if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
       mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
       await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-api-error.png'), fullPage: true });
     }
-    await page.unroute('**/api/evaluations*');
+    await page.unroute('**/api/classes*');
+    await page.locator('#screen #evaluation-retry').click();
+    await page.locator('#evaluation-class-filter').waitFor();
+    await page.locator('#evaluation-session-filter').waitFor();
+    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-api-recovered.png'), fullPage: true });
+    }
   }
   if (missing.length) console.log(`Missing first actions: ${JSON.stringify(missing)}`);
   assert.deepEqual(missing, [], 'empty screens without an input path');
