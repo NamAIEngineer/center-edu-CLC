@@ -51,3 +51,11 @@
 - The smoke test had a stale daily-evaluation assertion for date/status filters. The current, demo-aligned screen has class status, class, and lesson selectors; the test now checks those controls and injects a class-catalog network failure to verify the visible Vietnamese retry action and recovery. This changed the test only; the production UI was already using the current workflow.
 - The promotion browser workflow passed on a separate disposable database: localized fields, no internal field names, validation, gift totals, loading/duplicate-submit prevention, create/edit persistence after reload, and 390 px layout. No promotion or item was created in production.
 - Both temporary databases and their sidecars were removed. Screenshots are in `/tmp/center-edu-main-qa-20261209/customer-facing-rerun/`; they are not committed. These are local browser captures, not production screenshots.
+
+## Contract installment receipt fix — 2026-12-09
+
+- Commit `75480582edd93ea60d88c096c3f1ddc3b7efa09d` is on `origin/main` and deployed to `/srv/center-edu/releases/75480582edd93ea60d88c096c3f1ddc3b7efa09d`; `center-edu.service` is active.
+- The production database was backed up through SQLite's online backup API to `/var/lib/center-edu/backups/pre-7548058.sqlite3` before switching releases. The backup is mode `0600` and passed `PRAGMA integrity_check`.
+- Local and public HTTPS `/api/health` return OK. Public `/app.js` and `/app.css` hashes match the deployed release.
+- Post-deploy read-only verification reports `integrity_check=ok` for active DB and backup, identical 82-table sets and identical row counts. No production or demo CRUD was run, and no DNS or environment configuration was changed.
+- The local browser installment workflow passed on a disposable SQLite database; screenshots and scope limits are in `../finance-contract-installment-20261209/report.md`. Overall app parity remains open.

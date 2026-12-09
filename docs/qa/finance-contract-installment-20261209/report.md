@@ -45,3 +45,10 @@ Phạm vi: tạo hóa đơn đợt đầu và hóa đơn thu tiếp theo từ m�
 
 - Chưa xác minh cách demo cập nhật số đã thu/công nợ trên hợp đồng sau khi xác nhận hóa đơn. Bản local hiện giữ số lũy kế trên hợp đồng tách riêng, tránh cộng trùng vào khoản người dùng đã nhập.
 - Các bước tạo, sửa, xóa hóa đơn ngoài luồng hợp đồng và các role khác chưa được kiểm thử trong lát cắt này.
+
+## Production
+
+- Commit `75480582edd93ea60d88c096c3f1ddc3b7efa09d` đã được đẩy lên `main` và triển khai tại `/srv/center-edu/releases/75480582edd93ea60d88c096c3f1ddc3b7efa09d`.
+- Trước khi đổi release, SQLite online backup được tạo tại `/var/lib/center-edu/backups/pre-7548058.sqlite3`, mode `0600`, `integrity_check=ok`.
+- Sau triển khai, `center-edu.service` active, local/public health OK, hash `/app.js` và `/app.css` trùng mã release. Database đang chạy và bản backup có integrity `ok`, cùng 82 bảng và cùng số dòng ở tất cả bảng.
+- Không có CRUD production hoặc demo trong đợt này; database workspace và dữ liệu nghiệp vụ đang có được giữ nguyên.
