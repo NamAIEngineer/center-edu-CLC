@@ -18,7 +18,9 @@ test("W6 frontend register hooks expose every owned route and defer rendering", 
     registerCallcenter(centerEdu), registerTenant(centerEdu),
   ];
   const expected = [
-    ...CENTER_LANE_ROUTES, SURVEY_CONTRACT.route, SURVEY_CONTRACT.createRoute,
+    ...CENTER_LANE_ROUTES, SURVEY_CONTRACT.route,
+    SURVEY_CONTRACT.statisticsRoute, SURVEY_CONTRACT.resultsRoute,
+    SURVEY_CONTRACT.createRoute,
     ...CSO_LANE_ROUTES, ...CALLCENTER_LANE_ROUTES, ...TENANT_LANE_ROUTES,
   ];
   assert.deepEqual([...screens.keys()], expected);

@@ -196,8 +196,70 @@ try {
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-builder-mobile.png'), fullPage: true });
   }
+  await reloadedBuilder.locator('.close-modal').click();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${base}/survey`);
+  await reloadedRow.waitFor();
+  assert.equal(await page.locator('#survey-statistics').count(), 0, 'statistics should be opened from the survey row, like the reference');
+  assert.equal(await page.locator('#survey-results').count(), 0, 'results should be opened from the survey row, like the reference');
+  const rowStatistics = reloadedRow.locator('.survey-view-statistics');
+  const rowResults = reloadedRow.locator('.survey-view-results');
+  assert.equal(await rowStatistics.count(), 1);
+  assert.equal(await rowResults.count(), 1);
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-list-actions.png'), fullPage: true });
+  }
+  await rowStatistics.click();
+  await page.waitForURL(`${base}/survey/statistics?survey_id=${surveyId}`);
+  await page.getByRole('heading', { name: 'Thống kê khảo sát' }).waitFor().catch(async error => {
+    throw new Error(`statistics route failed at ${page.url()}: ${await page.locator('#screen').innerText().catch(() => '')}; browser errors: ${errors.join('; ')}; server: ${serverOutput}`, { cause: error });
+  });
+  assert.equal((await page.locator('[data-stat-responses]').textContent()).trim(), '1');
+  await page.locator('.survey-question-statistics').getByText('Bạn thích học buổi nào?').waitFor();
+  await page.locator('.survey-question-statistics').getByText('Chiều').waitFor();
+  await page.locator('.survey-question-statistics').getByText('100%').waitFor();
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-statistics.png'), fullPage: true });
+  }
+  await page.locator('[data-survey-results]').click();
+  await page.waitForURL(`${base}/survey/results?survey_id=${surveyId}`);
+  await page.getByRole('heading', { name: 'Kết quả khảo sát' }).waitFor();
+  await page.getByText('Người trả lời QA').waitFor();
+  await page.locator('#screen').getByText('Chiều').waitFor();
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-results.png'), fullPage: true });
+  }
+  await page.locator('[data-survey-results-list]').click();
+  await page.waitForURL(`${base}/survey/results`);
+  const resultRow = page.locator('#screen tr').filter({ hasText: 'Khảo sát QA' });
+  await resultRow.getByRole('button', { name: 'Xem kết quả' }).click();
+  await page.waitForURL(`${base}/survey/results?survey_id=${surveyId}`);
+
+  await page.goto(`${base}/survey/create_survey`);
+  const emptyForm = page.locator('#survey-create-form');
+  await emptyForm.waitFor();
+  await emptyForm.locator('[name=name]').fill('Khảo sát QA chưa có phản hồi');
+  await emptyForm.getByRole('button', { name: 'Lưu khảo sát' }).click();
+  await page.waitForURL(`${base}/survey`);
+  await page.locator('.survey-builder-backdrop').waitFor();
+  const emptySurveyId = await page.evaluate(async () => {
+    const rows = (await (await fetch('/api/surveys')).json()).data;
+    return rows.find(row => row.name === 'Khảo sát QA chưa có phản hồi')?.id;
+  });
+  assert.ok(emptySurveyId, 'the empty-state survey should persist before route checks');
+  await page.locator('.survey-builder-backdrop .close-modal').click();
+  await page.goto(`${base}/survey/statistics?survey_id=${emptySurveyId}`);
+  await page.getByText('Chưa có phản hồi để thống kê.').waitFor();
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-statistics-empty.png'), fullPage: true });
+  }
+  await page.goto(`${base}/survey/results?survey_id=${emptySurveyId}`);
+  await page.getByText('Chưa có phản hồi cho khảo sát này.').waitFor();
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-results-empty.png'), fullPage: true });
+  }
   assert.deepEqual(errors, []);
-  console.log('PASS survey create opens the builder directly; toolbox, page/question create/edit, required validation, response submit, reload persistence, mobile canvas bounds; clean browser errors');
+  console.log('PASS survey create-to-builder, page/question CRUD, required validation, response persistence, row-level statistics/results, answer aggregation, empty states, mobile bounds; clean browser errors');
 } finally {
   await browser?.close();
   server.kill('SIGINT');

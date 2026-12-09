@@ -11,7 +11,7 @@ const ROUTE_SCREENS = {
   '/sale/class_enroll_trail_wait': 'trials', '/sale/customer_test': 'customer-tests',
   '/sale/potential/appointment': 'care-appointments', '/sale/pending_enrollment/index': 'pending',
   '/finance/contract': 'finance-contracts', '/sale/contract': 'finance-contracts', '/finance/transfer/index': 'finance-transfers', '/finance/spend/index': 'finance-spends', '/sale/appointment_date': 'finance-appointments', '/finance/appointment_date': 'finance-appointments', '/finance/history_move_student': 'finance-history-move', '/finance/bill/index': 'finance-bills', '/finance/revenue': 'finance-revenues', '/finance/assessment': 'finance-assessments', '/finance/reserve': 'finance-reserves', '/finance/accumulate_points': 'finance-points', '/finance/category': 'finance-items', '/finance/item': 'finance-items', '/finance/bill/debit_item/index': 'finance-debit-items', '/finance/wallet_co/index': 'finance-wallets',
-  '/survey': 'surveys', '/survey/create_survey': 'surveys',
+  '/survey': 'surveys', '/survey/create_survey': 'surveys', '/survey/statistics': 'surveys', '/survey/results': 'surveys',
   // The reference exposes the call-center module under both its root and
   // history entry point. Keep a direct /callcenter visit useful instead of
   // falling through to the generic reference screen.
@@ -277,6 +277,7 @@ function canReadRoute(route = state.route) {
   if (!Array.isArray(patterns)) return false;
   let path = routePolicyPath(route);
   if (path === '/change_password') path = '/change_profile';
+  if (path === '/survey/statistics' || path === '/survey/results') path = '/survey';
   if (path === '/training/timetable-teacher') path = '/training/timetable';
   if (/^\/training\/class\/(student\/list|detail)\/\d+$/.test(path)) path = '/training/class';
   if (/^\/training\/course\/curriculum\/edit-lecture\/\d+\/\d+$/.test(path)) path = '/training/course';
@@ -1179,6 +1180,8 @@ const ROUTE_DOCUMENT_TITLES = Object.freeze({
   '/finance/contract': 'Hợp đồng khóa học',
   '/finance/contract/upload': 'Upload hợp đồng',
   '/finance/contract/get_extension_contract': 'Gia hạn nhiều hợp đồng',
+  '/survey/statistics': 'Thống kê khảo sát',
+  '/survey/results': 'Kết quả khảo sát',
 });
 async function changePasswordPage(screen) {
   screen.innerHTML = `<section class="card"><h1>Đổi mật khẩu</h1><form id="change-password-page" class="stack"><label>Mật khẩu hiện tại<input type="password" name="current" autocomplete="current-password" required></label><label>Mật khẩu mới<input type="password" name="next" autocomplete="new-password" minlength="6" required></label><label>Nhập lại mật khẩu mới<input type="password" name="confirm" autocomplete="new-password" required></label><p role="status" id="change-password-message"></p><button type="submit" class="primary">Lưu lại</button></form></section>`;

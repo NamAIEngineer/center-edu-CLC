@@ -970,4 +970,15 @@ textarea {
 .survey-question-copy small{color:var(--muted)}
 @media(max-width:900px){.survey-builder-backdrop{left:0}.survey-builder-header{align-items:flex-start;flex-direction:column;padding:12px 16px}.survey-builder-actions{justify-content:flex-start}.survey-builder-tabs{padding:0 12px}.survey-builder-panel{padding:12px}.survey-builder-layout{grid-template-columns:1fr}.survey-question-palette{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:10px}.survey-question-palette h3{grid-column:1/-1;margin-bottom:4px}.survey-palette-item{justify-content:center;padding:9px 4px;border:1px solid #edf0f4;font-size:12px}.survey-page-canvas{min-height:260px;padding:15px}}
 @media(max-width:480px){.survey-builder-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.survey-builder-actions button{width:100%}.survey-builder-title h2{font-size:18px}.survey-builder-panel{padding:8px}.survey-question-palette{grid-template-columns:repeat(2,minmax(0,1fr))}.survey-page-toolbar label{flex-basis:100%;min-width:0}.survey-page-toolbar button{flex:1}.survey-page-canvas{padding:12px}}
+.survey-row-actions{display:flex;flex-direction:column;align-items:flex-start;gap:6px}
+.survey-row-actions .small-action{margin:0;white-space:nowrap}
+.survey-list-screen .table-page-size{display:flex;align-items:center;gap:8px;width:max-content;margin:12px 0 6px;font-size:12px}
+.survey-list-screen .table-page-size select{width:auto;min-width:72px;padding:6px 8px}
+.survey-statistics-cards{margin-bottom:16px}
+.survey-question-statistics{margin:0 0 14px}
+.survey-question-statistics h2{margin:0 0 8px}
+.survey-question-statistics p{margin:0 0 12px;color:var(--muted)}
+.survey-results-summary{display:flex;flex-wrap:wrap;gap:12px 24px;margin-bottom:16px;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:10px}
+.survey-statistics-screen>.screen-head .screen-title,.survey-results-screen>.screen-head .screen-title{display:block;flex:1;min-width:220px}
+.survey-statistics-screen>.screen-head h1,.survey-results-screen>.screen-head h1{margin:0 0 5px;font-size:18px;font-weight:600;letter-spacing:0}
 .toast{pointer-events:none}
