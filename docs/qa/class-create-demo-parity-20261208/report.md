@@ -76,3 +76,11 @@ Evidence: [demo learner step](screenshots/demo-reference/class-students-step-202
 `tests/browser/customer-feedback-class-flow.mjs` passed with a fresh disposable SQLite database and screenshots. It verifies schedule-save retry, direct navigation to the roster, enrollment, reload persistence, recurring-schedule edits and session history, with no page or console errors. `node --check` for the route module and browser test and `git diff --check` passed. The test script removed its temporary database. The workspace and production databases were not used.
 
 Release verification for this follow-up is recorded after deployment below.
+
+## 2026-12-09 production deployment verification
+
+Commit `c2870854bb10d22941ff9da952166d8fb900bb4e` was pushed to `main` and deployed to `/srv/center-edu/releases/c2870854bb10d22941ff9da952166d8fb900bb4e`. The `current` symlink points to that release and `center-edu.service` is active. The app recovered from a brief connection refusal during restart; the final loopback and public health checks both returned `ok`.
+
+The public root returned HTTP 200. The public `/modules/training_routes.js` SHA-256 matched the committed asset (`89aa30f516e9f13ea742bf1c1966c77259cfdabc009724824c4b67991d89c5c1`). The active SQLite database remained outside `/srv/center-edu`; a permission-restricted pre-deploy SQLite backup was created. Both live and backup databases passed `PRAGMA integrity_check`, and a logical comparison of schema and every table's rows matched exactly after deployment. No production records were changed by this release.
+
+This closes deployment verification for the class roster transition. It does not establish whole-application demo parity; remaining screens and roles still require their own comparison and acceptance evidence.
