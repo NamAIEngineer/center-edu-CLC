@@ -430,6 +430,25 @@ def _enrollment_rows(db: Any, filters: Mapping[str, Any], *, paused: bool = Fals
     query_sql, query_args = _student_filter(filters)
     where = ["1=1"]; args: list[Any] = []
     if paused: where.append("s.status='PAUSED'")
+    class_choice = _query(filters, "class_id", "class_code", "class", "filter_2")
+    if class_choice:
+        if class_choice.isascii() and class_choice.isdigit():
+            where.append("CAST(c.id AS TEXT)=?"); args.append(class_choice)
+        else:
+            where.append("c.code=? COLLATE NOCASE"); args.append(class_choice)
+    branch_choice = _query(filters, "branch_id", "center_id", "filter_1")
+    if branch_choice and not _ignore_choice(branch_choice):
+        if branch_choice.isascii() and branch_choice.isdigit():
+            where.append("EXISTS (SELECT 1 FROM bm_entity_scopes class_scope "
+                         "WHERE class_scope.entity='class' AND class_scope.entity_id=c.id "
+                         "AND CAST(class_scope.branch_id AS TEXT)=?)")
+            args.append(branch_choice)
+        else:
+            where.append("EXISTS (SELECT 1 FROM bm_entity_scopes class_scope "
+                         "JOIN bm_branches branch ON branch.id=class_scope.branch_id "
+                         "WHERE class_scope.entity='class' AND class_scope.entity_id=c.id "
+                         "AND (branch.code=? COLLATE NOCASE OR branch.name=? COLLATE NOCASE))")
+            args.extend((branch_choice, branch_choice))
     status = _query(filters, "status", "filter_3", "filter_6")
     if status and status not in {"Tất cả", "Chọn trạng thái"}:
         status_map = {"Đang học": "ENROLLED", "Bảo lưu": "PAUSED", "Đã học xong": "COMPLETED", "Nghỉ học": "DROPPED"}

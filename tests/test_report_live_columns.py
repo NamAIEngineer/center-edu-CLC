@@ -35,6 +35,59 @@ class ReportLiveColumnsTests(unittest.TestCase):
             finally:
                 service.close()
 
+    def test_registration_report_filters_by_class_and_branch(self):
+        with tempfile.TemporaryDirectory(prefix="center-edu-report-register-class-") as root:
+            service = CenterEduService(Path(root) / "center.sqlite3")
+            try:
+                db = service.db
+                enrollment = db.execute(
+                    "SELECT e.class_id,e.student_id,c.code FROM enrollments e JOIN classes c ON c.id=e.class_id "
+                    "WHERE e.status='ENROLLED' ORDER BY e.id LIMIT 1"
+                ).fetchone()
+                self.assertIsNotNone(enrollment)
+                db.execute(
+                    "INSERT INTO classes(course_id,code,name,start_date,end_date,status) "
+                    "SELECT course_id,?,?,start_date,end_date,status FROM classes WHERE id=?",
+                    ("QA-REPORT-REGISTER-2", "QA report class", enrollment["class_id"]),
+                )
+                other_class_id = db.execute("SELECT id FROM classes WHERE code=?", ("QA-REPORT-REGISTER-2",)).fetchone()[0]
+                db.execute(
+                    "INSERT INTO enrollments(class_id,student_id,status,enrolled_at) VALUES(?,?,'ENROLLED','2026-12-09')",
+                    (other_class_id, enrollment["student_id"]),
+                )
+                db.execute(
+                    "INSERT INTO bm_branches(tenant_id,code,name,status) VALUES(1,'QA-REPORT','QA Report Branch','active')"
+                )
+                other_branch_id = db.execute("SELECT id FROM bm_branches WHERE code='QA-REPORT'").fetchone()[0]
+                db.execute(
+                    "INSERT INTO bm_entity_scopes(entity,entity_id,tenant_id,branch_id) VALUES('class',?,?,?)",
+                    (other_class_id, 1, other_branch_id),
+                )
+                db.commit()
+
+                by_class_id = service.report_engine_v2.run(
+                    "/report/training/register_learning", filters={"filter_2": str(other_class_id)}, limit=10000,
+                )
+                by_class_code = service.report_engine_v2.run(
+                    "/report/training/register_learning", filters={"filter_2": "QA-REPORT-REGISTER-2"}, limit=10000,
+                )
+                by_branch = service.report_engine_v2.run(
+                    "/report/training/register_learning", filters={"filter_1": str(other_branch_id)}, limit=10000,
+                )
+                unknown_class = service.report_engine_v2.run(
+                    "/report/training/register_learning", filters={"filter_2": "NO-SUCH-CLASS"}, limit=10000,
+                )
+                oversized_class_id = service.report_engine_v2.run(
+                    "/report/training/register_learning", filters={"filter_2": "9" * 64}, limit=10000,
+                )
+
+                for result in (by_class_id, by_class_code, by_branch):
+                    self.assertEqual([row["ma_lop"] for row in result["rows"]], ["QA-REPORT-REGISTER-2"])
+                self.assertEqual(unknown_class["rows"], [])
+                self.assertEqual(oversized_class_id["rows"], [])
+            finally:
+                service.close()
+
     def test_monthly_revenue_includes_december_in_ui_and_export(self):
         with tempfile.TemporaryDirectory(prefix="center-edu-report-december-") as root:
             service = CenterEduService(Path(root) / "center.sqlite3")

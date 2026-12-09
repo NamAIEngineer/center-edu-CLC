@@ -305,6 +305,47 @@ export function createTrainingReportRenderer() {
     repairRegisterLearningView();
     [0, 60, 180, 500, 1000].forEach(delay => setTimeout(repairRegisterLearningView, delay));
     const form = screen.querySelector('[data-report-form]');
+    const registerLearningBranch = ctx.route === '/report/training/register_learning'
+      ? form?.querySelector('[name="filter_1"]') : null;
+    const registerLearningClass = ctx.route === '/report/training/register_learning'
+      ? form?.querySelector('[name="filter_2"]') : null;
+    const loadRegisterLearningClasses = async () => {
+      if (!registerLearningClass) return;
+      const branchValue = registerLearningBranch?.value || '';
+      const branchId = /^\d+$/.test(branchValue) ? branchValue : '';
+      const path = branchId ? `/api/classes?branch_id=${encodeURIComponent(branchId)}` : '/api/classes';
+      const selected = registerLearningClass.value;
+      registerLearningClass.innerHTML = '<option value="">Chọn lớp học</option>';
+      try {
+        const response = await ctx.api(path);
+        if (branchValue !== (registerLearningBranch?.value || '')) return;
+        const classes = Array.isArray(response?.data) ? response.data : [];
+        registerLearningClass.innerHTML = `<option value="">Chọn lớp học</option>${classes.map(row =>
+          `<option value="${escapeReportHtml(row.id)}">${escapeReportHtml(row.code || row.name || row.id)}</option>`
+        ).join('')}`;
+        registerLearningClass.value = classes.some(row => String(row.id) === selected) ? selected : '';
+      } catch {
+        // Keep the observed placeholder in place if the class list is unavailable.
+      }
+    };
+    const loadRegisterLearningFilters = async () => {
+      if (!registerLearningBranch || !registerLearningClass) return;
+      try {
+        const response = await ctx.api('/api/branch-manager/scope');
+        const branches = Array.isArray(response?.data?.branches) ? response.data.branches : [];
+        if (branches.length) {
+          const selected = registerLearningBranch.value;
+          registerLearningBranch.innerHTML = branches.map(branch =>
+            `<option value="${escapeReportHtml(branch.id)}">${escapeReportHtml(branch.name || branch.code || branch.id)}</option>`
+          ).join('');
+          registerLearningBranch.value = branches.some(branch => String(branch.id) === selected)
+            ? selected : String(branches[0].id);
+        }
+      } catch {
+        // Older roles may not have branch enumeration; the existing filter remains usable.
+      }
+      await loadRegisterLearningClasses();
+    };
     if (homeworkRatio) {
       const sources = await Promise.allSettled([ctx.api('/api/courses'), ctx.api('/api/classes')]);
       const data = result => result.status === 'fulfilled' && Array.isArray(result.value?.data) ? result.value.data : [];
@@ -351,8 +392,16 @@ export function createTrainingReportRenderer() {
     form?.addEventListener('submit', event => { event.preventDefault(); run().catch(() => {}); });
     form?.addEventListener('reset', () => setTimeout(() => run().catch(() => {}), 0));
     if (observedAutoFilters) form?.addEventListener('change', event => {
+      if (event.target === registerLearningBranch) {
+        registerLearningClass.value = '';
+        loadRegisterLearningClasses().then(() => run()).catch(() => run());
+        return;
+      }
       if (event.target.name !== pageConfig.name) run().catch(() => {});
     });
+    loadRegisterLearningFilters().then(() => {
+      if (registerLearningBranch?.value) run().catch(() => {});
+    }).catch(() => {});
     // app.js invokes its observed-control normalizer after this renderer.
     // Reapply exact route shapes after that pass so generic search/page-size
     // controls cannot reappear or replace observed Vietnamese labels.
@@ -380,6 +429,7 @@ export function createTrainingReportRenderer() {
       const expected = filters.filter(filter => !/length|10 20 50|hiển thị.*bản ghi/i.test(`${filter.name || ''} ${filter.label || ''} ${filter.placeholder || ''}`));
       const controls = [...screen.querySelectorAll('.filter-strip input,.filter-strip select')];
       expected.forEach((filter, index) => {
+        if (ctx.route === '/report/training/register_learning' && ['filter_1', 'filter_2'].includes(String(filter.name || ''))) return;
         const control = controls[index];
         if (!control) return;
         const label = trainingFilterLabel(filter, ctx.route, index);

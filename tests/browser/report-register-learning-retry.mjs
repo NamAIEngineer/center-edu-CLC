@@ -40,6 +40,21 @@ try {
   let mockReportRequests = false;
   let failedReportRequests = 0;
   page.on('pageerror', error => pageErrors.push(error.message));
+  await page.route('**/api/branch-manager/scope', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: true, data: { branches: [
+      { id: 11, code: 'QA-A', name: 'Chi nhánh QA A' },
+      { id: 12, code: 'QA-B', name: 'Chi nhánh QA B' },
+    ] } }),
+  }));
+  await page.route('**/api/classes*', route => {
+    const branchId = new URL(route.request().url()).searchParams.get('branch_id');
+    const classes = branchId === '12'
+      ? [{ id: 92, code: 'QA-CLASS-B', name: 'Lớp QA B' }]
+      : [{ id: 91, code: 'QA-CLASS-A', name: 'Lớp QA A' }];
+    return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: classes }) });
+  });
   await page.route('**/api/reports/run?route=%2Freport%2Ftraining%2Fregister_learning*', async route => {
     if (failReportRequests) {
       failedReportRequests += 1;
@@ -105,6 +120,24 @@ try {
   const monthEnd = new Date(Date.UTC(Number(dateParts.year), Number(dateParts.month), 0)).getUTCDate();
   assert.equal(await page.locator('#screen [name="from_date"]').inputValue(), `01/${dateParts.month}/${dateParts.year}`);
   assert.equal(await page.locator('#screen [name="to_date"]').inputValue(), `${String(monthEnd).padStart(2, '0')}/${dateParts.month}/${dateParts.year}`);
+  const branchFilter = page.locator('#screen [name="filter_1"]');
+  const classFilter = page.locator('#screen [name="filter_2"]');
+  await page.waitForFunction(() => document.querySelector('#screen [name="filter_2"] option[value="91"]'));
+  assert.equal(await branchFilter.inputValue(), '11');
+  assert.equal(await classFilter.locator('option').nth(1).textContent(), 'QA-CLASS-A');
+  const classResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/reports/run');
+  await classFilter.selectOption('91');
+  const classResult = await classResponse;
+  assert.equal(new URL(classResult.url()).searchParams.get('filter_2'), '91');
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-class-filter-selected.png'), fullPage: true });
+  }
+  const branchResponse = page.waitForResponse(response => new URL(response.url()).pathname === '/api/reports/run');
+  await branchFilter.selectOption('12');
+  const branchResult = await branchResponse;
+  assert.equal(new URL(branchResult.url()).searchParams.get('filter_1'), '12');
+  assert.equal(new URL(branchResult.url()).searchParams.has('filter_2'), false, 'switching branch clears a class that belongs to the previous branch');
+  await page.waitForFunction(() => document.querySelector('#screen [name="filter_2"] option[value="92"]'));
   const fromDateResponse = page.waitForResponse(response => {
     const url = new URL(response.url());
     return url.pathname === '/api/reports/run';
@@ -128,6 +161,7 @@ try {
   assert.deepEqual(pageErrors, []);
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-recovered.png'), fullPage: true });
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-class-filter.png'), fullPage: true });
   }
   console.log('PASS simulated report network failure shows Vietnamese recovery guidance; retry reloads and restores report');
 } finally {
