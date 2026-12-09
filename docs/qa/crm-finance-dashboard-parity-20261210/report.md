@@ -54,4 +54,10 @@ The dashboard does not yet filter these totals by the visible branch selector. B
 
 ## Release status
 
-The dashboard slice is ready for release after final diff checks. It has not been committed, pushed or deployed yet. The overall app audit remains active; this report covers dashboard parity only.
+## Deployment
+
+- Dashboard code commit `e58fa24d4ac81801b2492fe16ba3d1a2f00a4959` is on `main` and deployed at `/srv/center-edu/releases/e58fa24d4ac81801b2492fe16ba3d1a2f00a4959`; `/srv/center-edu/current` resolves to it and `center-edu.service` is active.
+- Before the release switch, `/var/lib/center-edu/backups/pre-e58fa24.sqlite3` was made with SQLite's online backup API, mode `0600`. Both the active database and backup pass `PRAGMA quick_check`; the core student, class, contract, invoice and CRM record counts match.
+- Local and public HTTPS `/api/health` returned HTTP 200. Public `/app.js`, `/app.css` and `/modules/finance_dashboard.js` each return HTTP 200 and their SHA-256 values match the deployed release.
+- No production CRUD, DNS change, or workspace/demo database write was performed. The pre-existing production database remains in place.
+- The overall app audit remains active; this release certifies dashboard parity only.
