@@ -59,3 +59,11 @@
 - Local and public HTTPS `/api/health` return OK. Public `/app.js` and `/app.css` hashes match the deployed release.
 - Post-deploy read-only verification reports `integrity_check=ok` for active DB and backup, identical 82-table sets and identical row counts. No production or demo CRUD was run, and no DNS or environment configuration was changed.
 - The local browser installment workflow passed on a disposable SQLite database; screenshots and scope limits are in `../finance-contract-installment-20261209/report.md`. Overall app parity remains open.
+
+## Class roster transition — 2026-12-09
+
+- Commit `c2870854bb10d22941ff9da952166d8fb900bb4e` was pushed to `main` and deployed at `/srv/center-edu/releases/c2870854bb10d22941ff9da952166d8fb900bb4e`; `current` resolves to that release and `center-edu.service` is active.
+- A SQLite online backup was created before switching to `/var/lib/center-edu-backups/center-edu-pre-c2870854-20261209T094419Z.sqlite3` with mode `0600`. Both the backup and active database passed `PRAGMA integrity_check`; the schema and every table's rows matched after deployment. No production records changed.
+- Public GET `/` and `/api/health` returned HTTP 200. The public `/modules/training_routes.js` SHA-256 matches the deployed commit. The guarded restart recovered from the brief no-listener interval and reached healthy status.
+- Local browser E2E passed through class create, direct roster transition, enrollment, schedule edit, lesson-plan navigation, session history, and mobile checks; 32 focused Python tests passed. Demo Step 3 was compared using a synthetic class that was deleted after the read-only inspection. Evidence is in `../class-create-demo-parity-20261208/report.md`.
+- This deployment closes only the reported class-flow gap. It does not close the app-wide CRUD, role, and visual-parity audit.
