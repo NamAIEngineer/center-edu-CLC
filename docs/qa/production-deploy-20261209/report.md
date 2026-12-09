@@ -34,3 +34,13 @@
 - The first readiness probe ran before the restarted process began listening, so the guarded release command restored `69f8a58`. A second switch used a bounded readiness wait and succeeded. The previous release remains available for code rollback.
 - The post-login student report view was opened in a headless browser on a disposable local database; the report table rendered, both report APIs returned one scoped row, and there were no page errors. [Local student attendance report screenshot](screenshots/student-attendance-report-local.png). No paired live-demo comparison was done for this permission correction.
 - Overall screen-by-screen CRUD, role, and UI parity remains open; see `../release-qa-20261208/report.md`.
+
+## Latest code-only deployment — 2026-12-09
+
+- Commit `abb213b6efacc1ee1cbf112b926785647ea8bf4b` is on `origin/main` and deployed at `/srv/center-edu/releases/abb213b6efacc1ee1cbf112b926785647ea8bf4b`; `/srv/center-edu/current` resolves to that release and `center-edu.service` is active.
+- The change adds live CRM class/course/session filter catalogs and shares the relevant CRM/Sale workflow records. It includes the previously verified class setup and lead-to-contract fixes in its commit ancestry. This is an incremental release, not full-app parity.
+- Before the switch, the SQLite online backup `/var/lib/center-edu/backups/pre-abb213b.sqlite3` was created with mode `0600`. A read-only post-deploy comparison reports `PRAGMA quick_check=ok` for both active database and backup, identical table sets, and identical row counts for every table.
+- Public HTTPS `/api/health` returns `ok`. Public `/app.js`, `/app.css`, `/modules/crm_routes.js`, and `/modules/training_routes.js` return HTTP 200 with `Cache-Control: no-cache`; each SHA-256 matches the deployed source.
+- The deployment used the existing project SSH identity; no password was sent through chat or shell output. No DNS change or application CRUD was performed during this release check.
+- Local verification for the CRM filter slice passed **434/434** Python tests plus its API and browser workflows, including Sale/Admin role views, filtering, reload persistence and mobile overflow. Local screenshots are in `/tmp/center-edu-main-qa-20261209/crm-filter-options/`; they are not committed. Live-demo comparison was read-only.
+- Full route-by-route workflow, UI and role parity remains open. See the route/CRUD limits in `../release-qa-20261208/report.md` and the feature reports for their individual boundaries.
