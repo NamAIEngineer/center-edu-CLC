@@ -57,12 +57,22 @@ If schedule saving fails, the class remains saved and the user can retry. Initia
 - New operation-by-operation screenshots are under [`screenshots/2026-12-09/`](screenshots/2026-12-09/), including [saved class information](screenshots/2026-12-09/class-info.png), [two weekly slots](screenshots/2026-12-09/class-schedule.png), [schedule retry state](screenshots/2026-12-09/class-schedule-save-error.png), [learner step](screenshots/2026-12-09/class-students-step.png), [empty roster](screenshots/2026-12-09/class-roster-empty.png), and [roster after enrollment](screenshots/2026-12-09/class-roster-after-enroll.png).
 - All local browser/API writes used the browser test's temporary SQLite file, removed at exit. Workspace and production databases were not used or changed.
 
-### Release status
+### Release status at the time of this note
 
-The class wizard changes (`3c8ce8e`) and course lesson-editor inline-image improvement (`a6f936a`) are both on `origin/main`. The combined class-flow browser test, 32 timetable/training tests, and nine lesson-plan/registration tests pass on disposable SQLite databases. Production has not yet been switched or verified for these commits; the earlier deployment section above is historical and does not include them.
+The class wizard changes (`3c8ce8e`) and course lesson-editor inline-image improvement (`a6f936a`) were on `origin/main`. The combined class-flow browser test, 32 timetable/training tests, and nine lesson-plan/registration tests passed on disposable SQLite databases. Production status later advanced; see the dated follow-up below and `../production-deploy-20261209/report.md` for the current release record.
 
 ## 2026-12-09 visual parity follow-up
 
 Compared the retained live-demo Step 1 screenshot (`screenshots/demo-reference/class-create-step1-20261208.png`) with a fresh 1440×1000 local browser capture (`screenshots/2026-12-09/class-info-viewport.png`). The local form had drifted in its two-column field order: total hours did not sit beside session count, and notes spanned both columns. Reordered only the rendered fields, preserving their API names and values, so session count/hours, Vietnamese/foreign teacher session counts, and student capacity/notes now pair like the demo. The note field remains responsive and collapses to one column on mobile.
 
 The browser test now asserts those desktop row pairings and that notes remain in the right column. `tests/browser/customer-feedback-class-flow.mjs` passed after the change, covering create, two weekly slots, enrollment, schedule edit, syllabus, session history, mobile layout and clean browser errors. `tests.test_class_weekly_slots`, `tests.test_class_weekly_schedule_feedback`, and `tests.test_training_supervision` passed (**32 tests**); JavaScript syntax checks and `git diff --check` passed. All CRUD used the test's disposable SQLite database, which the test removed. No demo or production data was changed for this follow-up.
+
+## 2026-12-09 direct student-roster transition
+
+The demo's third create-class step is already the learner roster: it shows search, the class student table, and **Ghi danh học viên**. The local wizard previously showed an explanatory panel and required one extra click to reach its roster route. The local flow now opens the class roster immediately after the schedule save succeeds, reusing the existing roster screen and enrollment actions.
+
+Evidence: [demo learner step](screenshots/demo-reference/class-students-step-20261209.png) and [local learner step after the fix](screenshots/2026-12-09/class-students-step.png). In this demo pass, a synthetic class was created to inspect steps 1–3, then deleted through the UI; filtering afterward returned no matching class and the demo class count returned to 28. No learner was enrolled and no existing demo record was edited.
+
+`tests/browser/customer-feedback-class-flow.mjs` passed with a fresh disposable SQLite database and screenshots. It verifies schedule-save retry, direct navigation to the roster, enrollment, reload persistence, recurring-schedule edits and session history, with no page or console errors. `node --check` for the route module and browser test and `git diff --check` passed. The test script removed its temporary database. The workspace and production databases were not used.
+
+Release verification for this follow-up is recorded after deployment below.

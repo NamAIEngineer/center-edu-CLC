@@ -261,13 +261,10 @@ try {
   await capture('class-schedule-save-error.png');
   await page.unroute(schedulePath);
   await form.locator('.training-wizard-actions button[type=submit]').click();
-  await page.waitForFunction(() => document.querySelector('[aria-label="3. Học viên"]')?.getAttribute('aria-selected') === 'true');
-  assert.equal(await form.locator('[name=student_ids]').count(), 0, 'student enrollment should happen from the class roster, like the demo');
-  assert.match(await form.locator('.training-wizard-panel').nth(2).innerText(), /Lịch học đã được lưu/i);
-  assert.equal(await form.locator('.training-wizard-actions button[type=submit]').innerText(), 'Mở danh sách học viên');
-  await capture('class-students-step.png');
-  await form.locator('.training-wizard-actions button[type=submit]').click();
   await page.waitForURL(/\/training\/class\/student\/list\/\d+$/);
+  await page.locator('#enroll-student').waitFor();
+  assert.equal(await page.locator('.class-student-roster').count(), 1, 'saving the weekly schedule should open the class roster directly, like the demo student step');
+  await capture('class-students-step.png');
   const classes = await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data);
   const classroom = classes.find(row => row.code === classCode);
   assert.ok(classroom, 'saved class is missing');
@@ -281,7 +278,6 @@ try {
   assert.deepEqual(createdSessions.map(item => item.room), ['Phòng kiểm thử trùng tên', 'Phòng kiểm thử trùng tên', 'Phòng kiểm thử trùng tên']);
   let roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
   assert.equal(roster.rows.length, 0, 'new class should open its empty roster before enrollment');
-  await capture('class-roster-empty.png');
   await page.locator('#enroll-student').click();
   const enrollment = page.locator('.modal-backdrop').filter({ hasText: 'Ghi danh học viên' });
   await enrollment.locator('[name=student_id]').selectOption(String(setup.student.id));

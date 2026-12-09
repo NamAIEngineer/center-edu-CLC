@@ -1107,19 +1107,6 @@ async function renderClassCreate(target, { api } = {}) {
   panels.push(schedulePanel);
   form.append(schedulePanel);
 
-  const studentsPanel = document.createElement('section');
-  studentsPanel.className = 'training-wizard-panel';
-  studentsPanel.hidden = true;
-  const studentTitle = document.createElement('h2');
-  studentTitle.textContent = 'Danh sách học viên của lớp';
-  studentsPanel.append(studentTitle);
-  const nextStep = document.createElement('p');
-  nextStep.className = 'training-wizard-help';
-  nextStep.textContent = 'Lịch học đã được lưu. Mở danh sách học viên của lớp để ghi danh, theo dõi trạng thái và tiếp tục các thao tác.';
-  studentsPanel.append(nextStep);
-  panels.push(studentsPanel);
-  form.append(studentsPanel);
-
   const footer = document.createElement('div');
   footer.className = 'training-wizard-actions';
   back = document.createElement('button');
@@ -1191,14 +1178,12 @@ async function renderClassCreate(target, { api } = {}) {
           throw new Error('Không xác nhận được lịch học đã lưu. Hãy mở lớp trong danh sách để kiểm tra.');
         }
         scheduleSaved = true;
-        showStep(2);
+        const classId = Number(savedClass.id);
+        window.history.pushState({}, '', `/training/class/student/list/${classId}`);
+        window.dispatchEvent(new PopStateEvent('popstate'));
         return;
       }
-      if (!scheduleSaved) throw new Error('Hãy lưu lịch học trước khi mở danh sách học viên.');
-      const classId = Number(savedClass.id);
-      save.disabled = true;
-      window.history.pushState({}, '', `/training/class/student/list/${classId}`);
-      window.dispatchEvent(new PopStateEvent('popstate'));
+      throw new Error('Không thể tiếp tục từ bước hiện tại. Hãy tải lại trang lớp học.');
     } catch (reason) {
       scheduleValidationError = currentStep === 1;
       error.className = 'form-error';

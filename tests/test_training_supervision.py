@@ -267,7 +267,6 @@ class TrainingSupervisionTests(unittest.TestCase):
             "renderClassCreate",
             "'/api/classes/workflow'",
             "Tạo lớp học",
-            "Danh sách học viên của lớp",
             "training/class/student/list",
             "weekly_slots",
             "Lớp học",
@@ -275,6 +274,8 @@ class TrainingSupervisionTests(unittest.TestCase):
             "Học viên",
         ):
             self.assertIn(marker, source)
+        self.assertIn("window.history.pushState({}, '', `/training/class/student/list/${classId}`)", source)
+        self.assertIn("window.dispatchEvent(new PopStateEvent('popstate'))", source)
 
     def test_frontend_javascript_syntax(self) -> None:
         source_path = Path(__file__).parents[1] / "static" / "modules" / "training_routes.js"
