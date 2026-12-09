@@ -50,3 +50,15 @@ The post-save scenario was rerun against a fresh production-bootstrap SQLite dat
 - Re-ran the Admin and Sale browser flow on candidate commit `9dc68b6` using an isolated app process and disposable SQLite database. Result: **PASS**. The post-save menus survived page reload; Sale saved care history, finance write requests returned `403`, and lead deletion preserved its separate contract. No browser page or console errors were recorded.
 - Re-ran `tests.test_r19b_people_and_potential`, `tests.test_crm_http_role_guards`, `tests.test_crm_supervision`, `tests.test_crm_bulk_potential_transfer`, `tests.test_crm_customer_subroutes`, and `tests.test_hfa02_customer_care`: **30 tests passed**.
 - Fresh screenshots are in [`screenshots/2026-12-09/`](screenshots/2026-12-09/); selected Admin/Sale menus, Sale care form and deletion confirmation were visually reviewed. All records and the app database belonged to the temporary test environment and were removed after the run.
+
+### Sale lead visibility regression — 2026-12-10
+
+The richer Sale fixture exposed a post-save failure that the smaller earlier fixture did not cover. The Sale API applied an invented 21-record subset (10 NEW, 3 CONTACTED, 7 CONVERTED, 1 LOST). Once the NEW bucket was full, a newly created lead could persist but be absent from Sale's list after reload, leaving its follow-up action menu unreachable. A regression test reproduced the old result: 21 visible records after creating 27.
+
+The Sale and CRM list now use the same complete, actor-scoped prospect set. Their summary counts are derived from that same set; “Chăm sóc thành công” follows the visible `CONVERTED` status. This also removes the separate capped Sale success calculation. The old limit did not match the historical demo counter screenshot, but the demo's private aggregation formula remains unverified.
+
+- API regression: seed 26 prospects using status counts 10 NEW, 4 CONTACTED, 11 CONVERTED, and 1 LOST, then create a newer NEW prospect. The list, summary, search, and CSV include the new record; CRM and Sale summary values agree.
+- Focused API/regression run: **8 tests passed**. `py_compile`, browser-test JavaScript syntax, and `git diff --check` passed.
+- Browser end-to-end: **PASS** on a fresh production-bootstrap SQLite database. It exercised the full CRM post-save workflow, then logged in as Sale, created a lead, reloaded, confirmed the newest record and action menu were present, and saved care history. Finance actions remained unavailable to Sale. There were no browser page or console errors.
+- Screenshots: [`new Sale lead after reload`](screenshots/2026-12-10/sale-new-lead-visible-after-reload.png), [`Sale action menu`](screenshots/2026-12-10/sale-actions-menu.png), and [`saved Sale care history`](screenshots/2026-12-10/sale-care-saved.png).
+- The temporary database was removed after the run. Workspace, demo, and production databases were not used.

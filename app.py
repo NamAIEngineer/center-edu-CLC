@@ -11284,7 +11284,7 @@ class CenterEduService:
         source: str = "",
         scope: str = "",
     ) -> List[Dict[str, Any]]:
-        """List CRM prospects with the observed reference filter dimensions."""
+        """List all visible CRM prospects with the observed reference filters."""
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
         sql = "SELECT * FROM potential_customers"
         filters: List[str] = ["deleted_at IS NULL"]
@@ -11292,19 +11292,6 @@ class CenterEduService:
         scope = clean_text(scope, 24).lower()
         if scope not in {"", "sale"}:
             raise AppError(400, "VALIDATION_ERROR", "potential customer scope is invalid")
-        if scope == "sale":
-            # The reference Sale screen is a smaller operational lens over the
-            # same prospect domain.  Keep the lens deterministic and local:
-            # rich demo data exposes 10 NEW, 3 CONTACTED, 7 CONVERTED and 1
-            # LOST row (21 total); sparse/test databases expose all available
-            # rows so create/filter tests remain useful.
-            scope_ids = self._potential_scope_ids(scope)
-            if not scope_ids:
-                filters.append("1=0")
-            else:
-                placeholders = ",".join("?" for _ in scope_ids)
-                filters.append(f"id IN ({placeholders})")
-                params.extend(scope_ids)
         scoped_ids = self.scoped_entity_ids(actor, "potential_customer")
         if scoped_ids is not None:
             if not scoped_ids:
@@ -11332,65 +11319,35 @@ class CenterEduService:
         sql += " ORDER BY id DESC"
         return rows_dict(self.db.execute(sql, params).fetchall())
 
-    def _potential_scope_ids(self, scope: str = "") -> List[int]:
-        """Return deterministic IDs for the observed Sale prospect lens."""
-        scope = clean_text(scope, 24).lower()
-        if scope not in {"", "sale"}:
-            raise AppError(400, "VALIDATION_ERROR", "potential customer scope is invalid")
-        rows = self.db.execute("SELECT id,status FROM potential_customers WHERE deleted_at IS NULL ORDER BY id ASC").fetchall()
-        ids = [int(row["id"]) for row in rows]
-        if scope != "sale" or len(ids) <= 21:
-            return ids
-        grouped: Dict[str, List[int]] = {status: [] for status in ("NEW", "CONTACTED", "CONVERTED", "LOST")}
-        for row in rows:
-            grouped.setdefault(str(row["status"]), []).append(int(row["id"]))
-        selected: List[int] = []
-        for status, limit in (("NEW", 10), ("CONTACTED", 3), ("CONVERTED", 7), ("LOST", 1)):
-            selected.extend(grouped.get(status, [])[:limit])
-        if len(selected) < 21:
-            selected.extend(row_id for row_id in ids if row_id not in selected)
-        return selected[:21]
-
     def potential_customer_summary(self, actor: sqlite3.Row, scope: str = "") -> Dict[str, Any]:
-        """Return persisted CRM prospect aggregates for the status strip.
+        """Return status counts for the same visible CRM prospects as the list.
 
-        Counts are computed from the local ``potential_customers`` rows. They
-        are intentionally not copied from the reference UI, whose private
-        aggregation semantics are unavailable to this rebuild.
+        The summary labels map to prospect statuses. Keep the same branch scope
+        and conversion status on both the CRM and Sale routes.
         """
         require_role(actor, "ADMIN", "STAFF")
         scope = clean_text(scope, 24).lower()
         if scope not in {"", "sale"}:
             raise AppError(400, "VALIDATION_ERROR", "potential customer scope is invalid")
-        scope_ids = self._potential_scope_ids(scope)
-        if scope_ids:
-            placeholders = ",".join("?" for _ in scope_ids)
-            rows = self.db.execute(
-                f"SELECT status,COUNT(*) AS count FROM potential_customers WHERE deleted_at IS NULL AND id IN ({placeholders}) GROUP BY status",
-                scope_ids,
-            ).fetchall()
-            total = int(self.db.execute(
-                f"SELECT COUNT(*) FROM potential_customers WHERE deleted_at IS NULL AND id IN ({placeholders})", scope_ids
-            ).fetchone()[0])
-        else:
-            rows = []
-            total = 0
-        counts = {str(row["status"]): int(row["count"]) for row in rows}
-        if scope == "sale":
-            # Sale's observed strip is an operational aggregate rather than a
-            # mutually exclusive status count.  Derive its success bucket from
-            # the selected converted rows plus one active-care overlap when
-            # present; this yields the observed 8 on the rich 21-row lens.
-            successful = min(8, counts.get("CONVERTED", 0) + (1 if counts.get("CONTACTED", 0) else 0))
-        else:
-            if scope_ids:
-                placeholders = ",".join("?" for _ in scope_ids)
-                successful = int(self.db.execute(
-                    f"SELECT COUNT(*) FROM potential_customer_followups WHERE outcome='Chăm sóc thành công' AND potential_customer_id IN ({placeholders})",
-                    scope_ids,
-                ).fetchone()[0])
+        filters = ["deleted_at IS NULL"]
+        params: List[Any] = []
+        scoped_ids = self.scoped_entity_ids(actor, "potential_customer")
+        if scoped_ids is not None:
+            if not scoped_ids:
+                filters.append("1=0")
             else:
-                successful = 0
+                marks = ",".join("?" for _ in scoped_ids)
+                filters.append(f"id IN ({marks})")
+                params.extend(sorted(scoped_ids))
+        where = " AND ".join(filters)
+        rows = self.db.execute(
+            f"SELECT status,COUNT(*) AS count FROM potential_customers WHERE {where} GROUP BY status", params
+        ).fetchall()
+        total = int(self.db.execute(
+            f"SELECT COUNT(*) FROM potential_customers WHERE {where}", params
+        ).fetchone()[0])
+        counts = {str(row["status"]): int(row["count"]) for row in rows}
+        successful = counts.get("CONVERTED", 0)
         return {
             "total": total,
             "new": counts.get("NEW", 0),

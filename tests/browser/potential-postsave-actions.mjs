@@ -65,6 +65,21 @@ try {
   assert.ok(branch.id);
   const secondBranch = await page.evaluate(async () => (await window.CenterEdu.api('/api/branch-manager/branches', { method: 'POST', body: { code: 'POSTSAVE-2', name: 'Chi nhánh thử 2' } })).data);
   assert.ok(secondBranch.id);
+  const saleStatusSeed = [...Array(10).fill('NEW'), ...Array(4).fill('CONTACTED'), ...Array(11).fill('CONVERTED'), 'LOST'];
+  const seededLeads = await page.evaluate(async ({ branchId, statuses }) => {
+    const ids = [];
+    for (const [index, status] of statuses.entries()) {
+      const row = (await window.CenterEdu.api('/api/potential-customers', { method: 'POST', body: {
+        full_name: `Sale scope fixture ${String(index + 1).padStart(2, '0')}`,
+        customer_code: `SALE-SCOPE-${String(index + 1).padStart(3, '0')}`,
+        branch_id: branchId,
+        status,
+      } })).data;
+      ids.push(row.id);
+    }
+    return ids;
+  }, { branchId: branch.id, statuses: saleStatusSeed });
+  assert.equal(seededLeads.length, 26, 'rich Sale scope fixture should fill the demo-sized status buckets');
   await page.goto(`${base}/crm/potential/index`, { waitUntil: 'networkidle' });
   const selectedBranchId = await page.locator('#branch-manager-scope select').inputValue();
   assert.equal(selectedBranchId, String(branch.id), 'the header branch selection should be available for CRM writes');
@@ -281,9 +296,12 @@ try {
   await saleCreate.locator('.form-actions .primary').click();
   await saleCreate.waitFor({ state: 'detached' });
   await salePage.reload({ waitUntil: 'networkidle' });
-  const saleLead = (await salePage.evaluate(async () => (await window.CenterEdu.api('/api/potential-customers?scope=sale')).data)).find(x => x.full_name === 'Khách Sale tự tạo');
+  const saleProspectsAfterReload = await salePage.evaluate(async () => (await window.CenterEdu.api('/api/potential-customers?scope=sale')).data);
+  assert.ok(saleProspectsAfterReload.length > 21, 'Sale route should expose all prospects instead of a 21-row subset');
+  const saleLead = saleProspectsAfterReload.find(x => x.full_name === 'Khách Sale tự tạo');
   assert.ok(saleLead?.id, 'Sale-created lead should persist after reload');
   const saleRow = salePage.locator('#screen table tbody tr', { hasText: 'Khách Sale tự tạo' }).first();
+  await shot(salePage, 'sale-new-lead-visible-after-reload.png');
   await saleRow.locator('.potential-action-inline').click();
   const saleMenu = salePage.getByRole('menu', { name: 'Thao tác với Khách Sale tự tạo' });
   const saleActions = await saleMenu.getByRole('menuitem').allTextContents();

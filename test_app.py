@@ -1975,13 +1975,13 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(invalid, 400)
         self.assertEqual(payload["error"]["code"], "VALIDATION_ERROR")
 
-    def test_sale_potential_operational_lens_contract(self):
-        """Sale route exposes the observed 21-row operational lens separately."""
+    def test_sale_potential_summary_matches_statuses_and_keeps_new_records_reachable(self):
+        """Sale view, summary, search, and export include new leads beyond the reference counts."""
         admin = ApiClient(self.server)
         self.assertEqual(admin.request("POST", "/api/auth/login", {
             "login": "admin", "password": TEST_PASSWORD,
         })[0], 200)
-        statuses = (["NEW"] * 10) + (["CONTACTED"] * 3) + (["CONVERTED"] * 7) + (["LOST"] * 1)
+        statuses = (["NEW"] * 10) + (["CONTACTED"] * 4) + (["CONVERTED"] * 11) + (["LOST"] * 1)
         for index, status in enumerate(statuses, start=1):
             created_status, created = admin.request("POST", "/api/potential-customers", {
                 "full_name": f"Sale Lens Prospect {index}",
@@ -1991,18 +1991,34 @@ class CenterEduApiTests(unittest.TestCase):
                 "sale_assistant": "Sale B",
             })
             self.assertEqual(created_status, 201)
+        newest_status, newest = admin.request("POST", "/api/potential-customers", {
+            "full_name": "Sale Lens Newest Prospect",
+            "status": "NEW",
+            "customer_code": "SALE-LENS-NEWEST",
+            "sale_owner": "Sale A",
+            "sale_assistant": "Sale B",
+        })
+        self.assertEqual(newest_status, 201, newest)
+        newest_id = newest["data"]["id"]
         status, payload = admin.request("GET", "/api/potential-customers?scope=sale")
         self.assertEqual(status, 200)
-        self.assertEqual(len(payload["data"]), 21)
-        self.assertEqual(payload["summary"]["total"], 21)
-        self.assertEqual(payload["summary"]["new"], 10)
-        self.assertEqual(payload["summary"]["contacted"], 3)
-        self.assertEqual(payload["summary"]["successful"], 8)
+        self.assertEqual(len(payload["data"]), 27)
+        self.assertIn(newest_id, {row["id"] for row in payload["data"]})
+        self.assertEqual(payload["summary"]["total"], 27)
+        self.assertEqual(payload["summary"]["new"], 11)
+        self.assertEqual(payload["summary"]["contacted"], 4)
+        self.assertEqual(payload["summary"]["successful"], 11)
         self.assertEqual(payload["summary"]["cancelled"], 1)
+        crm_status, crm = admin.request("GET", "/api/potential-customers")
+        self.assertEqual(crm_status, 200, crm)
+        self.assertEqual(crm["summary"], payload["summary"], "CRM and Sale use the same visible status definitions")
+        filtered_status, filtered = admin.request("GET", "/api/potential-customers?scope=sale&q=SALE-LENS-NEWEST")
+        self.assertEqual(filtered_status, 200, filtered)
+        self.assertEqual([row["id"] for row in filtered["data"]], [newest_id])
         export_status, export_headers, export_body = admin.request_raw("GET", "/api/export/potential-customers?scope=sale")
         self.assertEqual(export_status, 200)
         self.assertIn("text/csv", export_headers["Content-Type"])
-        self.assertIn(b"SALE-LENS-021", export_body)
+        self.assertIn(b"SALE-LENS-NEWEST", export_body)
 
     def test_care_appointments_contract_filters_exports_and_rbac(self):
         """Care appointments derive only from persisted CRM follow-up dates."""
