@@ -64,4 +64,13 @@ Verification on a disposable SQLite database:
 - `node --check static/app.js`, `node --check static/modules/survey.js`, `node --check tests/browser/survey-create-deeplink.mjs`, and `git diff --check` — passed.
 - Visual captures: [full-canvas editor](screenshots/survey-builder.png) and [mobile editor](screenshots/survey-builder-mobile.png). The full-canvas layout now follows the demo's main structure; it does not claim the demo's unsupported settings or send/clone/delete actions.
 
-The live demo and production databases were not changed. This follow-up is not yet deployed.
+The live demo database was not changed. The production application database was read only; its table set and row-count digest matched before and after deployment.
+
+## Production release — 2026-12-10
+
+- Commit `5646fc769e4dab0f7e48db44601f7566fff672f8` is on `main` and deployed at `/srv/center-edu/releases/5646fc769e4dab0f7e48db44601f7566fff672f8`; `/srv/center-edu/current` resolves to it and `center-edu.service` is active.
+- A SQLite online backup was written to `/var/lib/center-edu/backups/pre-5646fc7.sqlite3` with mode `0600`. The active database and backup passed `PRAGMA quick_check`; all 82 table names and row counts match the pre-deploy snapshot. The active row-count digest remained `6ffa07f575da817545d395efd086140a99cf7011f165b28c290ba517053eb34b`.
+- Local and public HTTPS `/api/health` returned HTTP 200. Public `app.js`, `app.css`, and `modules/survey.js` all returned HTTP 200 and matched the deployed release hashes.
+- No production or demo CRUD, DNS edits, or database schema changes were made. Previous code release `e58fa24d4ac81801b2492fe16ba3d1a2f00a4959` remains available for rollback.
+
+This release improves survey workflow and layout only. Demo-only settings and unsupported send, trial, clone, and delete actions remain outside the local API contract; whole-app parity is still open.
