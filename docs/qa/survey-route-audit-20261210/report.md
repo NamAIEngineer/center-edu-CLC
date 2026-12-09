@@ -16,6 +16,7 @@ On the live demo, **Thống kê** opened a `KHẢO SÁT:` modal with a search fi
 - Fixed the survey list's page-size control: its label and selector now stay on one line instead of stretching across the page.
 - Made detail page titles visible. A browser run found the shared `.screen-title` rule hid headings on these new routes; the route classes now restore their headings.
 - Kept access limited to `ADMIN` and `STAFF`, matching the existing survey API contract. Other roles see a permission message and cannot use these routes to bypass API authorization.
+- Follow-up visual review found the survey metric value was inline beside its label, so the intended top margin did not separate them. The shared `.metric-value` style now renders the value on its own line; the screen-reader text and metric content are unchanged.
 
 ## Verification
 
@@ -30,11 +31,11 @@ Using a disposable SQLite database and a local browser session:
 7. Create a second survey with no responses; verify both empty states.
 8. Check mobile builder bounds and verify no browser or HTTP errors.
 
-Results: browser flow passed; `tests.test_u19_survey` passed 4/4; `test_w6_survey` passed 3/3; the survey API CRUD/RBAC contract passed, including a student read denial (403); frontend route evidence passed 2/2; JavaScript syntax checks passed; `git diff --check` passed. The browser test uses and removes a temporary database. No demo data was changed.
+Results: browser flow passed, including a regression assertion that KPI labels and values have visible vertical separation at desktop and mobile widths; the mobile check also waited for the navigation drawer transition and confirmed it was closed outside the content. `tests.test_u19_survey` passed 4/4; `test_w6_survey` passed 3/3; the survey API CRUD/RBAC contract passed, including a student read denial (403); frontend route evidence passed 2/2; JavaScript syntax checks passed; `git diff --check` passed. The browser test uses and removes a temporary database. No demo data was changed.
 
 ## Screenshots
 
-Local interaction screenshots in `screenshots/` cover the list actions, builder, required validation, saved response, statistics, results, and empty states. Live demo screenshots were captured read-only for the comparison and remain in a separate local audit directory; they are excluded from the production commit because the reference screens show unrelated account names.
+Local interaction screenshots in `screenshots/` cover the list actions, builder, required validation, saved response, statistics, results, empty states, and the mobile statistics layout. The statistics screenshots were recaptured after the spacing fix. Live demo screenshots were captured read-only for the comparison and remain in a separate local audit directory; they are excluded from the production commit because the reference screens show unrelated account names.
 
 ## Remaining limits
 

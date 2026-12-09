@@ -218,9 +218,33 @@ try {
   await page.locator('.survey-question-statistics').getByText('Bạn thích học buổi nào?').waitFor();
   await page.locator('.survey-question-statistics').getByText('Chiều').waitFor();
   await page.locator('.survey-question-statistics').getByText('100%').waitFor();
+  const statisticMetricLayout = await page.locator('.survey-statistics-cards .metric').evaluateAll(cards => cards.map(card => {
+    const label = card.querySelector('.metric-label').getBoundingClientRect();
+    const value = card.querySelector('.metric-value').getBoundingClientRect();
+    return { display: getComputedStyle(card.querySelector('.metric-value')).display, labelBottom: label.bottom, valueTop: value.top };
+  }));
+  assert.ok(statisticMetricLayout.length >= 2 && statisticMetricLayout.every(metric => metric.display === 'block' && metric.valueTop > metric.labelBottom), `survey metric labels and values should have clear vertical spacing: ${JSON.stringify(statisticMetricLayout)}`);
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-statistics.png'), fullPage: true });
   }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector('.sidebar')?.getBoundingClientRect().right <= 0, { timeout: 5000 });
+  const mobileStatisticBounds = await page.locator('.survey-statistics-cards').evaluate(cards => ({
+    documentWidth: document.documentElement.scrollWidth,
+    sidebarRight: document.querySelector('.sidebar').getBoundingClientRect().right,
+    cardsRight: cards.getBoundingClientRect().right,
+    metrics: [...cards.querySelectorAll('.metric')].map(card => {
+      const label = card.querySelector('.metric-label').getBoundingClientRect();
+      const value = card.querySelector('.metric-value').getBoundingClientRect();
+      return { left: card.getBoundingClientRect().left, right: card.getBoundingClientRect().right, labelBottom: label.bottom, valueTop: value.top };
+    }),
+  }));
+  assert.equal(mobileStatisticBounds.documentWidth, 390, `mobile statistics must not cause horizontal overflow: ${JSON.stringify(mobileStatisticBounds)}`);
+  assert.ok(mobileStatisticBounds.sidebarRight <= 0 && mobileStatisticBounds.cardsRight <= 390 && mobileStatisticBounds.metrics.every(metric => metric.left >= 0 && metric.right <= 390 && metric.valueTop > metric.labelBottom), `mobile statistic metrics must fit, clear the closed sidebar and stay vertically separated: ${JSON.stringify(mobileStatisticBounds)}`);
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-statistics-mobile.png'), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.locator('[data-survey-results]').click();
   await page.waitForURL(`${base}/survey/results?survey_id=${surveyId}`);
   await page.getByRole('heading', { name: 'Kết quả khảo sát' }).waitFor();
@@ -250,6 +274,12 @@ try {
   await page.locator('.survey-builder-backdrop .close-modal').click();
   await page.goto(`${base}/survey/statistics?survey_id=${emptySurveyId}`);
   await page.getByText('Chưa có phản hồi để thống kê.').waitFor();
+  const emptyStatisticMetricLayout = await page.locator('.survey-statistics-cards .metric').evaluateAll(cards => cards.map(card => {
+    const label = card.querySelector('.metric-label').getBoundingClientRect();
+    const value = card.querySelector('.metric-value').getBoundingClientRect();
+    return { display: getComputedStyle(card.querySelector('.metric-value')).display, labelBottom: label.bottom, valueTop: value.top };
+  }));
+  assert.ok(emptyStatisticMetricLayout.every(metric => metric.display === 'block' && metric.valueTop > metric.labelBottom), `empty survey metric labels and values should have clear vertical spacing: ${JSON.stringify(emptyStatisticMetricLayout)}`);
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-statistics-empty.png'), fullPage: true });
   }
