@@ -50,3 +50,18 @@
 - Clicking a question type in the demo auto-saved a new unnamed survey. I identified it by its fresh 09/12/2026 timestamp and zero sent/responded counts, deleted that exact QA record through the UI, then verified the demo list returned to its original two records. No other demo record was changed.
 - Survey invitations, delivery channels, analytics, other roles, and the broader application acceptance suite were not covered by this slice.
 - Production deployment is not established by these tests.
+
+## 2026-12-10 workflow and canvas follow-up
+
+The create screen previously saved a survey and returned to the list, so the user had to locate the new row and press **Mở** before adding questions. The create handler now uses the created survey ID returned by the API and opens its existing designer immediately. The designer now fills the application content area, keeps the application navigation visible, and offers the supported question types in a left-side toolbox like the demo. Choosing a type opens the existing question form with that type preselected. No database fields or API contracts were added.
+
+The shared status toast now has `pointer-events: none`. It remains visible to users and assistive technology without intercepting the next click; this was exposed when the toast overlapped the new editor's **Hoàn tất** action.
+
+Verification on a disposable SQLite database:
+
+- `node tests/browser/survey-create-deeplink.mjs` — passed create-to-editor transition, default page, toolbox kind selection, page and question create/edit, required-answer validation, response submission, reload persistence, mobile canvas bounds, and a non-blocking status toast. No browser or HTTP errors.
+- `python3 -m unittest tests.test_u19_survey -v` — **4 passed**.
+- `node --check static/app.js`, `node --check static/modules/survey.js`, `node --check tests/browser/survey-create-deeplink.mjs`, and `git diff --check` — passed.
+- Visual captures: [full-canvas editor](screenshots/survey-builder.png) and [mobile editor](screenshots/survey-builder-mobile.png). The full-canvas layout now follows the demo's main structure; it does not claim the demo's unsupported settings or send/clone/delete actions.
+
+The live demo and production databases were not changed. This follow-up is not yet deployed.

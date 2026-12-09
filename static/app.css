@@ -936,3 +936,38 @@ textarea {
 
 /* Daily evaluation mirrors the reference class -> session -> roster flow. */
 .evaluation-filters{align-items:end}.evaluation-filters label{flex:1 1 210px}.evaluation-session-card{display:grid;gap:16px}.evaluation-session-header{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}.evaluation-session-header h2{margin:2px 0 6px;font-size:20px}.evaluation-session-header p{margin:0}.evaluation-counts{display:grid;gap:6px;padding:12px 14px;background:#f5f7ff;border:1px solid var(--line);border-radius:10px;white-space:nowrap}.evaluation-session-actions,.evaluation-comment-actions{display:flex;justify-content:flex-end;gap:8px}.evaluation-general-comment{display:grid;gap:6px}.evaluation-general-comment textarea{width:100%;resize:vertical}.evaluation-roster-empty{padding:24px}.evaluation-lock-note{color:#755600;background:#fff9e8;border:1px solid #f3dfaa;border-radius:8px;padding:10px 12px;margin:0}.evaluation-loading-dot{display:inline-block;width:13px;height:13px;border:2px solid #d8ddfa;border-top-color:var(--primary);border-radius:50%;vertical-align:-2px;animation:evaluation-spin .7s linear infinite}.evaluation-rubric{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.evaluation-modal{display:grid;gap:14px}.evaluation-modal h2,.evaluation-modal p{margin:0}.evaluation-entry-form{display:grid;gap:14px}.evaluation-entry-form>label:not(.evaluation-publish-check){display:grid;gap:6px}.evaluation-entry-form textarea{width:100%;resize:vertical}.evaluation-publish-check{display:flex;align-items:center;gap:8px}.evaluation-publish-check input{width:16px;min-height:16px;margin:0;accent-color:var(--primary)}.evaluation-quick-modal .table-wrap{max-height:50vh;overflow:auto}.evaluation-quick-modal table{min-width:740px}.evaluation-quick-modal th small{display:block;color:var(--muted);font-weight:400}.evaluation-quick-modal td:first-child{min-width:190px}.evaluation-quick-modal input[type=number]{width:92px}.evaluation-quick-modal .evaluation-note{min-width:145px}.evaluation-quick-modal .evaluation-publish-check{white-space:nowrap}@keyframes evaluation-spin{to{transform:rotate(360deg)}}@media(max-width:700px){.evaluation-session-header{flex-direction:column}.evaluation-counts{width:100%;white-space:normal}.evaluation-filters label{min-width:100%}.evaluation-rubric{grid-template-columns:1fr}.evaluation-session-card{padding:14px}.evaluation-session-actions .primary{width:100%}.evaluation-comment-actions .primary{width:100%}}
+
+/* Survey designer follows the reference's full-canvas workspace while keeping the app navigation available. */
+.survey-builder-backdrop{position:fixed;inset:0 0 0 112px;display:block;overflow:auto;padding:0;background:#f4f6fa;z-index:5}
+.survey-builder-workspace{min-height:100%;display:flex;flex-direction:column;background:#fff;border-left:1px solid #e7eaf0}
+.survey-builder-header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 22px;border-bottom:1px solid #e7eaf0;background:#fff}
+.survey-builder-title .eyebrow{margin:0 0 4px;font-size:10px;letter-spacing:.12em}
+.survey-builder-title h2{margin:0;font-size:20px}
+.survey-builder-actions{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.survey-builder-tabs{display:flex;gap:6px;padding:0 22px;border-bottom:1px solid #e7eaf0;background:#fff}
+.survey-builder-tabs button{padding:13px 12px;background:transparent;color:#657089;border-bottom:2px solid transparent;white-space:nowrap}
+.survey-builder-tabs button.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:700}
+.survey-builder-panel{flex:1;min-height:0;padding:16px 20px 24px;background:#f6f7fa}
+.survey-builder-layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;min-height:100%}
+.survey-question-palette{align-self:start;padding:14px;background:#fff;border:1px solid #e6e9ef}
+.survey-question-palette h3{margin:0 0 12px;color:#646e7e;font-size:13px;text-transform:uppercase;letter-spacing:.04em}
+.survey-palette-item{display:flex;align-items:center;gap:10px;width:100%;padding:10px 8px;border:0;background:transparent;text-align:left;color:#3e485a;border-bottom:1px solid #f0f1f4}
+.survey-palette-item:hover:not(:disabled){background:#f2fbf8;color:#087f5b}
+.survey-palette-item span{color:#8b95a7;font-size:18px;line-height:1}
+.survey-palette-item:disabled{opacity:.45;cursor:not-allowed}
+.survey-design-canvas{min-width:0}
+.survey-page-toolbar{display:flex;align-items:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:12px}
+.survey-page-toolbar label{min-width:220px;flex:1}
+.survey-page-toolbar select{min-height:40px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff;color:var(--ink)}
+.survey-page-canvas{min-height:350px;padding:20px;background:#fff;border:1px solid #e4e7ed}
+.survey-page-canvas h3{margin:0 0 8px;font-size:18px}
+.survey-page-canvas>.muted{margin:0 0 18px}
+.survey-empty-question,.survey-empty-page{padding:48px 14px;text-align:center;color:#98a0af}
+.survey-question-row{display:flex;align-items:flex-start;gap:12px;padding:14px 0;border-top:1px solid #edf0f4}
+.survey-question-index{display:grid;place-items:center;flex:0 0 26px;height:26px;border-radius:50%;background:#edf8f4;color:#087f5b;font-size:12px;font-weight:700}
+.survey-question-copy{display:grid;gap:5px;flex:1;min-width:0}
+.survey-question-copy b{overflow-wrap:anywhere}
+.survey-question-copy small{color:var(--muted)}
+@media(max-width:900px){.survey-builder-backdrop{left:0}.survey-builder-header{align-items:flex-start;flex-direction:column;padding:12px 16px}.survey-builder-actions{justify-content:flex-start}.survey-builder-tabs{padding:0 12px}.survey-builder-panel{padding:12px}.survey-builder-layout{grid-template-columns:1fr}.survey-question-palette{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px;padding:10px}.survey-question-palette h3{grid-column:1/-1;margin-bottom:4px}.survey-palette-item{justify-content:center;padding:9px 4px;border:1px solid #edf0f4;font-size:12px}.survey-page-canvas{min-height:260px;padding:15px}}
+@media(max-width:480px){.survey-builder-actions{width:100%;display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}.survey-builder-actions button{width:100%}.survey-builder-title h2{font-size:18px}.survey-builder-panel{padding:8px}.survey-question-palette{grid-template-columns:repeat(2,minmax(0,1fr))}.survey-page-toolbar label{flex-basis:100%;min-width:0}.survey-page-toolbar button{flex:1}.survey-page-canvas{padding:12px}}
+.toast{pointer-events:none}

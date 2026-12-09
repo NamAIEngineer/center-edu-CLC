@@ -168,8 +168,11 @@ export function register(centerEdu = globalThis.CenterEdu) {
       submit.textContent = 'Đang lưu…';
       message.textContent = '';
       try {
-        await ctx.api('/api/surveys', { method: 'POST', body: normalizeSurveyForm(values) });
+        const created = await ctx.api('/api/surveys', { method: 'POST', body: normalizeSurveyForm(values) });
+        const surveyId = created?.data?.id;
+        if (!surveyId) throw new Error('Đã tạo khảo sát nhưng không nhận được mã để mở trình thiết kế.');
         go(SURVEY_CONTRACT.route);
+        if (typeof centerEdu.surveyBuilderModal === 'function') await centerEdu.surveyBuilderModal(surveyId);
       } catch (error) {
         message.textContent = error?.message || 'Không thể lưu khảo sát.';
         submit.disabled = false;

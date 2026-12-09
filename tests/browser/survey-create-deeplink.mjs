@@ -55,10 +55,11 @@ try {
   await row.waitFor();
   const openButton = row.locator('button.survey-open').last();
   const surveyId = await openButton.getAttribute('data-survey-id');
-  await openButton.click();
+  assert.ok(surveyId, 'the created survey row should expose its API id');
+  await page.locator('.survey-builder-backdrop').waitFor();
   await page.locator('#survey-builder-title').getByText('Khảo sát QA').waitFor();
   await page.locator('#request-feedback').waitFor({ state: 'hidden' });
-  const builder = page.locator('.modal-backdrop').last();
+  const builder = page.locator('.survey-builder-backdrop');
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-builder.png'), fullPage: true });
   }
@@ -66,7 +67,7 @@ try {
   const pageSelect = builder.locator('#survey-page-select');
   assert.equal(await pageSelect.locator('option').count(), 1, 'a new survey should open with its first page');
   assert.equal((await pageSelect.locator('option').first().textContent()).trim(), '1. Trang 1');
-  assert.equal(await builder.locator('#survey-add-question').isEnabled(), true, 'new surveys should allow adding a question immediately');
+  assert.equal(await builder.locator('[data-survey-kind="DROPDOWN"]').isEnabled(), true, 'new surveys should allow adding a question immediately');
   const initialSurvey = await page.evaluate(async id => {
     const response = await fetch(`/api/surveys/${id}`);
     return { status: response.status, body: await response.json() };
@@ -74,9 +75,10 @@ try {
   assert.equal(initialSurvey.status, 200, JSON.stringify(initialSurvey.body));
   assert.equal(initialSurvey.body.data.pages.length, 1);
   assert.equal(initialSurvey.body.data.pages[0].title, 'Trang 1');
-  await builder.locator('#survey-add-question').click();
+  await builder.locator('[data-survey-kind="DROPDOWN"]').click();
   const questionDialog = page.locator('.modal-backdrop').filter({ hasText: 'Thêm câu hỏi' });
   await questionDialog.getByRole('heading', { name: 'Thêm câu hỏi' }).waitFor();
+  assert.equal(await questionDialog.locator('[name=kind]').inputValue(), 'DROPDOWN', 'the toolbox choice should preselect its question type');
   await questionDialog.locator('[name=kind]').selectOption('DROPDOWN');
   await questionDialog.locator('[name=label]').fill('Bạn thích học ca nào?');
   assert.equal(await questionDialog.locator('[name=options]').evaluate(el => el.tagName), 'TEXTAREA');
@@ -156,6 +158,7 @@ try {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-response-saved.png'), fullPage: true });
   }
 
+  assert.equal(await page.locator('#toast').evaluate(el => getComputedStyle(el).pointerEvents), 'none', 'status toasts should not block the next editor action');
   await builder.locator('.close-modal').click();
   await page.goto(`${base}/survey`);
   const reloadedRow = page.locator('#screen tr').filter({ hasText: 'Khảo sát QA' });
@@ -177,7 +180,7 @@ try {
   assert.equal(responses.length, 1);
   assert.equal(Object.values(responses[0].answers)[0], 'Chiều');
   await reloadedRow.getByRole('button', { name: 'Mở' }).click();
-  const reloadedBuilder = page.locator('.modal-backdrop').last();
+  const reloadedBuilder = page.locator('.survey-builder-backdrop');
   await reloadedBuilder.getByText('Khảo sát QA').waitFor();
   await page.locator('#request-feedback').waitFor({ state: 'hidden' });
   await reloadedBuilder.locator('#survey-page-select').selectOption({ label: '1. Thông tin học viên' });
@@ -185,8 +188,16 @@ try {
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-reload-persisted.png'), fullPage: true });
   }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await reloadedBuilder.locator('.survey-question-palette').waitFor();
+  await page.waitForFunction(() => { const builder = document.querySelector('.survey-builder-backdrop'); const topbar = document.querySelector('.topbar'); return Boolean(builder && topbar && Math.abs(builder.getBoundingClientRect().top - topbar.getBoundingClientRect().bottom) <= 1); });
+  const mobileBounds = await reloadedBuilder.evaluate(el => { const { x, y, right, width } = el.getBoundingClientRect(); return { x, y, right, width, viewport: window.innerWidth, topbarBottom: document.querySelector('.topbar').getBoundingClientRect().bottom }; });
+  assert.ok(mobileBounds.x >= 0 && mobileBounds.right <= mobileBounds.viewport && mobileBounds.y >= mobileBounds.topbarBottom - 1, `survey builder should fit below the mobile header: ${JSON.stringify(mobileBounds)}`);
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-builder-mobile.png'), fullPage: true });
+  }
   assert.deepEqual(errors, []);
-  console.log('PASS survey create with default page, immediate question create, page/question create/edit, required validation, response submit, reload persistence; clean browser errors');
+  console.log('PASS survey create opens the builder directly; toolbox, page/question create/edit, required validation, response submit, reload persistence, mobile canvas bounds; clean browser errors');
 } finally {
   await browser?.close();
   server.kill('SIGINT');
