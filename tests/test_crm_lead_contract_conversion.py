@@ -17,7 +17,7 @@ class CrmLeadContractConversionTests(unittest.TestCase):
         self.branch_id = int(branch["id"])
         course = self.service.db.execute(
             "INSERT INTO courses(code,name,level,sessions_count,fee_method,fee,unit) VALUES(?,?,?,?,?,?,?)",
-            ("QA-LEAD-COURSE", "QA Lead Contract Course", "KIDS", 24, "COURSE", 2400000, "Buổi"),
+            ("QA-LEAD-COURSE", "QA Lead Contract Course", "KIDS", 24, "Theo buổi", 350000, "Buổi"),
         )
         self.course_id = int(course.lastrowid)
         classroom = self.service.db.execute(
@@ -53,7 +53,7 @@ class CrmLeadContractConversionTests(unittest.TestCase):
         line: dict[str, object] = {
             "catalog_item_id": f"COURSE:{self.course_id}",
             "quantity": 24,
-            "unit_price": 100000,
+            "unit_price": 350000,
             "discount": 0,
         }
         if with_class:
@@ -83,6 +83,8 @@ class CrmLeadContractConversionTests(unittest.TestCase):
         self.assertEqual(contract["student_id"], student["id"])
         self.assertEqual(contract["account_id"], lead["id"], "keep the CRM identity on the contract")
         self.assertEqual(contract["status_learning"], 7)
+        self.assertEqual(contract["total_amount"], 8400000)
+        self.assertEqual(contract["debt_amount"], 8400000)
         listed = next(row for row in self.service.finance_contracts(self.actor) if row["contract_code"] == contract["contract_code"])
         self.assertEqual(listed["enrollment_confirmation_status"], "PENDING")
         self.assertEqual(listed["class_code"], "QA-LEAD-CLASS")

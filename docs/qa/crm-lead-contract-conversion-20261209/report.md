@@ -24,14 +24,14 @@ Luồng tham chiếu trên demo đã được chụp: hồ sơ → hợp đồng
 
 - Python/JavaScript syntax checks: đạt.
 - 25 unit tests trong CRM, hợp đồng tài chính và các tuyến liên quan: đạt.
-- Browser flow trên app local và database tạm: **PASS**. Đã tạo hồ sơ tiềm năng, tải lại, mở menu thao tác, nhập chăm sóc/học thử/lịch test/điểm/chờ lớp/hợp đồng/hóa đơn/cuộc gọi; tạo Sale và kiểm tra giới hạn quyền; tạo hợp đồng từ lead, chọn lớp, tải lại từng màn hợp đồng/xác nhận ghi danh/học viên/phụ huynh; xác nhận xóa lead không xóa hợp đồng độc lập. Không có lỗi page/console trong luồng.
+- Browser flow trên app local và database tạm: **PASS**. Đã tạo hồ sơ tiềm năng, tải lại, mở menu thao tác, nhập chăm sóc/học thử/lịch test/điểm/chờ lớp/hợp đồng/hóa đơn/cuộc gọi; tạo Sale và kiểm tra giới hạn quyền; tạo hợp đồng từ lead, chọn lớp, tải lại từng màn hợp đồng/xác nhận ghi danh/học viên/phụ huynh; xác nhận xóa lead không xóa hợp đồng độc lập. Giá trị hợp đồng kiểm thử là 24 buổi × 350.000 VND = 8.400.000 VND, nợ 8.400.000 VND, khớp số trên ảnh demo. Không có lỗi page/console trong luồng.
 - Bố cục menu thao tác được kiểm tra ở desktop và viewport nhỏ; form dài cuộn tới được nút Lưu.
 - Ảnh sau reload: [hợp đồng](screenshots/07aa-contract-list-after-reload.png), [xác nhận ghi danh](screenshots/07ac-enrollment-confirmation-after-reload.png), [học viên](screenshots/07bb-converted-student-after-reload.png), [phụ huynh](screenshots/07cc-converted-parent-after-reload.png). Ảnh tham chiếu demo: [hợp đồng](screenshots/demo-contract-after-save.png), [học viên](screenshots/demo-student-after-reload.png), [phụ huynh](screenshots/demo-parent-after-reload.png).
 
 ## Kết quả so với demo và giới hạn
 
-Luồng dữ liệu chính đã khớp: hợp đồng giữ khách hàng gốc, có học viên liên kết, lớp đã chọn, hàng xác nhận ghi danh chờ duyệt; học viên và phụ huynh còn đúng liên kết sau tải lại. Ảnh local và demo có cấu trúc màn hình/bảng tương đương cho các trạng thái đã kiểm tra. Đây không phải xác nhận pixel-perfect hoặc CRUD parity toàn ứng dụng.
+Luồng dữ liệu chính đã khớp: hợp đồng giữ khách hàng gốc, có học viên liên kết, lớp đã chọn, hàng xác nhận ghi danh chờ duyệt; học viên và phụ huynh còn đúng liên kết sau tải lại. Hợp đồng thử dùng cùng tổng tiền/nợ 8.400.000 VND như ảnh demo. Ảnh local và demo có cấu trúc màn hình/bảng tương đương cho các trạng thái đã kiểm tra. Đây không phải xác nhận pixel-perfect hoặc CRUD parity toàn ứng dụng.
 
 Đợt này chỉ đóng lỗi luồng CRM → hợp đồng → ghi danh và kiểm tra các thao tác CRM sau lưu trong browser. Những màn hình/role/CRUD khác trong cổng QA toàn app vẫn cần hoàn tất riêng; không được coi ứng dụng đã đạt 100% parity.
 
-Trạng thái phát hành tại lúc lập báo cáo: chưa commit/push/deploy thay đổi này; chờ hoàn tất cổng phát hành và kiểm tra production theo đúng quy trình backup/rollback.
+Trạng thái phát hành: mã fix đã được commit `564e40a` và đẩy fast-forward lên `main`; browser fixtures được cập nhật thêm để đối chiếu đúng tổng tiền demo. Production chưa được cập nhật. Tab SSH không có phiên root đang hoạt động; các lần kết nối gần nhất kết thúc bằng `Connection closed`/`Broken pipe`, nên chưa thể tạo backup và switch release. Production health hiện trả HTTP 200; hash `/app.js` công khai chưa khớp local.

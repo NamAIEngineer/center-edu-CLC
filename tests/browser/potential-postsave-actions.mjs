@@ -70,7 +70,7 @@ try {
   assert.equal(selectedBranchId, String(branch.id), 'the header branch selection should be available for CRM writes');
   const course = await page.evaluate(async branchId => (await window.CenterEdu.api('/api/courses', { method: 'POST', body: {
     branch_id: Number(branchId), code: 'POSTSAVE-COURSE-1', name: 'Khóa học thử sau lưu', level: 'KIDS',
-    sessions_count: 12, fee_method: 'COURSE', fee: 1200000, unit: 'Khóa',
+    sessions_count: 24, fee_method: 'Theo buổi', fee: 350000, unit: 'Buổi',
   } })).data, selectedBranchId);
   assert.ok(course.id, 'a training course is required before creating a contract');
   const classroom = await page.evaluate(async ({ branchId, courseId }) => (await window.CenterEdu.api('/api/classes', { method: 'POST', body: {
@@ -191,6 +191,8 @@ try {
   assert.ok(savedContract?.student_id, 'saving a lead contract should create and link its student profile');
   assert.equal(savedContract?.class_id, classroom.id);
   assert.equal(savedContract?.status_learning, 7, 'a selected class should show the demo pending-approval course state');
+  assert.equal(savedContract?.total_amount, 8400000, '24 demo-style sessions at 350,000 VND should total 8,400,000 VND');
+  assert.equal(savedContract?.debt_amount, 8400000, 'the unpaid contract debt should match its total');
   const convertedStudent = (await get('/api/students')).find(student => student.id === savedContract.student_id);
   assert.equal(convertedStudent?.parent1_name, 'Phụ huynh thử sau lưu');
   assert.equal(convertedStudent?.parent1_phone, '0900000004');
