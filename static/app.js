@@ -938,6 +938,9 @@ function visibleControl(control) {
 }
 async function normalizeObservedControls(screen, route) {
   if (route === '/callcenter/get-statistic') return;
+  // Report renderers build controls from the report payload and attach their
+  // own filter behavior. Rebuilding those controls here can drop IDs/listeners.
+  if (route.startsWith('/report/')) return;
   // Customer-care owns its three compact chooser controls; the generic
   // observed-spec pass would re-add the legacy search boxes.
   if (route === '/cso/customer-care') return;
@@ -4146,7 +4149,7 @@ async function reports(el){
   const list=payload.rows||[];
   const definitions=(payload.columns||[]);
   const columns=definitions.length?definitions.map(col=>({label:col.label||col.key,render:x=>{const value=x[col.key];return /trạng thái|status/i.test(String(col.label||col.key))?statusBadge(value):esc(displayValue(value));}})):Object.keys(list[0]||{}).map(key=>({label:key,render:x=>esc(displayValue(x[key]))}));
-  const filters=(payload.filters||[]).filter(f=>f && (f.name||f.label||f.placeholder || f.options?.length)).map((f,i)=>{const id=`report-filter-${i}`;const label=f.label||f.placeholder||'Lọc';if(Array.isArray(f.options)&&f.options.length)return `<label>${esc(label)}<select id="${id}"><option value="">Tất cả</option>${f.options.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label>`;return `<label><input id="${id}" placeholder="${esc(f.placeholder||label)}"></label>`;}).join('');
+  const filters=(payload.filters||[]).filter(f=>f && (f.name||f.label||f.placeholder || f.options?.length)).map((f,i)=>{const id=`report-filter-${i}`;const label=f.label||f.placeholder||'Lọc';const name=String(f.name||(i===0?'q':`filter_${i}`));const metadata=`name="${esc(name)}" data-report-filter-type="${esc(f.type||'text')}"`;if(Array.isArray(f.options)&&f.options.length)return `<label>${esc(label)}<select id="${id}" ${metadata}><option value="">Tất cả</option>${f.options.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('')}</select></label>`;return `<label><input id="${id}" ${metadata} placeholder="${esc(f.placeholder||label)}"></label>`;}).join('');
   const attendanceNote=route==='/report/training/attendance'?'<p class="report-attendance-note">Ghi chú: Đúng giờ ✓, Đi muộn M, Vắng có phép CP, Vắng không phép KP, Chưa điểm danh -, Chưa vào lớp/Đã ra khỏi lớp</p>':'';
   el.innerHTML=head(payload.title||'Báo cáo','', '<button class="primary" id="export-report">Excel</button>')+`<div class="filter-strip">${filters}<button class="ghost" id="report-filter-clear" type="button">Xóa lọc</button></div>`+attendanceNote+dataTable('báo cáo '+route,columns,list);
   if(route==='/report/training/attendance'){
@@ -4158,11 +4161,11 @@ async function reports(el){
     });
   }
   if(!list.length) el.querySelector('.table-card tbody')?.insertAdjacentHTML('beforeend',`<tr><td colspan="${Math.max(1,columns.length)}" class="empty">Chưa có dữ liệu.</td></tr>`);
-  const queryFromFilters=()=>{const q=new URLSearchParams({route});el.querySelectorAll('.filter-strip input,.filter-strip select').forEach((node,i)=>{if(node.value)q.set(i===0?'q':`filter_${i}`,node.value);});return q;};
+  const queryFromFilters=(values=null)=>{const q=new URLSearchParams({route});el.querySelectorAll('.filter-strip input,.filter-strip select').forEach((node,i)=>{const name=node.name||(i===0?'q':`filter_${i}`);const raw=values&&Object.prototype.hasOwnProperty.call(values,node.id)?values[node.id]:node.value;const value=/(date|expiry|start|end|from|to)/i.test(name)?parseDisplayDate(raw):raw;if(value)q.set(name,value);});return q;};
   $('#export-report')?.addEventListener('click',()=>downloadCsv('/api/reports/export?'+queryFromFilters().toString(),'report.csv'));
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   const ids=[...el.querySelectorAll('.filter-strip input,.filter-strip select')].map(x=>x.id).concat('report-filter-clear');
-  attachServerTableFilters(el,tableId,ids,'/api/reports/run',v=>{const q=queryFromFilters();return q;},'reports');
+  attachServerTableFilters(el,tableId,ids,'/api/reports/run',queryFromFilters,'reports');
 }
 async function audit(el){
   const list=await load('/api/audit','audit');

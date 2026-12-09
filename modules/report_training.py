@@ -344,9 +344,9 @@ def _date_clause(filters: Mapping[str, Any], column: str = "a.session_date") -> 
     start = _query(filters, "date_from", "from_date", "start_date", "tu_ngay", "from_date_absent", "from_date_enroll")
     end = _query(filters, "date_to", "to_date", "end_date", "en_ngay", "to_date_absent", "to_date_enroll")
     if start:
-        clauses.append(f"{column}>=?"); args.append(start)
+        clauses.append(f"date({column})>=date(?)"); args.append(start)
     if end:
-        clauses.append(f"{column}<=?"); args.append(end)
+        clauses.append(f"date({column})<=date(?)"); args.append(end)
     return (" AND ".join(clauses), args)
 
 

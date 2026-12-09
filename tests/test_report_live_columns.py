@@ -9,6 +9,32 @@ from app import CenterEduService
 
 
 class ReportLiveColumnsTests(unittest.TestCase):
+    def test_registration_date_filters_include_the_end_day_and_exclude_other_days(self):
+        with tempfile.TemporaryDirectory(prefix="center-edu-report-register-date-") as root:
+            service = CenterEduService(Path(root) / "center.sqlite3")
+            try:
+                db = service.db
+                enrollment_count = db.execute("SELECT COUNT(*) FROM enrollments").fetchone()[0]
+                self.assertGreater(enrollment_count, 0)
+                db.execute("UPDATE enrollments SET enrolled_at='2026-11-30T23:59:59Z'")
+                db.commit()
+
+                same_day = service.report_engine_v2.run(
+                    "/report/training/register_learning",
+                    filters={"from_date": "2026-11-30", "to_date": "2026-11-30"},
+                    limit=10000,
+                )
+                outside_day = service.report_engine_v2.run(
+                    "/report/training/register_learning",
+                    filters={"from_date": "2026-12-01", "to_date": "2026-12-01"},
+                    limit=10000,
+                )
+
+                self.assertEqual(len(same_day["rows"]), enrollment_count)
+                self.assertEqual(outside_day["rows"], [])
+            finally:
+                service.close()
+
     def test_monthly_revenue_includes_december_in_ui_and_export(self):
         with tempfile.TemporaryDirectory(prefix="center-edu-report-december-") as root:
             service = CenterEduService(Path(root) / "center.sqlite3")

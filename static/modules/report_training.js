@@ -169,6 +169,17 @@ function reportCell(value) {
   return escapeReportHtml(value);
 }
 
+function reportFilterValue(name, value) {
+  const text = String(value ?? '');
+  if (!/(date|ngay)/i.test(name)) return text;
+  const match = text.trim().match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (!match) return text;
+  const [, day, month, year] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  if (date.getUTCFullYear() !== Number(year) || date.getUTCMonth() !== Number(month) - 1 || date.getUTCDate() !== Number(day)) return text;
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
 function registerLearningDate(value) {
   const text = String(value ?? '');
   const match = text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ].*)?$/);
@@ -279,8 +290,12 @@ export function createTrainingReportRenderer() {
       if (ctx.route !== '/report/training/register_learning' || !isCurrentRoute()) return;
       const from = screen.querySelector('[name="from_date"]');
       const to = screen.querySelector('[name="to_date"]');
-      if (from) { from.value = '01/11/2026'; from.placeholder = 'From date'; from.setAttribute('aria-label', 'From date'); }
-      if (to) { to.value = '30/11/2026'; to.placeholder = 'To date'; to.setAttribute('aria-label', 'To date'); }
+      const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en', {
+        timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit',
+      }).formatToParts(new Date()).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+      const monthEnd = new Date(Date.UTC(Number(dateParts.year), Number(dateParts.month), 0)).getUTCDate();
+      if (from) { if (!from.value) from.value = `01/${dateParts.month}/${dateParts.year}`; from.placeholder = 'From date'; from.setAttribute('aria-label', 'From date'); }
+      if (to) { if (!to.value) to.value = `${String(monthEnd).padStart(2, '0')}/${dateParts.month}/${dateParts.year}`; to.placeholder = 'To date'; to.setAttribute('aria-label', 'To date'); }
       screen.querySelectorAll('.filter-strip button[type=submit],.filter-strip button[type=reset]').forEach(node => node.remove());
       const summary = screen.querySelector('[data-report-summary]');
       if (!summary) return;
@@ -309,7 +324,10 @@ export function createTrainingReportRenderer() {
     const tableController = tableRoot ? mountReportTable(tableRoot, { columns, rows, cell: (row, column) => reportCell(ctx.route === '/report/training/register_learning' ? registerLearningDate(row[column.key]) : row[column.key]), pageSizes: pageConfig.values, pageSizeControl, pagination }) : null;
     const run = async () => {
       const query = new URLSearchParams({ route: ctx.route });
-      for (const [key, value] of new FormData(form).entries()) if (String(value)) query.set(key, String(value));
+      for (const [key, value] of new FormData(form).entries()) {
+        const normalized = reportFilterValue(key, value);
+        if (normalized) query.set(key, normalized);
+      }
       screen.querySelectorAll('a[href^="/api/reports/export"]').forEach(link => { link.href = `/api/reports/export?${query}`; });
       const submit = form.querySelector('button[type="submit"]');
       if (submit) submit.disabled = true;

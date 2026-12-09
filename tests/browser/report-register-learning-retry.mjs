@@ -37,12 +37,35 @@ try {
   page.setDefaultTimeout(10000);
   const pageErrors = [];
   let failReportRequests = true;
+  let mockReportRequests = false;
   let failedReportRequests = 0;
   page.on('pageerror', error => pageErrors.push(error.message));
   await page.route('**/api/reports/run?route=%2Freport%2Ftraining%2Fregister_learning*', async route => {
     if (failReportRequests) {
       failedReportRequests += 1;
       await route.abort('failed');
+      return;
+    }
+    if (mockReportRequests) {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ ok: true, data: {
+          route: '/report/training/register_learning',
+          title: 'Báo cáo đăng ký học học viên',
+          columns: [{ key: 'ten_hoc_vien', label: 'Tên học viên' }],
+          filters: [
+            { name: 'filter_1', type: 'select', options: ['Trung tâm CenterOnline - Demo'] },
+            { name: 'filter_2', type: 'select', options: ['Chọn lớp học'] },
+            { name: 'filter_3', type: 'select', options: ['Chọn trạng thái', 'Tất cả', 'Đang học'] },
+            { name: 'tim_trong_bang', type: 'text', placeholder: 'Tìm trong bảng...' },
+            { name: 'from_date', type: 'text', placeholder: 'From date' },
+            { name: 'to_date', type: 'text', placeholder: 'To date' },
+          ],
+          rows: [{ ten_hoc_vien: 'QA report filter fixture' }],
+          data_status: 'OBSERVED',
+        } }),
+      });
       return;
     }
     await route.continue();
@@ -68,11 +91,40 @@ try {
   }
 
   failReportRequests = false;
+  mockReportRequests = true;
   await reportError.getByRole('button', { name: 'Thử lại' }).click();
   await page.locator('#screen .report-route-report-training-register-learning h1').waitFor();
   await page.locator('#screen .report-route-status[role=alert]').waitFor({ state: 'detached' });
   assert.match(await page.locator('#screen').innerText(), /Báo cáo đăng ký học học viên/);
-  assert.match(await page.locator('#screen').innerText(), /Không có dữ liệu\.|Chưa có dữ liệu/);
+  await page.locator('#screen [data-report-table] tbody tr').first().waitFor();
+  assert.equal(await page.locator('#screen [name="from_date"]').count(), 1);
+  assert.equal(await page.locator('#screen [name="to_date"]').count(), 1);
+  const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit',
+  }).formatToParts(new Date()).filter(part => part.type !== 'literal').map(part => [part.type, part.value]));
+  const monthEnd = new Date(Date.UTC(Number(dateParts.year), Number(dateParts.month), 0)).getUTCDate();
+  assert.equal(await page.locator('#screen [name="from_date"]').inputValue(), `01/${dateParts.month}/${dateParts.year}`);
+  assert.equal(await page.locator('#screen [name="to_date"]').inputValue(), `${String(monthEnd).padStart(2, '0')}/${dateParts.month}/${dateParts.year}`);
+  const fromDateResponse = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/reports/run';
+  });
+  await page.locator('#screen [name="from_date"]').fill('01/01/2020');
+  await page.locator('#screen [name="from_date"]').press('Tab');
+  const fromDateResult = await fromDateResponse;
+  assert.equal(new URL(fromDateResult.url()).searchParams.get('from_date'), '2020-01-01');
+  assert.equal(new URL(fromDateResult.url()).searchParams.has('filter_4'), false);
+  const toDateResponse = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/reports/run';
+  });
+  await page.locator('#screen [name="to_date"]').fill('31/01/2020');
+  await page.locator('#screen [name="to_date"]').press('Tab');
+  const toDateResult = await toDateResponse;
+  assert.equal(new URL(toDateResult.url()).searchParams.get('to_date'), '2020-01-31');
+  await page.waitForTimeout(1100);
+  assert.equal(await page.locator('#screen [name="from_date"]').inputValue(), '01/01/2020', 'delayed screen repair must not overwrite the user value');
+  assert.equal(await page.locator('#screen [name="to_date"]').inputValue(), '31/01/2020', 'delayed screen repair must not overwrite the user value');
   assert.deepEqual(pageErrors, []);
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-recovered.png'), fullPage: true });
