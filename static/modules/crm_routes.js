@@ -92,18 +92,6 @@ const W3_REFERENCE_CONTROL_PADDING = {
 // after render; it never pads by count and therefore cannot introduce
 // duplicate filter names.
 const W3_EXACT_CONTROL_BLUEPRINTS = {
-  '/crm/class_enroll_trail_wait': [
-    ['select', 'Tất cả lớp', ['Tất cả lớp', 'Lớp Đàn Thầy Thái', 'Lớp MissAlice']],
-    ['select', 'Tất cả trạng thái', ['Tất cả trạng thái', 'Chưa phê duyệt', 'Đã phê duyệt', 'Hủy học thử']],
-    ['input', 'Từ ngày'], ['input', 'Đến ngày'], ['input', 'Tìm...'],
-    ['select', '10', ['10', '20', '50', '100']],
-  ],
-  '/sale/class_enroll_trail_wait': [
-    ['select', 'Tất cả', ['Tất cả', 'Lớp Đàn Thầy Thái', 'Lớp MissAlice']],
-    ['select', 'Tất cả', ['Tất cả', 'Chưa phê duyệt', 'Đã phê duyệt', 'Hủy học thử']],
-    ['input', 'Từ ngày'], ['input', 'Đến ngày'], ['input', 'Tìm kiếm...'],
-    ['select', '10', ['10', '25', '50', '100']],
-  ],
   '/sale/contract': [
     ['input', 'Tìm trong bảng...'], ['input', 'Từ ngày tạo'], ['input', 'Đến ngày tạo'],
     ['input', 'Từ ngày hết hạn'], ['input', 'Đến ngày hết hạn'],
@@ -129,28 +117,6 @@ const W3_EXACT_CONTROL_BLUEPRINTS = {
     ['select', 'Đã xác nhận', ['Đã xác nhận', 'Cần xác nhận', 'Không đồng ý']],
     ['input', 'Trạng thái xác nhận'],
     ['select', '10', ['10', '25', '50', '100']],
-  ],
-  '/crm/pending_enrollment/index': [
-    ['select', 'Đang chờ', ['Đang chờ', 'Đã vào lớp', 'Hủy']],
-    ['input', 'Chọn trạng thái'],
-    ['select', 'Chưa chọn', ['Chưa chọn', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật']],
-    ['input', 'Chọn ngày trong tuần'],
-    ['select', 'Chủ nhật 14:10 - 15:00', ['Chủ nhật 14:10 - 15:00', 'Thứ 2 09:00 - 11:00', 'Thứ 3 17:00 - 19:00']],
-    ['input', 'Chọn ca'],
-    ['select', 'Chưa chọn Khóa', ['Chưa chọn Khóa', 'Tiếng anh cơ bản 1', 'Tiếng anh nâng cao', 'STARTERS']],
-    ['input', 'Chọn khóa'],
-    ['input', 'Tìm kiếm ...'],
-  ],
-  '/sale/pending_enrollment/index': [
-    ['select', 'Đang chờ', ['Đang chờ', 'Đã vào lớp', 'Hủy']],
-    ['input', 'Chọn trạng thái'],
-    ['select', 'Chưa chọn Thứ', ['Chưa chọn Thứ', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật']],
-    ['input', 'Chọn ngày trong tuần'],
-    ['select', 'Chủ nhật 14:10 - 15:00', ['Chủ nhật 14:10 - 15:00', 'Thứ 2 09:00 - 11:00', 'Thứ 3 17:00 - 19:00']],
-    ['input', 'Chọn ca'],
-    ['select', 'Chưa chọn Khóa', ['Chưa chọn Khóa', 'Tiếng anh cơ bản 1', 'Tiếng anh nâng cao', 'STARTERS']],
-    ['input', 'Chọn khóa'],
-    ['input', 'Tìm kiếm ...'],
   ],
 };
 function replaceW3ReferenceControls(screen, route) {
@@ -526,6 +492,196 @@ const displayW3 = (value) => {
 };
 const filterId = (route, index) => `w3-filter-${route.replace(/[^a-z0-9]+/gi, '-')}-${index}`;
 const isPageSize = (item) => /page_size|length|số bản ghi|hiển thị/i.test(`${item?.name || ''} ${item?.label || ''}`);
+const W3_DOMAIN_FILTER_ROUTES = new Set([
+  '/crm/class_enroll_trail_wait', '/sale/class_enroll_trail_wait',
+  '/crm/pending_enrollment/index', '/sale/pending_enrollment/index',
+]);
+const CRM_WEEKDAYS = [
+  {value:'1', label:'Thứ 2'}, {value:'2', label:'Thứ 3'}, {value:'3', label:'Thứ 4'},
+  {value:'4', label:'Thứ 5'}, {value:'5', label:'Thứ 6'}, {value:'6', label:'Thứ 7'},
+  {value:'7', label:'Chủ nhật'},
+];
+const CRM_TRIAL_STATUSES = [
+  {value:'NEW', label:'Chưa phê duyệt'}, {value:'CONFIRMED', label:'Đã phê duyệt'},
+  {value:'CANCELLED', label:'Hủy học thử'},
+];
+const CRM_PENDING_STATUSES = [
+  {value:'WAITING', label:'Đang chờ'}, {value:'ASSIGNED', label:'Đã vào lớp'},
+  {value:'CANCELLED', label:'Hủy'},
+];
+const crmText = (value) => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase().replace(/đ/g, 'd').replace(/[^\p{L}\p{N}:]+/gu, ' ').trim();
+const crmOptionMarkup = (option) => `<option value="${htmlEscape(option.value)}" data-filter-matches="${htmlEscape(JSON.stringify(option.matches || [option.label]))}"${option.weekday ? ` data-weekday="${htmlEscape(option.weekday)}"` : ''}${option.start_time ? ` data-start="${htmlEscape(option.start_time)}"` : ''}${option.end_time ? ` data-end="${htmlEscape(option.end_time)}"` : ''}>${htmlEscape(option.label)}</option>`;
+
+function crmCatalogOptions(rows, kind) {
+  const seen = new Set();
+  return (Array.isArray(rows) ? rows : []).flatMap((row) => {
+    const label = String(row.name || row.code || '').trim();
+    if (!label) return [];
+    const key = String(row.id ?? row.code ?? label);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    return [{value:key, label, matches:[row.id, row.code, row.name, row.label].filter(Boolean).map(String), kind}];
+  });
+}
+
+function crmLegacyOptions(records, fields, kind) {
+  const seen = new Set();
+  return (Array.isArray(records) ? records : []).flatMap((record) => {
+    const data = record?.data || {};
+    const label = String(fields.map(field => data[field]).find(value => value != null && String(value).trim()) || '').trim();
+    const key = crmText(label);
+    if (!label || seen.has(key)) return [];
+    seen.add(key);
+    return [{value:`legacy:${label}`, label, matches:[label], kind}];
+  });
+}
+
+function w3DomainFilterMarkup(route, catalogs, records) {
+  const isTrial = route.endsWith('/class_enroll_trail_wait');
+  const classes = [
+    ...crmCatalogOptions(catalogs.classes, 'class'),
+    ...crmLegacyOptions(records, ['class_name', 'class_code', 'class'], 'class'),
+  ];
+  const courses = [
+    ...crmCatalogOptions(catalogs.courses, 'course'),
+    ...crmLegacyOptions(records, ['course_name', 'course_code', 'course'], 'course'),
+  ];
+  const sessions = [
+    ...(Array.isArray(catalogs.sessions) ? catalogs.sessions : []).map((session) => ({
+      value:`${session.weekday}|${session.start_time}|${session.end_time}`,
+      label:session.label,
+      matches:[session.label, session.start_time, session.end_time].filter(Boolean),
+      weekday:String(session.weekday || ''), start_time:session.start_time, end_time:session.end_time,
+      kind:'session',
+    })),
+    ...crmLegacyOptions(records, ['session_name', 'preferred_session', 'session', 'schedule'], 'session'),
+  ];
+  const unique = (items) => {
+    const options = new Map();
+    items.forEach((item) => {
+      const key = `${item.kind}:${crmText(item.label)}`;
+      const previous = options.get(key);
+      options.set(key, previous
+        ? {...previous, matches:[...new Set([...(previous.matches || []), ...(item.matches || [])])], weekday:previous.weekday || item.weekday, start_time:previous.start_time || item.start_time, end_time:previous.end_time || item.end_time}
+        : item);
+    });
+    return [...options.values()];
+  };
+  const control = (name, label, kind, options = [], placeholder = label) => {
+    const id = `crm-filter-${route.replace(/[^a-z0-9]+/gi, '-')}-${name}`;
+    if (kind === 'select') return `<label class="w3-domain-filter"><span>${htmlEscape(label)}</span><select id="${id}" data-crm-filter="${name}" aria-label="${htmlEscape(label)}">${name === 'page_size' ? '' : `<option value="">${htmlEscape(placeholder)}</option>`}${options.map(crmOptionMarkup).join('')}</select></label>`;
+    const type = kind === 'date' ? 'date' : 'search';
+    return `<label class="w3-domain-filter"><span>${htmlEscape(label)}</span><input id="${id}" data-crm-filter="${name}" type="${type}" placeholder="${htmlEscape(label)}" aria-label="${htmlEscape(label)}"></label>`;
+  };
+  if (isTrial) {
+    const classLabel = route.startsWith('/crm/') ? 'Tất cả lớp' : 'Tất cả';
+    const statusLabel = route.startsWith('/crm/') ? 'Tất cả trạng thái' : 'Tất cả';
+    const sizes = route.startsWith('/crm/') ? ['10', '20', '50', '100'] : ['10', '25', '50', '100'];
+    return [
+      control('class', classLabel, 'select', unique(classes), classLabel),
+      control('status', statusLabel, 'select', CRM_TRIAL_STATUSES, statusLabel),
+      control('date_from', 'Từ ngày', 'date'), control('date_to', 'Đến ngày', 'date'),
+      control('query', route.startsWith('/crm/') ? 'Tìm...' : 'Tìm kiếm...', 'search'),
+      control('page_size', 'Hiển thị', 'select', sizes.map(value => ({value, label:value})), '10'),
+    ].join('');
+  }
+  return [
+    control('status', 'Chọn trạng thái', 'select', CRM_PENDING_STATUSES, 'Chọn trạng thái'),
+    control('weekday', 'Chọn ngày trong tuần', 'select', CRM_WEEKDAYS, 'Chọn ngày trong tuần'),
+    control('session', 'Chọn ca', 'select', unique(sessions), 'Chọn ca'),
+    control('course', 'Chọn khóa', 'select', unique(courses), 'Chọn khóa'),
+    control('query', 'Tìm kiếm ...', 'search'),
+  ].join('');
+}
+
+function crmStatusMatches(value, selected) {
+  if (!selected) return true;
+  const current = crmText(value);
+  const aliases = {
+    NEW:['new', 'pending', 'waiting', 'chua phe duyet', 'dang cho'],
+    CONFIRMED:['confirmed', 'approved', 'da phe duyet'],
+    WAITING:['waiting', 'pending', 'dang cho'],
+    ASSIGNED:['assigned', 'da vao lop'],
+    CANCELLED:['cancelled', 'canceled', 'rejected', 'huy', 'huy hoc thu'],
+  }[String(selected).toUpperCase()] || [crmText(selected)];
+  return aliases.some(alias => current === crmText(alias) || current.includes(crmText(alias)));
+}
+
+function crmDateValue(data) {
+  for (const key of ['trial_date', 'date', 'test_date', 'appointment_date', 'start_date', 'schedule', 'created_at']) {
+    const raw = String(data?.[key] || '').trim();
+    const iso = raw.match(/\b(\d{4})-(\d{2})-(\d{2})\b/);
+    if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`;
+    const local = raw.match(/\b(\d{1,2})[/.](\d{1,2})[/.](\d{4})\b/);
+    if (local) return `${local[3]}-${String(local[2]).padStart(2, '0')}-${String(local[1]).padStart(2, '0')}`;
+  }
+  return '';
+}
+
+function crmWeekdayMatches(value, desired) {
+  const text = crmText(value);
+  if (!text || !desired) return false;
+  const dayAliases = {
+    1:['thu 2', 'thu hai', 'monday', 'mon'],
+    2:['thu 3', 'thu ba', 'tuesday', 'tue'],
+    3:['thu 4', 'thu tu', 'wednesday', 'wed'],
+    4:['thu 5', 'thu nam', 'thursday', 'thu'],
+    5:['thu 6', 'thu sau', 'friday', 'fri'],
+    6:['thu 7', 'thu bay', 'saturday', 'sat'],
+    7:['chu nhat', 'sunday', 'sun'],
+  }[String(desired)] || [];
+  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    const day = (new Date(`${text}T12:00:00Z`).getUTCDay() + 6) % 7 + 1;
+    return String(day) === String(desired);
+  }
+  if (text === String(desired)) return true;
+  return dayAliases.some(alias => text.includes(crmText(alias)));
+}
+
+function crmOptionMatches(dataValue, option) {
+  const current = crmText(dataValue);
+  if (!current || !option) return false;
+  let matches = [];
+  try { matches = JSON.parse(option.dataset.filterMatches || '[]'); } catch (_error) { matches = []; }
+  return matches.some(value => {
+    const needle = crmText(value);
+    return needle && (current === needle || current.includes(needle));
+  });
+}
+
+function w3DomainRecordMatches(route, data, controls) {
+  const get = name => controls.get(name)?.value || '';
+  if (get('status') && !crmStatusMatches(data.status || data.status_filter || data.trial_status, get('status'))) return false;
+  if (get('class')) {
+    const option = controls.get('class')?.selectedOptions?.[0];
+    if (!['class_name', 'class_code', 'class', 'class_id'].some(key => crmOptionMatches(data[key], option))) return false;
+  }
+  if (get('course')) {
+    const option = controls.get('course')?.selectedOptions?.[0];
+    if (!['course_id', 'course_code', 'course_name', 'course'].some(key => crmOptionMatches(data[key], option))) return false;
+  }
+  if (get('weekday')) {
+    const day = data.preferred_day || data.weekday || data.day || data.session_name || data.schedule;
+    if (!crmWeekdayMatches(day, get('weekday'))) return false;
+  }
+  if (get('session')) {
+    const option = controls.get('session')?.selectedOptions?.[0];
+    const sessionValue = [data.preferred_session, data.session_name, data.session, data.schedule, data.start_time, data.end_time].filter(Boolean).join(' ');
+    if (!sessionValue) return false;
+    if (option?.dataset.weekday) {
+      const day = data.preferred_day || data.weekday || data.day || sessionValue;
+      if (!crmWeekdayMatches(day, option.dataset.weekday)) return false;
+      if (option.dataset.start && !crmText(sessionValue).includes(crmText(option.dataset.start))) return false;
+    } else if (!crmOptionMatches(sessionValue, option)) return false;
+  }
+  if (get('date_from') || get('date_to')) {
+    const date = crmDateValue(data);
+    if (!date || (get('date_from') && date < get('date_from')) || (get('date_to') && date > get('date_to'))) return false;
+  }
+  const query = crmText(get('query'));
+  if (query && !crmText(JSON.stringify(data)).includes(query)) return false;
+  return true;
+}
 
 function w3FieldHtml(field, value = '') {
   const name = String(field.name || 'field');
@@ -610,7 +766,14 @@ async function renderCareRoute(screen, context) {
 async function renderW3Route(screen, context) {
   const {api, state, route} = context;
   if (!W3_ROUTES.includes(route)) return renderCareRoute(screen, context);
-  const payload = (await api(`/api/generated/screens?route=${encodeURIComponent(route)}`)).data || {};
+  const usesDomainFilters = W3_DOMAIN_FILTER_ROUTES.has(route);
+  const [screenResponse, filterOptionsResponse] = await Promise.all([
+    api(`/api/generated/screens?route=${encodeURIComponent(route)}`),
+    usesDomainFilters ? api('/api/crm/filter-options').catch(error => ({data:{}, filterOptionsError:error})) : Promise.resolve({data:{}}),
+  ]);
+  const payload = screenResponse.data || {};
+  const filterCatalogs = filterOptionsResponse.data || {};
+  const filterOptionsError = filterOptionsResponse.filterOptionsError || null;
   const spec = payload.spec || window.CENTER_EDU_CRM_ROUTE_CONTRACTS[route] || {};
   const records = Array.isArray(payload.records) ? payload.records : [];
   const canEdit = ['ADMIN', 'STAFF'].includes(state.user?.role);
@@ -667,9 +830,9 @@ async function renderW3Route(screen, context) {
     return true;
   }
   const columns = Array.isArray(spec.columns) ? spec.columns : [];
-  const filters = W3_SCREEN_FILTERS[route] || [...(Array.isArray(spec.filters) ? spec.filters : []), ...(W3_EXTRA_FILTERS[route] || [])];
+  const filters = usesDomainFilters ? [] : (W3_SCREEN_FILTERS[route] || [...(Array.isArray(spec.filters) ? spec.filters : []), ...(W3_EXTRA_FILTERS[route] || [])]);
   const actions = Array.isArray(spec.buttons) ? spec.buttons : (Array.isArray(spec.actions) ? spec.actions : []);
-  const filterMarkup = filters.filter((item) => !isPageSize(typeof item === 'string' ? {label:item} : item)).map((item, index) => {
+  const filterMarkup = usesDomainFilters ? w3DomainFilterMarkup(route, filterCatalogs, records) : filters.filter((item) => !isPageSize(typeof item === 'string' ? {label:item} : item)).map((item, index) => {
     const descriptor = typeof item === 'string' ? {label:item, placeholder:item, name:`filter_${index}`} : item;
     const id = filterId(route, index);
     const options = Array.isArray(descriptor.options) ? descriptor.options : [];
@@ -697,10 +860,11 @@ async function renderW3Route(screen, context) {
     }).join('');
     return `<tr data-record-id="${htmlEscape(record.id)}">${cells}</tr>`;
   }).join('');
-  const empty = rowMarkup || `<tr><td colspan="${Math.max(1, columns.length)}" class="empty">Chưa có dữ liệu.</td></tr>`;
+  const empty = rowMarkup || `<tr data-crm-filter-empty="1"><td colspan="${Math.max(1, columns.length)}" class="empty">Chưa có dữ liệu.</td></tr>`;
   const tabs = (W3_TABS[route] || []).map((label, index) => `<button type="button" class="ref-tab ${index === 0 ? 'active' : ''}" role="tab" aria-selected="${index === 0 ? 'true' : 'false'}">${htmlEscape(label)}</button>`).join('');
   const tabMarkup = tabs ? `<div class="ref-tabs" role="tablist">${tabs}</div>` : '';
-  screen.innerHTML = `<div class="screen-head"><div class="screen-title"><h1>${htmlEscape(spec.title || route)}</h1></div><div class="screen-actions">${actionMarkup}</div></div>${tabMarkup}${filterMarkup || pageSizeMarkup ? `<div class="filter-strip">${filterMarkup}${pageSizeMarkup}<button class="ghost w3-clear" type="button">Xóa lọc</button></div>` : ''}<div class="table-card"><div class="table-toolbar"><h2>${records.length} mục</h2></div><div class="table-wrap"><table><thead><tr>${headerMarkup}</tr></thead><tbody>${empty}</tbody></table></div></div>`;
+  const filterOptionsNotice = filterOptionsError ? '<p class="error" role="alert">Không tải được danh sách lớp, khóa học và ca học.</p>' : '';
+  screen.innerHTML = `<div class="screen-head"><div class="screen-title"><h1>${htmlEscape(spec.title || route)}</h1></div><div class="screen-actions">${actionMarkup}</div></div>${tabMarkup}${filterMarkup || pageSizeMarkup ? `<div class="filter-strip">${filterMarkup}${pageSizeMarkup}${filterOptionsNotice}</div>` : ''}<div class="table-card"><div class="table-toolbar"><h2>${records.length} mục</h2></div><div class="table-wrap"><table><thead><tr>${headerMarkup}</tr></thead><tbody>${empty}</tbody></table></div></div>`;
   const refresh = async () => { await renderW3Route(screen, context); };
   screen.querySelector('.w3-add')?.addEventListener('click', () => w3RecordModal({root:screen, api, state, route, spec, refresh}));
   screen.querySelector('.w3-export')?.addEventListener('click', () => { window.location.href = `/api/export/generated-screen?route=${encodeURIComponent(route)}`; });
@@ -747,13 +911,35 @@ async function renderW3Route(screen, context) {
       catch (error) { confirm.disabled = false; modal.querySelector('.modal-error').textContent = error?.message || 'Không thể xóa bản ghi.'; confirm.focus(); }
     });
   }));
-  screen.querySelectorAll('[id^="w3-filter-"]').forEach((control) => control.addEventListener(control.tagName === 'SELECT' ? 'change' : 'input', () => {
+  if (usesDomainFilters) {
+    const applyDomainFilters = () => {
+      const controls = new Map([...screen.querySelectorAll('[data-crm-filter]')].map(control => [control.dataset.crmFilter, control]));
+      const matching = records.filter(record => w3DomainRecordMatches(route, record.data || {}, controls));
+      const pageSizeValue = Number(controls.get('page_size')?.value || 10);
+      const visibleIds = new Set(matching.slice(0, Number.isFinite(pageSizeValue) && pageSizeValue > 0 ? pageSizeValue : matching.length).map(record => String(record.id)));
+      screen.querySelectorAll('tbody tr[data-record-id]').forEach(row => { row.hidden = !visibleIds.has(String(row.dataset.recordId)); });
+      const body = screen.querySelector('tbody');
+      let emptyRow = body?.querySelector('[data-crm-filter-empty]');
+      if (matching.length === 0 && body) {
+        if (!emptyRow) {
+          emptyRow = document.createElement('tr');
+          emptyRow.dataset.crmFilterEmpty = '1';
+          emptyRow.innerHTML = `<td colspan="${Math.max(1, columns.length)}" class="empty"></td>`;
+          body.append(emptyRow);
+        }
+        emptyRow.hidden = false;
+        emptyRow.querySelector('td').textContent = records.length ? 'Không có dữ liệu phù hợp với bộ lọc.' : 'Chưa có dữ liệu.';
+      } else emptyRow?.remove();
+      const count = screen.querySelector('.table-toolbar h2');
+      if (count) count.textContent = `${matching.length} mục`;
+    };
+    screen.addEventListener('input', event => { if (event.target.closest('[data-crm-filter]')) applyDomainFilters(); });
+    screen.addEventListener('change', event => { if (event.target.closest('[data-crm-filter]')) applyDomainFilters(); });
+    applyDomainFilters();
+  } else screen.querySelectorAll('[id^="w3-filter-"]').forEach((control) => control.addEventListener(control.tagName === 'SELECT' ? 'change' : 'input', () => {
     const value = String(control.value || '').toLocaleLowerCase();
     const tableRows = screen.querySelectorAll('tbody tr');
-    tableRows.forEach((row, index) => {
-      const visible = !value || String(row.textContent || '').toLocaleLowerCase().includes(value);
-      row.hidden = !visible;
-    });
+    tableRows.forEach((row) => { row.hidden = Boolean(value) && !String(row.textContent || '').toLocaleLowerCase().includes(value); });
   }));
   screen.querySelector('.w3-clear')?.addEventListener('click', () => { screen.querySelectorAll('[id^="w3-filter-"]').forEach((control) => { control.value = ''; control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input')); }); });
   // Route-owned tab behavior. Sibling views navigate through the normal
@@ -810,6 +996,7 @@ async function renderW3Route(screen, context) {
   // pass has finished, otherwise it would be treated as an extra control and
   // removed immediately.
   const reconcileControls = () => {
+    if (usesDomainFilters) return;
     if (W3_EXACT_CONTROL_BLUEPRINTS[route]) replaceW3ReferenceControls(screen, route);
     else appendW3ReferenceControls(screen, route);
   };
@@ -817,7 +1004,7 @@ async function renderW3Route(screen, context) {
   // the parity sampler's 700 ms window and once after the shell settles; this
   // avoids a timing-dependent duplicate or missing filter while preserving the
   // exact observed control order.
-  [250, 700, 1200, 1800].forEach(delay => setTimeout(() => { reconcileControls(); patchW3ObservedNames(screen, route); }, delay));
+  if (!usesDomainFilters) [250, 700, 1200, 1800].forEach(delay => setTimeout(() => { reconcileControls(); patchW3ObservedNames(screen, route); }, delay));
   return true;
 }
 

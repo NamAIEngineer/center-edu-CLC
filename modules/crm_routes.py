@@ -109,7 +109,7 @@ ROUTE_CONTRACTS: dict[str, dict[str, Any]] = {
         "title": "Danh sách khách hàng đăng ký học thử", "resource": "trials",
         "columns": ["No.", "Khách hàng", "Phụ huynh", "Sales rep", "Lớp học", "Thời gian", "Trạng thái", "Công cụ"],
         "filters": [
-            _field("class_name", "Tất cả lớp", kind="select", options=("Tất cả lớp", "Lớp Đàn Thầy Thái", "Lớp MissAlice", "IES", "Bimbon", "Lớp Ori", "lớp mới", "SHD ĐBP", "Test MS Team", "LC", "Lớp Test MS Team", "Ielts 2025", "Starter 02", "Starters 1", "LC-02", "LC-03", "TA trẻ em 2026", "AA1", "Lớp Kind1", "Tiếng anh cơ bản", "Lớp E1 9h-9h30", "Lớp Phụ Đạo", "Lớp SHD", "Lê Bích Hòa", "i08")),
+            _field("class_name", "Tất cả lớp", kind="select"),
             _field("status_filter", "Tất cả trạng thái", kind="select", options=("Tất cả trạng thái", "Chưa phê duyệt", "Đã phê duyệt", "Hủy học thử")),
             _field("date_from", "Từ ngày", kind="date"), _field("date_to", "Đến ngày", kind="date"), _field("query", "Tìm..."),
             _field("page_size", "10 20 50 100", kind="select", options=("10", "20", "50", "100")),
@@ -120,7 +120,7 @@ ROUTE_CONTRACTS: dict[str, dict[str, Any]] = {
         "title": "Danh sách khách hàng đăng ký học thử", "resource": "trials",
         "columns": ["No.", "Khách hàng", "Phụ huynh", "Sales rep", "Lớp học", "Thời gian", "Trạng thái", "Công cụ"],
         "filters": [
-            _field("class_name", "Tất cả", kind="select", options=("Tất cả", "Lớp Đàn Thầy Thái", "Lớp MissAlice", "IES", "Bimbon", "Lớp Ori", "lớp mới", "SHD ĐBP", "Test MS Team", "LC", "Lớp Test MS Team", "Ielts 2025", "Starter 02", "Starters 1", "LC-02", "LC-03", "TA trẻ em 2026", "AA1", "Lớp Kind1", "Tiếng anh cơ bản", "Lớp E1 9h-9h30", "Lớp Phụ Đạo", "Lớp SHD", "Lê Bích Hòa", "i08")),
+            _field("class_name", "Tất cả", kind="select"),
             _field("status_filter", "Tất cả", kind="select", options=("Tất cả", "Chưa phê duyệt", "Đã phê duyệt", "Hủy học thử")),
             _field("date_from", "Từ ngày", kind="date"), _field("date_to", "Đến ngày", kind="date"), _field("query", "Tìm kiếm..."),
             _field("page_size", "Hiển thị 10 25 50 100 bản ghi", kind="select", options=("10", "25", "50", "100")),
@@ -318,6 +318,12 @@ def _number(value: Any, label: str, *, required: bool = False, minimum: float = 
 class CRMRoutesStore:
     """Strict persistent CRUD/query/export boundary for route-specific records."""
 
+    SHARED_ROUTE_FAMILIES: tuple[tuple[str, ...], ...] = (
+        ("/crm/class_enroll_trail_wait", "/sale/class_enroll_trail_wait"),
+        ("/crm/customer_test", "/sale/customer_test"),
+        ("/crm/pending_enrollment/index", "/sale/pending_enrollment/index"),
+    )
+
     def __init__(self, connection: sqlite3.Connection):
         self.db = connection
         self.db.row_factory = sqlite3.Row
@@ -333,12 +339,29 @@ class CRMRoutesStore:
         except KeyError as exc:
             raise ValueError(f"Route CRM/Sale chưa có hợp đồng: {route}") from exc
 
+    @classmethod
+    def route_family(cls, route: str) -> tuple[str, ...]:
+        """Return sibling CRM/Sale views backed by the same business records."""
+        return next((family for family in cls.SHARED_ROUTE_FAMILIES if route in family), (route,))
+
+    @classmethod
+    def storage_route(cls, route: str) -> str:
+        return cls.route_family(route)[0]
+
+    def _stored_record(self, route: str, record_id: int) -> sqlite3.Row | None:
+        family = self.route_family(route)
+        marks = ",".join("?" for _ in family)
+        return self.db.execute(
+            f"SELECT * FROM crm_route_records WHERE route IN ({marks}) AND id=? AND deleted_at IS NULL",
+            (*family, int(record_id)),
+        ).fetchone()
+
     def create(self, route: str, *, role: str, created_by: str, data: Mapping[str, Any]) -> dict[str, Any]:
         _role(role, write=True)
         if route in READ_ONLY_ROUTES:
             raise PermissionError("Trang tổng quan chỉ cho phép xem dữ liệu")
         contract = self.contract(route); normalized = self._validate(contract, data)
-        cur = self.db.execute("INSERT INTO crm_route_records(route,payload_json,created_by) VALUES(?,?,?)", (route, json.dumps(normalized, ensure_ascii=False, sort_keys=True), str(created_by).strip() or "Quản trị viên trung tâm"))
+        cur = self.db.execute("INSERT INTO crm_route_records(route,payload_json,created_by) VALUES(?,?,?)", (self.storage_route(route), json.dumps(normalized, ensure_ascii=False, sort_keys=True), str(created_by).strip() or "Quản trị viên trung tâm"))
         self.db.commit(); return self.get(route, cur.lastrowid, role=role)  # type: ignore[return-value]
 
     def list(self, route: str, *, role: str, query: str = "", filters: Mapping[str, Any] | None = None, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
@@ -356,7 +379,9 @@ class CRMRoutesStore:
         ):
             if start and end and start > end:
                 raise ValueError(f"{label} lọc không hợp lệ")
-        rows = self.db.execute("SELECT * FROM crm_route_records WHERE route=? AND deleted_at IS NULL ORDER BY id DESC", (route,)).fetchall(); output = []
+        family = self.route_family(route)
+        marks = ",".join("?" for _ in family)
+        rows = self.db.execute(f"SELECT * FROM crm_route_records WHERE route IN ({marks}) AND deleted_at IS NULL ORDER BY id DESC", family).fetchall(); output = []
         for row in rows:
             data = json.loads(row["payload_json"])
             haystack = json.dumps(data, ensure_ascii=False).lower()
@@ -384,7 +409,7 @@ class CRMRoutesStore:
         return output[max(0, int(offset)):max(0, int(offset)) + max(1, min(int(limit), 500))]
 
     def get(self, route: str, record_id: int, *, role: str) -> dict[str, Any] | None:
-        _role(role); self.contract(route); row = self.db.execute("SELECT * FROM crm_route_records WHERE route=? AND id=? AND deleted_at IS NULL", (route, int(record_id))).fetchone()
+        _role(role); self.contract(route); row = self._stored_record(route, record_id)
         if row is None: return None
         payload = json.loads(row["payload_json"])
         result = {"id": row["id"], "route": route, **payload, "created_at": row["created_at"], "updated_at": row["updated_at"]}
@@ -395,10 +420,12 @@ class CRMRoutesStore:
         _role(role, write=True)
         if route in READ_ONLY_ROUTES:
             raise PermissionError("Trang tổng quan chỉ cho phép xem dữ liệu")
+        stored = self._stored_record(route, record_id)
+        if stored is None: raise KeyError("Không tìm thấy bản ghi")
         current = self.get(route, record_id, role=role)
         if current is None: raise KeyError("Không tìm thấy bản ghi")
         merged = {key: value for key, value in current.items() if key not in {"id", "route", "record_created_by", "created_at", "updated_at"}}; merged.update(data); normalized = self._validate(self.contract(route), merged)
-        self.db.execute("UPDATE crm_route_records SET payload_json=?,updated_at=CURRENT_TIMESTAMP WHERE route=? AND id=?", (json.dumps(normalized, ensure_ascii=False, sort_keys=True), route, int(record_id))); self.db.commit(); return self.get(route, record_id, role=role)  # type: ignore[return-value]
+        self.db.execute("UPDATE crm_route_records SET payload_json=?,updated_at=CURRENT_TIMESTAMP WHERE route=? AND id=? AND deleted_at IS NULL", (json.dumps(normalized, ensure_ascii=False, sort_keys=True), str(stored["route"]), int(record_id))); self.db.commit(); return self.get(route, record_id, role=role)  # type: ignore[return-value]
 
     def delete(
         self,
@@ -412,10 +439,7 @@ class CRMRoutesStore:
         _role(role, write=True)
         if route in READ_ONLY_ROUTES:
             raise PermissionError("Trang tổng quan chỉ cho phép xem dữ liệu")
-        row = self.db.execute(
-            "SELECT updated_at FROM crm_route_records WHERE route=? AND id=? AND deleted_at IS NULL",
-            (route, int(record_id)),
-        ).fetchone()
+        row = self._stored_record(route, record_id)
         if row is None:
             raise KeyError("Không tìm thấy bản ghi")
         # CRM route records expose updated_at (no version column). A delete
@@ -427,7 +451,7 @@ class CRMRoutesStore:
         cur = self.db.execute(
             "UPDATE crm_route_records SET deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP "
             "WHERE route=? AND id=? AND deleted_at IS NULL AND updated_at=?",
-            (route, int(record_id), str(expected_updated_at)),
+            (str(row["route"]), int(record_id), str(expected_updated_at)),
         )
         if cur.rowcount != 1: raise KeyError("Không tìm thấy bản ghi")
         self.db.commit()
@@ -436,8 +460,10 @@ class CRMRoutesStore:
         """Compute persisted route metrics used by CRM/Sale dashboards."""
         _role(role)
         self.contract(route)
+        family = self.route_family(route)
+        marks = ",".join("?" for _ in family)
         count = int(self.db.execute(
-            "SELECT COUNT(*) FROM crm_route_records WHERE route=? AND deleted_at IS NULL", (route,)
+            f"SELECT COUNT(*) FROM crm_route_records WHERE route IN ({marks}) AND deleted_at IS NULL", family
         ).fetchone()[0])
         rows = self.list(route, role=role, limit=500)
         numeric_totals: dict[str, float | int] = {}

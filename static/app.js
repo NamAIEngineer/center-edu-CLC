@@ -951,6 +951,10 @@ async function normalizeObservedControls(screen, route) {
   if (route === '/setup/classroom') return;
   if (route === '/report/center/birth_day/index' && screen?.dataset.birthdayView === 'staff') return;
   if (route === '/crm/customer_test' && screen?.dataset.crmCustomerTestParity === '1') return;
+  // CRM trial and pending-enrollment screens own their data-backed class,
+  // course, weekday and session filters. Rebuilding their controls from the
+  // generic screen spec drops the route's dynamic options and event handling.
+  if (['/crm/class_enroll_trail_wait', '/sale/class_enroll_trail_wait', '/crm/pending_enrollment/index', '/sale/pending_enrollment/index'].includes(route)) return;
   // These route-owned controls are API-backed. The generic matcher otherwise
   // injects synthetic options and breaks the content-tab contract.
   if (['/crm/potential/index', '/sale/potential/index', '/crm/customer/raw', '/crm/opportunity_history', '/center/upload_address', '/center/upload_address/index_customer'].includes(route)) return;

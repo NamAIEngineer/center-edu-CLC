@@ -8433,6 +8433,62 @@ class CenterEduService:
         sql += " ORDER BY p.id DESC"
         return rows_dict(self.db.execute(sql, params).fetchall())
 
+    def crm_filter_options(self, actor: sqlite3.Row) -> Dict[str, List[Dict[str, Any]]]:
+        """Return the small, non-PII catalogs needed by CRM class filters."""
+        require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
+        visible_class_ids = self.scoped_entity_ids(actor, "class")
+        class_sql = (
+            "SELECT c.id,c.code,c.name,c.course_id FROM classes c "
+            "JOIN courses co ON co.id=c.course_id "
+            "WHERE c.status<>'CANCELLED' AND co.active=1"
+        )
+        class_params: List[Any] = []
+        if visible_class_ids is not None:
+            if not visible_class_ids:
+                class_sql += " AND 1=0"
+            else:
+                marks = ",".join("?" for _ in visible_class_ids)
+                class_sql += f" AND c.id IN ({marks})"
+                class_params.extend(sorted(visible_class_ids))
+        class_sql += " ORDER BY c.name COLLATE NOCASE,c.code COLLATE NOCASE,c.id"
+        classes = rows_dict(self.db.execute(class_sql, class_params).fetchall())
+        courses = rows_dict(self.db.execute(
+            "SELECT id,code,name FROM courses WHERE active=1 ORDER BY name COLLATE NOCASE,code COLLATE NOCASE,id"
+        ).fetchall())
+
+        sessions: List[Dict[str, Any]] = []
+        class_ids = [int(row["id"]) for row in classes]
+        if class_ids:
+            marks = ",".join("?" for _ in class_ids)
+            session_rows = self.db.execute(
+                "SELECT DISTINCT session_date,start_time,end_time FROM timetable_sessions "
+                f"WHERE status<>'CANCELLED' AND class_id IN ({marks}) "
+                "ORDER BY session_date,start_time,end_time",
+                class_ids,
+            ).fetchall()
+            weekday_labels = {
+                1: "Thứ 2", 2: "Thứ 3", 3: "Thứ 4", 4: "Thứ 5",
+                5: "Thứ 6", 6: "Thứ 7", 7: "Chủ nhật",
+            }
+            seen_sessions: set[tuple[int, str, str]] = set()
+            for row in session_rows:
+                try:
+                    weekday = dt.date.fromisoformat(str(row["session_date"])).isoweekday()
+                except (TypeError, ValueError):
+                    continue
+                start_time = clean_text(row["start_time"], 8)
+                end_time = clean_text(row["end_time"], 8)
+                key = (weekday, start_time, end_time)
+                if key in seen_sessions:
+                    continue
+                seen_sessions.add(key)
+                label = f"{weekday_labels[weekday]} {start_time} - {end_time}"
+                sessions.append({
+                    "weekday": str(weekday), "start_time": start_time,
+                    "end_time": end_time, "label": label,
+                })
+        return {"classes": classes, "courses": courses, "sessions": sessions}
+
     # Finance, survey and call-center contracts below are local rebuild
     # surfaces derived from the authenticated reference inventory.  The
     # reference private API/permission semantics remain UNKNOWN, so these
@@ -12515,6 +12571,7 @@ def require_staff_finance_api(user: sqlite3.Row, path: str, *, write: bool = Fal
 
 
 _STAFF_READ_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("/api/crm/filter-options", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
     ("/api/potential-customers/bulk-transfer", ("Quản lý khách hàng tiềm năng",)),
     ("/api/potential-customers", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
     ("/api/trial-registrations", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
@@ -13219,6 +13276,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("date_from", [""])[0],
                     params.get("date_to", [""])[0],
                 )})
+            elif path == "/api/crm/filter-options":
+                self.send_json(200, {"ok": True, "data": self.service.crm_filter_options(user)})
             elif path == "/api/enrollment-confirmations":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.enrollment_confirmations(
