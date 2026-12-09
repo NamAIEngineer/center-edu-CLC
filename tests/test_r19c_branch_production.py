@@ -87,6 +87,34 @@ class R19cProductionBranchTests(unittest.TestCase):
             status, payload = manager.request("GET", f"/api/screen-specs?route={route}")
             self.assertEqual(status, 403, (route, payload))
 
+    def test_branch_manager_cannot_bypass_report_route_policy_through_api_or_export(self) -> None:
+        assigned = self._branch("TEST-REPORT-ASSIGNED", "TEST Report Assigned")
+        other = self._branch("TEST-REPORT-OTHER", "TEST Report Other")
+        status, created = self.admin.request("POST", "/api/staff", {
+            "username": "TEST_REPORT_BRANCH_MANAGER", "email": "report-branch-manager@example.test",
+            "fullname": "TEST Report Branch Manager", "password": self.password,
+            "role": "BRANCH_MANAGER", "branch_ids": [assigned["id"]],
+        })
+        self.assertEqual(status, 201, created)
+        manager = ApiClient(self.server)
+        self.assertEqual(manager.request("POST", "/api/auth/login", {
+            "login": "TEST_REPORT_BRANCH_MANAGER", "password": self.password,
+        })[0], 200)
+
+        route = "/report/training/register_learning"
+        for endpoint in (
+            "/api/reports/attendance",
+            f"/api/reports/run?route={route}&filter_1={other['id']}",
+            f"/api/export/report-engine?route={route}&branch_id={other['id']}",
+            f"/api/reports/export?route={route}&filter_1={other['id']}",
+        ):
+            with self.subTest(endpoint=endpoint):
+                status, payload = manager.request("GET", endpoint)
+                self.assertEqual(status, 403, (endpoint, payload))
+                self.assertEqual(payload["error"]["code"], "ROLE_FORBIDDEN")
+
+        self.assertEqual(self.admin.request("GET", f"/api/reports/run?route={route}")[0], 200)
+
     def test_staff_cannot_open_admin_only_branch_screen(self) -> None:
         branch = self._branch("TEST-STAFF-ROLE", "TEST Staff branch")
         status, created = self.admin.request("POST", "/api/staff", {

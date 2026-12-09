@@ -12334,6 +12334,11 @@ class RequestHandler(BaseHTTPRequestHandler):
         if not hmac.compare_digest(self.headers.get("X-CSRF-Token", ""), session["csrf_token"]):
             raise AppError(403, "CSRF_REQUIRED", "X-CSRF-Token is required")
 
+    @staticmethod
+    def require_report_route(user: sqlite3.Row, route: str) -> None:
+        if not route_allowed(user["role"], route, staff_permission_groups(user)):
+            raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
+
     def do_GET(self) -> None:
         with self.service.db_lock:
             self._do_GET()
@@ -12718,8 +12723,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("homework_status", [""])[0],
                 )})
             elif path == "/api/reports/attendance":
-                if user["role"] == "STAFF" and not route_allowed(user["role"], "/report/training/attendance", staff_permission_groups(user)):
-                    raise AppError(403, "FORBIDDEN", "report is not available for this role")
+                self.require_report_route(user, "/report/training/attendance")
                 self.send_json(200, {"ok": True, "data": self.service.report_attendance(user)})
             elif path == "/api/report-engine":
                 params = parse_qs(parsed.query)
@@ -12898,10 +12902,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = params.get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
-                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
-                    raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
-                if user["role"] in {"TEACHER", "STUDENT"} and not route_allowed(user["role"], route):
-                    raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
+                self.require_report_route(user, route)
                 filters = {key: values[0] for key, values in params.items() if key not in {"route", "group_by", "limit"}}
                 # Keep the configuration-driven report adapter subject to the
                 # same actor scope as the legacy report-engine endpoint. These
@@ -12914,10 +12915,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 route = params.get("route", [""])[0]
                 if not route:
                     raise AppError(400, "VALIDATION_ERROR", "route is required")
-                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
-                    raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
-                if user["role"] in {"TEACHER", "STUDENT"} and not route_allowed(user["role"], route):
-                    raise AppError(403, "ROLE_FORBIDDEN", "report is not available for this role")
+                self.require_report_route(user, route)
                 if not self.service.report_export_enabled(route):
                     raise AppError(403, "EXPORT_DISABLED", "Excel export is disabled for this report")
                 filters = {key: values[0] for key, values in params.items() if key not in {"route", "group_by"}}
@@ -13311,8 +13309,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path == "/api/export/report-engine":
                 params = parse_qs(parsed.query)
                 route = params.get("route", ["/report/training/attendance"])[0]
-                if user["role"] == "STAFF" and not route_allowed(user["role"], route, staff_permission_groups(user)):
-                    raise AppError(403, "FORBIDDEN", "report is not available for this role")
+                self.require_report_route(user, route)
                 if not self.service.report_export_enabled(route):
                     raise AppError(403, "EXPORT_DISABLED", "Excel export is disabled for this report")
                 report = self.service.report_engine(user, route, params.get("q", [""])[0], params.get("date_from", [""])[0], params.get("date_to", [""])[0], params.get("class_id", [""])[0], params.get("teacher", [""])[0])
