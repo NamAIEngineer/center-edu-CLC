@@ -1014,6 +1014,10 @@ async function normalizeObservedControls(screen, route) {
   // observed-spec normalizer otherwise replaces its current-year option and
   // resets the selected scope after the route renderer mounts.
   if (route === '/crm/target/index') return;
+  // The Sale dashboard owns its date picker and period tabs inside the
+  // appointments panel. Its observed filter metadata describes that same
+  // picker, so the generic pass would append a duplicate below the dashboard.
+  if (route === '/dashboard/sale') return;
   if (/^\/report\/training\/allocation_(student|hours)\/index$/.test(route)) return;
   if (route === '/report/training/homework_ratio/index' || route === '/report/training/absent/classes') return;
   const spec = await observedSpec(route);
