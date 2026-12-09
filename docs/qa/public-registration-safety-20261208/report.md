@@ -14,3 +14,9 @@ The public registration content handling passed the bounded local regression che
 ## Limits
 
 This verifies the public registration content path and currently served asset only. It does not establish complete app-wide screen, role, CRUD, or demo parity.
+
+## Reverification — 2026-12-10
+
+The public JavaScript asset returned HTTP 200 and its SHA-256 matched the asset in the checked `main` source (`67d85a81143b9530b7109c492c1b4953c1d26fe2f8e9b8c39ba831c1cb1d5d9d`). The focused registration-form suite passed **2 tests**. The browser regression also passed on a temporary production-bootstrap SQLite database, and the temporary database was removed afterward.
+
+The confirmed content-safety issue is already addressed in the current source and served production asset; this verification found no additional runtime change to deploy. It covers the public registration content path only. No workspace, demo, or production database writes were made.
