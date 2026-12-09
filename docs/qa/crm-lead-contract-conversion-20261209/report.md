@@ -34,4 +34,4 @@ Luồng dữ liệu chính đã khớp: hợp đồng giữ khách hàng gốc, 
 
 Đợt này chỉ đóng lỗi luồng CRM → hợp đồng → ghi danh và kiểm tra các thao tác CRM sau lưu trong browser. Những màn hình/role/CRUD khác trong cổng QA toàn app vẫn cần hoàn tất riêng; không được coi ứng dụng đã đạt 100% parity.
 
-Trạng thái phát hành: mã fix đã được commit `564e40a` và đẩy fast-forward lên `main`; browser fixtures được cập nhật thêm để đối chiếu đúng tổng tiền demo. Production chưa được cập nhật. Tab SSH không có phiên root đang hoạt động; các lần kết nối gần nhất kết thúc bằng `Connection closed`/`Broken pipe`, nên chưa thể tạo backup và switch release. Production health hiện trả HTTP 200; hash `/app.js` công khai chưa khớp local.
+Trạng thái phát hành: mã fix `564e40a` và fixture đối chiếu tổng tiền `1320d5b` đã được đẩy fast-forward lên `main`. Production chưa được cập nhật. Tab SSH không có phiên root đang hoạt động; các lần kết nối gần nhất kết thúc bằng `Connection closed`/`Broken pipe`, nên chưa thể tạo backup và switch release. Production health hiện trả HTTP 200; hash `/app.js` công khai chưa khớp local.
