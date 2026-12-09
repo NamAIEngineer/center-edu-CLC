@@ -43,7 +43,7 @@ This audit covers the survey routes only. It does not establish whole-app parity
 
 ## Production release
 
-- Code commit `67881fefca5a4ac692068c6a64906fb8dcbcdf11` is on `main` and deployed at `/srv/center-edu/releases/67881fefca5a4ac692068c6a64906fb8dcbcdf11`; `/srv/center-edu/current` points to it and `center-edu.service` is active.
-- The VPS was already authenticated in the ORCA `root@vps-EassyEnglish` terminal. Release verification passed: local and public HTTPS health returned HTTP 200, `/survey` returned HTTP 200, and public `app.js`, `app.css`, and `modules/survey.js` hashes matched the release.
-- A SQLite online backup was created at `/var/lib/center-edu/backups/pre-67881fe-20261210.sqlite3` with mode `0600`. Production database `quick_check` passed before and after. All 83 table definitions and the schema digest remained unchanged; the row-count digest was identical before and after (`d1731652957c905500c0b9b704c851e635d4cd492d683dc037dd6575da7f1086`). No production or demo CRUD was run.
-- Previous release `/srv/center-edu/releases/5646fc769e4dab0f7e48db44601f7566fff672f8` remains available for rollback.
+- Code commit `5b55884c70ca76f6f05e75a9c36cca5159781b38` is on `main` and deployed at `/srv/center-edu/releases/5b55884c70ca76f6f05e75a9c36cca5159781b38`; `/srv/center-edu/current` points to it and `center-edu.service` is active.
+- Release verification returned HTTP 200 from the local and public HTTPS health endpoints and `/survey`; public `app.js`, `app.css`, and `modules/survey.js` hashes matched the release.
+- Production database `/var/lib/center-edu/center-edu-69f8a587.sqlite3` passed `quick_check` before and after. SQLite online backup `/var/lib/center-edu/backups/pre-5b55884-20261210.sqlite3` is mode `0600` and matched the pre-release schema and row-count digests. All 83 tables remained unchanged; the row-count digest stayed `d1731652957c905500c0b9b704c851e635d4cd492d683dc037dd6575da7f1086`. No production or demo CRUD was run.
+- Previous release `/srv/center-edu/releases/67881fefca5a4ac692068c6a64906fb8dcbcdf11` remains available for rollback.
