@@ -73,6 +73,11 @@ try {
     sessions_count: 12, fee_method: 'COURSE', fee: 1200000, unit: 'Khóa',
   } })).data, selectedBranchId);
   assert.ok(course.id, 'a training course is required before creating a contract');
+  const classroom = await page.evaluate(async ({ branchId, courseId }) => (await window.CenterEdu.api('/api/classes', { method: 'POST', body: {
+    branch_id: Number(branchId), course_id: courseId, code: 'POSTSAVE-CLASS-1', name: 'Lớp thử sau lưu',
+    start_date: '2026-12-10', schedule: 'Thứ Hai, Thứ Năm', sessions_count: 12, status: 'OPEN',
+  } })).data, { branchId: selectedBranchId, courseId: course.id });
+  assert.ok(classroom.id, 'a class is required to verify lead conversion and enrollment');
   await page.locator('#add-potential').click();
   const create = page.locator('.modal-backdrop').filter({ hasText: 'Tạo khách hàng tiềm năng' });
   assert.equal(await create.locator('[name=branch_id]').inputValue(), selectedBranchId, 'new CRM records should default to the selected header branch when multiple branches exist');
@@ -92,6 +97,9 @@ try {
   await capture(page, '00b-create-potential-save-visible.png');
   await create.locator('[name=full_name]').fill('Khách thử sau lưu');
   await create.locator('[name=phone]').fill('0900000002');
+  await create.locator('[name=parent_name]').fill('Phụ huynh thử sau lưu');
+  await create.locator('[name=parent_phone]').fill('0900000004');
+  await create.locator('[name=parent_email]').fill('parent.postsave@example.test');
   await create.locator('[name=sale_owner]').fill('Sale Post Save QA');
   await create.locator('.form-actions .primary').click();
   await create.waitFor({ state: 'detached' });
@@ -172,6 +180,7 @@ try {
   await contract.locator('[name=contract_code]').fill('POSTSAVE-CONTRACT-1');
   await contract.locator('[name=created_date]').fill('01/12/2026');
   await contract.locator('.contract-line-item').selectOption(`COURSE:${course.id}`);
+  await contract.locator('.contract-line-class').selectOption(String(classroom.id));
   await capture(page, '07-contract-form.png');
   await contract.locator('.form-actions .primary').click();
   await contract.waitFor({ state: 'detached' });
@@ -179,6 +188,46 @@ try {
   assert.equal(savedContract?.customer_type, 'LEAD');
   assert.equal(savedContract?.account_id, lead.id);
   assert.equal(savedContract?.student_name, 'Khách thử sau lưu');
+  assert.ok(savedContract?.student_id, 'saving a lead contract should create and link its student profile');
+  assert.equal(savedContract?.class_id, classroom.id);
+  assert.equal(savedContract?.status_learning, 7, 'a selected class should show the demo pending-approval course state');
+  const convertedStudent = (await get('/api/students')).find(student => student.id === savedContract.student_id);
+  assert.equal(convertedStudent?.parent1_name, 'Phụ huynh thử sau lưu');
+  assert.equal(convertedStudent?.parent1_phone, '0900000004');
+  const guardian = (await get('/api/parents')).find(parent => parent.student_id === savedContract.student_id);
+  assert.equal(guardian?.full_name, 'Phụ huynh thử sau lưu');
+  assert.equal(guardian?.email, 'parent.postsave@example.test');
+  const confirmation = (await get('/api/enrollment-confirmations')).find(row => row.contract_code === 'POSTSAVE-CONTRACT-1');
+  assert.equal(confirmation?.status, 'PENDING');
+  const listedContract = (await get('/api/finance/contracts')).find(row => row.contract_code === 'POSTSAVE-CONTRACT-1');
+  assert.equal(listedContract?.enrollment_confirmation_status, 'PENDING');
+  assert.equal(listedContract?.class_code, 'POSTSAVE-CLASS-1');
+  await page.goto(`${base}/finance/contract`, { waitUntil: 'networkidle' });
+  await page.locator('#screen table tbody tr', { hasText: 'POSTSAVE-CONTRACT-1' }).waitFor();
+  await capture(page, '07a-contract-list-after-save.png');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('#screen table tbody tr', { hasText: 'Đã ghi danh - Chờ Phê Duyệt' }).waitFor();
+  await capture(page, '07aa-contract-list-after-reload.png');
+  await page.goto(`${base}/training/confirm`, { waitUntil: 'networkidle' });
+  await page.locator('#screen table tbody tr', { hasText: 'POSTSAVE-CONTRACT-1' }).waitFor();
+  await capture(page, '07ab-enrollment-confirmation-after-save.png');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('#screen table tbody tr', { hasText: 'POSTSAVE-CONTRACT-1' }).waitFor();
+  await capture(page, '07ac-enrollment-confirmation-after-reload.png');
+  await page.goto(`${base}/center/student/index`, { waitUntil: 'networkidle' });
+  await page.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).waitFor();
+  await capture(page, '07b-converted-student-after-save.png');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).waitFor();
+  await capture(page, '07bb-converted-student-after-reload.png');
+  await page.goto(`${base}/center/parent/index`, { waitUntil: 'networkidle' });
+  await page.locator('#screen table tbody tr', { hasText: 'Phụ huynh thử sau lưu' }).waitFor();
+  await capture(page, '07c-converted-parent-after-save.png');
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.locator('#screen table tbody tr', { hasText: 'Phụ huynh thử sau lưu' }).waitFor();
+  await capture(page, '07cc-converted-parent-after-reload.png');
+  await page.goto(`${base}/crm/potential/index`, { waitUntil: 'networkidle' });
+  await page.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).waitFor();
 
   await menu('Tạo hóa đơn đóng trước');
   const bill = page.locator('.modal-backdrop').filter({ hasText: 'Tạo hóa đơn' });
@@ -304,7 +353,7 @@ try {
   assert.equal((await get('/api/potential-customers')).some(x => x.id === lead.id), false);
   assert.equal((await get('/api/finance/contracts')).find(x => x.contract_code === 'POSTSAVE-CONTRACT-1')?.student_name, 'Khách thử sau lưu');
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({status:'PASS',scope:'CRM lead post-save actions',checks:['selected branch defaults in the multi-branch create form','long create form scrolls to a reachable save action','admin CRUD and follow-up workflows','Sale creates and reloads a lead, then performs care from its action menu','contract and invoice actions are restricted from Sale','care, trial, test, score, pending and call persistence','lead deletion preserves independent contract history'],screenshots:['00-create-potential-selected-branch.png','00b-create-potential-save-visible.png','01-admin-post-save-actions.png','02-admin-care-form.png','03-trial-enrollment-form.png','04-test-appointment-form.png','05-test-score-form.png','06-pending-class-form.png','07-contract-form.png','08-prepaid-invoice-form.png','09-admin-call-history.png','10-sale-create-customer-form.png','11-sale-created-customer-actions.png','12-sale-created-customer-care-form.png','12-delete-confirmation.png']}));
+  console.log(JSON.stringify({status:'PASS',scope:'CRM lead post-save actions',checks:['selected branch defaults in the multi-branch create form','long create form scrolls to a reachable save action','lead contract creates a linked student and guardian','selected class enrollment and pending approval persist after reload','contract, student, parent and approval screens render saved records','Sale creates and reloads a lead, then performs care from its action menu','contract and invoice actions are restricted from Sale','care, trial, test, score, pending and call persistence','lead deletion preserves independent contract history'],screenshots:['00-create-potential-selected-branch.png','00b-create-potential-save-visible.png','01-admin-post-save-actions.png','02-admin-care-form.png','03-trial-enrollment-form.png','04-test-appointment-form.png','05-test-score-form.png','06-pending-class-form.png','07-contract-form.png','07a-contract-list-after-save.png','07aa-contract-list-after-reload.png','07ab-enrollment-confirmation-after-save.png','07ac-enrollment-confirmation-after-reload.png','07b-converted-student-after-save.png','07bb-converted-student-after-reload.png','07c-converted-parent-after-save.png','07cc-converted-parent-after-reload.png','08-prepaid-invoice-form.png','09-admin-call-history.png','10-sale-create-customer-form.png','11-sale-created-customer-actions.png','12-sale-created-customer-care-form.png','12-delete-confirmation.png']}));
 } finally {
   await browser.close();
 }

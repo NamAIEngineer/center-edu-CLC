@@ -461,6 +461,7 @@ CREATE TABLE IF NOT EXISTS classrooms (
 CREATE TABLE IF NOT EXISTS students (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE SET NULL,
+    potential_customer_id INTEGER REFERENCES potential_customers(id) ON DELETE SET NULL,
     student_code TEXT NOT NULL UNIQUE,
     identifier TEXT NOT NULL DEFAULT '',
     full_name TEXT NOT NULL,
@@ -1054,6 +1055,9 @@ CREATE TABLE IF NOT EXISTS potential_customers (
     full_name TEXT NOT NULL,
     phone TEXT NOT NULL DEFAULT '',
     email TEXT NOT NULL DEFAULT '',
+    parent_name TEXT NOT NULL DEFAULT '',
+    parent_phone TEXT NOT NULL DEFAULT '',
+    parent_email TEXT NOT NULL DEFAULT '',
     source TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','CONTACTED','QUALIFIED','CONVERTED','LOST')),
     sale_owner TEXT NOT NULL DEFAULT '',
@@ -1354,6 +1358,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "status_apply_from": "TEXT",
         },
         "students": {
+            "potential_customer_id": "INTEGER REFERENCES potential_customers(id) ON DELETE SET NULL",
             "identifier": "TEXT NOT NULL DEFAULT ''",
             "english_name": "TEXT NOT NULL DEFAULT ''",
             "username": "TEXT NOT NULL DEFAULT ''",
@@ -1435,6 +1440,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "potential_customer_id": "INTEGER REFERENCES potential_customers(id) ON DELETE SET NULL",
         },
         "potential_customers": {
+            "parent_name": "TEXT NOT NULL DEFAULT ''",
+            "parent_phone": "TEXT NOT NULL DEFAULT ''",
+            "parent_email": "TEXT NOT NULL DEFAULT ''",
             "date_of_birth": "TEXT",
             "branch": "TEXT NOT NULL DEFAULT ''",
             "tag": "TEXT NOT NULL DEFAULT ''",
@@ -1496,6 +1504,10 @@ def connect(db_path: Path) -> sqlite3.Connection:
         for name, declaration in columns.items():
             if name not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+    db.execute(
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_students_potential_customer_unique "
+        "ON students(potential_customer_id) WHERE potential_customer_id IS NOT NULL"
+    )
     # Preserve both legacy homework representations during the additive migration.
     db.execute(
         "UPDATE attendance SET homework_completion=CASE homework_status "
@@ -8587,11 +8599,12 @@ class CenterEduService:
             return values
 
         sql = (
-            "SELECT f.*,COALESCE(s.student_code,p.customer_code) AS student_code,COALESCE(s.full_name,p.full_name) AS student_name,COALESCE(s.phone,p.phone) AS student_phone,c.code AS class_code,"
-            "co.code AS course_code,co.name AS course_name,u.full_name AS created_by_name "
+            "SELECT f.*,COALESCE(s.student_code,p.customer_code) AS student_code,COALESCE(s.full_name,p.full_name) AS student_name,COALESCE(s.phone,p.phone) AS student_phone,c.code AS class_code,c.name AS class_name,"
+            "co.code AS course_code,co.name AS course_name,ec.status AS enrollment_confirmation_status,u.full_name AS created_by_name "
             "FROM finance_contracts f LEFT JOIN students s ON s.id=f.student_id "
             "LEFT JOIN potential_customers p ON f.customer_type='LEAD' AND p.id=f.account_id "
             "LEFT JOIN classes c ON c.id=f.class_id LEFT JOIN courses co ON co.id=f.course_id "
+            "LEFT JOIN enrollment_confirmations ec ON ec.contract_code=f.contract_code "
             "LEFT JOIN users u ON u.id=f.created_by"
         )
         filters: List[str] = []
@@ -8939,11 +8952,12 @@ class CenterEduService:
     def finance_contract_detail(self, actor: sqlite3.Row, contract_id: Any) -> Dict[str, Any]:
         self._finance_contract(actor, contract_id)
         row = self.db.execute(
-            "SELECT f.*,COALESCE(s.student_code,p.customer_code) AS student_code,COALESCE(s.full_name,p.full_name) AS student_name,COALESCE(s.phone,p.phone) AS student_phone,c.code AS class_code,"
-            "co.code AS course_code,co.name AS course_name,u.full_name AS created_by_name "
+            "SELECT f.*,COALESCE(s.student_code,p.customer_code) AS student_code,COALESCE(s.full_name,p.full_name) AS student_name,COALESCE(s.phone,p.phone) AS student_phone,c.code AS class_code,c.name AS class_name,"
+            "co.code AS course_code,co.name AS course_name,ec.status AS enrollment_confirmation_status,u.full_name AS created_by_name "
             "FROM finance_contracts f LEFT JOIN students s ON s.id=f.student_id "
             "LEFT JOIN potential_customers p ON f.customer_type='LEAD' AND p.id=f.account_id "
             "LEFT JOIN classes c ON c.id=f.class_id LEFT JOIN courses co ON co.id=f.course_id "
+            "LEFT JOIN enrollment_confirmations ec ON ec.contract_code=f.contract_code "
             "LEFT JOIN users u ON u.id=f.created_by WHERE f.id=?",
             (int(contract_id),),
         ).fetchone()
@@ -9414,6 +9428,104 @@ class CenterEduService:
             [(contract_id, *promotion) for promotion in sections["promotions"]],
         )
 
+    def _ensure_student_for_potential_customer(self, actor: sqlite3.Row, lead: sqlite3.Row) -> sqlite3.Row:
+        """Create the linked learner and optional guardian when a lead converts."""
+        existing = self.db.execute(
+            "SELECT * FROM students WHERE potential_customer_id=?", (lead["id"],)
+        ).fetchone()
+        if existing is not None:
+            self.require_entity_scope(actor, "student", int(existing["id"]))
+            return existing
+
+        branch_id = self.resolve_branch_id(actor, lead["branch_id"])
+        if branch_id is None:
+            raise AppError(409, "BRANCH_REQUIRED", "the prospect must have a branch before conversion")
+        branch_actor = self.branch_actor(actor)
+        if branch_actor is None:
+            raise AppError(403, "FORBIDDEN", "branch scope is unavailable")
+
+        requested_code = clean_text(lead["customer_code"], 32).upper()
+        code = requested_code or f"CRM-{int(lead['id']):06d}"
+        if self.db.execute("SELECT 1 FROM students WHERE student_code=?", (code,)).fetchone():
+            code = f"CRM-{int(lead['id']):06d}"
+        suffix = 1
+        while self.db.execute("SELECT 1 FROM students WHERE student_code=?", (code,)).fetchone():
+            suffix += 1
+            code = f"CRM-{int(lead['id']):06d}-{suffix}"
+
+        parent_name = clean_text(lead["parent_name"], 120)
+        parent_phone = clean_text(lead["parent_phone"], 40)
+        parent_email = clean_text(lead["parent_email"], 254).lower()
+        parent_code = f"PH-{code}" if parent_name or parent_phone or parent_email else ""
+        if parent_code:
+            if self.db.execute("SELECT 1 FROM parents WHERE parent_code=?", (parent_code,)).fetchone():
+                parent_code = f"PH-CRM-{int(lead['id']):06d}"
+            suffix = 1
+            base_parent_code = parent_code
+            while self.db.execute("SELECT 1 FROM parents WHERE parent_code=?", (parent_code,)).fetchone():
+                suffix += 1
+                parent_code = f"{base_parent_code[:55]}-{suffix}"
+
+        try:
+            cur = self.db.execute(
+                "INSERT INTO students(potential_customer_id,student_code,full_name,email,phone,sales_rep,date_of_birth,"
+                "parent1_code,parent1_name,parent1_phone,parent1_email,referral_source,status) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')",
+                (lead["id"], code, clean_text(lead["full_name"], 120),
+                 clean_text(lead["email"], 254).lower(), clean_text(lead["phone"], 40),
+                 clean_text(lead["sale_owner"], 120), lead["date_of_birth"], parent_code,
+                 parent_name, parent_phone, parent_email, clean_text(lead["source"], 120)),
+            )
+        except sqlite3.IntegrityError as exc:
+            existing = self.db.execute(
+                "SELECT * FROM students WHERE potential_customer_id=?", (lead["id"],)
+            ).fetchone()
+            if existing is not None:
+                self.require_entity_scope(actor, "student", int(existing["id"]))
+                return existing
+            raise AppError(409, "STUDENT_CONVERSION_CONFLICT", "the prospect could not be converted to a unique student") from exc
+
+        student_id = int(cur.lastrowid)
+        self.branch_store.map_entity(
+            entity="student", entity_id=student_id, tenant_id=branch_actor.tenant_id,
+            branch_id=branch_id, commit=False,
+        )
+        self.audit(actor["id"], "CREATE", "student", student_id,
+                   {"student_code": code, "potential_customer_id": int(lead["id"])}, commit=False)
+        if parent_code:
+            guardian_name = parent_name or f"Phụ huynh của {clean_text(lead['full_name'], 120)}"
+            parent_cur = self.db.execute(
+                "INSERT INTO parents(parent_code,full_name,phone,email,student_ids_json,source_type,source_id,branch_id,"
+                "relationship,student_id,status) VALUES(?,?,?,?,?,?,?,?,?,?, 'ACTIVE')",
+                (parent_code, guardian_name, parent_phone, parent_email, json.dumps([student_id]),
+                 "CRM", str(lead["id"]), branch_id, "Phụ huynh", student_id),
+            )
+            self.branch_store.map_entity(
+                entity="parent", entity_id=int(parent_cur.lastrowid), tenant_id=branch_actor.tenant_id,
+                branch_id=branch_id, commit=False,
+            )
+            self.audit(actor["id"], "CREATE", "parent", parent_cur.lastrowid,
+                       {"student_id": student_id, "potential_customer_id": int(lead["id"])}, commit=False)
+        return self.db.execute("SELECT * FROM students WHERE id=?", (student_id,)).fetchone()
+
+    def _ensure_contract_enrollment_confirmation(
+        self, actor: sqlite3.Row, *, student_id: int, class_id: int, contract_code: str,
+    ) -> sqlite3.Row:
+        existing = self.db.execute(
+            "SELECT * FROM enrollment_confirmations WHERE contract_code=?", (contract_code,)
+        ).fetchone()
+        if existing is not None:
+            if int(existing["student_id"]) != student_id or int(existing["class_id"]) != class_id:
+                raise AppError(409, "CONTRACT_ENROLLMENT_CONFLICT", "this contract already has a different class enrollment")
+            return existing
+        cur = self.db.execute(
+            "INSERT INTO enrollment_confirmations(student_id,class_id,contract_code,status) VALUES(?,?,?,'PENDING')",
+            (student_id, class_id, contract_code),
+        )
+        self.audit(actor["id"], "CREATE", "enrollment_confirmation", cur.lastrowid,
+                   {"student_id": student_id, "class_id": class_id, "contract_code": contract_code}, commit=False)
+        return self.db.execute("SELECT * FROM enrollment_confirmations WHERE id=?", (cur.lastrowid,)).fetchone()
+
     def add_finance_contract(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
         sections = self._finance_contract_sections(payload)
@@ -9432,18 +9544,44 @@ class CenterEduService:
                     "discount_id": next((promotion[0] for promotion in sections["promotions"] if promotion[0] is not None), None),
                     "discount_code": ", ".join(promotion[1] for promotion in sections["promotions"] if promotion[1]),
                 })
+            if (
+                clean_text(contract_payload.get("customer_type") or "STUDENT", 16).upper() == "LEAD"
+                and sections["class_id"] is not None
+            ):
+                contract_payload["status_learning"] = 7
         values = self._contract_values(actor, contract_payload)
         try:
+            if values[1] == "LEAD" and values[2] is not None:
+                lead = self._potential_customer(actor, values[2])
+                student = self._ensure_student_for_potential_customer(actor, lead)
+                values = (*values[:3], int(student["id"]), *values[4:])
             cur = self.db.execute(
                 "INSERT INTO finance_contracts(contract_code,customer_type,account_id,student_id,class_id,course_id,item_id,package_name,created_date,expiry_date,payment_due_date,payment_due_amount,payment_note,discount_code,direct_discount,total_amount,paid_amount,debt_amount,sales_owner,created_by,payment_status,contract_status,note,discount_id,status_learning) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (*values[:19], actor["id"], *values[19:]),
             )
             if sections is not None:
                 self._replace_finance_contract_sections(int(cur.lastrowid), sections)
+            if values[1] == "LEAD" and values[3] is not None and values[4] is not None:
+                classroom = self._class_for_actor(actor, values[4])
+                line = next((item for item in sections["lines"] if item[2] == values[4]), None) if sections else None
+                self.enroll_student(actor, values[4], {
+                    "student_id": values[3],
+                    "start_date": classroom["start_date"] or values[8],
+                    "sessions_count": line[10] if line is not None and line[5] == "Buổi" else None,
+                    "schedule": classroom["schedule"] or "",
+                }, commit=False)
+                self._ensure_contract_enrollment_confirmation(
+                    actor, student_id=int(values[3]), class_id=int(values[4]), contract_code=values[0],
+                )
             self.db.commit()
+        except AppError:
+            self.db.rollback()
+            raise
         except sqlite3.IntegrityError as exc:
             self.db.rollback()
-            raise AppError(409, "DUPLICATE_FINANCE_CONTRACT", "contract_code must be unique") from exc
+            if self.db.execute("SELECT 1 FROM finance_contracts WHERE contract_code=?", (values[0],)).fetchone():
+                raise AppError(409, "DUPLICATE_FINANCE_CONTRACT", "contract_code must be unique") from exc
+            raise AppError(409, "FINANCE_CONTRACT_CREATE_CONFLICT", "contract could not be saved without a duplicate linked record") from exc
         self.audit(actor["id"], "CREATE", "finance_contract", cur.lastrowid, {"contract_code": values[0]})
         return row_dict(self._finance_contract(actor, cur.lastrowid)) or {}
 
@@ -9494,8 +9632,6 @@ class CenterEduService:
         """Enroll the contract's student and link the contract atomically."""
         current = self._finance_contract(actor, contract_id)
         expected_version = self._require_finance_contract_version(current, payload)
-        if current["student_id"] is None:
-            raise AppError(400, "STUDENT_CONTRACT_REQUIRED", "Hợp đồng này chưa liên kết với hồ sơ học viên")
         try:
             class_id = int(payload.get("class_id"))
             course_id = int(payload.get("course_id"))
@@ -9508,17 +9644,33 @@ class CenterEduService:
         savepoint = "finance_contract_add_class"
         self.db.execute(f"SAVEPOINT {savepoint}")
         try:
-            enrollment = self.enroll_student(
-                actor, class_id,
-                {"student_id": current["student_id"], "start_date": start_date},
-                commit=False,
-            )
+            student_id = current["student_id"]
+            if student_id is None and current["customer_type"] == "LEAD" and current["account_id"] is not None:
+                lead = self._potential_customer(actor, current["account_id"])
+                student_id = int(self._ensure_student_for_potential_customer(actor, lead)["id"])
+            if student_id is None:
+                raise AppError(400, "STUDENT_CONTRACT_REQUIRED", "Hợp đồng này chưa liên kết với hồ sơ học viên")
+            self.require_entity_scope(actor, "student", int(student_id))
+            existing_enrollment = self.db.execute(
+                "SELECT * FROM enrollments WHERE class_id=? AND student_id=?", (class_id, student_id)
+            ).fetchone()
+            if existing_enrollment is not None and str(existing_enrollment["status"]).upper() == "ENROLLED":
+                enrollment = row_dict(existing_enrollment) or {}
+            else:
+                enrollment = self.enroll_student(
+                    actor, class_id,
+                    {"student_id": student_id, "start_date": start_date},
+                    commit=False,
+                )
             updated = self.db.execute(
-                "UPDATE finance_contracts SET course_id=?,class_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?",
-                (course_id, class_id, current["id"], expected_version),
+                "UPDATE finance_contracts SET student_id=?,course_id=?,class_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?",
+                (student_id, course_id, class_id, current["id"], expected_version),
             )
             if updated.rowcount != 1:
                 raise concurrency_conflict(current)
+            self._ensure_contract_enrollment_confirmation(
+                actor, student_id=int(student_id), class_id=class_id, contract_code=current["contract_code"],
+            )
             self.audit(actor["id"], "UPDATE", "finance_contract", current["id"], {
                 "contract_code": current["contract_code"], "class_id": class_id,
             }, commit=False)
@@ -10904,9 +11056,10 @@ class CenterEduService:
         branch_label = clean_text(payload.get("branch"), 120) or (str(branch_row["name"]) if branch_row else "")
         try:
             cur = self.db.execute(
-                "INSERT INTO potential_customers(customer_code,full_name,phone,email,source,status,sale_owner,sale_assistant,interest,note,date_of_birth,branch,tag,care_course,interested_course,test_appointment,test_score,trial_status,care_progress,last_contact_at,next_follow_up_at,branch_id) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO potential_customers(customer_code,full_name,phone,email,parent_name,parent_phone,parent_email,source,status,sale_owner,sale_assistant,interest,note,date_of_birth,branch,tag,care_course,interested_course,test_appointment,test_score,trial_status,care_progress,last_contact_at,next_follow_up_at,branch_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (code, full_name, clean_text(payload.get("phone", ""), 40), clean_text(payload.get("email", ""), 254).lower(),
+                 clean_text(payload.get("parent_name", ""), 120), clean_text(payload.get("parent_phone", ""), 40), clean_text(payload.get("parent_email", ""), 254).lower(),
                  clean_text(payload.get("source", ""), 120), status, clean_text(payload.get("sale_owner", ""), 120),
                  clean_text(payload.get("sale_assistant", ""), 120), clean_text(payload.get("interest", ""), 240),
                  clean_text(payload.get("note", ""), 1000), date_of_birth,
@@ -10963,6 +11116,7 @@ class CenterEduService:
         try:
             params = [
                 code, full_name, clean_text(payload.get("phone", current["phone"]), 40), clean_text(payload.get("email", current["email"]), 254).lower(),
+                clean_text(payload.get("parent_name", current["parent_name"]), 120), clean_text(payload.get("parent_phone", current["parent_phone"]), 40), clean_text(payload.get("parent_email", current["parent_email"]), 254).lower(),
                 clean_text(payload.get("source", current["source"]), 120), status, clean_text(payload.get("sale_owner", current["sale_owner"]), 120),
                 clean_text(payload.get("sale_assistant", current["sale_assistant"]), 120), clean_text(payload.get("interest", current["interest"]), 240),
                 clean_text(payload.get("note", current["note"]), 1000), date_of_birth, branch_label, clean_text(payload.get("tag", current["tag"]), 120),
@@ -10976,7 +11130,7 @@ class CenterEduService:
             elif updated_token is not None:
                 predicate += " AND updated_at=?"; params.append(updated_token)
             cur = self.db.execute(
-                "UPDATE potential_customers SET customer_code=?,full_name=?,phone=?,email=?,source=?,status=?,sale_owner=?,sale_assistant=?,interest=?,note=?,date_of_birth=?,branch=?,tag=?,care_course=?,interested_course=?,test_appointment=?,test_score=?,trial_status=?,care_progress=?,last_contact_at=?,next_follow_up_at=?,branch_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate,
+                "UPDATE potential_customers SET customer_code=?,full_name=?,phone=?,email=?,parent_name=?,parent_phone=?,parent_email=?,source=?,status=?,sale_owner=?,sale_assistant=?,interest=?,note=?,date_of_birth=?,branch=?,tag=?,care_course=?,interested_course=?,test_appointment=?,test_score=?,trial_status=?,care_progress=?,last_contact_at=?,next_follow_up_at=?,branch_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate,
                 params,
             )
             if cur.rowcount != 1:
