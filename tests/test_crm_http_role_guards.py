@@ -87,6 +87,33 @@ class CrmHttpRoleGuardTests(unittest.TestCase):
         status, deleted = admin.request("DELETE", f"/api/generated/screens/{row['id']}?route={quote(route)}&updated_at={quote(row['updated_at'])}")
         self.assertEqual(status, 200, deleted)
 
+    def test_finance_dashboard_api_requires_finance_route_permission(self) -> None:
+        staff = self._login("staff")
+        self.server.service.db.execute(
+            "UPDATE users SET permissions_json=? WHERE username='staff'",
+            ('["Quản lý khách hàng tiềm năng"]',),
+        )
+        self.server.service.db.commit()
+        status, payload = staff.request("GET", "/api/dashboard/finance")
+        self.assertEqual(status, 403, payload)
+        self.assertEqual(payload["error"]["code"], "FORBIDDEN")
+
+        self.server.service.db.execute(
+            "UPDATE users SET permissions_json=? WHERE username='staff'",
+            ('["Quản lý tài chính"]',),
+        )
+        self.server.service.db.commit()
+        status, payload = staff.request("GET", "/api/dashboard/finance")
+        self.assertEqual(status, 200, payload)
+        self.assertIn("monthly_chart", payload["data"])
+
+        teacher = self._login("teacher")
+        status, payload = teacher.request("GET", "/api/dashboard/finance")
+        self.assertEqual(status, 403, payload)
+        admin = self._login("admin")
+        status, payload = admin.request("GET", "/api/dashboard/finance")
+        self.assertEqual(status, 200, payload)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -25,7 +25,6 @@
 - [Local desktop, 1440px](screenshots/finance-dashboard-desktop.png)
 - [Local mobile, 390px](screenshots/finance-dashboard-mobile.png)
 
-## Remaining parity
+## Follow-up
 
-- Local finance still uses an aggregate three-value chart and a fixed three-offer list; it does not yet match the demo's monthly selectable chart or live active-offer list.
-- Local CRM dashboard still lacks the demo chart and populated promotions. These dashboard data differences remain part of the app-wide audit.
+The initial gaps above were addressed in [the CRM and finance dashboard follow-up](../crm-finance-dashboard-parity-20261210/report.md). That follow-up includes the monthly selectable chart, live active-offer projection, role checks, and new screenshots. Branch-level dashboard filtering remains unverified.

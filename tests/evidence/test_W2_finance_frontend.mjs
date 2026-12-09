@@ -16,6 +16,7 @@ const manifest = [
   '/finance/bill/debit_item/index',
   '/finance/wallet_co/index',
   '/dashboard/finance',
+  '/dashboard/crm',
 ];
 
 const files = (await readdir(new URL('../../static/modules/', import.meta.url)))
@@ -50,16 +51,12 @@ for (const route of manifest) assert.equal(registered.has(route), true, `${route
 const dashboard = await import('../../static/modules/finance_dashboard.js');
 const labels = dashboard.financeDashboard.metricLabels;
 assert.deepEqual(labels, {
-  contract_count: 'Số hợp đồng',
-  bill_count: 'Số hóa đơn',
-  revenue_count: 'Số khoản thu',
-  spend_count: 'Số khoản chi',
-  reserve_count: 'Số bảo lưu',
-  wallet_count: 'Số ví CO',
-  appointment_count: 'Số lịch hẹn',
-  total_collected_vnd: 'Tổng đã thu',
-  total_spend_vnd: 'Tổng đã chi',
-  net_cash_vnd: 'Dòng tiền ròng',
+  today_contract_count: 'Hợp đồng',
+  today_contract_amount_vnd: 'Tiền hợp đồng',
+  today_bill_count: 'Hóa đơn',
 });
+assert.deepEqual(dashboard.financeDashboard.metrics, [
+  'today_contract_count', 'today_contract_amount_vnd', 'today_bill_count', 'monthly_chart', 'active_promotions',
+]);
 
 console.log(`W2 finance frontend registry PASS: ${files.length} modules, ${registered.size} routes`);

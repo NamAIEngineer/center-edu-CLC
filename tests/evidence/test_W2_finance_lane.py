@@ -5,6 +5,7 @@ import csv
 import io
 import sqlite3
 import unittest
+from datetime import date, timedelta
 
 from modules.finance_appointment import FinanceAppointment, route_contract as appointment_contract
 from modules.finance_assessment import FinanceAssessment
@@ -117,12 +118,78 @@ class W2FinanceLaneContractTests(unittest.TestCase):
         self.db.execute("INSERT INTO finance_wallets(student_name,branch,total_amount,used_amount,unused_amount,status,note,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?)", ("Nguyễn Minh Anh", "Trung tâm CenterOnline - Demo", 3_000_000, 0, 3_000_000, "Kích hoạt", "", "now", "now")); self.db.commit()
         self.assertEqual(len(__import__("modules.finance_wallet", fromlist=["list_wallets"]).list_wallets(self.db, {"q": "Minh Anh"})), 1)
 
+    def test_dashboard_matches_three_month_contract_cash_debt_target_and_offers(self) -> None:
+        self.db.executescript("""
+            CREATE TABLE finance_contracts (
+                id INTEGER PRIMARY KEY, contract_code TEXT, created_date TEXT,
+                total_amount INTEGER, debt_amount INTEGER, contract_status TEXT
+            );
+            CREATE TABLE finance_bills (
+                id INTEGER PRIMARY KEY, payment_amount INTEGER, confirmation_status TEXT,
+                invoice_date TEXT, created_at TEXT
+            );
+            CREATE TABLE generated_screen_records (
+                id INTEGER PRIMARY KEY, route TEXT, data_json TEXT, deleted_at TEXT
+            );
+        """)
+        today = date.today()
+        current = today.replace(day=1)
+        previous = (current - timedelta(days=1)).replace(day=1)
+        two_months_ago = (previous - timedelta(days=1)).replace(day=1)
+        outside_window = (two_months_ago - timedelta(days=1)).replace(day=1)
+        month_dates = [two_months_ago, previous, current]
+        expected_months = [month.strftime("%Y-%m") for month in month_dates]
+        self.db.executemany(
+            "INSERT INTO finance_contracts(contract_code,created_date,total_amount,debt_amount,contract_status) VALUES(?,?,?,?,?)",
+            [
+                ("QA-DASH-OLD", outside_window.isoformat(), 9_000_000, 9_000_000, "ACTIVE"),
+                ("QA-DASH-1", month_dates[0].isoformat(), 1_000_000, 100_000, "ACTIVE"),
+                ("QA-DASH-2", month_dates[1].isoformat(), 2_000_000, 1_000_000, "ACTIVE"),
+                ("QA-DASH-TODAY", today.isoformat(), 3_000_000, 2_000_000, "ACTIVE"),
+                ("QA-DASH-CANCELLED", today.isoformat(), 8_000_000, 8_000_000, "CANCELLED"),
+            ],
+        )
+        self.db.executemany(
+            "INSERT INTO finance_bills(payment_amount,confirmation_status,invoice_date,created_at) VALUES(?,?,?,?)",
+            [
+                (125_000, "CONFIRMED", today.isoformat(), today.isoformat()),
+                (500_000, "PENDING", today.isoformat(), today.isoformat()),
+                (250_000, "CONFIRMED", month_dates[1].isoformat(), month_dates[1].isoformat()),
+            ],
+        )
+        self.db.executemany(
+            "INSERT INTO generated_screen_records(route,data_json,deleted_at) VALUES(?,?,NULL)",
+            [
+                ("/crm/target/index", '{"scope":"center","thoi_gian":"%s","doanh_thu":500000}' % month_dates[0].isoformat()),
+                ("/crm/target/index", '{"scope":"branch","thoi_gian":"%s","doanh_thu":9900000}' % month_dates[0].isoformat()),
+                ("/crm/target/index", '{"scope":"center","year":%s,"revenue_target":12000000}' % today.year),
+                ("/crm/discount", '{"name":"Ưu đãi hiện hành","status":"Hoạt động","start_date":"%s","end_date":"%s"}' % ((today - timedelta(days=2)).isoformat(), (today + timedelta(days=2)).isoformat()),),
+                ("/crm/discount", '{"name":"Ưu đãi đã dừng","status":"Tạm khóa","start_date":"%s"}' % (today - timedelta(days=2)).isoformat(),),
+                ("/crm/discount", '{"name":"Ưu đãi quá hạn","status":"Hoạt động","start_date":"%s","end_date":"%s"}' % ((today - timedelta(days=8)).isoformat(), (today - timedelta(days=1)).isoformat()),),
+            ],
+        )
+        self.db.commit()
+
         dashboard = FinanceDashboard(self.db)
         summary = dashboard.summary(role="ADMIN")
+        self.assertEqual(summary["today_contract_count"], 1)
+        self.assertEqual(summary["today_contract_amount_vnd"], 3_000_000)
+        self.assertEqual(summary["today_bill_count"], 2)
+        self.assertEqual([row["month"] for row in summary["monthly_chart"]], expected_months)
+        self.assertEqual(summary["monthly_chart"], [
+            {"month": expected_months[0], "estimated_revenue_vnd": 1_000_000, "collected_vnd": 0, "debt_vnd": 100_000, "target_vnd": 500_000},
+            {"month": expected_months[1], "estimated_revenue_vnd": 2_000_000, "collected_vnd": 250_000, "debt_vnd": 1_000_000, "target_vnd": 0},
+            {"month": expected_months[2], "estimated_revenue_vnd": 3_000_000, "collected_vnd": 125_000, "debt_vnd": 2_000_000, "target_vnd": 0},
+        ])
+        self.assertEqual(summary["active_promotion_count"], 1)
+        self.assertEqual(summary["active_promotions"], [{
+            "name": "Ưu đãi hiện hành", "end_date": (today + timedelta(days=2)).isoformat(),
+        }])
         self.assertEqual(summary["route"], "/dashboard/finance")
-        self.assertGreaterEqual(summary["bill_count"], 1)
         with self.assertRaises(PermissionError):
             dashboard.summary(role="STUDENT")
+        with self.assertRaises(PermissionError):
+            dashboard.summary(role="TEACHER")
 
     def test_no_placeholder_or_english_customer_enum_in_contract_exports(self) -> None:
         for module_name in ("modules.finance_contract", "modules.finance_bill", "modules.finance_revenue", "modules.finance_transfer"):

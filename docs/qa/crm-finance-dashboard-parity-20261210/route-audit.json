@@ -1,0 +1,126 @@
+[
+  {
+    "route": "/dashboard/crm",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Hợp đồng - Hóa đơn phát sinh hôm nay",
+    "text": "Hợp đồng - Hóa đơn phát sinh hôm nay Hợp đồng 1 Tiền hợp đồng 900.000 VND Hóa đơn 1 Quản lý kho ( vật phẩm ) Đang phát triển Thu - Nợ Doanh thu tạm tính Thực thu Nợ Chỉ tiêu 0 VND 450.000 VND 900.000 VND 10-2026 11-2026 12-2026 Các chương trình ưu đãi đang chạy Tổng: 1 Sắp hết hạn (30 ngày): 1 Ưu đãi kiểm thử · Hết hạn 2026-12-17",
+    "buttons": [
+      "Doanh thu tạm tính",
+      "Thực thu",
+      "Nợ",
+      "Chỉ tiêu"
+    ],
+    "inputs": [],
+    "datePickerCount": 0,
+    "financeLegend": {
+      "display": "flex",
+      "columnGap": "14px",
+      "count": 4
+    },
+    "financeDashboard": {
+      "charts": 1,
+      "seriesControls": 4,
+      "activePromotionSummaries": 1,
+      "chartLabelOverflow": false
+    },
+    "tabs": [],
+    "overflow": 0,
+    "chartToggle": "false",
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/dashboard/finance",
+    "viewport": 1440,
+    "status": 200,
+    "title": "Hợp đồng - Hóa đơn phát sinh hôm nay",
+    "text": "Hợp đồng - Hóa đơn phát sinh hôm nay Hợp đồng 1 Tiền hợp đồng 900.000 VND Hóa đơn 1 Quản lý kho ( vật phẩm ) Đang phát triển Thu - Nợ Doanh thu tạm tính Thực thu Nợ Chỉ tiêu 0 VND 450.000 VND 900.000 VND 10-2026 11-2026 12-2026 Các chương trình ưu đãi đang chạy Tổng: 1 Sắp hết hạn (30 ngày): 1 Ưu đãi kiểm thử · Hết hạn 2026-12-17",
+    "buttons": [
+      "Doanh thu tạm tính",
+      "Thực thu",
+      "Nợ",
+      "Chỉ tiêu"
+    ],
+    "inputs": [],
+    "datePickerCount": 0,
+    "financeLegend": {
+      "display": "flex",
+      "columnGap": "14px",
+      "count": 4
+    },
+    "financeDashboard": {
+      "charts": 1,
+      "seriesControls": 4,
+      "activePromotionSummaries": 1,
+      "chartLabelOverflow": false
+    },
+    "tabs": [],
+    "overflow": 0,
+    "chartToggle": "false",
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/dashboard/crm",
+    "viewport": 390,
+    "status": 200,
+    "title": "Hợp đồng - Hóa đơn phát sinh hôm nay",
+    "text": "Hợp đồng - Hóa đơn phát sinh hôm nay Hợp đồng 1 Tiền hợp đồng 900.000 VND Hóa đơn 1 Quản lý kho ( vật phẩm ) Đang phát triển Thu - Nợ Doanh thu tạm tính Thực thu Nợ Chỉ tiêu 0 VND 450.000 VND 900.000 VND 10-2026 11-2026 12-2026 Các chương trình ưu đãi đang chạy Tổng: 1 Sắp hết hạn (30 ngày): 1 Ưu đãi kiểm thử · Hết hạn 2026-12-17",
+    "buttons": [
+      "Doanh thu tạm tính",
+      "Thực thu",
+      "Nợ",
+      "Chỉ tiêu"
+    ],
+    "inputs": [],
+    "datePickerCount": 0,
+    "financeLegend": {
+      "display": "flex",
+      "columnGap": "14px",
+      "count": 4
+    },
+    "financeDashboard": {
+      "charts": 1,
+      "seriesControls": 4,
+      "activePromotionSummaries": 1,
+      "chartLabelOverflow": false
+    },
+    "tabs": [],
+    "overflow": 0,
+    "chartToggle": "false",
+    "addAction": null,
+    "errors": []
+  },
+  {
+    "route": "/dashboard/finance",
+    "viewport": 390,
+    "status": 200,
+    "title": "Hợp đồng - Hóa đơn phát sinh hôm nay",
+    "text": "Hợp đồng - Hóa đơn phát sinh hôm nay Hợp đồng 1 Tiền hợp đồng 900.000 VND Hóa đơn 1 Quản lý kho ( vật phẩm ) Đang phát triển Thu - Nợ Doanh thu tạm tính Thực thu Nợ Chỉ tiêu 0 VND 450.000 VND 900.000 VND 10-2026 11-2026 12-2026 Các chương trình ưu đãi đang chạy Tổng: 1 Sắp hết hạn (30 ngày): 1 Ưu đãi kiểm thử · Hết hạn 2026-12-17",
+    "buttons": [
+      "Doanh thu tạm tính",
+      "Thực thu",
+      "Nợ",
+      "Chỉ tiêu"
+    ],
+    "inputs": [],
+    "datePickerCount": 0,
+    "financeLegend": {
+      "display": "flex",
+      "columnGap": "14px",
+      "count": 4
+    },
+    "financeDashboard": {
+      "charts": 1,
+      "seriesControls": 4,
+      "activePromotionSummaries": 1,
+      "chartLabelOverflow": false
+    },
+    "tabs": [],
+    "overflow": 0,
+    "chartToggle": "false",
+    "addAction": null,
+    "errors": []
+  }
+]

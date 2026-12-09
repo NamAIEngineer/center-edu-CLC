@@ -73,6 +73,23 @@ try {
             const style = getComputedStyle(legend);
             return { display: style.display, columnGap: style.columnGap, count: [...legend.querySelectorAll('span')].filter(isVisible).length };
           })(),
+          financeDashboard: (() => {
+            if (!root.querySelector('.finance-dashboard-screen')) return null;
+            const svg = root.querySelector('.finance-dashboard-chart svg');
+            const svgRect = svg?.getBoundingClientRect();
+            const chartLabelOverflow = svg && svgRect
+              ? [...svg.querySelectorAll('text')].some(node => {
+                  const rect = node.getBoundingClientRect();
+                  return rect.left < svgRect.left - 1 || rect.right > svgRect.right + 1;
+                })
+              : false;
+            return {
+              charts: [...root.querySelectorAll('.finance-dashboard-chart')].filter(isVisible).length,
+              seriesControls: [...root.querySelectorAll('.finance-dashboard-legend [data-series]')].filter(isVisible).length,
+              activePromotionSummaries: [...root.querySelectorAll('.finance-dashboard-promo-summary')].filter(isVisible).length,
+              chartLabelOverflow,
+            };
+          })(),
           tabs: [...root.querySelectorAll('[role=tab],.nav-link,.tab-link')].filter(isVisible).map(controlText).filter(Boolean).slice(0, 20),
           overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         };
@@ -80,8 +97,21 @@ try {
       if (route === '/dashboard/sale' && visible.datePickerCount !== 1) {
         errors.push(`Sale dashboard must have one date picker, found ${visible.datePickerCount}`);
       }
-      if (route === '/dashboard/finance' && (visible.financeLegend?.display !== 'flex' || visible.financeLegend.count !== 3 || Number.parseFloat(visible.financeLegend.columnGap) < 8)) {
-        errors.push(`Finance dashboard legend must show three spaced entries, found ${JSON.stringify(visible.financeLegend)}`);
+      if (route === '/dashboard/finance' && (visible.financeLegend?.display !== 'flex' || visible.financeLegend.count !== 4 || Number.parseFloat(visible.financeLegend.columnGap) < 8)) {
+        errors.push(`Finance dashboard legend must show four spaced entries, found ${JSON.stringify(visible.financeLegend)}`);
+      }
+      if (['/dashboard/finance', '/dashboard/crm'].includes(route)) {
+        if (visible.financeDashboard?.charts !== 1 || visible.financeDashboard?.seriesControls !== 4 || visible.financeDashboard?.activePromotionSummaries !== 1 || visible.financeDashboard?.chartLabelOverflow) {
+          errors.push(`Finance and CRM dashboards must share the three-month chart and live promotion summary: ${JSON.stringify(visible.financeDashboard)}`);
+        }
+      }
+      let chartToggle = null;
+      if (['/dashboard/finance', '/dashboard/crm'].includes(route)) {
+        const debt = page.locator('.finance-dashboard-legend [data-series="debt_vnd"]');
+        await debt.click();
+        chartToggle = await debt.getAttribute('aria-pressed');
+        if (chartToggle !== 'false') errors.push(`Chart series control did not toggle off on ${route}`);
+        await debt.click();
       }
       await screenshot(page, route, viewport.width, 'screen');
       const addButton = page.locator('#screen button:visible').filter({ hasText: /^(Thêm|Tạo|Thêm mới|Tạo mới|Đăng ký)/i }).first();
@@ -99,7 +129,7 @@ try {
           if (addAction?.dialog) await screenshot(page, route, viewport.width, 'first-action');
         } catch (error) { errors.push(`add-click: ${error.message}`); }
       }
-      results.push({ route, viewport: viewport.width, status, ...visible, addAction, errors });
+      results.push({ route, viewport: viewport.width, status, ...visible, chartToggle, addAction, errors });
       page.off('pageerror', onPageError);
       page.off('console', onConsole);
       page.off('response', onResponse);
@@ -112,4 +142,5 @@ const output = process.env.CENTER_EDU_AUDIT_OUTPUT || '/tmp/center-edu-undetermi
 fs.writeFileSync(output, JSON.stringify(results, null, 2) + '\n');
 console.log(JSON.stringify({ output, routes: selected.length, viewports: 2, errors: results.filter(row => row.status !== 200 || row.errors.length || row.overflow > 1).map(row => ({ route: row.route, viewport: row.viewport, status: row.status, overflow: row.overflow, errors: row.errors })) }, null, 2));
 if (results.some(row => row.route === '/dashboard/sale' && row.datePickerCount !== 1)
-  || results.some(row => row.route === '/dashboard/finance' && (row.financeLegend?.display !== 'flex' || row.financeLegend.count !== 3 || Number.parseFloat(row.financeLegend.columnGap) < 8))) process.exitCode = 1;
+  || results.some(row => row.route === '/dashboard/finance' && (row.financeLegend?.display !== 'flex' || row.financeLegend.count !== 4 || Number.parseFloat(row.financeLegend.columnGap) < 8))
+  || results.some(row => ['/dashboard/finance', '/dashboard/crm'].includes(row.route) && (row.financeDashboard?.charts !== 1 || row.financeDashboard?.seriesControls !== 4 || row.financeDashboard?.activePromotionSummaries !== 1 || row.financeDashboard?.chartLabelOverflow || row.chartToggle !== 'false'))) process.exitCode = 1;

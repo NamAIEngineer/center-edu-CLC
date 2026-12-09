@@ -4199,41 +4199,10 @@ class CenterEduService:
 
     def finance_dashboard(self, user: sqlite3.Row) -> Dict[str, Any]:
         """Return a persisted finance projection for the finance dashboard."""
-        require_role(user, "ADMIN", "STAFF", "TEACHER")
-        tables = {
-            "contract_count": "finance_contracts",
-            "bill_count": "finance_bills",
-            "revenue_count": "finance_revenues",
-            "spend_count": "finance_spends",
-            "reserve_count": "finance_reserves",
-            "wallet_count": "finance_wallets",
-            "appointment_count": "finance_appointments",
-            "item_count": "finance_items",
-        }
-        counts = {}
-        for key, table in tables.items():
-            try:
-                counts[key] = int(self.db.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0])
-            except sqlite3.OperationalError:
-                counts[key] = 0
-        try:
-            collected = int(self.db.execute(
-                "SELECT COALESCE(SUM(payment_amount),0) FROM finance_bills WHERE confirmation_status='CONFIRMED'"
-            ).fetchone()[0])
-        except sqlite3.OperationalError:
-            collected = 0
-        try:
-            spent = int(self.db.execute("SELECT COALESCE(SUM(amount_vnd),0) FROM finance_spends").fetchone()[0])
-        except sqlite3.OperationalError:
-            spent = 0
-        return {
-            **counts,
-            "total_collected_vnd": collected,
-            "total_spend_vnd": spent,
-            "net_cash_vnd": collected - spent,
-            "source": "local-sqlite",
-            "data_status": "OBSERVED",
-        }
+        require_role(user, "ADMIN", "STAFF")
+        from modules.finance_dashboard import FinanceDashboard
+
+        return FinanceDashboard(self.db).summary(role=user["role"])
 
     def _dashboard_counts(self, user: sqlite3.Row) -> Dict[str, int]:
         """Return dashboard totals within the current user's data scope."""
@@ -13085,6 +13054,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("q", [""])[0],
                 )})
             elif path == "/api/dashboard/finance":
+                if not route_allowed(user["role"], "/dashboard/finance", staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.finance_dashboard(user)})
             elif path == "/api/notifications":
                 # Header bell icon — 10 notification-category tabs matching demo layout.
