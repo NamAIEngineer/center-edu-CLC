@@ -591,11 +591,22 @@ CREATE TABLE IF NOT EXISTS evaluations (
     session_date TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'DRAFT' CHECK (status IN ('DRAFT','PUBLISHED')),
     score REAL,
+    criteria_scores_json TEXT NOT NULL DEFAULT '{}',
     note TEXT NOT NULL DEFAULT '',
     marked_by INTEGER NOT NULL REFERENCES users(id),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE(class_id, student_id, session_date)
+);
+
+CREATE TABLE IF NOT EXISTS evaluation_session_notes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    class_id INTEGER NOT NULL REFERENCES classes(id) ON DELETE CASCADE,
+    session_date TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    updated_by INTEGER NOT NULL REFERENCES users(id),
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(class_id, session_date)
 );
 
 CREATE TABLE IF NOT EXISTS tests (
@@ -1434,6 +1445,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
         },
         "session_slots": {
             "day_of_weeks": "TEXT NOT NULL DEFAULT '[]'",
+        },
+        "evaluations": {
+            "criteria_scores_json": "TEXT NOT NULL DEFAULT '{}'",
         },
         "call_history": {
             "student_id": "INTEGER REFERENCES students(id) ON DELETE SET NULL",
@@ -7655,6 +7669,214 @@ class CenterEduService:
         sql += " ORDER BY t.session_date,t.start_time"
         return rows_dict(self.db.execute(sql, params).fetchall())
 
+    def _evaluation_criteria_for_course(self, course_id: int) -> List[Dict[str, Any]]:
+        """Load active rubric items linked to a course, with a usable fallback."""
+        criteria: List[Dict[str, Any]] = []
+        rows = self.db.execute(
+            "SELECT data_json FROM w6_route_records "
+            "WHERE route='/setup/daily-evaluation' AND deleted_at IS NULL ORDER BY id"
+        ).fetchall() if self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='w6_route_records'"
+        ).fetchone() else []
+        rows += self.db.execute(
+            "SELECT data_json FROM generated_screen_records "
+            "WHERE route='/setup/daily-evaluation' AND deleted_at IS NULL ORDER BY id"
+        ).fetchall()
+        for row in rows:
+            try:
+                data = json.loads(row["data_json"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            course_ids = data.get("course_ids")
+            if course_ids:
+                if isinstance(course_ids, str):
+                    try:
+                        course_ids = json.loads(course_ids)
+                    except ValueError:
+                        course_ids = [course_ids]
+                if str(course_id) not in {str(value) for value in course_ids}:
+                    continue
+            raw_criteria = data.get("criteria", [])
+            if isinstance(raw_criteria, str):
+                try:
+                    raw_criteria = json.loads(raw_criteria)
+                except ValueError:
+                    raw_criteria = []
+            if not isinstance(raw_criteria, list):
+                continue
+            for item in raw_criteria:
+                if not isinstance(item, dict):
+                    continue
+                status = clean_text(item.get("status", ""), 32).casefold()
+                if status in {"đã khóa", "locked", "inactive", "không hoạt động"}:
+                    continue
+                name = clean_text(item.get("name") or item.get("criterion") or "", 120)
+                if not name or any(existing["name"].casefold() == name.casefold() for existing in criteria):
+                    continue
+                try:
+                    maximum = float(item.get("max_value", item.get("max_score", 10)))
+                except (TypeError, ValueError):
+                    continue
+                if not math.isfinite(maximum) or maximum <= 0:
+                    continue
+                criteria.append({"key": name, "name": name, "max_score": maximum})
+        return criteria or [{"key": "Đánh giá chung", "name": "Đánh giá chung", "max_score": 10.0}]
+
+    @staticmethod
+    def _can_manage_published_evaluation(actor: sqlite3.Row) -> bool:
+        return actor["role"] == "ADMIN" or (
+            actor["role"] == "STAFF" and "Quản lý đào tạo" in staff_permission_groups(actor)
+        )
+
+    def evaluation_session(self, actor: sqlite3.Row, class_id: Any, session_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER", "BRANCH_MANAGER", "STUDENT")
+        classroom = self._class_for_actor(actor, class_id)
+        try:
+            parsed_session_id = int(session_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "session_id is required") from exc
+        session = self.db.execute(
+            "SELECT id,class_id,session_number,session_date,start_time,end_time,status "
+            "FROM timetable_sessions WHERE id=? AND class_id=?",
+            (parsed_session_id, classroom["id"]),
+        ).fetchone()
+        if session is None:
+            raise AppError(404, "SESSION_NOT_FOUND", "Buổi học không tồn tại trong lớp đã chọn")
+        students = rows_dict(self.db.execute(
+            "SELECT s.id AS student_id,s.student_code,s.full_name FROM enrollments e "
+            "JOIN students s ON s.id=e.student_id WHERE e.class_id=? AND e.status='ENROLLED' "
+            "ORDER BY s.full_name,s.id",
+            (classroom["id"],),
+        ).fetchall())
+        if actor["role"] == "STUDENT":
+            students = [student for student in students if self.db.execute(
+                "SELECT 1 FROM students WHERE id=? AND user_id=?", (student["student_id"], actor["id"])
+            ).fetchone()]
+        elif self.is_branch_manager(actor):
+            branch_actor = self.branch_actor(actor)
+            students = [student for student in students if branch_actor is not None and self.branch_store.scope_entity(branch_actor, "student", int(student["student_id"]))]
+        records = rows_dict(self.db.execute(
+            "SELECT id,student_id,status,score,criteria_scores_json,note,updated_at "
+            "FROM evaluations WHERE class_id=? AND session_date=?",
+            (classroom["id"], session["session_date"]),
+        ).fetchall())
+        by_student = {int(record["student_id"]): record for record in records}
+        for student in students:
+            record = by_student.get(int(student["student_id"]))
+            if record:
+                try:
+                    record["criteria_scores"] = json.loads(record.pop("criteria_scores_json") or "{}")
+                except (TypeError, ValueError):
+                    record["criteria_scores"] = {}
+                student["evaluation"] = record
+            else:
+                student["evaluation"] = None
+        comment = self.db.execute(
+            "SELECT note FROM evaluation_session_notes WHERE class_id=? AND session_date=?",
+            (classroom["id"], session["session_date"]),
+        ).fetchone()
+        course = self.db.execute("SELECT name FROM courses WHERE id=?", (classroom["course_id"],)).fetchone()
+        return {
+            "class": {"id": classroom["id"], "code": classroom["code"], "name": classroom["name"], "course_name": course["name"] if course else ""},
+            "session": row_dict(session) or {},
+            "criteria": self._evaluation_criteria_for_course(int(classroom["course_id"])),
+            "general_comment": comment["note"] if comment else "",
+            "roster": students,
+            "evaluated_count": sum(1 for student in students if student["evaluation"]),
+            "published_count": sum(1 for student in students if student["evaluation"] and student["evaluation"]["status"] == "PUBLISHED"),
+            "can_edit_published": self._can_manage_published_evaluation(actor),
+        }
+
+    def save_evaluation_session(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF", "TEACHER")
+        if actor["role"] == "STAFF":
+            require_staff_group(actor, "Quản lý đào tạo", "Đào tạo không ghi danh")
+        try:
+            session_id = int(payload.get("session_id"))
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "session_id is required") from exc
+        normalized: List[Dict[str, Any]] = []
+        general_comment: Optional[str] = None
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            classroom = self._class_for_actor(actor, payload.get("class_id"))
+            session = self.db.execute(
+                "SELECT id,session_date FROM timetable_sessions WHERE id=? AND class_id=?",
+                (session_id, classroom["id"]),
+            ).fetchone()
+            if session is None:
+                raise AppError(404, "SESSION_NOT_FOUND", "Buổi học không tồn tại trong lớp đã chọn")
+            entries = payload.get("evaluations", [])
+            if not isinstance(entries, list) or len(entries) > 300:
+                raise AppError(400, "VALIDATION_ERROR", "evaluations must be a list of at most 300 students")
+            criteria = self._evaluation_criteria_for_course(int(classroom["course_id"]))
+            allowed = {item["key"]: float(item["max_score"]) for item in criteria}
+            if "general_comment" in payload:
+                general_comment = clean_text(payload.get("general_comment", ""), 2000)
+            seen_students: set[int] = set()
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    raise AppError(400, "VALIDATION_ERROR", "each evaluation must be an object")
+                student = self._enrolled_student(int(classroom["id"]), entry.get("student_id"))
+                student_id = int(student["id"])
+                if student_id in seen_students:
+                    raise AppError(400, "VALIDATION_ERROR", "a student may appear only once per session")
+                seen_students.add(student_id)
+                raw_scores = entry.get("criteria_scores", {})
+                if not isinstance(raw_scores, dict):
+                    raise AppError(400, "VALIDATION_ERROR", "criteria_scores must be an object")
+                scores: Dict[str, float] = {}
+                for key, value in raw_scores.items():
+                    if value in (None, ""):
+                        continue
+                    if key not in allowed:
+                        raise AppError(400, "VALIDATION_ERROR", "criterion is not configured for this class")
+                    parsed_score = self._number(value, "criteria_score", minimum=0, maximum=allowed[key])
+                    if parsed_score is not None:
+                        scores[key] = parsed_score
+                note = clean_text(entry.get("note", ""), 500)
+                status = clean_text(entry.get("status", "DRAFT"), 16).upper()
+                if status not in {"DRAFT", "PUBLISHED"}:
+                    raise AppError(400, "VALIDATION_ERROR", "status must be DRAFT or PUBLISHED")
+                weighted_percent = [score / allowed[key] for key, score in scores.items() if allowed.get(key, 0) > 0]
+                score = round(sum(weighted_percent) / len(weighted_percent) * 10, 2) if weighted_percent else None
+                existing = self.db.execute(
+                    "SELECT id,status FROM evaluations WHERE class_id=? AND student_id=? AND session_date=?",
+                    (classroom["id"], student_id, session["session_date"]),
+                ).fetchone()
+                if existing and existing["status"] == "PUBLISHED" and not self._can_manage_published_evaluation(actor):
+                    raise AppError(403, "PUBLISHED_EVALUATION_LOCKED", "Đánh giá đã công bố chỉ Quản lý mới được chỉnh sửa")
+                normalized.append({
+                    "student_id": student_id,
+                    "status": status,
+                    "score": score,
+                    "criteria_scores_json": json.dumps(scores, ensure_ascii=False, sort_keys=True),
+                    "note": note,
+                })
+            if general_comment is not None:
+                self.db.execute(
+                    "INSERT INTO evaluation_session_notes(class_id,session_date,note,updated_by) VALUES(?,?,?,?) "
+                    "ON CONFLICT(class_id,session_date) DO UPDATE SET note=excluded.note,updated_by=excluded.updated_by,updated_at=CURRENT_TIMESTAMP",
+                    (classroom["id"], session["session_date"], general_comment, actor["id"]),
+                )
+            for entry in normalized:
+                self.db.execute(
+                    "INSERT INTO evaluations(class_id,student_id,session_date,status,score,criteria_scores_json,note,marked_by) "
+                    "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(class_id,student_id,session_date) DO UPDATE SET "
+                    "status=excluded.status,score=excluded.score,criteria_scores_json=excluded.criteria_scores_json,"
+                    "note=excluded.note,marked_by=excluded.marked_by,updated_at=CURRENT_TIMESTAMP",
+                    (classroom["id"], entry["student_id"], session["session_date"], entry["status"], entry["score"], entry["criteria_scores_json"], entry["note"], actor["id"]),
+                )
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.audit(actor["id"], "UPSERT_SESSION", "evaluation_session", session_id, {
+            "class_id": int(classroom["id"]), "session_date": session["session_date"],
+            "students_saved": len(normalized), "comment_updated": general_comment is not None,
+        })
+        return self.evaluation_session(actor, classroom["id"], session_id)
+
     def evaluations(
         self,
         user: sqlite3.Row,
@@ -11749,20 +11971,33 @@ class CenterEduService:
 
     def upsert_evaluation(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF", "TEACHER")
-        classroom = self._class_for_actor(actor, payload.get("class_id"))
-        student = self._enrolled_student(classroom["id"], payload.get("student_id"))
+        if actor["role"] == "STAFF":
+            require_staff_group(actor, "Quản lý đào tạo", "Đào tạo không ghi danh")
         session_date = self._date(payload.get("session_date"), "session_date")
         score = self._number(payload.get("score"), "score", minimum=0, maximum=10)
         status = clean_text(payload.get("status", "DRAFT"), 16).upper()
         if status not in {"DRAFT", "PUBLISHED"}:
             raise AppError(400, "VALIDATION_ERROR", "status must be DRAFT or PUBLISHED")
         note = clean_text(payload.get("note", ""), 500)
-        self.db.execute(
-            "INSERT INTO evaluations(class_id,student_id,session_date,status,score,note,marked_by) VALUES(?,?,?,?,?,?,?) "
-            "ON CONFLICT(class_id,student_id,session_date) DO UPDATE SET status=excluded.status,score=excluded.score,note=excluded.note,marked_by=excluded.marked_by,updated_at=CURRENT_TIMESTAMP",
-            (classroom["id"], student["id"], session_date, status, score, note, actor["id"]),
-        )
-        self.db.commit()
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            classroom = self._class_for_actor(actor, payload.get("class_id"))
+            student = self._enrolled_student(classroom["id"], payload.get("student_id"))
+            existing = self.db.execute(
+                "SELECT id,status FROM evaluations WHERE class_id=? AND student_id=? AND session_date=?",
+                (classroom["id"], student["id"], session_date),
+            ).fetchone()
+            if existing and existing["status"] == "PUBLISHED" and not self._can_manage_published_evaluation(actor):
+                raise AppError(403, "PUBLISHED_EVALUATION_LOCKED", "Đánh giá đã công bố chỉ Quản lý mới được chỉnh sửa")
+            self.db.execute(
+                "INSERT INTO evaluations(class_id,student_id,session_date,status,score,note,marked_by) VALUES(?,?,?,?,?,?,?) "
+                "ON CONFLICT(class_id,student_id,session_date) DO UPDATE SET status=excluded.status,score=excluded.score,note=excluded.note,marked_by=excluded.marked_by,updated_at=CURRENT_TIMESTAMP",
+                (classroom["id"], student["id"], session_date, status, score, note, actor["id"]),
+            )
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
         row = self.db.execute("SELECT * FROM evaluations WHERE class_id=? AND student_id=? AND session_date=?", (classroom["id"], student["id"], session_date)).fetchone()
         self.audit(actor["id"], "UPSERT", "evaluation", row["id"] if row else None, {"class_id": classroom["id"], "student_id": student["id"], "session_date": session_date, "status": status})
         return row_dict(row) or {}
@@ -12914,13 +13149,18 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.timetable_students(user, session_id)})
             elif path == "/api/evaluations":
                 params = parse_qs(parsed.query)
-                self.send_json(200, {"ok": True, "data": self.service.evaluations(
-                    user,
-                    params.get("class", [""])[0],
-                    params.get("status", [""])[0],
-                    params.get("date_from", [""])[0],
-                    params.get("date_to", [""])[0],
-                )})
+                if params.get("session_id"):
+                    self.send_json(200, {"ok": True, "data": self.service.evaluation_session(
+                        user, params.get("class_id", [""])[0], params.get("session_id", [""])[0]
+                    )})
+                else:
+                    self.send_json(200, {"ok": True, "data": self.service.evaluations(
+                        user,
+                        params.get("class", [""])[0],
+                        params.get("status", [""])[0],
+                        params.get("date_from", [""])[0],
+                        params.get("date_to", [""])[0],
+                    )})
             elif path == "/api/tests":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.tests(
@@ -13685,7 +13925,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             elif path.startswith("/api/timetable/"):
                 self.send_json(200, {"ok": True, "data": self.service.update_timetable(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/evaluations":
-                self.send_json(200, {"ok": True, "data": self.service.upsert_evaluation(user, payload)})
+                if "session_id" in payload:
+                    self.send_json(200, {"ok": True, "data": self.service.save_evaluation_session(user, payload)})
+                else:
+                    self.send_json(200, {"ok": True, "data": self.service.upsert_evaluation(user, payload)})
             elif path == "/api/tests":
                 self.send_json(201, {"ok": True, "data": self.service.add_test(user, payload)})
             elif path == "/api/test-results":

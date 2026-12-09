@@ -2499,18 +2499,131 @@ async function timetable(el){
   };
 }
 async function evaluations(el){
-  let list,classesList;
-  try{[list,classesList]=await Promise.all([load('/api/evaluations','evaluations'),load('/api/classes','classes')]);}
+  let classesList;
+  try{classesList=await load('/api/classes','classes');}
   catch(_error){
-    el.innerHTML=head('Đánh giá hàng ngày','Theo dõi nhận xét và điểm theo buổi học.')+'<div class="card empty" role="alert"><p>Không thể tải dữ liệu đánh giá.</p><button class="ghost" type="button" id="evaluation-retry">Thử lại</button></div>';
+    el.innerHTML=head('Đánh giá hàng ngày','Chọn lớp và buổi học để ghi nhận tiến độ.')+'<div class="card empty" role="alert"><p>Không thể tải danh sách lớp.</p><button class="ghost" type="button" id="evaluation-retry">Thử lại</button></div>';
     $('#evaluation-retry')?.addEventListener('click',()=>render());
     return;
   }
-  const canCreate=['ADMIN','STAFF','TEACHER'].includes(state.user.role);
-  el.innerHTML=head('Đánh giá hàng ngày','Theo dõi nhận xét và điểm theo buổi học.',canCreate?'<button class="primary" id="add-evaluation">Ghi đánh giá</button>':'')+`<div class="filter-strip"><label>Lớp<select id="evaluation-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="evaluation-status-filter"><option value="">Tất cả</option>${['DRAFT','PUBLISHED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Từ ngày<input id="evaluation-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="evaluation-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="evaluation-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('đánh giá',[{label:'Ngày',key:'session_date'},{label:'Lớp',key:'class_code'},{label:'Học viên',render:x=>`${esc(x.student_code)} — ${esc(x.full_name)}`},{label:'Điểm',key:'score'},{label:'Trạng thái',key:'status'},{label:'Ghi chú',key:'note'}],list);
-  $('#add-evaluation')?.addEventListener('click',()=>evaluationModal());
-  const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
-  attachServerTableFilters(el,tableId,['evaluation-class-filter','evaluation-status-filter','evaluation-date-from','evaluation-date-to','evaluation-filter-clear'],'/api/evaluations',v=>{const q=new URLSearchParams();if(v['evaluation-class-filter'])q.set('class',v['evaluation-class-filter']);if(v['evaluation-status-filter'])q.set('status',v['evaluation-status-filter']);if(v['evaluation-date-from'])q.set('date_from',v['evaluation-date-from']);if(v['evaluation-date-to'])q.set('date_to',v['evaluation-date-to']);return q;},'evaluations');
+  const canWrite=['ADMIN','STAFF','TEACHER'].includes(state.user?.role);
+  const statusMarkup=`<div class="filter-strip evaluation-filters"><label>Trạng thái lớp<select id="evaluation-class-status"><option value="ACTIVE">Đang học</option><option value="COMPLETED">Đã học</option><option value="ALL">Tất cả</option></select></label><label>Lớp<select id="evaluation-class-filter"><option value="">Chọn lớp</option></select></label><label>Buổi học<select id="evaluation-session-filter" disabled><option value="">Chọn buổi học</option></select></label></div>`;
+  el.innerHTML=head('Đánh giá hàng ngày','Chọn lớp và buổi học, sau đó chấm từng học viên hoặc đánh giá nhanh cả lớp.')+statusMarkup+'<div id="evaluation-session-panel"><div class="card empty">Chọn lớp để xem các buổi học.</div></div>';
+  const panel=$('#evaluation-session-panel'), classSelect=$('#evaluation-class-filter'), sessionSelect=$('#evaluation-session-filter'), classStatus=$('#evaluation-class-status');
+  const visibleClasses=()=>classesList.filter(row=>{
+    const completed=['COMPLETED','CLOSED','FINISHED'].includes(String(row.status||'').toUpperCase());
+    return classStatus.value==='ALL'||(classStatus.value==='COMPLETED'?completed:!completed);
+  });
+  const refreshClasses=()=>{
+    const previous=classSelect.value, rows=visibleClasses();
+    classSelect.innerHTML='<option value="">Chọn lớp</option>'+rows.map(row=>`<option value="${esc(row.id)}">${esc(row.code)} — ${esc(row.course_name||row.name)}</option>`).join('');
+    if(rows.some(row=>String(row.id)===previous)) classSelect.value=previous;
+  };
+  const getSessionContext=()=>({
+    classId:classSelect.value,
+    classRow:classesList.find(row=>String(row.id)===String(classSelect.value)),
+    sessionId:sessionSelect.value,
+  });
+  let activeDetail=null;
+  const showError=message=>{panel.innerHTML=`<div class="card empty" role="alert"><p>${esc(message||'Không tải được dữ liệu đánh giá.')}</p><button class="ghost" id="evaluation-session-retry" type="button">Thử lại</button></div>`;$('#evaluation-session-retry')?.addEventListener('click',loadSelectedSession);};
+  async function loadSelectedSession(){
+    const {classId,sessionId}=getSessionContext();
+    if(!classId||!sessionId){activeDetail=null;panel.innerHTML='<div class="card empty">Chọn lớp và buổi học để xem danh sách học viên.</div>';return;}
+    panel.innerHTML='<div class="card empty" role="status"><span class="evaluation-loading-dot" aria-hidden="true"></span> Đang tải danh sách học viên…</div>';
+    try{
+      const query=new URLSearchParams({class_id:classId,session_id:sessionId});
+      activeDetail=(await api(`/api/evaluations?${query}`)).data;
+      renderSelectedSession();
+    }catch(error){showError(error.message);}
+  }
+  function renderSelectedSession(){
+    if(!activeDetail)return;
+    const detail=activeDetail, session=detail.session, students=detail.roster||[], canManagePublished=!!detail.can_edit_published;
+    const classLabel=`${detail.class.code} · Buổi ${session.session_number||'—'} · ${formatDateValue(session.session_date)}`;
+    const rows=students.map(student=>{
+      const record=student.evaluation, published=record?.status==='PUBLISHED';
+      const canEdit=canWrite&&(!published||canManagePublished);
+      const action=canEdit?'Đánh giá':'Xem';
+      return `<tr><td>${esc(student.student_code||'—')}</td><td>${esc(student.full_name)}</td><td>${record?(published?'<span class="badge green">Đã công bố</span>':'<span class="badge">Đã đánh giá</span>'):'<span class="muted">Chưa đánh giá</span>'}</td><td>${record?.score==null?'—':esc(record.score)}</td><td><button class="ghost evaluation-student-open" type="button" data-student-id="${Number(student.student_id)}">${action}</button></td></tr>`;
+    }).join('');
+    const table=students.length?`<div class="table-wrap"><table><thead><tr><th>Mã học viên</th><th>Học viên</th><th>Trạng thái</th><th>Điểm TB /10</th><th>Thao tác</th></tr></thead><tbody>${rows}</tbody></table></div>`:'<div class="empty evaluation-roster-empty">Lớp chưa có học viên đang ghi danh. Hãy ghi danh học viên vào lớp trước khi đánh giá.</div>';
+    panel.innerHTML=`<section class="card evaluation-session-card"><div class="evaluation-session-header"><div><p class="eyebrow">${esc(detail.class.code)}</p><h2>${esc(detail.class.name||detail.class.course_name||detail.class.code)}</h2><p class="muted">${esc(classLabel)} · ${esc(session.start_time||'')}–${esc(session.end_time||'')}</p></div><div class="evaluation-counts"><span>Số HV đã đánh giá: <b>${Number(detail.evaluated_count||0)}/${students.length}</b></span><span>Số HV đã publish: <b>${Number(detail.published_count||0)}/${students.length}</b></span></div></div><div class="evaluation-session-actions"><button class="primary" type="button" id="evaluation-quick" ${canWrite&&students.length?'':'disabled'}>Đánh giá nhanh</button></div><label class="evaluation-general-comment">Nhận xét chung cả lớp<textarea id="evaluation-general-comment" rows="3" maxlength="2000" ${canWrite?'':'disabled'}>${esc(detail.general_comment||'')}</textarea></label><div class="evaluation-comment-actions">${canWrite?'<button class="primary" id="evaluation-save-comment" type="button">Cập nhật</button>':''}</div>${table}${!canManagePublished&&detail.published_count?'<p class="muted evaluation-lock-note">Khi đã publish, chỉ Quản lý mới được phép chỉnh sửa bài đánh giá.</p>':''}</section>`;
+    $('#evaluation-quick')?.addEventListener('click',()=>openQuickEvaluation(detail));
+    $('#evaluation-save-comment')?.addEventListener('click',saveGeneralComment);
+    panel.querySelectorAll('.evaluation-student-open').forEach(button=>button.addEventListener('click',()=>{
+      const student=students.find(row=>String(row.student_id)===button.dataset.studentId);
+      if(student)openStudentEvaluation(detail,student);
+    }));
+  }
+  async function saveEntries(entries, generalComment){
+    const {classId,sessionId}=getSessionContext();
+    const buttons=[...panel.querySelectorAll('button')];
+    const submit=buttons.find(button=>button.dataset.saving==='1');
+    if(submit){submit.disabled=true;submit.dataset.originalText=submit.textContent;submit.textContent='Đang lưu…';}
+    try{
+      const body={class_id:Number(classId),session_id:Number(sessionId),evaluations:entries};
+      if(generalComment!==undefined)body.general_comment=generalComment;
+      const saved=(await api('/api/evaluations',{method:'POST',body})).data;
+      activeDetail=saved;renderSelectedSession();toast('Đã lưu đánh giá buổi học');
+    }catch(error){toast(error.message);throw error;}
+    finally{if(submit?.isConnected){submit.disabled=false;submit.textContent=submit.dataset.originalText||submit.textContent;delete submit.dataset.saving;}}
+  }
+  async function saveGeneralComment(event){
+    const button=event.currentTarget;button.dataset.saving='1';
+    await saveEntries([],$('#evaluation-general-comment')?.value||'').catch(()=>{});
+  }
+  function evaluationStudentMarkup(detail,student){
+    const record=student.evaluation, locked=record?.status==='PUBLISHED'&&!detail.can_edit_published, disabled=!canWrite||locked;
+    const scores=record?.criteria_scores||{};
+    const rubric=detail.criteria.map((criterion,index)=>`<label>${esc(criterion.name)} <span class="muted">/${esc(criterion.max_score)}</span><input class="evaluation-score" data-criterion-key="${esc(criterion.key)}" type="number" min="0" max="${esc(criterion.max_score)}" step="0.1" value="${scores[criterion.key]??''}" ${disabled?'disabled':''}></label>`).join('');
+    const wrap=document.createElement('div');wrap.className='modal-backdrop';
+    wrap.innerHTML=`<section class="modal evaluation-modal" role="dialog" aria-modal="true" aria-labelledby="evaluation-student-title"><h2 id="evaluation-student-title">${record?'Đánh giá học viên':'Đánh giá học viên'}</h2><p class="muted">${esc(student.student_code)} · ${esc(student.full_name)} · ${formatDateValue(detail.session.session_date)}</p>${locked?'<p class="evaluation-lock-note" role="note">Khi đã publish, chỉ Quản lý mới được phép chỉnh sửa bài đánh giá.</p>':''}<form class="evaluation-entry-form"><div class="evaluation-rubric">${rubric}</div><label>Nhận xét<textarea name="note" rows="3" maxlength="500" ${disabled?'disabled':''}>${esc(record?.note||'')}</textarea></label><label class="evaluation-publish-check"><input name="publish" type="checkbox" ${record?.status==='PUBLISHED'?'checked':''} ${disabled?'disabled':''}> Publish đánh giá</label><div class="form-actions"><button type="button" class="ghost evaluation-modal-close">Đóng</button>${disabled?'': '<button type="submit" class="primary">Lưu</button>'}</div><p class="error modal-error" role="alert"></p></form></section>`;
+    document.body.append(wrap);wrap.querySelector('.evaluation-modal-close').onclick=()=>wrap.remove();
+    if(disabled)return;
+    wrap.querySelector('form').onsubmit=async event=>{
+      event.preventDefault();const form=event.currentTarget;const criteriaScores={};form.querySelectorAll('.evaluation-score').forEach(input=>{criteriaScores[input.dataset.criterionKey]=input.value;});
+      const save=form.querySelector('[type=submit]');save.disabled=true;save.textContent='Đang lưu…';
+      try{await saveEntries([{student_id:Number(student.student_id),criteria_scores:criteriaScores,note:form.elements.note.value,status:form.elements.publish.checked?'PUBLISHED':'DRAFT'}]);wrap.remove();}
+      catch(error){save.disabled=false;save.textContent='Lưu';form.querySelector('.modal-error').textContent=error.message;}
+    };
+  }
+  function openStudentEvaluation(detail,student){evaluationStudentMarkup(detail,student);}
+  function openQuickEvaluation(detail){
+    const students=(detail.roster||[]).filter(student=>!(student.evaluation?.status==='PUBLISHED'&&!detail.can_edit_published));
+    if(!students.length){toast('Không có học viên được phép cập nhật trong buổi học này.');return;}
+    const wrap=document.createElement('div');wrap.className='modal-backdrop';
+    const rubric=detail.criteria.map(criterion=>`<th>${esc(criterion.name)}<small>/${esc(criterion.max_score)}</small></th>`).join('');
+    const rows=students.map(student=>{
+      const record=student.evaluation, scores=record?.criteria_scores||{};
+      return `<tr data-evaluation-student="${Number(student.student_id)}"><td>${esc(student.student_code||'—')} · ${esc(student.full_name)}</td>${detail.criteria.map(criterion=>`<td><input class="evaluation-score" aria-label="${esc(student.full_name)} · ${esc(criterion.name)}" data-criterion-key="${esc(criterion.key)}" type="number" min="0" max="${esc(criterion.max_score)}" step="0.1" value="${scores[criterion.key]??''}"></td>`).join('')}<td><input class="evaluation-note" aria-label="Nhận xét ${esc(student.full_name)}" value="${esc(record?.note||'')}" maxlength="500"></td><td><label class="evaluation-publish-check"><input class="evaluation-publish" type="checkbox" ${record?.status==='PUBLISHED'?'checked':''}> Publish</label></td></tr>`;
+    }).join('');
+    wrap.innerHTML=`<section class="modal modal-wide evaluation-quick-modal" role="dialog" aria-modal="true" aria-labelledby="evaluation-quick-title"><h2 id="evaluation-quick-title">Đánh giá nhanh · ${esc(detail.class.code)} · Buổi ${esc(detail.session.session_number||'—')}</h2><p class="muted">${formatDateValue(detail.session.session_date)} · Chấm tiêu chí cho từng học viên rồi lưu một lần.</p><div class="table-wrap"><table><thead><tr><th>Học viên</th>${rubric}<th>Nhận xét</th><th>Publish</th></tr></thead><tbody>${rows}</tbody></table></div><label class="evaluation-general-comment">Nhận xét chung cả lớp<textarea class="evaluation-quick-comment" rows="3" maxlength="2000">${esc(detail.general_comment||'')}</textarea></label><div class="form-actions"><button type="button" class="ghost evaluation-modal-close">Đóng</button><button type="button" class="primary evaluation-quick-save">Lưu đánh giá</button></div><p class="error modal-error" role="alert"></p></section>`;
+    document.body.append(wrap);wrap.querySelector('.evaluation-modal-close').onclick=()=>wrap.remove();
+    wrap.querySelector('.evaluation-quick-save').onclick=async event=>{
+      const button=event.currentTarget;button.disabled=true;button.textContent='Đang lưu…';
+      const entries=[...wrap.querySelectorAll('[data-evaluation-student]')].map(row=>{
+        const criteriaScores={};row.querySelectorAll('.evaluation-score').forEach(input=>{criteriaScores[input.dataset.criterionKey]=input.value;});
+        return {student_id:Number(row.dataset.evaluationStudent),criteria_scores:criteriaScores,note:row.querySelector('.evaluation-note').value,status:row.querySelector('.evaluation-publish').checked?'PUBLISHED':'DRAFT'};
+      });
+      try{await saveEntries(entries,wrap.querySelector('.evaluation-quick-comment').value);wrap.remove();}
+      catch(error){button.disabled=false;button.textContent='Lưu đánh giá';wrap.querySelector('.modal-error').textContent=error.message;}
+    };
+  }
+  classStatus.addEventListener('change',refreshClasses);
+  classSelect.addEventListener('change',async()=>{
+    const {classRow}=getSessionContext();sessionSelect.disabled=true;sessionSelect.innerHTML='<option value="">Đang tải buổi học…</option>';panel.innerHTML='<div class="card empty" role="status"><span class="evaluation-loading-dot" aria-hidden="true"></span> Đang tải buổi học…</div>';
+    if(!classRow){sessionSelect.innerHTML='<option value="">Chọn buổi học</option>';panel.innerHTML='<div class="card empty">Chọn lớp và buổi học để xem danh sách học viên.</div>';return;}
+    try{
+      const query=new URLSearchParams({class_code:classRow.code});
+      const sessions=(await api(`/api/timetable?${query}`)).data.filter(row=>row.status!=='CANCELLED');
+      sessionSelect.innerHTML='<option value="">Chọn buổi học</option>'+sessions.map(row=>`<option value="${esc(row.id)}">Buổi ${esc(row.session_number||'—')} · ${formatDateValue(row.session_date)} · ${esc(row.start_time||'')}–${esc(row.end_time||'')}</option>`).join('');
+      sessionSelect.disabled=!sessions.length;
+      if(!sessions.length)panel.innerHTML='<div class="card empty">Lớp chưa có lịch buổi học. <a href="/training/timetable">Mở Lịch học</a> để tạo buổi học trước khi đánh giá.</div>';
+      else panel.innerHTML='<div class="card empty">Chọn buổi học để xem danh sách học viên.</div>';
+    }catch(error){showError(error.message);}
+  });
+  sessionSelect.addEventListener('change',loadSelectedSession);
+  refreshClasses();
 }
 async function tests(el){
   el.classList.add('training-assessments-screen');
@@ -3811,7 +3924,6 @@ async function timetableEditModal(id){
 }
 async function timetableStudentsModal(id){try{const d=await api(`/api/timetable/${id}/students`);const rows=d.data||[];const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal modal-wide"><h2>Danh sách học viên</h2><p class="muted">${rows.length} học viên đã ghi danh cho buổi học này.</p>${rows.length?`<div class="table-wrap"><table><thead><tr><th>Mã</th><th>Họ tên</th><th>Email</th><th>Điện thoại</th><th>Trạng thái</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.student_code)}</td><td>${esc(x.full_name)}</td><td>${esc(x.email||'—')}</td><td>${esc(x.phone||'—')}</td><td><span class="badge green">${esc(statusLabel(x.enrollment_status))}</span></td></tr>`).join('')}</tbody></table></div>`:'<div class="empty">Chưa có học viên ghi danh.</div>'}<div class="form-actions"><button class="ghost close-modal">Đóng</button></div></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();}catch(err){toast(err.message);}}
 async function timetableCancel(id){confirmDeleteModal({title:'Xác nhận hủy buổi học',message:'Buổi học sẽ chuyển sang trạng thái đã hủy.',onConfirm:async()=>{await api(`/api/timetable/${id}/cancel`,{method:'POST',body:{}});toast('Đã hủy buổi học');render();}});}
-async function evaluationModal(){const [classesList,studentsList]=await Promise.all([load('/api/classes','classes'),load('/api/students','students')]);formModal('Ghi đánh giá','/api/evaluations',[{name:'class_id',label:'Lớp',options:classesList.map(x=>({value:x.id,label:`${x.code} — ${x.course_name}`}))},{name:'student_id',label:'Học viên',options:studentsList.map(x=>({value:x.id,label:`${x.student_code} — ${x.full_name}`}))},{name:'session_date',label:'Ngày',type:'text',inputmode:'numeric',placeholder:'dd/mm/yyyy',dateInput:true},{name:'score',label:'Điểm (0–10)',type:'number',required:false},{name:'status',label:'Trạng thái',options:[{value:'DRAFT',label:'Nháp'},{value:'PUBLISHED',label:'Đã công bố'}]},{name:'note',label:'Ghi chú',required:false,wide:true}], 'Đã lưu đánh giá');}
 async function testModal(){const classesList=state.data.classes||await load('/api/classes','classes');formModal('Tạo bài kiểm tra','/api/tests',[{name:'class_id',label:'Lớp',options:classesList.map(x=>({value:x.id,label:`${x.code} — ${x.course_name}`}))},{name:'name',label:'Tên bài kiểm tra'},{name:'test_date',label:'Ngày',type:'text',inputmode:'numeric',placeholder:'dd/mm/yyyy',dateInput:true},{name:'max_score',label:'Điểm tối đa',type:'number',value:'10'}], 'Đã tạo bài kiểm tra');}
 async function testResultsModal(id,canEdit){
   try {
