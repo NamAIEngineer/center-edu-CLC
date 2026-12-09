@@ -39,3 +39,10 @@ Local interaction screenshots in `screenshots/` cover the list actions, builder,
 ## Remaining limits
 
 This audit covers the survey routes only. It does not establish whole-app parity, populated-data parity for the live survey screens, or complete role coverage across the application.
+
+## Production release
+
+- Code commit `67881fefca5a4ac692068c6a64906fb8dcbcdf11` is on `main` and deployed at `/srv/center-edu/releases/67881fefca5a4ac692068c6a64906fb8dcbcdf11`; `/srv/center-edu/current` points to it and `center-edu.service` is active.
+- The VPS was already authenticated in the ORCA `root@vps-EassyEnglish` terminal. Release verification passed: local and public HTTPS health returned HTTP 200, `/survey` returned HTTP 200, and public `app.js`, `app.css`, and `modules/survey.js` hashes matched the release.
+- A SQLite online backup was created at `/var/lib/center-edu/backups/pre-67881fe-20261210.sqlite3` with mode `0600`. Production database `quick_check` passed before and after. All 83 table definitions and the schema digest remained unchanged; the row-count digest was identical before and after (`d1731652957c905500c0b9b704c851e635d4cd492d683dc037dd6575da7f1086`). No production or demo CRUD was run.
+- Previous release `/srv/center-edu/releases/5646fc769e4dab0f7e48db44601f7566fff672f8` remains available for rollback.
