@@ -67,3 +67,12 @@
 - Public GET `/` and `/api/health` returned HTTP 200. The public `/modules/training_routes.js` SHA-256 matches the deployed commit. The guarded restart recovered from the brief no-listener interval and reached healthy status.
 - Local browser E2E passed through class create, direct roster transition, enrollment, schedule edit, lesson-plan navigation, session history, and mobile checks; 32 focused Python tests passed. Demo Step 3 was compared using a synthetic class that was deleted after the read-only inspection. Evidence is in `../class-create-demo-parity-20261208/report.md`.
 - This deployment closes only the reported class-flow gap. It does not close the app-wide CRUD, role, and visual-parity audit.
+
+## Course lesson editor parity — 2026-12-09
+
+- Commit `84d8cb60a72826da015df26753e40243c42e53c0` was pushed to `main` and deployed at `/srv/center-edu/releases/84d8cb60a72826da015df26753e40243c42e53c0`; `/srv/center-edu/current` resolves to it.
+- `center-edu.service` is active and enabled. Public HTTPS `/` and `/api/health` return HTTP 200; `app.js`, `app.css`, and `modules/training_routes.js` return HTTP 200 and their public SHA-256 values match the deployed release.
+- Before the release switch, SQLite online backup `/var/lib/center-edu/backups/pre-84d8cb6-20261209.sqlite3` was created with mode `0600`. The backup and active production DB both pass `PRAGMA integrity_check`.
+- Production continues using `/var/lib/center-edu/center-edu-69f8a587.sqlite3`. All 81 pre-release tables have identical row counts. Startup added only the empty `course_lecture_plan_files` table; no existing production row count changed.
+- `python3 test_all.py` passed **437 tests** on the isolated local fixture. The editor E2E verified two-file create, reload persistence, separate downloads, removal during edit, post-save persistence, and mobile layout. Demo comparison was read-only; workspace and demo DBs were not written. No production CRUD or DNS change was performed.
+- The editor comparison and screenshots are in `../course-lesson-edit-route-20261209/report.md`. This is one incremental fix; the full app parity audit remains open.

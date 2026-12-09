@@ -35,6 +35,12 @@ This release slice covers the course lesson editor route and its file attachment
 - [Local list with both attachments](screenshots/local-list-multiple-files.png)
 - [Local mobile edit form](screenshots/local-edit-mobile.png)
 
-## Release boundary
+## Production release
 
-Production deployment verification is recorded in `../production-deploy-20261209/report.md` after the tested commit is pushed and switched. The production database must be backed up through SQLite's online backup API and checked for preserved existing rows after restart. This release is an incremental course-workflow fix; the remaining app-wide audit continues.
+- Code commit `84d8cb60a72826da015df26753e40243c42e53c0` was pushed to `main` and deployed at `/srv/center-edu/releases/84d8cb60a72826da015df26753e40243c42e53c0`; `/srv/center-edu/current` resolves to that release.
+- `center-edu.service` is active and enabled. Internal and public HTTPS `/api/health` return `ok`; public `/` and the served JS assets return HTTP 200 with a valid HTTPS request.
+- Public SHA-256 values for `app.js`, `app.css`, and `modules/training_routes.js` match the deployed release files.
+- Before restart, SQLite online backup `/var/lib/center-edu/backups/pre-84d8cb6-20261209.sqlite3` was created with mode `0600`; both it and the active DB pass `PRAGMA integrity_check`.
+- Production keeps using `/var/lib/center-edu/center-edu-69f8a587.sqlite3`. All 81 pre-release tables retain their row counts; the only schema addition is empty `course_lecture_plan_files`. No production CRUD, workspace DB writes, demo DB writes, or DNS changes were made.
+- Live production CRUD was not run because it would write test records into the customer-facing database. The complete create/edit/reload/download/remove workflow was verified against a disposable local database before deployment.
+- This is an incremental course-workflow fix; app-wide screen, CRUD, role, and demo parity work remains open. See `../production-deploy-20261209/report.md` for the deployment record.
