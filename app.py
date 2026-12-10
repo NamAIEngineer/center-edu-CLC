@@ -3031,10 +3031,8 @@ class CenterEduService:
                 "INSERT INTO potential_customers(customer_code,full_name,phone,email,source,status,sale_owner,sale_assistant,interest,note,date_of_birth,branch,tag,care_course,interested_course,test_appointment,test_score,trial_status,care_progress) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (f"KH-TIEM-{index:04d}", vietnamese_names[index - 1], f"09{12000000 + index:08d}", f"khachhang{index:04d}@demo.center.edu.vn", ["Website", "Facebook", "Giới thiệu", "Sự kiện"][index % 4], potential_statuses[index - 1], sale_names[index % len(sale_names)], sale_names[(index + 1) % len(sale_names)], course_names[index % len(course_names)], "Đang theo dõi", f"19{88 + (index % 12):02d}-{(index % 12) + 1:02d}-{(index % 25) + 1:02d}", branches[index % len(branches)], "⭐" if index % 3 == 0 else "", course_names[index % len(course_names)], course_names[(index + 1) % len(course_names)], f"2026-{(index % 11) + 1:02d}-{(index % 24) + 1:02d}" if index % 4 else None, round(5.0 + (index % 51) / 10, 1) if index % 4 else None, "Đã đăng ký" if index % 3 == 0 else ("Đang chờ" if index % 3 == 1 else ""), f"{(index % 5) + 1}/5"),
             )
-        # The reference status strip's successful-care count is an interaction
-        # aggregate, not a mutually exclusive customer status. Seed the same
-        # local distinction with 43 durable care events so the UI can derive
-        # the number from persisted records instead of hard-coding a label.
+        # Seed the local successful-care KPI with durable follow-up events so
+        # the UI derives its value from persisted records, not a hard-coded label.
         success_events = self.db.execute("SELECT COUNT(*) FROM potential_customer_followups WHERE outcome='Chăm sóc thành công'").fetchone()[0]
         potential_rows = self.db.execute("SELECT id FROM potential_customers ORDER BY id LIMIT 46").fetchall()
         if success_events < 43 and potential_rows:
@@ -11358,10 +11356,10 @@ class CenterEduService:
         return rows_dict(self.db.execute(sql, params).fetchall())
 
     def potential_customer_summary(self, actor: sqlite3.Row, scope: str = "") -> Dict[str, Any]:
-        """Return visible-prospect status counts and successful-care events.
+        """Return visible-prospect status counts and local successful-care events.
 
-        The reference's "Chăm sóc thành công" bucket counts persisted follow-up
-        events, so one prospect can contribute more than one successful care.
+        Each matching follow-up is counted once; one prospect can contribute
+        multiple successful-care events.
         """
         require_role(actor, "ADMIN", "STAFF")
         scope = clean_text(scope, 24).lower()

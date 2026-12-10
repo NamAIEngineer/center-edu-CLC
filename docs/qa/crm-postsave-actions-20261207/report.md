@@ -55,7 +55,7 @@ The post-save scenario was rerun against a fresh production-bootstrap SQLite dat
 
 The richer Sale fixture exposed a post-save failure that the smaller earlier fixture did not cover. The Sale API applied an invented 21-record subset (10 NEW, 3 CONTACTED, 7 CONVERTED, 1 LOST). Once the NEW bucket was full, a newly created lead could persist but be absent from Sale's list after reload, leaving its follow-up action menu unreachable. A regression test reproduced the old result: 21 visible records after creating 27.
 
-The Sale and CRM list now use the same complete, actor-scoped prospect set. Their summary counts are derived from that same set; “Chăm sóc thành công” follows the visible `CONVERTED` status. This also removes the separate capped Sale success calculation. The old limit did not match the historical demo counter screenshot, but the demo's private aggregation formula remains unverified.
+The Sale and CRM list now use the same complete, actor-scoped prospect set. Their summary counts are derived from that same set; at the time of this verification, “Chăm sóc thành công” followed the visible `CONVERTED` status and the capped Sale calculation was removed. The later 2026-12-10 commit `6ba23bf` changed this KPI to count persisted successful-care events. That later definition supersedes the metric statement here; the live demo's private aggregation formula remains unverified.
 
 - API regression: seed 26 prospects using status counts 10 NEW, 4 CONTACTED, 11 CONVERTED, and 1 LOST, then create a newer NEW prospect. The list, summary, search, and CSV include the new record; CRM and Sale summary values agree.
 - Focused API/regression run: **8 tests passed**. `py_compile`, browser-test JavaScript syntax, and `git diff --check` passed.

@@ -1975,13 +1975,17 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(invalid, 400)
         self.assertEqual(payload["error"]["code"], "VALIDATION_ERROR")
 
-    def test_sale_potential_summary_matches_statuses_and_keeps_new_records_reachable(self):
-        """Sale view, summary, search, and export include new leads beyond the reference counts."""
+    def test_sale_potential_summary_counts_successful_care_events_and_keeps_new_records_reachable(self):
+        """Sale view keeps new leads reachable and counts saved successful-care events."""
         admin = ApiClient(self.server)
         self.assertEqual(admin.request("POST", "/api/auth/login", {
             "login": "admin", "password": TEST_PASSWORD,
         })[0], 200)
+        baseline_status, baseline = admin.request("GET", "/api/potential-customers?scope=sale")
+        self.assertEqual(baseline_status, 200, baseline)
+        baseline_successful = baseline["summary"]["successful"]
         statuses = (["NEW"] * 10) + (["CONTACTED"] * 4) + (["CONVERTED"] * 11) + (["LOST"] * 1)
+        converted_ids = []
         for index, status in enumerate(statuses, start=1):
             created_status, created = admin.request("POST", "/api/potential-customers", {
                 "full_name": f"Sale Lens Prospect {index}",
@@ -1991,6 +1995,8 @@ class CenterEduApiTests(unittest.TestCase):
                 "sale_assistant": "Sale B",
             })
             self.assertEqual(created_status, 201)
+            if status == "CONVERTED":
+                converted_ids.append(created["data"]["id"])
         newest_status, newest = admin.request("POST", "/api/potential-customers", {
             "full_name": "Sale Lens Newest Prospect",
             "status": "NEW",
@@ -2007,11 +2013,21 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(payload["summary"]["total"], 27)
         self.assertEqual(payload["summary"]["new"], 11)
         self.assertEqual(payload["summary"]["contacted"], 4)
-        self.assertEqual(payload["summary"]["successful"], 11)
+        self.assertEqual(payload["summary"]["successful"], baseline_successful)
         self.assertEqual(payload["summary"]["cancelled"], 1)
+        for index, customer_id in enumerate(converted_ids, start=1):
+            followup_status, followup = admin.request("POST", f"/api/potential-customers/{customer_id}/followups", {
+                "action_type": "CALL",
+                "outcome": "Chăm sóc thành công",
+                "note": f"Sale Lens successful-care event {index}",
+            })
+            self.assertEqual(followup_status, 201, followup)
+        status, payload = admin.request("GET", "/api/potential-customers?scope=sale")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["summary"]["successful"], baseline_successful + len(converted_ids))
         crm_status, crm = admin.request("GET", "/api/potential-customers")
         self.assertEqual(crm_status, 200, crm)
-        self.assertEqual(crm["summary"], payload["summary"], "CRM and Sale use the same visible status definitions")
+        self.assertEqual(crm["summary"], payload["summary"], "CRM and Sale use the same actor-scoped summary semantics")
         filtered_status, filtered = admin.request("GET", "/api/potential-customers?scope=sale&q=SALE-LENS-NEWEST")
         self.assertEqual(filtered_status, 200, filtered)
         self.assertEqual([row["id"] for row in filtered["data"]], [newest_id])

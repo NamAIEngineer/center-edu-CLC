@@ -22,4 +22,6 @@ Kiểm thử dùng database tạm, tự xóa khi kết thúc; không sửa DB wo
 
 Đây là sửa lỗi trong bộ đếm CRM và kiểm tra lại luồng CRM sau lưu. Nó không chứng minh toàn app đạt parity.
 
-Trạng thái phát hành: đang chờ commit, push và kiểm tra production.
+Commit `6ba23bfaec9fc5f3072b97f05c9e6ee18cf413fe` đã được đẩy lên `main` và triển khai; bản kế tiếp `5149090137b715e1a57f3329c685f6c9fc936e5f` cũng được triển khai ngày 10/12/2026. Sau release mới nhất, dịch vụ production active, health và route CRM công khai đều trả HTTP 200. Tài liệu hậu kiểm và bản sao lưu DB nằm tại `docs/qa/crm-branch-manager-api-20261210/report.md`.
+
+Kiểm thử toàn Python sau release phát hiện một assertion cũ trong `test_app.py`: fixture tạo 11 hồ sơ `CONVERTED` nhưng không tạo các sự kiện chăm sóc, trong khi mã hiện tại đếm sự kiện đã lưu. Fixture được cập nhật để kiểm tra rõ hai điều kiện: đổi trạng thái hồ sơ không tự tăng KPI; thêm 11 sự kiện `Chăm sóc thành công` làm KPI tăng 11. Test hồi quy này và toàn bộ `test_all.py` sau cập nhật đều **PASS**, tổng cộng 442 test (110 root, 304 `tests/`, 28 `modules/tests/`). Đây chỉ là thay đổi fixture/assertion, không đổi runtime. Demo vẫn chưa xác nhận được công thức; không dùng test fixture để kết luận parity.
