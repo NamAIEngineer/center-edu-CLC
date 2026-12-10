@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sqlite3
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -145,6 +147,104 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         persisted = self.admin.request("GET", f"/api/finance/bills/{bill['id']}")[1]["data"]["lines"]
         self.assertEqual((persisted[0]["course_id"], persisted[0]["inventory_item_id"]), (course_id, None))
 
+    def test_invoice_class_link_is_validated_and_persists_per_line(self) -> None:
+        course_status, course_response = self.admin.request("POST", "/api/courses", {
+            "code": "INV-CLASS-COURSE", "name": "Invoice Class Course", "level": "A1",
+            "sessions_count": 8, "hours": 12, "fee_method": "Theo khóa", "fee": 500000, "unit": "Khóa",
+        })
+        self.assertEqual(course_status, 201, course_response)
+        course_id = course_response["data"]["id"]
+        second_course_status, second_course_response = self.admin.request("POST", "/api/courses", {
+            "code": "INV-CLASS-OTHER", "name": "Other Invoice Class Course", "level": "A1",
+            "sessions_count": 8, "hours": 12, "fee_method": "Theo khóa", "fee": 500000, "unit": "Khóa",
+        })
+        self.assertEqual(second_course_status, 201, second_course_response)
+        other_course_id = second_course_response["data"]["id"]
+
+        def create_class(code: str, linked_course_id: int) -> dict:
+            status, response = self.admin.request("POST", "/api/classes", {
+                "course_id": linked_course_id, "code": code, "name": code,
+                "status": "OPEN",
+            })
+            self.assertEqual(status, 201, response)
+            return response["data"]
+
+        first_class = create_class("INV-CLASS-A", course_id)
+        second_class = create_class("INV-CLASS-B", course_id)
+        other_class = create_class("INV-CLASS-OTHER", other_course_id)
+        available = self.admin.request("GET", "/api/finance/bill-classes")
+        self.assertEqual(available[0], 200, available)
+        self.assertIn(first_class["id"], [item["id"] for item in available[1]["data"]])
+
+        payload = self.payload()
+        payload.update({"invoice_code": "INV-LINKED-CLASS", "lines": [
+            {"course_id": course_id, "class_id": first_class["id"], "description": "Tuition", "quantity": 1, "unit_price": 500000},
+        ], "payments": [], "due_dates": []})
+        status, response = self.admin.request("POST", "/api/finance/bills", payload)
+        self.assertEqual(status, 201, response)
+        bill = response["data"]
+        self.assertEqual(bill["class_code"], first_class["code"])
+        self.assertEqual((bill["lines"][0]["class_id"], bill["lines"][0]["class_code"], bill["lines"][0]["class_name"]),
+                         (first_class["id"], first_class["code"], first_class["name"]))
+        saved = self.admin.request("GET", f"/api/finance/bills/{bill['id']}")
+        self.assertEqual(saved[0], 200, saved)
+        self.assertEqual(saved[1]["data"]["lines"][0]["class_id"], first_class["id"])
+
+        update = dict(payload)
+        update.update({"version": bill["version"], "full_body": True})
+        update["lines"] = [{"course_id": course_id, "class_id": second_class["id"],
+                             "description": "Tuition", "quantity": 1, "unit_price": 500000}]
+        status, response = self.admin.request("POST", f"/api/finance/bills/{bill['id']}", update)
+        self.assertEqual(status, 200, response)
+        self.assertEqual(response["data"]["class_code"], second_class["code"])
+        self.assertEqual(response["data"]["lines"][0]["class_id"], second_class["id"])
+
+        invalid = dict(update)
+        invalid.update({"version": response["data"]["version"]})
+        invalid["lines"] = [{"course_id": course_id, "class_id": other_class["id"],
+                              "description": "Tuition", "quantity": 1, "unit_price": 500000}]
+        status, rejected = self.admin.request("POST", f"/api/finance/bills/{bill['id']}", invalid)
+        self.assertEqual(status, 400, rejected)
+        after_rejection = self.admin.request("GET", f"/api/finance/bills/{bill['id']}")[1]["data"]
+        self.assertEqual(after_rejection["lines"][0]["class_id"], second_class["id"])
+
+        legacy = self.payload()
+        legacy.update({"invoice_code": "INV-LEGACY-CLASS", "class_code": "LEGACY-CLASS-CODE"})
+        legacy_status, legacy_response = self.admin.request("POST", "/api/finance/bills", legacy)
+        self.assertEqual(legacy_status, 201, legacy_response)
+        legacy_bill = legacy_response["data"]
+        legacy_edit = dict(legacy)
+        legacy_edit.update({"version": legacy_bill["version"], "full_body": True, "class_selection_touched": False,
+                            "class_code": "", "lines": [dict(line, class_id=None) for line in legacy["lines"]]})
+        kept = self.admin.request("POST", f"/api/finance/bills/{legacy_bill['id']}", legacy_edit)
+        self.assertEqual(kept[0], 200, kept)
+        self.assertEqual(kept[1]["data"]["class_code"], "LEGACY-CLASS-CODE")
+        legacy_edit.update({"version": kept[1]["data"]["version"], "class_selection_touched": True})
+        cleared = self.admin.request("POST", f"/api/finance/bills/{legacy_bill['id']}", legacy_edit)
+        self.assertEqual(cleared[0], 200, cleared)
+        self.assertEqual(cleared[1]["data"]["class_code"], "")
+
+    @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the invoice browser flow")
+    def test_browser_invoice_class_create_view_and_reload(self) -> None:
+        script = Path(__file__).parent / "browser" / "finance-bill-workflow.mjs"
+        artifact_dir = Path(__file__).parent.parent / "docs" / "qa" / "finance-bill-class-link-20261210" / "screenshots"
+        artifact_dir.mkdir(parents=True, exist_ok=True)
+        screenshot = artifact_dir / "invoice-create-with-class.png"
+        env = os.environ.copy()
+        env.update({
+            "CENTER_EDU_TEST_BASE": f"http://127.0.0.1:{self.server.server_port}",
+            "CENTER_EDU_TEST_PASSWORD": "test-invoice-admin-password",
+            "CENTER_EDU_TEST_SCREENSHOT": str(screenshot),
+        })
+        result = subprocess.run(
+            [shutil.which("node"), str(script)], cwd=Path(__file__).parent.parent,
+            env=env, text=True, capture_output=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("PASS invoice UI: class link", result.stdout)
+        self.assertTrue(screenshot.is_file(), screenshot)
+        self.assertTrue(screenshot.with_name("invoice-create-with-class-view.png").is_file())
+
     def test_invalid_financial_totals_do_not_create_or_overwrite(self) -> None:
         invalid = self.payload()
         invalid["payments"] = [{"method": "cash", "amount": 1000000}]
@@ -216,8 +316,8 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         try:
             row = migrated.execute("SELECT invoice_code,payment_amount,customer_type,customer_id,total_amount FROM finance_bills").fetchone()
             self.assertEqual((row["invoice_code"], row["payment_amount"], row["customer_type"]), ("OLD-INV-1", 123000, None))
-            line = migrated.execute("SELECT description,course_id,inventory_item_id FROM finance_bill_lines").fetchone()
-            self.assertEqual(tuple(line), ("Old invoice line", None, None))
+            line = migrated.execute("SELECT description,course_id,inventory_item_id,class_id FROM finance_bill_lines").fetchone()
+            self.assertEqual(tuple(line), ("Old invoice line", None, None, None))
         finally:
             migrated.close()
 

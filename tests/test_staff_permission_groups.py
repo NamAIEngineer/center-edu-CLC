@@ -81,6 +81,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
             with self.subTest(route=route):
                 self.assertEqual(sale.request("GET", f"/api/screen-specs?route={route}")[0], 403)
         self.assertEqual(sale.request("GET", "/api/finance/bills")[0], 200)
+        self.assertEqual(sale.request("GET", "/api/finance/bill-classes")[0], 403)
         self.assertEqual(sale.request("POST", "/api/finance/bills", {})[0], 403)
         self.assertEqual(sale.request("POST", "/api/finance/bills/1", {})[0], 403)
         self.assertEqual(sale.request("POST", "/api/finance/bills/1/confirm", {})[0], 403)
@@ -214,6 +215,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(finance.request("POST", "/api/auth/login", {
             "login": "finance_write_qa", "password": "FinanceWriteQA123",
         })[0], 200)
+        self.assertEqual(finance.request("GET", "/api/finance/bill-classes")[0], 200)
         status, contract = finance.request("POST", "/api/finance/contracts", {
             "contract_code": "FINANCE-GROUP-QA-1", "created_date": "2026-12-07",
         })

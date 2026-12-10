@@ -775,6 +775,7 @@ CREATE TABLE IF NOT EXISTS finance_bill_lines (
     catalog_item_id INTEGER REFERENCES finance_catalog_items(id) ON DELETE SET NULL,
     course_id INTEGER REFERENCES courses(id) ON DELETE SET NULL,
     inventory_item_id INTEGER REFERENCES finance_items(id) ON DELETE SET NULL,
+    class_id INTEGER REFERENCES classes(id) ON DELETE SET NULL,
     description TEXT NOT NULL,
     quantity INTEGER NOT NULL CHECK (quantity > 0),
     unit_price INTEGER NOT NULL CHECK (unit_price >= 0),
@@ -1531,6 +1532,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
         "finance_bill_lines": {
             "course_id": "INTEGER REFERENCES courses(id) ON DELETE SET NULL",
             "inventory_item_id": "INTEGER REFERENCES finance_items(id) ON DELETE SET NULL",
+            "class_id": "INTEGER REFERENCES classes(id) ON DELETE SET NULL",
         },
         "app_registrations": {
             "invoice_id": "INTEGER REFERENCES finance_bills(id) ON DELETE SET NULL",
@@ -8678,8 +8680,11 @@ class CenterEduService:
     def finance_bill_detail(self, actor: sqlite3.Row, bill_id: Any) -> Dict[str, Any]:
         bill = dict(self._finance_bill(actor, bill_id))
         bill["lines"] = rows_dict(self.db.execute(
-            "SELECT catalog_item_id,course_id,inventory_item_id,description,quantity,unit_price,discount,amount "
-            "FROM finance_bill_lines WHERE bill_id=? ORDER BY position", (bill["id"],)
+            "SELECT line.catalog_item_id,line.course_id,line.inventory_item_id,line.class_id,"
+            "class.code AS class_code,class.name AS class_name,line.description,line.quantity,"
+            "line.unit_price,line.discount,line.amount "
+            "FROM finance_bill_lines line LEFT JOIN classes class ON class.id=line.class_id "
+            "WHERE line.bill_id=? ORDER BY line.position", (bill["id"],)
         ).fetchall())
         bill["due_dates"] = rows_dict(self.db.execute(
             "SELECT due_date,amount,note FROM finance_bill_due_dates WHERE bill_id=? ORDER BY position", (bill["id"],)
@@ -8688,6 +8693,10 @@ class CenterEduService:
             "SELECT method,amount FROM finance_bill_payments WHERE bill_id=? ORDER BY id", (bill["id"],)
         ).fetchall())
         return bill
+
+    def finance_bill_classes(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF")
+        return self.classes(actor)
 
     @staticmethod
     def _bill_vnd(value: Any, field: str, *, positive: bool = False) -> int:
@@ -8732,6 +8741,11 @@ class CenterEduService:
                 if row["inventory_item_id"] is not None:
                     existing_sources["inventory"].add(int(row["inventory_item_id"]))
         lines: List[Tuple[Any, ...]] = []
+        needs_class_lookup = any(isinstance(line, dict) and line.get("class_id") not in (None, "") for line in raw_lines)
+        allowed_classes = {
+            int(row["id"]): row for row in self.classes(actor)
+        } if needs_class_lookup else {}
+        class_codes: List[str] = []
         for position, line in enumerate(raw_lines):
             if not isinstance(line, dict):
                 raise AppError(400, "VALIDATION_ERROR", "invalid invoice line")
@@ -8745,9 +8759,11 @@ class CenterEduService:
             item_id = line.get("catalog_item_id")
             course_id = line.get("course_id")
             inventory_item_id = line.get("inventory_item_id")
+            class_raw = line.get("class_id")
             item_id = None if item_id in (None, "") else item_id
             course_id = None if course_id in (None, "") else course_id
             inventory_item_id = None if inventory_item_id in (None, "") else inventory_item_id
+            class_id = None if class_raw in (None, "") else class_raw
             # Older clients represented an unmapped course as COURSE:<id> in
             # catalog_item_id. Accept that shape while persisting an explicit FK.
             if isinstance(item_id, str) and item_id.startswith("COURSE:") and course_id is None:
@@ -8758,13 +8774,16 @@ class CenterEduService:
             source_count = sum(value not in (None, "") for value in (item_id, course_id, inventory_item_id))
             if source_count > 1:
                 raise AppError(400, "VALIDATION_ERROR", "invoice line can reference only one catalog, course, or inventory item")
+            catalog_course_id = None
             if item_id is not None:
                 try:
                     item_id = int(item_id)
                 except (TypeError, ValueError) as exc:
                     raise AppError(400, "VALIDATION_ERROR", "catalog_item_id must be numeric") from exc
-                if self.db.execute("SELECT 1 FROM finance_catalog_items WHERE id=? AND status='ACTIVE'", (item_id,)).fetchone() is None and item_id not in existing_sources["catalog"]:
+                catalog_item = self.db.execute("SELECT course_id,status FROM finance_catalog_items WHERE id=?", (item_id,)).fetchone()
+                if catalog_item is None or (catalog_item["status"] != "ACTIVE" and item_id not in existing_sources["catalog"]):
                     raise AppError(404, "CATALOG_ITEM_NOT_FOUND", "catalog item not found")
+                catalog_course_id = int(catalog_item["course_id"]) if catalog_item["course_id"] is not None else None
             if course_id is not None:
                 try:
                     course_id = int(course_id)
@@ -8785,7 +8804,22 @@ class CenterEduService:
                 ).fetchone()
                 if inventory_item_id < 1 or (active_item is None and inventory_item_id not in existing_sources["inventory"]):
                     raise AppError(404, "FINANCE_ITEM_NOT_FOUND", "active inventory item not found")
-            lines.append((item_id, course_id, inventory_item_id, description, quantity, unit_price, discount, amount, position))
+            class_record = None
+            if class_id is not None:
+                try:
+                    class_id = int(class_id)
+                except (TypeError, ValueError) as exc:
+                    raise AppError(400, "VALIDATION_ERROR", "class_id must be numeric") from exc
+                class_record = allowed_classes.get(class_id)
+                if class_id < 1 or class_record is None:
+                    raise AppError(404, "CLASS_NOT_FOUND", "class not found")
+                line_course_id = course_id or catalog_course_id
+                if line_course_id is not None and int(class_record["course_id"]) != int(line_course_id):
+                    raise AppError(400, "VALIDATION_ERROR", "class must belong to the selected course")
+                class_code = clean_text(class_record["code"], 64)
+                if class_code and class_code not in class_codes:
+                    class_codes.append(class_code)
+            lines.append((item_id, course_id, inventory_item_id, description, quantity, unit_price, discount, amount, position, class_id))
         total = sum(line[7] for line in lines)
         if total > 10**12:
             raise AppError(400, "VALIDATION_ERROR", "invoice total exceeds the allowed amount")
@@ -8816,13 +8850,15 @@ class CenterEduService:
             "lines": lines, "payments": payments, "due_dates": due_dates,
             "total_amount": total, "payment_amount": paid,
             "payment_method": payments[0][0] if len(payments) == 1 else ("MIXED" if payments else ""),
+            "class_code": ", ".join(class_codes),
+            "class_selection_present": bool(class_codes) or payload.get("class_selection_touched") is True,
         }
 
     def _replace_finance_bill_sections(self, bill_id: int, sections: Dict[str, Any]) -> None:
         for table in ("finance_bill_lines", "finance_bill_due_dates", "finance_bill_payments"):
             self.db.execute(f"DELETE FROM {table} WHERE bill_id=?", (bill_id,))
         self.db.executemany(
-            "INSERT INTO finance_bill_lines(bill_id,catalog_item_id,course_id,inventory_item_id,description,quantity,unit_price,discount,amount,position) VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO finance_bill_lines(bill_id,catalog_item_id,course_id,inventory_item_id,description,quantity,unit_price,discount,amount,position,class_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             [(bill_id, *line) for line in sections["lines"]],
         )
         self.db.executemany(
@@ -8852,7 +8888,8 @@ class CenterEduService:
         try:
             cur = self.db.execute(
                 "INSERT INTO finance_bills(invoice_code,contract_code,class_code,subject,customer_name,payment_amount,sales_owner,created_by,center,branch,employee,confirmation_status,payment_method,note,invoice_date,customer_type,customer_id,total_amount) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (invoice_code, clean_text(payload.get("contract_code", ""), 64), clean_text(payload.get("class_code", ""), 64),
+                (invoice_code, clean_text(payload.get("contract_code", ""), 64),
+                 sections["class_code"] if sections and sections["class_selection_present"] else clean_text(payload.get("class_code", ""), 64),
                  clean_text(payload.get("subject", ""), 240), sections["customer_name"] if sections else clean_text(payload.get("customer_name", ""), 160), amount,
                  clean_text(payload.get("sales_owner", ""), 120), actor["id"], clean_text(payload.get("center", ""), 120),
                  clean_text(payload.get("branch", ""), 120), clean_text(payload.get("employee", ""), 120), status,
@@ -8905,7 +8942,8 @@ class CenterEduService:
         amount = sections["payment_amount"] if sections else self._number(payload.get("payment_amount", current["payment_amount"]), "payment_amount", minimum=0)
         invoice_date = self._optional_date(payload.get("invoice_date", current["invoice_date"]), "invoice_date")
         try:
-            params: List[Any] = [invoice_code, clean_text(payload.get("contract_code", current["contract_code"]), 64), clean_text(payload.get("class_code", current["class_code"]), 64),
+            class_code = sections["class_code"] if sections and sections["class_selection_present"] else clean_text(current["class_code"], 64)
+            params: List[Any] = [invoice_code, clean_text(payload.get("contract_code", current["contract_code"]), 64), class_code,
                  clean_text(payload.get("subject", current["subject"]), 240), sections["customer_name"] if sections else clean_text(payload.get("customer_name", current["customer_name"]), 160), amount,
                  clean_text(payload.get("sales_owner", current["sales_owner"]), 120), clean_text(payload.get("center", current["center"]), 120),
                  clean_text(payload.get("branch", current["branch"]), 120), clean_text(payload.get("employee", current["employee"]), 120), status,
@@ -13402,6 +13440,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("expired_date_status", [""])[0],
                     params.get("status_learning", [""])[0], params.get("discount_id", [""])[0],
                 )})
+            elif path == "/api/finance/bill-classes":
+                self.send_json(200, {"ok": True, "data": self.service.finance_bill_classes(user)})
             elif path == "/api/finance/contracts/summary":
                 params = parse_qs(parsed.query)
                 keys = ("q", "payment_status", "contract_status", "sales_owner", "date_from", "date_to", "expiry_from", "expiry_to", "course_id", "branch", "creator", "discount", "expired_date_status", "status_learning", "discount_id")

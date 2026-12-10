@@ -252,6 +252,7 @@ try {
   assert.ok(await invoice.locator('.bill-due-date').first().evaluate(el => el.getBoundingClientRect().width) >= 140, 'invoice schedule date must be wide enough to display dd/mm/yyyy');
   assert.equal(await invoice.locator('.finance-bill-lines tbody tr').count(), 2);
   assert.equal(await invoice.locator('.bill-catalog').first().inputValue(), `COURSE:${fixture.course_id}`, 'contract course source must stay linked on the invoice line');
+  assert.equal(await invoice.locator('.bill-class').first().inputValue(), String(fixture.class1_id), 'contract class must prefill on its matching invoice line');
   assert.match(await invoice.locator('.bill-description').first().inputValue(), /^Buổi · /);
   assert.equal(await invoice.locator('.bill-quantity').first().inputValue(), '24');
   assert.equal(await invoice.locator('.bill-price').first().inputValue(), '350000');
@@ -284,6 +285,8 @@ try {
   const billDetail = await api(page, `/api/finance/bills/${savedBill.id}`);
   assert.equal(billDetail.body.data.lines.length, 3);
   assert.equal(billDetail.body.data.lines[0].course_id, fixture.course_id, 'saved invoice must retain its source course ID');
+  assert.equal(billDetail.body.data.lines[0].class_id, fixture.class1_id, 'saved invoice must retain its class link');
+  assert.equal(billDetail.body.data.lines[0].class_code, `${courseCode}-CLASS-1`);
   assert.equal(billDetail.body.data.lines[2].inventory_item_id, invoiceItemId, 'saved invoice must retain its inventory item ID');
   assert.equal(billDetail.body.data.lines.reduce((sum, line) => sum + line.amount, 0), 7645000);
   assert.equal(billDetail.body.data.lines.reduce((sum, line) => sum + line.discount, 0), 1830000);
@@ -313,6 +316,7 @@ try {
   await nextInvoice.waitFor();
   assert.match(await nextInvoice.locator('.finance-bill-payment-match').innerText(), /còn 300\.000 VND tiền đã thu chưa có hóa đơn/);
   assert.match(await nextInvoice.locator('[data-total]').innerText(), /300\.000 VND/, 'a follow-up invoice must cover only the unbilled receipt');
+  assert.equal(await nextInvoice.locator('.bill-class').first().inputValue(), String(fixture.class1_id), 'follow-up invoice must keep the contract class link');
   assert.equal(await nextInvoice.locator('.finance-bill-due tbody tr').count(), 0, 'a receipt-only follow-up must not repeat the contract due schedule');
   const nextInvoiceCode = await nextInvoice.locator('[name="invoice_code"]').inputValue();
   await nextInvoice.locator('[data-payment="bank_transfer"]').fill('300000');
@@ -328,6 +332,7 @@ try {
   assert.equal(nextBill.payment_amount, 300000);
   const nextBillDetail = await api(page, `/api/finance/bills/${nextBill.id}`);
   assert.equal(nextBillDetail.body.data.due_dates.length, 0);
+  assert.equal(nextBillDetail.body.data.lines[0].class_id, fixture.class1_id, 'follow-up invoice must persist the class link');
 
   await page.goto(`${base}/finance/bill/index`, { waitUntil: 'networkidle' });
   const pendingNextBillRow = page.locator('#screen tbody tr').filter({ hasText: nextInvoiceCode });

@@ -631,6 +631,7 @@ textarea {
 .finance-bill-dialog .bill-line-amount{white-space:nowrap}
 .finance-bill-dialog .finance-bill-lines th:first-child{min-width:190px}
 .finance-bill-dialog .finance-bill-lines .bill-catalog{min-width:175px}
+.finance-bill-dialog .finance-bill-lines .bill-class{min-width:150px}
 .finance-bill-dialog .bill-catalog-hint{display:block;min-height:1.35em;margin-top:4px;font-size:11px}
 .finance-contract-dialog{width:min(1420px,98vw);max-width:1420px;max-height:94vh;overflow:auto;padding:0;border-radius:4px}
 .finance-contract-dialog>h2{position:sticky;top:0;z-index:2;margin:0;padding:20px 24px;background:#fff;border-bottom:1px solid var(--line)}
