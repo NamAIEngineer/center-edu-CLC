@@ -151,6 +151,39 @@ class R19bPeopleAndPotentialTests(unittest.TestCase):
         status, stale = self.admin.request("POST", f"/api/potential-customers/{row['id']}", {**body, "full_name": "TEST stale", **token})
         self.assertEqual(status, 409, stale)
 
+    def test_potential_summary_counts_successful_care_events(self) -> None:
+        status, before = self.admin.request("GET", "/api/potential-customers?scope=sale")
+        self.assertEqual(status, 200, before)
+        before_summary = before["summary"]
+
+        status, created = self.admin.request("POST", "/api/potential-customers", {
+            "full_name": "TEST_R19B Care Summary Lead",
+            "customer_code": "TEST-R19B-CARE-SUMMARY",
+            "branch_id": 1,
+            "status": "CONVERTED",
+        })
+        self.assertEqual(status, 201, created)
+        customer_id = created["data"]["id"]
+        status, after_create = self.admin.request("GET", "/api/potential-customers?scope=sale")
+        self.assertEqual(status, 200, after_create)
+        self.assertEqual(after_create["summary"]["successful"], before_summary["successful"])
+
+        for index in range(2):
+            status, saved = self.admin.request("POST", f"/api/potential-customers/{customer_id}/followups", {
+                "action_type": "CALL",
+                "outcome": "Chăm sóc thành công",
+                "note": f"Successful care event {index + 1}",
+            })
+            self.assertEqual(status, 201, saved)
+
+        status, after = self.admin.request("GET", "/api/potential-customers?scope=sale")
+        self.assertEqual(status, 200, after)
+        summary = after["summary"]
+        # The strip shows successful care interactions; one customer can
+        # contribute more than one event. Unique prospects remain separate.
+        self.assertEqual(summary["total"], before_summary["total"] + 1)
+        self.assertEqual(summary["successful"], before_summary["successful"] + 2)
+
     def test_potential_parallel_full_body_updates_have_one_winner(self) -> None:
         status, created = self.admin.request("POST", "/api/potential-customers", {
             "full_name": "TEST_R19B Parallel Lead", "customer_code": "TEST-R19B-PARALLEL",

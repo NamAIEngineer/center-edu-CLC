@@ -29,6 +29,10 @@ Ngày kiểm tra: 10/12/2026
 
 ## Ranh giới dữ liệu và triển khai
 
-Toàn bộ dữ liệu kiểm thử dùng DB tạm trong thư mục temporary của test và được xóa khi test kết thúc. Không sửa database workspace, demo hay dữ liệu khách production. Chưa deploy phần sửa trong báo cáo này; cần hoàn tất xác minh release và hậu kiểm production trước khi đánh dấu đã phát hành.
+Toàn bộ dữ liệu kiểm thử dùng DB tạm trong thư mục temporary của test và được xóa khi test kết thúc. Không sửa database workspace, demo hay dữ liệu khách production.
+
+**Đã deploy ngày 10/12/2026:** commit `b2a203dc44cb6bca706cc41605f538afedec319c` được đẩy lên `origin/main` và chạy ở `/srv/center-edu/releases/b2a203dc44cb6bca706cc41605f538afedec319c`. `center-edu.service` hoạt động; health cục bộ/công khai trả HTTP 200; route CRM công khai trả HTTP 200; hash của `app.js`, `app.css` và `modules/crm_routes.js` trùng với release. DB production qua `quick_check=ok`; schema liên kết lớp có mặt; row hash và số dòng trước/sau migration không đổi. Có bản SQLite online backup trước đổi release tại `/var/lib/center-edu/backups/pre-b2a203d-20261210.sqlite3` với quyền `0600`. Không chạy CRUD nghiệp vụ trên production.
+
+**Cần làm rõ ở một lượt acceptance sau:** quyền liệt kê lớp của vai trò quản trị là toàn cục, còn hóa đơn giữ `branch` dạng văn bản. Bằng chứng hiện có xác nhận lớp bị giới hạn theo phạm vi tài khoản nếu tài khoản có branch entity scope, nhưng chưa xác định chính sách demo có yêu cầu ràng buộc lớp theo chuỗi chi nhánh ghi trên hóa đơn hay không. Chưa kết luận đây là lỗi.
 
 Phạm vi batch này là liên kết lớp trên hóa đơn. Nó không chứng minh toàn bộ app đã đạt parity; acceptance toàn app vẫn còn các nhóm khác cần kiểm tra.

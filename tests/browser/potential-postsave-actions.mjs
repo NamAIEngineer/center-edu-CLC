@@ -362,6 +362,17 @@ try {
   const saleDetail = await salePage.evaluate(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data, saleLead.id);
   assert.ok(saleDetail.followups.some(row => row.note === 'Sale đã chăm sóc'), 'Sale care action should persist on the record they created');
   await shot(salePage, 'sale-care-saved.png');
+  const careSummaryBefore = await salePage.evaluate(async () => (await window.CenterEdu.api('/api/potential-customers?scope=sale')).summary);
+  for (let index = 0; index < 2; index++) {
+    await salePage.evaluate(async ({ id, index }) => window.CenterEdu.api(`/api/potential-customers/${id}/followups`, {
+      method: 'POST', body: { action_type: 'CALL', outcome: 'Chăm sóc thành công', note: `Summary event ${index + 1}` },
+    }), { id: saleLead.id, index });
+  }
+  await salePage.reload({ waitUntil: 'networkidle' });
+  const careSummaryAfter = await salePage.evaluate(async () => (await window.CenterEdu.api('/api/potential-customers?scope=sale')).summary);
+  assert.equal(careSummaryAfter.successful, careSummaryBefore.successful + 2,
+    'the successful-care bucket should count both persisted follow-up events for one lead');
+  await capture(salePage, 'sale-success-summary-after-reload.png');
   await salePage.close();
   await page.reload({ waitUntil: 'networkidle' });
   assert.equal((await get('/api/potential-customers')).find(x => x.id === lead.id).test_score, 8.5);
@@ -373,7 +384,7 @@ try {
   assert.equal((await get('/api/potential-customers')).some(x => x.id === lead.id), false);
   assert.equal((await get('/api/finance/contracts')).find(x => x.contract_code === 'POSTSAVE-CONTRACT-1')?.student_name, 'Khách thử sau lưu');
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({status:'PASS',scope:'CRM lead post-save actions',checks:['selected branch defaults in the multi-branch create form','long create form scrolls to a reachable save action','lead contract creates a linked student and guardian','selected class enrollment and pending approval persist after reload','contract, student, parent and approval screens render saved records','Sale creates and reloads a lead, then performs care from its action menu','contract and invoice actions are restricted from Sale','care, trial, test, score, pending and call persistence','lead deletion preserves independent contract history'],screenshots:['00-create-potential-selected-branch.png','00b-create-potential-save-visible.png','01-admin-post-save-actions.png','02-admin-care-form.png','03-trial-enrollment-form.png','04-test-appointment-form.png','05-test-score-form.png','06-pending-class-form.png','07-contract-form.png','07a-contract-list-after-save.png','07aa-contract-list-after-reload.png','07ab-enrollment-confirmation-after-save.png','07ac-enrollment-confirmation-after-reload.png','07b-converted-student-after-save.png','07bb-converted-student-after-reload.png','07c-converted-parent-after-save.png','07cc-converted-parent-after-reload.png','08-prepaid-invoice-form.png','09-admin-call-history.png','10-sale-create-customer-form.png','11-sale-created-customer-actions.png','12-sale-created-customer-care-form.png','12-delete-confirmation.png']}));
+  console.log(JSON.stringify({status:'PASS',scope:'CRM lead post-save actions',checks:['selected branch defaults in the multi-branch create form','long create form scrolls to a reachable save action','lead contract creates a linked student and guardian','selected class enrollment and pending approval persist after reload','contract, student, parent and approval screens render saved records','Sale creates and reloads a lead, then performs care from its action menu','successful-care summary counts repeated persisted events after reload','contract and invoice actions are restricted from Sale','care, trial, test, score, pending and call persistence','lead deletion preserves independent contract history'],screenshots:['00-create-potential-selected-branch.png','00b-create-potential-save-visible.png','01-admin-post-save-actions.png','02-admin-care-form.png','03-trial-enrollment-form.png','04-test-appointment-form.png','05-test-score-form.png','06-pending-class-form.png','07-contract-form.png','07a-contract-list-after-save.png','07aa-contract-list-after-reload.png','07ab-enrollment-confirmation-after-save.png','07ac-enrollment-confirmation-after-reload.png','07b-converted-student-after-save.png','07bb-converted-student-after-reload.png','07c-converted-parent-after-save.png','07cc-converted-parent-after-reload.png','08-prepaid-invoice-form.png','09-admin-call-history.png','10-sale-create-customer-form.png','11-sale-created-customer-actions.png','12-sale-created-customer-care-form.png','12-delete-confirmation.png','sale-success-summary-after-reload.png']}));
 } finally {
   await browser.close();
 }

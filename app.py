@@ -11358,10 +11358,10 @@ class CenterEduService:
         return rows_dict(self.db.execute(sql, params).fetchall())
 
     def potential_customer_summary(self, actor: sqlite3.Row, scope: str = "") -> Dict[str, Any]:
-        """Return status counts for the same visible CRM prospects as the list.
+        """Return visible-prospect status counts and successful-care events.
 
-        The summary labels map to prospect statuses. Keep the same branch scope
-        and conversion status on both the CRM and Sale routes.
+        The reference's "Chăm sóc thành công" bucket counts persisted follow-up
+        events, so one prospect can contribute more than one successful care.
         """
         require_role(actor, "ADMIN", "STAFF")
         scope = clean_text(scope, 24).lower()
@@ -11385,7 +11385,12 @@ class CenterEduService:
             f"SELECT COUNT(*) FROM potential_customers WHERE {where}", params
         ).fetchone()[0])
         counts = {str(row["status"]): int(row["count"]) for row in rows}
-        successful = counts.get("CONVERTED", 0)
+        successful = int(self.db.execute(
+            "SELECT COUNT(*) FROM potential_customer_followups "
+            "WHERE outcome=? AND potential_customer_id IN ("
+            f"SELECT id FROM potential_customers WHERE {where})",
+            ("Chăm sóc thành công", *params),
+        ).fetchone()[0])
         return {
             "total": total,
             "new": counts.get("NEW", 0),
