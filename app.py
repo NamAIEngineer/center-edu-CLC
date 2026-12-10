@@ -11323,7 +11323,7 @@ class CenterEduService:
         scope: str = "",
     ) -> List[Dict[str, Any]]:
         """List all visible CRM prospects with the observed reference filters."""
-        require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
+        require_role(actor, "ADMIN", "STAFF")
         sql = "SELECT * FROM potential_customers"
         filters: List[str] = ["deleted_at IS NULL"]
         params: List[Any] = []
@@ -11401,7 +11401,7 @@ class CenterEduService:
         }
 
     def _potential_customer(self, actor: sqlite3.Row, customer_id: Any) -> sqlite3.Row:
-        require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
+        require_role(actor, "ADMIN", "STAFF")
         try:
             parsed_id = int(customer_id)
         except (TypeError, ValueError) as exc:
@@ -11424,7 +11424,7 @@ class CenterEduService:
         return result
 
     def add_potential_customer(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
-        require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
+        require_role(actor, "ADMIN", "STAFF")
         full_name = clean_text(payload.get("full_name"), 120)
         if not full_name:
             raise AppError(400, "VALIDATION_ERROR", "full_name is required")

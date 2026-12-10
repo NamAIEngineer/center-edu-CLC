@@ -184,6 +184,38 @@ class R19bPeopleAndPotentialTests(unittest.TestCase):
         self.assertEqual(summary["total"], before_summary["total"] + 1)
         self.assertEqual(summary["successful"], before_summary["successful"] + 2)
 
+    def test_branch_manager_cannot_bypass_crm_route_policy_through_api(self) -> None:
+        status, branch = self.admin.request("POST", "/api/branch-manager/branches", {
+            "code": "TEST-R19B-CRM", "name": "TEST R19B CRM",
+        })
+        self.assertEqual(status, 201, branch)
+        status, created_manager = self.admin.request("POST", "/api/staff", {
+            "fullname": "TEST_R19B CRM Manager", "username": "TEST_R19B_crm_manager",
+            "password": "test-r19b-crm-manager", "code": "TEST-R19B-CRM-MANAGER",
+            "email": "test-r19b-crm-manager@example.test", "role": "BRANCH_MANAGER",
+            "branch_ids": [branch["data"]["id"]],
+        })
+        self.assertEqual(status, 201, created_manager)
+
+        manager = ApiClient(self.server)
+        status, login = manager.request("POST", "/api/auth/login", {
+            "login": "TEST_R19B_crm_manager", "password": "test-r19b-crm-manager",
+        })
+        self.assertEqual(status, 200, login)
+        status, created = self.admin.request("POST", "/api/potential-customers", {
+            "full_name": "TEST_R19B Scoped CRM", "customer_code": "TEST-R19B-SCOPED-CRM",
+            "branch_id": branch["data"]["id"],
+        })
+        self.assertEqual(status, 201, created)
+        lead_id = created["data"]["id"]
+
+        self.assertEqual(manager.request("GET", "/api/screen-specs?route=%2Fcrm%2Fpotential%2Findex")[0], 403)
+        self.assertEqual(manager.request("GET", "/api/potential-customers?scope=sale")[0], 403)
+        self.assertEqual(manager.request("GET", f"/api/potential-customers/{lead_id}")[0], 403)
+        self.assertEqual(manager.request("POST", "/api/potential-customers", {})[0], 403)
+        self.assertEqual(manager.request("POST", f"/api/potential-customers/{lead_id}", {})[0], 403)
+        self.assertEqual(manager.request("POST", f"/api/potential-customers/{lead_id}/followups", {})[0], 403)
+
     def test_potential_parallel_full_body_updates_have_one_winner(self) -> None:
         status, created = self.admin.request("POST", "/api/potential-customers", {
             "full_name": "TEST_R19B Parallel Lead", "customer_code": "TEST-R19B-PARALLEL",
