@@ -39,4 +39,6 @@ Local screenshots (PNG files are ignored by the repository's existing `*.png` ru
 
 ## Release boundary
 
-This focused check closes the branding-on-invoice verification and validates the dashboard loading-state change. It does not close the app-wide demo parity goal. The local source change has not been deployed to the VPS; the available ORCA terminal inventory contains no connected VPS shell, and the deployment instructions require a separate SSH release step after `main`. Do not read this report as a claim of complete production deployment or 100% parity.
+Commit `4518b994b103f7f810dbb9e18a0b4abd5cae39ed` is pushed to `origin/main`. This focused check closes branding-on-invoice verification and validates the dashboard loading-state change; it does not close the app-wide demo parity goal.
+
+Production still serves a different `/modules/finance_dashboard.js` (live SHA-256 `8888db1642d0f6a1a797732bcd2c1c2324264e8519c54526d069e4a1b6aeb07b`; tested source SHA-256 `5dbc81a97b329e7132a2c32a85d702d93d7c2831f95185d591922a1025aa33f8`). The production `/api/health` and brand GET remain healthy, but the spinner change is **not live**. No connected VPS shell was present in the current ORCA terminal inventory, and repository instructions require a separate SSH release step after `main`. Do not read this report as a claim of complete production deployment or 100% parity.
