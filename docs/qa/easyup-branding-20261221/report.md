@@ -47,9 +47,9 @@
 
 ## Teacher and parent role research
 
-- The CenterOnline public teacher app listing describes class and timetable management, attendance, lesson comments/evaluation, test grading, student information, leave/substitute requests, parent/student communication and center notices: https://play.google.com/store/apps/details?hl=vi&id=vn.omt.centeronline.teacher
-- The public parent app listing describes updates on learning progress and notices from the center: https://play.google.com/store/apps/details?id=vn.omt.centeronline
-- CenterOnline's role description additionally lists attendance, daily comments/progress, tests, photos/lessons and parent messages/support requests: https://center.edu.vn/details/32/vai-tro-cua-centeronline-doi-voi-giao-vien-phu-huynh-cua-trung-tam
+- The public [CO Teacher listing](https://play.google.com/store/apps/details?hl=en&id=vn.omt.centeronline.teacher) describes class and timetable management, attendance, lesson comments/evaluation, test grading, student information, leave/substitute requests, parent/student communication, and center notices.
+- The public [CenterOnline parent app listing](https://play.google.com/store/apps/details?hl=vi&id=vn.omt.centeronline) describes learning updates and center notifications. CenterOnline's [teacher/parent role description](https://center.edu.vn/details/32/vai-tro-cua-centeronline-doi-voi-giao-vien-phu-huynh-cua-trung-tam) adds daily attendance/comments/progress, tests, class photos and lessons, parent messaging, absence requests, and support feedback.
+- The supplied [Google Drive video](https://drive.google.com/file/d/1fb2vi054HSzPPFRd5pF1yrfiGhdtky6V/view) is playable. Read-only samples at 08:03, 29:49, 34:56, 45:04, 1:05:03 and 1:10:39 show CRM, finance, course-material, daily-evaluation and leave screens. The sampled frames do not show a teacher or parent login/portal. No demo records or screenshots were retained.
 - The demo login rejected the supplied teacher and parent credentials. The role-specific screens therefore remain unknown from this session.
 - Local API tests used disposable databases and verified that a session-assigned teacher can mark attendance for that session and cannot read another session's attendance; a teacher can score an enrolled student's submitted homework and cannot submit homework as the student; a published evaluation cannot be edited by the teacher. The focused command `python3 -m unittest tests.test_daily_evaluation_detail tests.test_feedback_attendance_materials tests.test_homework_session_workflow -v` passed **13/13** tests.
 - In local code, `TEACHER` exists in the role policy; parent records have a separate `parents` table and management API, but the login handler looks up `users` and there is no `PARENT` policy. A parent portal cannot be claimed as implemented or tested.
@@ -65,8 +65,8 @@
 
 ## Open work
 
-- Compare the stored logo with the exact customer-supplied image. The attachment binary was not available in the workspace, so the public official mark was used for local proof.
+- The live EasyUp home page shows the same red “e” mark as the configured invoice logo, alongside the `EASYUP ENGLISH` wordmark and tagline. The required brand fields and logo are present in the live brand API. The exact chat attachment binary is not available for a pixel-for-pixel comparison.
 - Exercise the print action with a safe production invoice only if one is available; no production invoice was changed for QA.
-- Resolve the teacher and parent demo authentication blocker and inspect role screens when access is available. The production invoice print action and exact supplied logo match also remain unverified; the deployed brand API was read back, while the invoice print and logo proof used local QA artifacts.
+- Resolve the teacher and parent demo authentication blocker and inspect role screens when access is available. The production invoice print action remains unverified; the print proof used a synthetic invoice in local QA.
 - Continue the full route, role, CRUD and mobile UI audit; this slice does not establish full-app parity.
 

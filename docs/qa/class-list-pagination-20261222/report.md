@@ -33,3 +33,9 @@ The authenticated demo route `/training/class` was inspected read-only. Its visi
 - [`No match`](screenshots/class-list-no-match.png) — empty result without stale pagination.
 
 Demo row data was not retained. This verifies the listed route behaviors and structure; it does not establish exact populated-record semantics, responsive parity, role parity, or all class CRUD flows. Those remain open in the parity matrix.
+
+## Publication status
+
+- Commit `56b4e14` is on `origin/main`; the `main` class renderer SHA-256 is `0dc94fe89b58e09dc1a35154a887d1e040a41cbe9107c79d6e28b5ed1edc08ec`.
+- Production `/api/health` returned HTTP 200, but public `/modules/training_routes.js` is still `5d1ed4248082e194efd8004aac7680d69dc3e36770ef55231e9d2ab1d763f7c5`, so this fix is not live. `gh run list --branch main` returned no workflow runs, and no VPS terminal is connected in the current ORCA session.
+- No production database operation was performed.
