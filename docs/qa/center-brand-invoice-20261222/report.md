@@ -39,9 +39,9 @@ Local screenshots (PNG files are ignored by the repository's existing `*.png` ru
 
 ## Release boundary
 
-Commit `4518b994b103f7f810dbb9e18a0b4abd5cae39ed` is pushed to `origin/main`. This focused check closes branding-on-invoice verification and validates the dashboard loading-state change; it does not close the app-wide demo parity goal.
+Commits `4518b994b103f7f810dbb9e18a0b4abd5cae39ed` and `f5dabac1cf98c7bd668b26ff191892fad022e9d0` are pushed to `origin/main`. This focused check closes branding-on-invoice verification and validates the local dashboard loading-state and Sale finance-action changes; it does not close the app-wide demo parity goal.
 
-Production still serves a different `/modules/finance_dashboard.js` (live SHA-256 `8888db1642d0f6a1a797732bcd2c1c2324264e8519c54526d069e4a1b6aeb07b`; tested source SHA-256 `5dbc81a97b329e7132a2c32a85d702d93d7c2831f95185d591922a1025aa33f8`). The production `/api/health` and brand GET remain healthy, but the spinner change is **not live**. No connected VPS shell was present in the current ORCA terminal inventory, and repository instructions require a separate SSH release step after `main`. Do not read this report as a claim of complete production deployment or 100% parity.
+Production still serves a different `/modules/finance_dashboard.js` (live SHA-256 `8888db1642d0f6a1a797732bcd2c1c2324264e8519c54526d069e4a1b6aeb07b`; tested source SHA-256 `5dbc81a97b329e7132a2c32a85d702d93d7c2831f95185d591922a1025aa33f8`). Public `/app.js` SHA-256 is `3805c41931a6b297da0a1683a0e5502c49e39044a10b62903ee7296e3fdfec28`, while release `static/app.js` is `e8cbb565da7f0ee87ea034d532757194d8f5cc52c2dc98e3d9fe3199bdf4cabb`; the loading indicator and Sale contract visibility fix are **not live**. Public `/api/health` and the requested brand fields/logo remain present. `gh run list --branch main` returned no runs. ORCA has only a connected local terminal, and a non-interactive SSH key check was rejected with `Permission denied (publickey,password)`. No production database was opened or changed. Do not read this report as a claim of complete production deployment or 100% parity.
 
 ## Sale contract UI authorization follow-up — 2026-12-22
 
