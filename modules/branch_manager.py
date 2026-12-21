@@ -9,10 +9,13 @@ tenant or branch identity.
 from __future__ import annotations
 
 import csv
+import base64
 import io
+import re
 import sqlite3
 from dataclasses import dataclass
 from typing import Any, Iterable, Mapping
+from urllib.parse import urlsplit
 
 
 class ScopeDenied(PermissionError):
@@ -30,7 +33,13 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS bm_tenants (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'active'
+    status TEXT NOT NULL DEFAULT 'active',
+    address TEXT NOT NULL DEFAULT '',
+    hotline TEXT NOT NULL DEFAULT '',
+    website TEXT NOT NULL DEFAULT '',
+    logo_mime TEXT NOT NULL DEFAULT '',
+    logo_blob BLOB,
+    updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE TABLE IF NOT EXISTS bm_branches (
     id INTEGER PRIMARY KEY,
@@ -91,7 +100,106 @@ class BranchManagerStore:
         self.db = db
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        # Existing customer databases predate tenant branding. Add only these
+        # nullable/defaulted columns so reopening a database preserves all rows.
+        tenant_columns = {str(row[1]) for row in self.db.execute("PRAGMA table_info(bm_tenants)")}
+        migrations = {
+            "address": "TEXT NOT NULL DEFAULT ''",
+            "hotline": "TEXT NOT NULL DEFAULT ''",
+            "website": "TEXT NOT NULL DEFAULT ''",
+            "logo_mime": "TEXT NOT NULL DEFAULT ''",
+            "logo_blob": "BLOB",
+            # SQLite only permits a constant default for ADD COLUMN.
+            "updated_at": "TEXT NOT NULL DEFAULT ''",
+        }
+        for name, definition in migrations.items():
+            if name not in tenant_columns:
+                self.db.execute(f"ALTER TABLE bm_tenants ADD COLUMN {name} {definition}")
         self.db.commit()
+
+    def public_brand(self, tenant_id: int | None = None) -> dict[str, Any]:
+        if tenant_id is None:
+            row = self.db.execute("SELECT id FROM bm_tenants ORDER BY id LIMIT 1").fetchone()
+            if row is None:
+                return {"name": "Center EDU", "address": "", "hotline": "", "website": "", "logo_mime": "", "logo_data": ""}
+            tenant_id = int(row["id"])
+        row = self.db.execute(
+            "SELECT name,address,hotline,website,logo_mime,logo_blob FROM bm_tenants WHERE id=?",
+            (int(tenant_id),),
+        ).fetchone()
+        if row is None:
+            raise ScopeDenied("tenant is outside the authenticated scope")
+        mime = str(row["logo_mime"] or "")
+        blob = bytes(row["logo_blob"] or b"")
+        logo_data = f"data:{mime};base64,{base64.b64encode(blob).decode('ascii')}" if mime and blob else ""
+        return {
+            "name": str(row["name"] or ""), "address": str(row["address"] or ""),
+            "hotline": str(row["hotline"] or ""), "website": str(row["website"] or ""),
+            "logo_mime": mime, "logo_data": logo_data,
+        }
+
+    def update_brand(self, actor: Actor, payload: Mapping[str, Any]) -> dict[str, Any]:
+        if actor.role.upper() != "ADMIN":
+            raise ScopeDenied("center branding requires admin scope")
+        name = str(payload.get("name") or "").strip()
+        address = str(payload.get("address") or "").strip()
+        hotline = str(payload.get("hotline") or "").strip()
+        website = str(payload.get("website") or "").strip()
+        if not name or len(name) > 160:
+            raise ValueError("Tên trung tâm là bắt buộc và tối đa 160 ký tự.")
+        if not address or len(address) > 240:
+            raise ValueError("Địa chỉ là bắt buộc và tối đa 240 ký tự.")
+        if not hotline or len(hotline) > 40:
+            raise ValueError("Hotline là bắt buộc và tối đa 40 ký tự.")
+        if not website or len(website) > 200:
+            raise ValueError("Website là bắt buộc và tối đa 200 ký tự.")
+        parsed = urlsplit(website if "://" in website else f"https://{website}")
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
+            raise ValueError("Website cần là địa chỉ HTTP hoặc HTTPS hợp lệ.")
+        if "://" not in website:
+            website = f"https://{website}"
+
+        logo_mime: str | None = None
+        logo_blob: bytes | None = None
+        if "logo_data" in payload:
+            raw_logo = str(payload.get("logo_data") or "").strip()
+            if raw_logo:
+                match = re.fullmatch(r"data:(image/(?:png|jpeg|webp));base64,([A-Za-z0-9+/=]+)", raw_logo)
+                if not match:
+                    raise ValueError("Logo cần là ảnh PNG, JPG hoặc WebP hợp lệ.")
+                try:
+                    candidate = base64.b64decode(match.group(2), validate=True)
+                except (ValueError, base64.binascii.Error) as exc:
+                    raise ValueError("Tệp logo không hợp lệ.") from exc
+                if not candidate or len(candidate) > 512 * 1024:
+                    raise ValueError("Logo cần nhỏ hơn hoặc bằng 512 KB.")
+                mime = match.group(1)
+                valid_image = (
+                    mime == "image/png" and candidate.startswith(b"\x89PNG\r\n\x1a\n")
+                    or mime == "image/jpeg" and candidate.startswith(b"\xff\xd8\xff")
+                    or mime == "image/webp" and candidate[:4] == b"RIFF" and candidate[8:12] == b"WEBP"
+                )
+                if not valid_image:
+                    raise ValueError("Nội dung tệp không khớp định dạng ảnh đã chọn.")
+                logo_mime, logo_blob = mime, candidate
+            else:
+                logo_mime, logo_blob = "", b""
+
+        exists = self.db.execute("SELECT 1 FROM bm_tenants WHERE id=?", (int(actor.tenant_id),)).fetchone()
+        if exists is None:
+            raise ScopeDenied("tenant is outside the authenticated scope")
+        if logo_blob is None:
+            self.db.execute(
+                "UPDATE bm_tenants SET name=?,address=?,hotline=?,website=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (name, address, hotline, website, int(actor.tenant_id)),
+            )
+        else:
+            self.db.execute(
+                "UPDATE bm_tenants SET name=?,address=?,hotline=?,website=?,logo_mime=?,logo_blob=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                (name, address, hotline, website, logo_mime or "", logo_blob or None, int(actor.tenant_id)),
+            )
+        self.db.commit()
+        return self.public_brand(int(actor.tenant_id))
 
     def ensure_default_scope(self) -> None:
         """Create one disposable tenant/branch for local scope defaults."""

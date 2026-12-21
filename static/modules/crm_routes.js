@@ -44,7 +44,7 @@ window.CENTER_EDU_CRM_ROUTE_CONTRACTS['/sale/potential/appointment'] = {
 
 const W3_ROUTES = [
   '/crm/sale_team/index', '/crm/class_enroll_trail_wait',
-  '/crm/pending_enrollment/index', '/crm/target/index', '/sale/contract', '/sale/bill/index',
+  '/crm/pending_enrollment/index', '/crm/target/index', '/sale/contract',
   '/sale/class_enroll_trail_wait',
   '/sale/pending_enrollment/index', '/dashboard/crm', '/dashboard/sale'
 ];

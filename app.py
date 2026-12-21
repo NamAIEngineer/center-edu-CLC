@@ -2340,6 +2340,25 @@ class CenterEduService:
             "branch_manager": self.is_branch_manager(user),
         }
 
+    def public_center_brand(self) -> Dict[str, Any]:
+        """Return the active tenant's non-secret public identity for the shell and invoices."""
+        return self.branch_store.public_brand()
+
+    def update_center_brand(self, user: sqlite3.Row, payload: Mapping[str, Any]) -> Dict[str, Any]:
+        if str(user["role"]).upper() != "ADMIN":
+            raise AppError(403, "FORBIDDEN", "center branding requires admin scope")
+        actor = self.branch_actor(user)
+        if actor is None:
+            raise AppError(403, "FORBIDDEN", "tenant scope is unavailable")
+        try:
+            result = self.branch_store.update_brand(actor, payload)
+        except ScopeDenied as exc:
+            raise AppError(403, "SCOPE_DENIED", str(exc)) from exc
+        except ValueError as exc:
+            raise AppError(400, "VALIDATION_ERROR", str(exc)) from exc
+        self.audit(user["id"], "UPDATE", "tenant_brand", actor.tenant_id, {})
+        return result
+
     def branch_admin_list(self, user: sqlite3.Row) -> List[Dict[str, Any]]:
         if str(user["role"]).upper() != "ADMIN":
             raise AppError(403, "FORBIDDEN", "branch administration requires admin scope")
@@ -12927,6 +12946,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             if path == "/api/health":
                 self.send_json(200, {"ok": True, "service": "center-edu-rebuild", "database": "sqlite", "time": now()})
                 return
+            if path == "/api/brand":
+                self.send_json(200, {"ok": True, "data": self.service.public_center_brand()}, headers={"Cache-Control": "no-store"})
+                return
             if path == "/api/auth/me":
                 user, session = self.current_user(required=False)
                 if not user or not session:
@@ -13961,6 +13983,9 @@ class RequestHandler(BaseHTTPRequestHandler):
             require_staff_write_api(user, path)
             if path == "/api/report-export-settings":
                 self.send_json(200, {"ok": True, "data": self.service.set_report_export(user, payload)})
+                return
+            if path == "/api/brand":
+                self.send_json(200, {"ok": True, "data": self.service.update_center_brand(user, payload)}, headers={"Cache-Control": "no-store"})
                 return
             if path == "/api/branch-manager/records":
                 self.send_json(201, {"ok": True, "data": self.service.add_branch_record(user, payload)})

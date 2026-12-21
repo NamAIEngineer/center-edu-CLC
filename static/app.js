@@ -10,7 +10,7 @@ const ROUTE_SCREENS = {
   '/crm/pending_enrollment/index': 'pending', '/sale/potential/index': 'potential-customers',
   '/sale/class_enroll_trail_wait': 'trials', '/sale/customer_test': 'customer-tests',
   '/sale/potential/appointment': 'care-appointments', '/sale/pending_enrollment/index': 'pending',
-  '/finance/contract': 'finance-contracts', '/sale/contract': 'finance-contracts', '/finance/transfer/index': 'finance-transfers', '/finance/spend/index': 'finance-spends', '/sale/appointment_date': 'finance-appointments', '/finance/appointment_date': 'finance-appointments', '/finance/history_move_student': 'finance-history-move', '/finance/bill/index': 'finance-bills', '/finance/revenue': 'finance-revenues', '/finance/assessment': 'finance-assessments', '/finance/reserve': 'finance-reserves', '/finance/accumulate_points': 'finance-points', '/finance/category': 'finance-items', '/finance/item': 'finance-items', '/finance/bill/debit_item/index': 'finance-debit-items', '/finance/wallet_co/index': 'finance-wallets',
+  '/finance/contract': 'finance-contracts', '/sale/contract': 'finance-contracts', '/finance/transfer/index': 'finance-transfers', '/finance/spend/index': 'finance-spends', '/sale/appointment_date': 'finance-appointments', '/finance/appointment_date': 'finance-appointments', '/finance/history_move_student': 'finance-history-move', '/finance/bill/index': 'finance-bills', '/sale/bill/index': 'finance-bills', '/finance/revenue': 'finance-revenues', '/finance/assessment': 'finance-assessments', '/finance/reserve': 'finance-reserves', '/finance/accumulate_points': 'finance-points', '/finance/category': 'finance-items', '/finance/item': 'finance-items', '/finance/bill/debit_item/index': 'finance-debit-items', '/finance/wallet_co/index': 'finance-wallets',
   '/survey': 'surveys', '/survey/create_survey': 'surveys', '/survey/statistics': 'surveys', '/survey/results': 'surveys',
   // The reference exposes the call-center module under both its root and
   // history entry point. Keep a direct /callcenter visit useful instead of
@@ -32,12 +32,13 @@ const SCREEN_ROUTES = Object.fromEntries(Object.entries(ROUTE_SCREENS).map(([rou
 function routePath() { return window.location.pathname || '/'; }
 function screenForRoute(path) { if (String(path).startsWith('/report/')) return 'reports'; if (/^\/training\/class\/student\/list\/\d+$/.test(String(path))) return 'class-students'; if (/^\/training\/class\/detail\/\d+$/.test(String(path))) return 'class-detail'; return ROUTE_SCREENS[path] || `reference:${path}`; }
 const savedLanguage = document.cookie.match(/(?:^|;\s*)center_edu_language=(vi|en)(?:;|$)/)?.[1] || window.localStorage.getItem('center_edu_language') || 'vi';
-const state = { user: null, csrf: '', policy: null, language: savedLanguage === 'en' ? 'en' : 'vi', screen: screenForRoute(routePath()), route: routePath(), data: {}, tableRegistry: {}, tableSeq: 0 };
+const state = { user: null, csrf: '', policy: null, brand: null, language: savedLanguage === 'en' ? 'en' : 'vi', screen: screenForRoute(routePath()), route: routePath(), data: {}, tableRegistry: {}, tableSeq: 0 };
 const frontendModuleState = { promise: null, loaded: [], errors: [] };
 const screenRenderers = new Map();
 window.CenterEdu = window.CenterEdu || {};
 window.CenterEdu.surveyBuilderModal = surveyBuilderModal;
 window.CenterEdu.screenRenderers = screenRenderers;
+window.CenterEdu.setBrand = brand => applyBrand(brand);
 window.CenterEdu.registerScreen = (route, renderFn) => {
   const normalized = String(route || '').split('?')[0] || '/';
   if (!normalized || typeof renderFn !== 'function') return false;
@@ -73,6 +74,31 @@ const statusLabel = value => { const normalized=String(value ?? '').toUpperCase(
 const displayValue = value => value == null || value === '' || String(value).toUpperCase() === 'UNKNOWN' ? '—' : statusLabel(value);
 const formatDateValue = value => { if (!value) return '—'; const m=String(value).match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? `${m[3]}/${m[2]}/${m[1]}` : String(value); };
 const statusBadge = (value, tone='') => `<span class="badge ${tone}">${esc(statusLabel(value))}</span>`;
+function applyBrand(brand = {}) {
+  state.brand = { ...(state.brand || {}), ...(brand || {}) };
+  const name = String(state.brand.name || 'Center EDU');
+  const logo = String(state.brand.logo_data || '');
+  const loginImage = document.querySelector('.login-logo img');
+  const shellImage = document.querySelector('.brand-mark img');
+  for (const image of [loginImage, shellImage]) {
+    if (!image) continue;
+    if (logo) image.src = logo;
+    image.alt = name;
+  }
+  document.querySelector('.login-logo')?.setAttribute('aria-label', name);
+  document.querySelector('.brand-mark')?.setAttribute('aria-label', name);
+  const loginName = document.querySelector('#login-brand-name');
+  if (loginName) loginName.textContent = name;
+  const centerLabel = document.querySelector('.center-selector span:nth-child(2)');
+  if (centerLabel) centerLabel.textContent = name;
+  const support = document.querySelector('#login-support');
+  if (support) support.textContent = state.brand.hotline ? `Hotline: ${state.brand.hotline}` : '';
+  const copyright = document.querySelector('#login-copyright');
+  if (copyright) copyright.textContent = `© ${name}`;
+  const helpHotline = document.querySelector('[data-brand-hotline]');
+  if (helpHotline) helpHotline.textContent = state.brand.hotline || '—';
+  return state.brand;
+}
 // The CRM prospect screen uses customer-care language for its lifecycle
 // badges. Keep this mapping at the presentation boundary; persisted status
 // values remain stable API enums used by filters and reports.
@@ -310,7 +336,7 @@ async function showApp() { $('#login-view').hidden=true; $('#main-view').hidden=
 function parseDisplayDate(value){const m=String(value||'').trim().match(/^(\d{1,2})[\\/-](\d{1,2})[\\/-](\d{4})$/);return m?`${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`:value;}
 function formatDisplayDate(value){const m=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:value;}
 function wireDateInputs(root=document){root.querySelectorAll('[data-date-input]').forEach(input=>{if(input.dataset.dateWired)return; input.dataset.dateWired='1'; const iso=parseDisplayDate(input.value); if(input.dataset.dateText==='1'){if(iso) input.value=formatDisplayDate(iso); input.inputMode='numeric'; input.addEventListener('change',()=>{input.dataset.iso=parseDisplayDate(input.value);}); return;} if(iso) input.value=iso; if(input.type!=='date'){try{input.type='date';}catch(_){}} input.addEventListener('change',()=>{input.dataset.iso=input.value;});});}
-async function bootstrap() { try { const j=await api('/api/auth/me'); if(j.authenticated){state.user=j.user;state.csrf=j.csrf_token;state.policy=j.policy||null;await showApp()}else showLogin(); } catch { showLogin(); } }
+async function bootstrap() { try { const brand=await api('/api/brand'); applyBrand(brand.data||{}); } catch {} try { const j=await api('/api/auth/me'); if(j.authenticated){state.user=j.user;state.csrf=j.csrf_token;state.policy=j.policy||null;await showApp()}else showLogin(); } catch { showLogin(); } }
 // Language preference is persisted by the real server route. Dynamic data retains
 // its source values; these dictionaries translate the navigation and account shell.
 const SHELL_ENGLISH = {
@@ -635,7 +661,7 @@ function wireTopbarActions() {
       + '<div class="stack" style="gap:10px">'
       + (linkMarkup || '<p class="muted">Bạn chưa được cấp màn hình hỗ trợ.</p>')
       + '<hr style="border:0;border-top:1px solid var(--line)">'
-      + '<p style="font-size:13px;color:var(--muted)">📞 Hotline hỗ trợ: <b>1900 0362</b></p>'
+      + '<p style="font-size:13px;color:var(--muted)">📞 Hotline hỗ trợ: <b>' + esc(state.brand?.hotline || '—') + '</b></p>'
       + '</div>'
       + '<div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div>'
       + '</div>';
@@ -802,7 +828,7 @@ function wireTopbarActions() {
     }
   });
 
-  document.querySelector('.center-selector')?.addEventListener('click', () => toast('Đang dùng Trung tâm CenterOnline - Demo'));
+  document.querySelector('.center-selector')?.addEventListener('click', () => toast(`Đang dùng ${state.brand?.name || 'Center EDU'}`));
 
   // ── Language switcher — real route navigation matching demo /change_language/vi|en ──
   const langBtn = document.querySelector('.language-button');
@@ -987,7 +1013,7 @@ async function normalizeObservedControls(screen, route) {
   // "Chọn danh mục" controls and dropping the center field.  Leave these
   // route-owned controls intact; finance_parity.js applies only label/date
   // corrections after render.
-  if (route === '/finance/spend/index' || route === '/finance/bill/index') return;
+  if (route === '/finance/spend/index' || route === '/finance/bill/index' || route === '/sale/bill/index') return;
   // financeItems() owns the full control contract across all 4 tabs
   // (including the status filter on the "Vật phẩm" tab). The generic matcher
   // has no per-tab concept and otherwise injects a status select onto the
@@ -3790,7 +3816,8 @@ async function financeWallets(el){
 function printFinanceBill(bill){
   const sheet=document.createElement('section');sheet.id='finance-bill-print';
   const money=value=>`${Number(value||0).toLocaleString('vi-VN')} VND`;
-  sheet.innerHTML=`<h1>Hóa đơn ${esc(bill.invoice_code)}</h1><p>Ngày tạo: ${esc(formatDateValue(bill.invoice_date)||'—')}</p><p>Khách hàng: ${esc(bill.customer_name||'—')}</p><table><thead><tr><th>Nội dung</th><th>Lớp học</th><th>Số lượng</th><th>Đơn giá</th><th>Ưu đãi</th><th>Thành tiền</th></tr></thead><tbody>${(bill.lines||[]).map(line=>`<tr><td>${esc(line.description)}</td><td>${esc(line.class_name||line.class_code||'—')}</td><td>${esc(line.quantity)}</td><td>${money(line.unit_price)}</td><td>${money(line.discount)}</td><td>${money(line.amount)}</td></tr>`).join('')}</tbody></table><p><b>Tổng tiền: ${money(bill.total_amount)}</b></p><p>Đã thu: ${money(bill.payment_amount)}</p><p>Còn nợ: ${money(Number(bill.total_amount||0)-Number(bill.payment_amount||0))}</p>`;
+  const brand=state.brand||{}, logo=brand.logo_data?`<img class="finance-bill-brand-logo" src="${esc(brand.logo_data)}" alt="Logo ${esc(brand.name||'trung tâm')}">`:'';
+  sheet.innerHTML=`<header class="finance-bill-brand">${logo}<div><h2>${esc(brand.name||'Center EDU')}</h2><p>${esc(brand.address||'')}</p><p>${brand.hotline?`Hotline: ${esc(brand.hotline)}`:''}${brand.hotline&&brand.website?' · ':''}${brand.website?`Web: ${esc(brand.website)}`:''}</p></div></header><div class="finance-bill-heading"><h1>HÓA ĐƠN</h1><p><b>Mã hóa đơn:</b> ${esc(bill.invoice_code)}</p><p><b>Ngày tạo:</b> ${esc(formatDateValue(bill.invoice_date)||'—')}</p><p><b>Khách hàng:</b> ${esc(bill.customer_name||'—')}</p></div><table><thead><tr><th>Nội dung</th><th>Lớp học</th><th>Số lượng</th><th>Đơn giá</th><th>Ưu đãi</th><th>Thành tiền</th></tr></thead><tbody>${(bill.lines||[]).map(line=>`<tr><td>${esc(line.description)}</td><td>${esc(line.class_name||line.class_code||'—')}</td><td>${esc(line.quantity)}</td><td>${money(line.unit_price)}</td><td>${money(line.discount)}</td><td>${money(line.amount)}</td></tr>`).join('')}</tbody></table><section class="finance-bill-totals"><p><b>Tổng tiền: ${money(bill.total_amount)}</b></p><p>Đã thu: ${money(bill.payment_amount)}</p><p>Còn nợ: ${money(Number(bill.total_amount||0)-Number(bill.payment_amount||0))}</p></section>`;
   document.body.append(sheet);window.addEventListener('afterprint',()=>sheet.remove(),{once:true});window.print();
 }
 async function financeBillModal(record=null,prefill=null){

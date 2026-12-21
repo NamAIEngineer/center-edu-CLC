@@ -12,21 +12,22 @@
   <div id="app" class="app-shell">
     <section id="login-view" class="login-layout">
       <div class="login-card">
-      <div class="login-logo" aria-label="CENTER ONLINE"><img src="/images/reference-login-logo.png" alt="CENTER ONLINE"></div>
+      <div class="login-logo" aria-label="Center EDU"><img src="/images/reference-login-logo.png" alt="Center EDU"></div>
+        <h1 id="login-brand-name" class="login-brand-name">Center EDU</h1>
         <form id="login-form" class="stack">
           <label>Tài khoản<input name="login" autocomplete="username" placeholder="Tài khoản" required></label>
           <label>Mật khẩu<input name="password" type="password" autocomplete="current-password" placeholder="Mật khẩu" required></label>
           <div class="login-actions"><label class="remember-login"><input id="remember-login" type="checkbox"> <span>Lưu tài khoản</span></label><button class="primary" type="submit">Đăng nhập</button></div>
           <p id="login-error" class="error" role="alert"></p>
         </form>
-        <p class="login-support">Số tổng đài 1900 0362</p>
-        <p class="login-copyright">2018 © CenterOnline - 2.0.1.3.</p>
+        <p id="login-support" class="login-support"></p>
+        <p id="login-copyright" class="login-copyright">© Center EDU</p>
       </div>
       <div class="login-aside" aria-hidden="true"><div class="orb"></div></div>
     </section>
     <section id="main-view" data-screen="training-dashboard" data-route="/dashboard/training" hidden>
       <header class="topbar">
-        <div class="topbar-left"><button id="sidebar-toggle" class="icon-button" aria-label="Mở menu">☰</button><div class="brand-mark" aria-label="CENTER ONLINE"><img src="/images/reference-logo.png" alt="CENTER ONLINE"></div><button class="center-selector" type="button"><span class="center-selector-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v9H5a2 2 0 0 1-2-2v-7ZM9 20v-6h6v6"/></svg></span><span>Trung tâm CenterOnline - Demo</span><span aria-hidden="true">⌄</span></button><label id="branch-manager-scope" class="branch-manager-scope" role="group" aria-label="Phạm vi chi nhánh" hidden><span>Chi nhánh</span><select aria-label="Phạm vi chi nhánh"></select><small data-branch-manager-status></small></label></div>
+        <div class="topbar-left"><button id="sidebar-toggle" class="icon-button" aria-label="Mở menu">☰</button><div class="brand-mark" aria-label="Center EDU"><img src="/images/reference-logo.png" alt="Center EDU"></div><button class="center-selector" type="button"><span class="center-selector-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m3 11 9-8 9 8v9H5a2 2 0 0 1-2-2v-7ZM9 20v-6h6v6"/></svg></span><span>Center EDU</span><span aria-hidden="true">⌄</span></button><label id="branch-manager-scope" class="branch-manager-scope" role="group" aria-label="Phạm vi chi nhánh" hidden><span>Chi nhánh</span><select aria-label="Phạm vi chi nhánh"></select><small data-branch-manager-status></small></label></div>
         <div class="topbar-actions" aria-label="Thanh công cụ"><button class="topbar-icon" title="Gọi" aria-label="Gọi"><i class="reference-flaticon flaticon-support" aria-hidden="true"></i><sup>0</sup></button><button class="topbar-icon" title="Tổng đài" aria-label="Tổng đài"><i class="reference-la la-tty" aria-hidden="true"></i></button><button class="topbar-icon" title="Tìm kiếm" aria-label="Tìm kiếm"><i class="reference-flaticon flaticon-search-1" aria-hidden="true"></i></button><button class="topbar-icon" title="Hỗ trợ" aria-label="Hỗ trợ"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 4.3 1.8c-1.1 1-1.8 1.4-1.8 3.2M12 17h.01"/></svg></button><button class="topbar-icon" title="Thông báo" aria-label="Thông báo"><i class="reference-flaticon flaticon-alert-2" aria-hidden="true"></i><sup>0</sup></button><button class="topbar-icon" title="Lịch" aria-label="Lịch"><i class="reference-fa fa-calendar" aria-hidden="true"></i><sup>0</sup></button><button class="language-button" type="button" aria-label="Ngôn ngữ">VI</button><details class="avatar-menu"><summary aria-label="Tài khoản"><span class="avatar-circle">●</span></summary><div class="avatar-dropdown"><div class="avatar-head"><b data-user-name>—</b><small data-user-role></small></div><button type="button" data-act="profile">Hồ sơ cá nhân</button><button type="button" data-act="password">Đổi mật khẩu</button><button type="button" data-act="about">Về Center EDU</button><button type="button" data-act="privacy">Chính sách bảo mật</button><button type="button" data-act="report">Báo lỗi hệ thống</button><button id="logout" type="button">Thoát</button></div></details></div>
       </header>
       <div class="body-layout">
