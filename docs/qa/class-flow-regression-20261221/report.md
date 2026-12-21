@@ -36,6 +36,11 @@ python3 test_all.py — 447/447 PASS (110 root, 309 tests/, 28 modules/tests/)
 
 Test browser bao gồm tạo lớp, ghi danh học viên, hai ngày học mỗi tuần, kiểm tra lỗi trùng mã và lỗi tải danh mục, sửa lịch lớp, giữ panel qua CRUD buổi, lưu lịch sử dời/hủy/thay, cùng kiểm tra console sạch. Database của test được tạo dưới `/tmp`; test tự dọn sau khi chạy.
 
-## Phạm vi triển khai
+## Git và triển khai
 
-Thay đổi source chưa được đẩy hoặc triển khai trong lúc lập báo cáo này. EasyUp brand/invoice là lát cắt đã triển khai trước đó; xem [báo cáo cấu hình thương hiệu](../easyup-branding-20261221/report.md). Teacher/parent app parity vẫn chưa xác minh vì tài khoản demo tương ứng bị từ chối đăng nhập trong lần thử đã ghi nhận.
+- Commit `ef94fe9` đã được đẩy lên `main`.
+- Public `/modules/training_routes.js` trả HTTP 200 nhưng SHA-256 live là `5d1ed4248082e194efd8004aac7680d69dc3e36770ef55231e9d2ab1d763f7c5`, khác SHA-256 local `f71731ac0d85de7ba99115b838c8be56b57c9584da59f51aadb3d096bb4ffdbd`. Vì vậy bản sửa chưa chạy trên production.
+- Kiểm tra SSH không dùng credential qua `BatchMode` bị từ chối `Permission denied (publickey,password)`. ORCA không còn cửa sổ Terminal đang chạy; trình duyệt đang mở tab khác. Chưa có phiên shell VPS đã xác thực để chuyển release.
+- Không thay đổi production database hoặc dữ liệu lớp trên demo trong phần sửa này.
+
+EasyUp brand/invoice là lát cắt đã triển khai trước đó; xem [báo cáo cấu hình thương hiệu](../easyup-branding-20261221/report.md). Teacher/parent app parity vẫn chưa xác minh vì tài khoản demo tương ứng bị từ chối đăng nhập trong lần thử đã ghi nhận.
