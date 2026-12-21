@@ -91,6 +91,10 @@ try {
     course_id: course.id, code: 'A10-SESSION-CLASS', name: 'Lớp kiểm tra giáo viên theo buổi',
     status: 'OPEN', teacher_id: primary.id,
   } })).data;
+  const completedClass = (await api(admin, '/api/classes', { method: 'POST', body: {
+    course_id: course.id, code: 'A10-SESSION-COMPLETED', name: 'Lớp đã học kiểm tra filter',
+    status: 'COMPLETED', teacher_id: assigned.id,
+  } })).data;
   await api(admin, `/api/classes/${classroom.id}/enrollments`, { method: 'POST', body: { student_id: student.id } });
   const assignedSession = (await api(admin, '/api/timetable', { method: 'POST', body: {
     class_id: classroom.id, session_date: assignedDate, start_time: '09:00', end_time: '10:00', room: 'A10 Room',
@@ -116,10 +120,31 @@ try {
   const rosterCard = teacher.locator('.attendance-roster-card');
   await rosterCard.waitFor({ state: 'visible' });
   assert.equal(await rosterCard.count(), 1, 'attendance route renders one roster card after login navigation');
+  const studyStatus = teacher.locator('select[name="attendance_class_status"]');
+  const historyClassSelect = teacher.locator('select[name="attendance_class"]');
+  const historySessionSelect = teacher.locator('select[name="attendance_session"]');
+  assert.equal(await studyStatus.inputValue(), 'OPEN', 'attendance defaults to active classes like the reference');
+  let historyClassValues = await historyClassSelect.locator('option').evaluateAll(options => options.map(option => option.value));
+  assert.ok(historyClassValues.includes(String(classroom.id)), 'active class is available in the default class filter');
+  assert.ok(!historyClassValues.includes(String(completedClass.id)), 'completed class is excluded from the active filter');
+  await screenshot('00-attendance-active-class-filter.png');
+  await studyStatus.selectOption('COMPLETED');
+  historyClassValues = await historyClassSelect.locator('option').evaluateAll(options => options.map(option => option.value));
+  assert.ok(historyClassValues.includes(String(completedClass.id)), 'completed class appears when the completed filter is selected');
+  assert.ok(!historyClassValues.includes(String(classroom.id)), 'active class is excluded from the completed filter');
+  await screenshot('00-attendance-completed-class-filter.png');
+  await studyStatus.selectOption('ALL');
+  historyClassValues = await historyClassSelect.locator('option').evaluateAll(options => options.map(option => option.value));
+  assert.ok(historyClassValues.includes(String(classroom.id)) && historyClassValues.includes(String(completedClass.id)), 'all filter shows active and completed classes');
+  await studyStatus.selectOption('OPEN');
+  await historyClassSelect.selectOption(String(classroom.id));
+  await historySessionSelect.selectOption(assignedDate);
   const classSelect = rosterCard.locator('select[aria-label="Lớp"]');
   const dateInput = rosterCard.locator('input[aria-label="Ngày"]');
+  assert.equal(await classSelect.inputValue(), String(classroom.id), 'top-level class selection drives the roster editor');
+  assert.equal(await dateInput.inputValue(), assignedDate, 'top-level session selection drives the roster date');
+  assert.equal(await historySessionSelect.locator(`option[value="${cancelledDate}"]`).count(), 0, 'cancelled sessions are excluded from the session filter');
   assert.equal(await dateInput.inputValue(), assignedDate, 'the default attendance day uses the browser local calendar date');
-  await classSelect.selectOption(String(classroom.id));
   await rosterCard.getByText(student.full_name).waitFor();
   await screenshot('01-session-teacher-roster.png');
   await rosterCard.locator('select[data-roster-index="0"]').selectOption('PRESENT');
@@ -134,7 +159,9 @@ try {
   const reloadedCard = teacher.locator('.attendance-roster-card');
   await reloadedCard.waitFor({ state: 'visible' });
   assert.equal(await reloadedCard.count(), 1, 'attendance route renders once after reload');
-  await reloadedCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
+  await teacher.locator('select[name="attendance_class"]').selectOption(String(classroom.id));
+  await teacher.locator('select[name="attendance_session"]').selectOption(assignedDate);
+  assert.equal(await reloadedCard.locator('select[aria-label="Lớp"]').inputValue(), String(classroom.id));
   assert.equal(await reloadedCard.locator('input[aria-label="Ngày"]').inputValue(), assignedDate);
   await reloadedCard.getByText(student.full_name).waitFor();
   assert.equal(await reloadedCard.locator('select[data-roster-index="0"]').inputValue(), 'PRESENT');
