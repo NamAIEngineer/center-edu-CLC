@@ -2,8 +2,8 @@
 
 ## Status
 
-- Brand settings and invoice branding: `LOCAL_PASS`; production is not yet updated.
-- Invoice route alias/filter behavior: `LOCAL_PASS` on `/sale/bill/index` after reload.
+- Brand settings and invoice branding: `DEPLOYED`; production brand API read-back is `LIVE_PASS`.
+- Invoice route alias/filter behavior: `DEPLOYED`; local `/sale/bill/index` is `LOCAL_PASS` after reload. A print action against a production invoice was not run.
 - Teacher and parent demo login: `UNKNOWN`; both supplied role credentials were rejected at login. No retry was made.
 - Full teacher/parent app parity: `NOT VERIFIED`.
 - App-wide screen and CRUD parity: `IN PROGRESS`; this report covers the brand and invoice slice only.
@@ -23,6 +23,9 @@
 - A synthetic invoice was created through the UI and printed to a one-page A4 PDF. The PDF preview showed the brand header and invoice contents without clipping.
 - The brand settings form accepts the exact bare website form supplied by the customer (`www.easyupenglish.edu.vn`); after save, the API-normalized `https://www.easyupenglish.edu.vn` is displayed in the field and persists after reload.
 - At 390 px, `/sale/bill/index` reloaded with the correct invoice status choices and two synthetic QA invoices; no browser console error was observed. The table stays in its horizontal scroll container.
+- After deployment, public `/api/health` returned HTTP 200. Public `/api/brand` read-back matched the requested name, address, hotline, canonical website, and `image/png` logo (17,985 bytes).
+- Public `/app.js` and `/app.css` SHA-256 matched the files in release `e69b2f000c2bb814b8df72d7253f55abac6e0264`.
+- `/srv/center-edu/current` resolves to that release and `center-edu.service` is active. The live database and its pre-release backup both passed SQLite integrity checks and contain 83 tables.
 - Screenshots and print output are in this directory:
   - `01-center-brand-settings-desktop.png`
   - `02-invoice-A4.pdf`
@@ -52,7 +55,10 @@
 ## Data and release boundary
 
 - QA used the temporary local SQLite database `/tmp/center-edu-brand-qa-20261221.sqlite3`; no workspace or demo database was intentionally changed.
-- Production branding has not been saved, and no commit, push, or VPS deploy is claimed in this report.
+- Commits `c4fbc41` (implementation) and `e69b2f0` (screenshots) were pushed to `main`; release `e69b2f000c2bb814b8df72d7253f55abac6e0264` is active on the VPS.
+- Before switching releases, SQLite online backup `/var/lib/center-edu/backups/pre-easyup-branding-e69b2f0.sqlite3` was created with mode `0600`, owned by `centeredu:centeredu`, and passed `PRAGMA integrity_check`.
+- Production was changed only through the Admin brand settings API. No production student, class, invoice or CRM test record was created.
+- The production logo fields were configured, but production invoice printing was not exercised because there was no production test invoice; the invoice print proof is local on a disposable database.
 - Notion MCP tools were unavailable in this runtime, so the evidence remains in the repository.
 
 ## Open work
