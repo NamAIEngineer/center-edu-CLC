@@ -41,4 +41,14 @@ The route results are in `results.json`; the captured screens and first-action s
 
 - This is a local smoke audit, not proof of parity against every demo route.
 - Opening a first action verifies that the customer has an entry point; the route audit does not verify each complete create/edit/delete flow. Existing focused CRUD browser workflows remain separate evidence.
-- Teacher and parent demo screens remain unverified because browser access was unavailable during this run.
+- Teacher and parent demo screens remain unverified: the demo browser is available for read-only admin inspection, but the supplied teacher and parent logins still return the generic sign-in error.
+
+## Paired demo recheck — 2026-12-22
+
+A read-only DOM check used the already-authenticated demo browser session and recorded only page structure and control labels (no row data):
+
+- `/finance/transfer/index` is titled “Chuyển nhượng hợp đồng”. The demo presents the three transfer/history tabs. Both this demo route and the local route lack `h1`/`h2`/`h3`; the earlier heading observation is therefore not a local-only difference.
+- `/callcenter/get-statistic` is titled “Thống kê cuộc gọi vào”, presents incoming/outgoing tabs, two date inputs and an Excel export control, and currently shows the empty result message. Both demo and local routes lack `h1`/`h2`/`h3`; no heading was added because that would create a difference from the observed demo.
+- `/callcenter/extension` remains a reference-side HTTP 500 from the earlier route inventory; its local route still renders. That is an unresolved reference error, not evidence that the two applications match there.
+
+The paired DOM observation is structural only. It does not exercise export, filters or CRUD, and no screenshot of populated demo rows was retained because the authenticated list can contain personal data.

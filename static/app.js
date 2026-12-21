@@ -3352,7 +3352,7 @@ function financeContractFilterMarkup(route, courseOptions, discounts){
   return controls.join('');
 }
 async function financeContracts(el){
-  const canEdit=['ADMIN','STAFF'].includes(state.user.role);
+  const canEdit=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&state.user.permission_groups?.includes('Quản lý tài chính'));
   const [list, summary] = await Promise.all([
     load('/api/finance/contracts','finance-contracts'),
     api('/api/finance/contracts/summary').then(x=>x.data||{}),

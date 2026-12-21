@@ -83,10 +83,20 @@ try {
   await salePage.evaluate(() => navigate('/sale/contract'));
   await salePage.locator('#finance-contract-filter-apply').waitFor();
   assert.ok((await salePage.locator('#finance-contract-discount-select option').allTextContents()).some(label => label.includes(`QA Promotion ${suffix}`)));
-  await salePage.locator('#add-finance-contract').click();
-  await salePage.locator('.modal [name=discount_id]').waitFor();
-  assert.ok((await salePage.locator('.modal [name=discount_id] option').allTextContents()).some(label => label.includes(`QA Promotion ${suffix}`)));
-  console.log('PASS contract filters: Finance, Sale, and Sale-only staff promotion options');
+  assert.equal(await salePage.locator('#add-finance-contract').count(), 0, 'Sale-only staff may read contracts but cannot open the finance write form');
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await salePage.locator('.request-feedback').waitFor({ state: 'hidden' });
+    const { mkdirSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+    await salePage.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'sale-contract-read-only.png'), fullPage: true });
+  }
+  const saleWriteStatus = await salePage.evaluate(async () => {
+    const response = await fetch('/api/finance/contracts', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    return response.status;
+  });
+  assert.equal(saleWriteStatus, 403, 'the API must reject Sale-only contract writes');
+  console.log('PASS contract filters: Finance filters, Sale read-only list, and finance write denial');
 } finally {
   await browser.close();
 }

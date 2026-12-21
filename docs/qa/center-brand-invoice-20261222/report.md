@@ -42,3 +42,10 @@ Local screenshots (PNG files are ignored by the repository's existing `*.png` ru
 Commit `4518b994b103f7f810dbb9e18a0b4abd5cae39ed` is pushed to `origin/main`. This focused check closes branding-on-invoice verification and validates the dashboard loading-state change; it does not close the app-wide demo parity goal.
 
 Production still serves a different `/modules/finance_dashboard.js` (live SHA-256 `8888db1642d0f6a1a797732bcd2c1c2324264e8519c54526d069e4a1b6aeb07b`; tested source SHA-256 `5dbc81a97b329e7132a2c32a85d702d93d7c2831f95185d591922a1025aa33f8`). The production `/api/health` and brand GET remain healthy, but the spinner change is **not live**. No connected VPS shell was present in the current ORCA terminal inventory, and repository instructions require a separate SSH release step after `main`. Do not read this report as a claim of complete production deployment or 100% parity.
+
+## Sale contract UI authorization follow-up — 2026-12-22
+
+- A Sale-only staff member could open the `/sale/contract` create form even though the API correctly rejected contract writes. The form then showed promotion options as disabled, which made the role boundary confusing.
+- The UI now shows contract write actions only to Admin and staff with **Quản lý tài chính**. Sale retains read access to the contract list and filters, as selected; the server still rejects a direct create request with HTTP 403.
+- `tests/browser/finance-contract-filters.mjs` passed against a disposable local SQLite DB. It verifies finance filtering, Sale read access, absence of the create button, and 403 on direct write. Full Python suite passed **447/447** after the UI change. The screenshot is [Sale contract read-only view](sale-contract-read-only.png).
+- The workspace and demo databases were not used. This correction is verified locally; its production delivery remains subject to the release boundary above.

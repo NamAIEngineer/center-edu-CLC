@@ -241,7 +241,7 @@ class FinanceBillWorkflowTests(unittest.TestCase):
             env=env, text=True, capture_output=True, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PASS invoice UI: class link", result.stdout)
+        self.assertIn("PASS invoice UI: EasyUp center details/logo on settings and printed invoice; class link", result.stdout)
         self.assertTrue(screenshot.is_file(), screenshot)
         self.assertTrue(screenshot.with_name("invoice-create-with-class-view.png").is_file())
 
