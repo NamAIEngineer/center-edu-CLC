@@ -29,3 +29,9 @@ Local đã có ma trận theo phòng và identity phòng ổn định. Khác bi�
 ## Phạm vi còn mở
 
 Đây là một sửa lỗi UI/filter của màn thời khóa biểu. Nó không đóng các mục toàn tuyến `TRN-002`/`TRN-005`, không xác nhận mọi filter/role trên demo và không chứng minh parity toàn app. Giáo viên/phụ huynh demo vẫn cần tài khoản đăng nhập được hoặc ảnh/video màn hình role để so sánh trực tiếp.
+
+## Git và production
+
+- Commit `7ed41f9` đã được push và xác nhận trên `origin/main`.
+- Production `/api/health` trả HTTP 200. Asset `/modules/training_routes.js` production vẫn có SHA-256 `5d1ed4248082e194efd8004aac7680d69dc3e36770ef55231e9d2ab1d763f7c5`, còn asset ở `main` là `22d8c4653c746a5415c06aa4fe7c6bda794f07f55af7c7f4fee39334b090e4d4`; thay đổi chưa được deploy.
+- ORCA hiện chỉ có host local và không có Terminal macOS đang chạy; không có phiên SSH VPS nào để triển khai. Không có production database write.
