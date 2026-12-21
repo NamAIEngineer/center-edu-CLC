@@ -8,6 +8,7 @@ Verify EasyUp English center details and logo on the app and printed invoices. C
 
 - `GET /api/health` returned `ok` from `https://easyupenglish.edu.vn`.
 - `GET /api/brand` returned the requested center name, address, hotline and `https://www.easyupenglish.edu.vn`; a PNG logo is present.
+- The live marketing site's footer currently shows `Số 175 Vĩnh Ngọc, Vĩnh Thanh, Đông Anh, Hà Nội`, which differs from the invoice address supplied in chat (`175 Ngọc chi, Vĩnh Thanh, Hà Nội`). The app remains configured with the explicit address supplied for the invoice; the website text may be stale.
 - The public `/app.js` SHA-256 matched this worktree's `static/app.js`. This verifies that asset only, not the deployed release as a whole.
 - No production database write was made. The public branding was already configured before this focused QA.
 
@@ -34,7 +35,7 @@ Local screenshots (PNG files are ignored by the repository's existing `*.png` ru
 
 - The requested orchestration check returned `No messages`.
 - The prior ORCA conversation was recoverable as session `ca6900c0-22d6-4b2e-b181-a3255b6f6f2a`. Its latest recorded progress was 136 routes with 272 local desktop/mobile captures and 111 table-column comparisons matching the demo. That did not establish full screen, action, CRUD or role parity; some remaining routes had no comparable table, one demo route returned 500, and the timetable fixture differed in available rooms. The conversation then failed to resume because ORCA could not find its saved conversation.
-- Teacher and parent demo login attempts using the supplied accounts failed with the demo's generic login error. No demo CRUD was performed. The provided Drive video showed a black player; Google reported the file as 3.5 GB and warned that it could not scan it, so its contents remain unreviewed.
+- Teacher and parent demo login attempts using the supplied accounts failed with the demo's generic login error. No demo CRUD was performed. The Drive video is playable in the browser despite the earlier black-preview observation; read-only samples at 08:03, 29:49, 34:56, 45:04, 1:05:03 and 1:10:39 show CRM, finance, course-material, daily-evaluation and leave screens. Those samples do not show teacher or parent login/portal screens. Demo screenshots were not retained.
 - In this local codebase the `users.role` database constraint includes `TEACHER` and `STUDENT` but not `PARENT`; parent records exist, but a parent login/portal flow is not established here. Teacher workflows exist. This is a concrete parity gap to resolve after demo access is available; no parent scope or data access was inferred.
 
 ## Release boundary
@@ -49,3 +50,10 @@ Production still serves a different `/modules/finance_dashboard.js` (live SHA-25
 - The UI now shows contract write actions only to Admin and staff with **Quản lý tài chính**. Sale retains read access to the contract list and filters, as selected; the server still rejects a direct create request with HTTP 403.
 - `tests/browser/finance-contract-filters.mjs` passed against a disposable local SQLite DB. It verifies finance filtering, Sale read access, absence of the create button, and 403 on direct write. Full Python suite passed **447/447** after the UI change. The screenshot is [Sale contract read-only view](sale-contract-read-only.png).
 - The workspace and demo databases were not used. This correction is verified locally; its production delivery remains subject to the release boundary above.
+
+## Additional class and role QA — 2026-12-22
+
+- Class-list pagination already worked at 10 rows per page. The browser audit found the pager buttons lacked accessible names and a current-page marker. Commit `56b4e14` adds Vietnamese accessible labels and `aria-current`, with a local Playwright test for the demo-observed columns, page 1/page 2, search/detail, empty state, reload, and pager accessibility. The local test and `python3 test_all.py` passed; the full suite counted 447 tests. Synthetic screenshots are under [`../class-list-pagination-20261222/`](../class-list-pagination-20261222/).
+- Six local teacher browser workflows passed on disposable databases: timetable/CSV, assigned-session attendance, daily evaluation and publish lock, homework/student submission and grading, material CRUD, and account administration. The fresh audit and 35 synthetic screenshots are under [`../teacher-role-browser-20261222/`](../teacher-role-browser-20261222/). This proves local workflows, not exact demo role UI parity.
+- Parent remains a P0 gap: local `users.role` has no `PARENT`, login only queries `users`, and there is no parent portal or child-scoped session policy. The demo parent login was rejected, so no role data access was inferred. The role rows are in [`../../parity/MATRIX.csv`](../../parity/MATRIX.csv).
+- Current remote `main` is `3da134f1d6d9b83ad49c0039ece6dbd84ec730af`; it includes the class fix and QA reports. Production health still returns 200, but public `training_routes.js` is SHA-256 `5d1ed4248082e194efd8004aac7680d69dc3e36770ef55231e9d2ab1d763f7c5`, while the current main asset is `0dc94fe89b58e09dc1a35154a887d1e040a41cbe9107c79d6e28b5ed1edc08ec`. The class fix is not live. `gh run list --branch main` is empty and the current ORCA session has no connected VPS terminal.
