@@ -70,14 +70,30 @@ class TrainingBacklogRegressionTests(unittest.TestCase):
             if (sameYear.start !== '2026-09-07' || sameYear.end !== '2026-09-13') process.exit(1);
             const crossYear = timetableDate('Tuần 53 ♦ 2026 (28/12 - 03/01)');
             if (crossYear.start !== '2026-12-28' || crossYear.end !== '2027-01-03') process.exit(2);
-            const values = {{ week: 'Tuần 37 ♦ 2026 (07/09 - 13/09)', day: 'Thứ 2', day_date: '', time_from: '', time_to: '', session_number: '' }};
-            const controls = {{ querySelector(selector) {{ const name = selector.match(/name="([^"]+)"/)?.[1]; return {{ value: values[name] || '' }}; }} }};
-            const rows = [{{ session_date: '2026-09-07', id: 1 }}, {{ session_date: '2026-09-08', id: 2 }}, {{ session_date: '2026-09-13', id: 3 }}, {{ session_date: '2026-09-14', id: 4 }}];
+            const values = {{ week: 'Tuần 37 ♦ 2026 (07/09 - 13/09)', day: 'Thứ 2', day_date: '', time_from: '', time_to: '', session_number: '', room: [] }};
+            const controls = {{ querySelector(selector) {{
+              const name = selector.match(/name="([^"]+)"/)?.[1];
+              if (name === 'day' && Array.isArray(values.day)) return {{ multiple: true, selectedOptions: values.day.map(value => ({{ value }})) }};
+              if (name === 'room') return {{ multiple: true, selectedOptions: values.room.map(value => ({{ value }})) }};
+              return {{ value: values[name] || '' }};
+            }} }};
+            const rows = [
+              {{ session_date: '2026-09-07', classroom_id: 10, id: 1 }},
+              {{ session_date: '2026-09-08', classroom_id: 10, id: 2 }},
+              {{ session_date: '2026-09-09', classroom_id: 11, id: 3 }},
+              {{ session_date: '2026-09-13', classroom_id: 11, id: 4 }},
+              {{ session_date: '2026-09-14', classroom_id: 10, id: 5 }},
+            ];
             if (scopeTimetableRows(rows, controls).map(row => row.id).join(',') !== '1') process.exit(3);
-            values.day = 'Thứ 4';
-            if (scopeTimetableRows(rows, controls).length !== 0) process.exit(4);
+            values.day = ['Thứ 2', 'Thứ 4'];
+            if (scopeTimetableRows(rows, controls).map(row => row.id).join(',') !== '1,3') process.exit(4);
+            values.room = ['classroom:11'];
+            if (scopeTimetableRows(rows, controls).map(row => row.id).join(',') !== '3') process.exit(5);
+            values.room = ['classroom:10', 'classroom:11'];
+            if (scopeTimetableRows(rows, controls).map(row => row.id).join(',') !== '1,3') process.exit(6);
             values.day = '';
-            if (scopeTimetableRows(rows, controls).map(row => row.id).join(',') !== '1,2,3') process.exit(5);
+            values.room = [];
+            if (scopeTimetableRows(rows, controls).map(row => row.id).join(',') !== '1,2,3,4') process.exit(7);
         """)
         for timezone in ("UTC", "Asia/Ho_Chi_Minh"):
             env = {"TZ": timezone}

@@ -229,17 +229,17 @@ const OBSERVED_FILTERS = Object.freeze({
     { kind: 'input', placeholder: 'Ngày kết thúc: đến ngày' },
   ],
   '/training/timetable': [
-    // Week/day have no exact /api/timetable key in the local contract; keep
-    // them as local controls and map the selected weekday within the week.
+    // Week/day/room are local filters: the reference allows multiple weekday
+    // and room selections, while the local API supports one value per key.
     { kind: 'select', localOnly: true, name: 'week', ariaLabel: 'Tuần', options: [] },
-    { kind: 'select', localOnly: true, name: 'day', ariaLabel: 'Chọn thứ', options: ['Chọn thứ', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'] },
+    { kind: 'select', multiple: true, localOnly: true, name: 'day', ariaLabel: 'Chọn thứ', options: ['Chọn thứ', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'] },
     { kind: 'select', queryKey: 'teacher', keepSelected: true, name: 'teacher', ariaLabel: 'Giáo viên', options: ['Chọn giáo viên'] },
     { kind: 'select', queryKey: 'course', keepSelected: true, name: 'course', ariaLabel: 'Khóa học', options: ['Chọn khóa'] },
     { kind: 'select', queryKey: 'class_code', keepSelected: true, name: 'class_code', ariaLabel: 'Lớp học', options: ['Chọn lớp'] },
     { kind: 'input', localOnly: true, name: 'session_number', ariaLabel: 'Số thứ tự buổi học', placeholder: 'Số thứ tự buổi học' },
     { kind: 'input', localOnly: true, name: 'time_from', ariaLabel: 'Giờ ca học từ', placeholder: 'Giờ ca học từ' },
     { kind: 'input', localOnly: true, name: 'time_to', ariaLabel: 'Giờ ca học đến', placeholder: 'Giờ ca học đến' },
-    { kind: 'select', queryKey: 'room', keepSelected: true, name: 'room', ariaLabel: 'Phòng học', options: ['Chọn phòng học'] },
+    { kind: 'select', multiple: true, localOnly: true, name: 'room', ariaLabel: 'Chọn phòng học', options: ['Chọn phòng học'] },
   ],
   '/training/attendance': [
     { kind: 'select', name: 'attendance_class_status', options: ['Đang học', 'Đã học', 'Tất cả'] },
@@ -1387,24 +1387,96 @@ export function localStudyStatusRows(rows = [], filters = {}) {
 }
 
 function appendObservedControl(strip, filter) {
-  const label = document.createElement('label');
+  const label = document.createElement(filter.kind === 'select' && filter.multiple ? 'div' : 'label');
+  if (filter.kind === 'select' && filter.multiple) label.className = 'training-filter-multi-select-field';
   if (filter.kind === 'select') {
     const select = document.createElement('select');
+    if (filter.multiple) select.multiple = true;
     (filter.options || []).forEach((option) => {
       const item = document.createElement('option');
       item.textContent = option;
       item.value = /^(Chọn|Tất cả)/i.test(String(option)) ? '' : option;
+      if (filter.multiple) item.selected = false;
       select.append(item);
     });
-    if (filter.queryKey && !filter.keepSelected) select.selectedIndex = -1;
+    if (filter.queryKey && !filter.keepSelected && !filter.multiple) select.selectedIndex = -1;
     // DataTables page-size controls have no visible placeholder.  Preserve
     // the reference's complete label through aria-label so structural diff
     // compares the same filter identity instead of only the first option.
     const pageSize = (filter.options || []).length > 1
       && (filter.options || []).every((option) => /^\d+$/.test(String(option)) || /^all$/i.test(String(option)));
     if (filter.label || pageSize) select.setAttribute('aria-label', filter.label || filter.options.join(' '));
-    if (filter.ariaLabel) select.setAttribute('aria-label', filter.ariaLabel);
-    label.append(select);
+    if (filter.ariaLabel && !filter.multiple) select.setAttribute('aria-label', filter.ariaLabel);
+    if (filter.multiple) {
+      select.hidden = true;
+      select.tabIndex = -1;
+      select.className = 'training-multi-select-value';
+      const wrapper = document.createElement('div');
+      wrapper.className = 'training-multi-select';
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'training-multi-select-toggle';
+      toggle.setAttribute('aria-haspopup', 'true');
+      toggle.setAttribute('aria-expanded', 'false');
+      const menu = document.createElement('div');
+      menu.className = 'training-multi-select-menu';
+      menu.setAttribute('role', 'group');
+      menu.setAttribute('aria-label', filter.ariaLabel || filter.label || 'Lọc');
+      menu.hidden = true;
+      const placeholder = (filter.options || []).find(option => /^(Chọn|Tất cả)/i.test(String(option))) || 'Chọn';
+      const syncSelection = () => {
+        const selected = [...select.selectedOptions].filter(option => option.value);
+        const selectedText = selected.map(option => option.textContent).join(', ');
+        toggle.textContent = selectedText || placeholder;
+        toggle.title = selectedText || placeholder;
+        toggle.setAttribute('aria-label', (filter.ariaLabel || filter.label || placeholder) + (selectedText ? ': ' + selectedText : ''));
+        const selectedValues = new Set(selected.map(option => option.value));
+        menu.querySelectorAll('input[type="checkbox"]').forEach(input => { input.checked = selectedValues.has(input.value); });
+      };
+      const refreshOptions = () => {
+        menu.replaceChildren();
+        [...select.options].filter(option => option.value).forEach(option => {
+          const choice = document.createElement('label');
+          choice.className = 'training-multi-select-option';
+          const checkbox = document.createElement('input');
+          checkbox.type = 'checkbox';
+          checkbox.value = option.value;
+          checkbox.setAttribute('aria-label', option.textContent);
+          checkbox.addEventListener('change', () => {
+            option.selected = checkbox.checked;
+            syncSelection();
+            select.dispatchEvent(new Event('change', { bubbles: true }));
+          });
+          choice.append(checkbox, document.createTextNode(option.textContent));
+          menu.append(choice);
+        });
+        syncSelection();
+      };
+      let outsideClick = null;
+      const closeMenu = () => {
+        menu.hidden = true;
+        toggle.setAttribute('aria-expanded', 'false');
+        if (outsideClick) document.removeEventListener('click', outsideClick, true);
+        outsideClick = null;
+      };
+      toggle.addEventListener('click', () => {
+        if (!menu.hidden) { closeMenu(); return; }
+        menu.hidden = false;
+        toggle.setAttribute('aria-expanded', 'true');
+        outsideClick = event => { if (!wrapper.contains(event.target)) closeMenu(); };
+        document.addEventListener('click', outsideClick, true);
+      });
+      menu.addEventListener('keydown', event => {
+        if (event.key === 'Escape') { closeMenu(); toggle.focus(); }
+      });
+      select.addEventListener('change', syncSelection);
+      select._refreshMultiSelectOptions = refreshOptions;
+      wrapper.append(toggle, menu);
+      label.append(wrapper, select);
+      refreshOptions();
+    } else {
+      label.append(select);
+    }
     if (filter.name) select.name = filter.name;
     if (filter.queryKey) select.dataset.filterKey = filter.queryKey;
   } else if (filter.kind === 'textarea') {
@@ -2733,25 +2805,51 @@ export function timetableWeekOptions(rows = [], referenceDate = new Date()) {
 
 export function scopeTimetableRows(rows = [], controls) {
   if (!Array.isArray(rows) || !controls) return rows;
-  const value = (name) => String(controls.querySelector(`[name="${name}"]`)?.value ?? '').trim();
+  const selectedValues = (name) => {
+    const control = controls.querySelector(`[name="${name}"]`);
+    if (!control) return [];
+    if (control.multiple) return [...(control.selectedOptions || [])].map((option) => String(option.value ?? '').trim()).filter(Boolean);
+    const value = String(control.value ?? '').trim();
+    return value ? [value] : [];
+  };
+  const value = (name) => selectedValues(name)[0] || '';
   const week = timetableDate(value('week'));
-  const day = value('day');
+  const selectedDays = selectedValues('day');
   const dayDate = value('day_date');
   const dayNames = ['Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'];
-  const dayIndex = dayNames.indexOf(day || dayDate);
   const dmy = dayDate.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  let selectedDate = /^\d{4}-\d{2}-\d{2}$/.test(dayDate) ? dayDate : dmy ? `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}` : '';
-  if (!selectedDate && week && dayIndex >= 0) {
-    const date = new Date(`${week.start}T00:00:00`); date.setDate(date.getDate() + dayIndex);
-    selectedDate = localIsoDate(date);
+  const exactDate = /^\d{4}-\d{2}-\d{2}$/.test(dayDate) ? dayDate : dmy ? `${dmy[3]}-${dmy[2].padStart(2, '0')}-${dmy[1].padStart(2, '0')}` : '';
+  const selectedDates = new Set(exactDate ? [exactDate] : []);
+  if (week && !exactDate) {
+    selectedDays.forEach((day) => {
+      const dayIndex = dayNames.indexOf(day);
+      if (dayIndex < 0) return;
+      const date = new Date(`${week.start}T00:00:00`); date.setDate(date.getDate() + dayIndex);
+      selectedDates.add(localIsoDate(date));
+    });
   }
+  const selectedRooms = selectedValues('room');
   const from = value('time_from');
   const to = value('time_to');
   const session = value('session_number');
   return rows.filter((row) => {
     const date = String(row.session_date ?? '');
     if (week && (date < week.start || date > week.end)) return false;
-    if (selectedDate && date !== selectedDate) return false;
+    if (selectedDates.size && !selectedDates.has(date)) return false;
+    if (selectedRooms.length) {
+      const classroomId = String(row.classroom_id ?? row.room_id ?? '').trim();
+      const roomName = String(row.room ?? row.classroom_name ?? '').trim();
+      const roomMatches = selectedRooms.some((room) => {
+        if (room.startsWith('classroom:')) return classroomId === room.slice('classroom:'.length);
+        if (room.startsWith('legacy:')) {
+          let legacyName = room.slice('legacy:'.length);
+          try { legacyName = decodeURIComponent(legacyName); } catch (_error) { /* keep the stored text */ }
+          return !classroomId && roomName === legacyName;
+        }
+        return room === roomName;
+      });
+      if (!roomMatches) return false;
+    }
     if (from && String(row.start_time ?? '') < from) return false;
     if (to && String(row.end_time ?? '') > to) return false;
     if (session && String(row.session_number ?? row.session_no ?? '') !== session) return false;
@@ -2896,6 +2994,12 @@ async function renderTimetableRoute(target, { api } = {}) {
   }
   const status = document.createElement('p'); status.className = 'training-route-status'; status.setAttribute('role', 'status'); status.textContent = 'Đang tải dữ liệu…';
   const controls = observedControls('/training/timetable');
+  if (!document.querySelector('#training-timetable-multi-select-style')) {
+    const multiStyle = document.createElement('style');
+    multiStyle.id = 'training-timetable-multi-select-style';
+    multiStyle.textContent = '.training-filter-multi-select-field{min-width:0}.training-multi-select{position:relative;min-width:0}.training-multi-select-toggle{width:100%;height:34px;padding:0 30px 0 10px;text-align:left;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:#28334b;background:#fff;border:1px solid #cdd6e4;border-radius:4px;position:relative}.training-multi-select-toggle:after{content:"";position:absolute;right:11px;top:12px;width:7px;height:7px;border-right:1.5px solid #64718a;border-bottom:1.5px solid #64718a;transform:rotate(45deg)}.training-multi-select-toggle:focus-visible{outline:2px solid #4263eb;outline-offset:1px}.training-multi-select-menu{position:absolute;z-index:80;top:calc(100% + 4px);left:0;right:0;max-height:260px;overflow:auto;padding:4px 0;background:#fff;border:1px solid #cdd6e4;border-radius:4px;box-shadow:0 8px 24px rgba(23,32,51,.16)}.training-multi-select-menu[hidden]{display:none!important}.training-multi-select-option{display:flex!important;grid-template-columns:none!important;justify-content:flex-start;align-items:center;gap:9px;padding:8px 10px;color:#28334b;font-size:13px;line-height:1.3;font-weight:400;cursor:pointer}.training-multi-select-option:hover{background:#f1f4fb}.training-multi-select-option input[type=checkbox]{appearance:auto;width:16px!important;height:16px!important;padding:0!important;margin:0;accent-color:#4361ee;flex:0 0 16px}.training-multi-select-value{display:none!important}';
+    document.head.append(multiStyle);
+  }
   let currentRows = [];
   const actions = document.createElement('div'); actions.className = 'training-observed-actions';
   const search = document.createElement('button'); search.type = 'button'; search.className = 'primary'; search.textContent = 'Tìm kiếm'; actions.append(search);
@@ -2952,6 +3056,7 @@ async function renderTimetableRoute(target, { api } = {}) {
       const label = ambiguousLegacy ? `${room.name} (chưa xác định mã)` : disambiguator ? `${disambiguator} — ${room.name}` : room.name;
       roomSelect.append(new Option(label, value));
     });
+    roomSelect._refreshMultiSelectOptions?.();
   }
   const weekOptions = timetableWeekOptions(allRows, new Date());
   const weekSelect = controls.querySelector('select[name="week"]');

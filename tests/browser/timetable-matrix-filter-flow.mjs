@@ -79,6 +79,7 @@ try {
   await matrix.waitFor();
   const day = page.locator('#screen select[name=day]');
   assert.equal(await day.count(), 1, 'weekday filter is a dropdown like the reference');
+  assert.equal(await day.evaluate(select => select.multiple), true, 'weekday filter accepts multiple days');
   assert.deepEqual(await day.locator('option').allTextContents(), ['Chọn thứ', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật']);
   const headers = await matrix.locator('thead th').allTextContents();
   assert.ok(headers.includes(records.roomA) && headers.includes(records.roomB), 'both persisted QA rooms have independent columns');
@@ -88,28 +89,38 @@ try {
   assert.ok((await matrix.innerText()).includes(records.classB));
   await capture(page, '01-week-matrix.png');
 
-  await day.selectOption({ label: 'Thứ 2' });
-  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 2);
-  assert.equal(await matrix.locator('.timetable-matrix-session').count(), 2, 'weekday selection scopes sessions in the chosen week');
+  const dayToggle = page.getByRole('button', { name: 'Chọn thứ' });
+  await dayToggle.click();
+  await page.getByRole('checkbox', { name: 'Thứ 2', exact: true }).check();
+  await page.getByRole('checkbox', { name: 'Thứ 4', exact: true }).check();
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 3);
+  assert.equal(await matrix.locator('.timetable-matrix-session').count(), 3, 'multiple weekdays combine with OR semantics');
+  await page.keyboard.press('Escape');
+  assert.equal(await dayToggle.getAttribute('aria-expanded'), 'false', 'Escape closes the weekday menu');
+  assert.equal(await dayToggle.evaluate(button => button === document.activeElement), true, 'Escape restores focus to the weekday control');
   assert.equal(await matrix.locator('tbody th[scope=row]').first().innerText(), 'Thứ 2\n' + isoDay(0).split('-').reverse().join('/'));
-  await capture(page, '02-monday-filter.png');
+  await capture(page, '02-multiple-weekdays.png');
 
   const room = page.locator('#screen select[name=room]');
+  assert.equal(await room.evaluate(select => select.multiple), true, 'room filter accepts multiple rooms');
   const roomOption = await room.locator('option').evaluateAll((options, name) => options.find(option => option.textContent.includes(name))?.value, records.roomB);
   assert.ok(roomOption, 'synthetic room is present in the dropdown');
-  await room.selectOption(roomOption);
+  const roomAToggle = page.getByRole('button', { name: 'Chọn phòng học' });
+  await roomAToggle.click();
+  await page.getByRole('checkbox', { name: new RegExp(records.roomA) }).check();
+  await page.getByRole('checkbox', { name: new RegExp(records.roomB) }).check();
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 3);
+  assert.equal(await matrix.locator('.timetable-matrix-session').count(), 3, 'multiple rooms combine with OR semantics');
+  await page.getByRole('checkbox', { name: new RegExp(records.roomA) }).uncheck();
   await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 1);
   assert.equal(await matrix.locator('.timetable-matrix-session strong').innerText(), records.classB);
-  await capture(page, '03-room-filter.png');
+  await capture(page, '03-weekday-and-room-filter.png');
 
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Excel' }).click();
   const download = await downloadPromise;
   assert.equal(download.suggestedFilename(), 'timetable.csv');
 
-  await room.selectOption('');
-  await day.selectOption('');
-  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 3);
   await page.setViewportSize({ width: 390, height: 844 });
   const menuToggle = page.locator('#sidebar-toggle');
   const sidebar = page.locator('#sidebar');

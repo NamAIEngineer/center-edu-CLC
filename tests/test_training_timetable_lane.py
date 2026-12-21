@@ -23,12 +23,13 @@ class TrainingTimetableLaneTests(unittest.TestCase):
         for marker in (
             "timetableQueryFromControls", "data-filter-key", "queryKey: 'teacher'",
             "queryKey: 'course'", "queryKey: 'class_code'",
-            "queryKey: 'room'", "/api/timetable${query ?",
+            "selectedValues('room')", "/api/timetable${query ?",
             "else if (value) {\n      filters[key] = value;\n    }",
         ):
             self.assertIn(marker, source)
         self.assertIn("localOnly: true, name: 'week'", source)
-        self.assertIn("localOnly: true, name: 'day'", source)
+        self.assertIn("multiple: true, localOnly: true, name: 'day'", source)
+        self.assertIn("multiple: true, localOnly: true, name: 'room'", source)
         self.assertIn("options: ['Chọn thứ', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật']", source)
         self.assertIn("localOnly: true, name: 'time_from'", source)
         observed_filters = source.split("const OBSERVED_FILTERS", 1)[1]
