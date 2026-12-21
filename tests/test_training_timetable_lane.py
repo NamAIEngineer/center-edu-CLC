@@ -28,7 +28,8 @@ class TrainingTimetableLaneTests(unittest.TestCase):
         ):
             self.assertIn(marker, source)
         self.assertIn("localOnly: true, name: 'week'", source)
-        self.assertIn("localOnly: true, name: 'day_date'", source)
+        self.assertIn("localOnly: true, name: 'day'", source)
+        self.assertIn("options: ['Chọn thứ', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật']", source)
         self.assertIn("localOnly: true, name: 'time_from'", source)
         observed_filters = source.split("const OBSERVED_FILTERS", 1)[1]
         timetable_filters = observed_filters.split("'/training/timetable': [", 1)[1].split("\n  ],", 1)[0]

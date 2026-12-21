@@ -230,9 +230,9 @@ const OBSERVED_FILTERS = Object.freeze({
   ],
   '/training/timetable': [
     // Week/day have no exact /api/timetable key in the local contract; keep
-    // them as observed local controls until a date mapping is verified.
+    // them as local controls and map the selected weekday within the week.
     { kind: 'select', localOnly: true, name: 'week', ariaLabel: 'Tuần', options: [] },
-    { kind: 'input', localOnly: true, name: 'day_date', ariaLabel: 'Ngày trong tuần', placeholder: 'Chọn thứ' },
+    { kind: 'select', localOnly: true, name: 'day', ariaLabel: 'Chọn thứ', options: ['Chọn thứ', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7', 'Chủ nhật'] },
     { kind: 'select', queryKey: 'teacher', keepSelected: true, name: 'teacher', ariaLabel: 'Giáo viên', options: ['Chọn giáo viên'] },
     { kind: 'select', queryKey: 'course', keepSelected: true, name: 'course', ariaLabel: 'Khóa học', options: ['Chọn khóa'] },
     { kind: 'select', queryKey: 'class_code', keepSelected: true, name: 'class_code', ariaLabel: 'Lớp học', options: ['Chọn lớp'] },
@@ -2998,7 +2998,9 @@ async function renderTimetableRoute(target, { api } = {}) {
   setTimeout(() => {
     target.querySelectorAll('.training-observed-filters select').forEach((node) => node.removeAttribute('aria-label'));
     const fields = [...target.querySelectorAll('.training-observed-filters input')];
-    ['Chọn thứ', 'Số thứ tự buổi học', 'Giờ ca học từ', 'Giờ ca học đến', 'Chọn phòng học'].forEach((label, index) => { if (fields[index]) { fields[index].placeholder = label; fields[index].setAttribute('aria-label', label); } });
+    const daySelect = target.querySelector('.training-observed-filters select[name="day"]');
+    if (daySelect) daySelect.setAttribute('aria-label', 'Chọn thứ');
+    ['Số thứ tự buổi học', 'Giờ ca học từ', 'Giờ ca học đến'].forEach((label, index) => { if (fields[index]) { fields[index].placeholder = label; fields[index].setAttribute('aria-label', label); } });
   }, 850);
   await load(true); return true;
 }
