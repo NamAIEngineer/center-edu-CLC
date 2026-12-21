@@ -44,3 +44,22 @@ Test browser bao gồm tạo lớp, ghi danh học viên, hai ngày học mỗi 
 - Không thay đổi production database hoặc dữ liệu lớp trên demo trong phần sửa này.
 
 EasyUp brand/invoice là lát cắt đã triển khai trước đó; xem [báo cáo cấu hình thương hiệu](../easyup-branding-20261221/report.md). Teacher/parent app parity vẫn chưa xác minh vì tài khoản demo tương ứng bị từ chối đăng nhập trong lần thử đã ghi nhận.
+
+## Rerun on the current release branch — 2026-12-22
+
+The class workflow was rerun on the clean worktree based on the current release branch after the mobile attendance fix was pushed:
+
+```sh
+CENTER_EDU_VISUAL_CAPTURE_DIR=/tmp/center-edu-class-audit-20261222-resume \
+node tests/browser/customer-feedback-class-flow.mjs
+```
+
+Result: **PASS** — class create, learner roster, two weekly sessions, schedule edit, syllabus, session reschedule/cancel/replacement history, clean browser console. The browser test used a disposable SQLite database and removed it after the run. The fresh screenshots retain synthetic QA records only:
+
+- [`08-weekly-schedule.png`](rerun-20261222/08-weekly-schedule.png)
+- [`09-class-list-after-save.png`](rerun-20261222/09-class-list-after-save.png)
+- [`10-roster-after-save.png`](rerun-20261222/10-roster-after-save.png)
+- [`11-class-edit-mobile.png`](rerun-20261222/11-class-edit-mobile.png)
+- [`12-replacement-history.png`](rerun-20261222/12-replacement-history.png)
+
+The fresh rerun confirms the local class flow only. It does not change the recorded demo parity limits or show that this code is live in production.
