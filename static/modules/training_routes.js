@@ -4396,10 +4396,19 @@ function appendClassDetailButton(cell, row, api, tableBody, rowElement, columnCo
   button.setAttribute('aria-label', 'Chi tiết lớp học');
   button.title = 'Chi tiết lớp học';
   button.setAttribute('aria-expanded', 'false');
+  const rememberExpanded = (expanded) => {
+    const current = globalThis.history?.state && typeof globalThis.history.state === 'object'
+      ? { ...globalThis.history.state }
+      : {};
+    if (expanded) current.trainingClassDetailId = String(row.id);
+    else if (String(current.trainingClassDetailId || '') === String(row.id)) delete current.trainingClassDetailId;
+    globalThis.history?.replaceState(current, '', globalThis.location?.href);
+  };
   button.addEventListener('click', async () => {
     const existing = tableBody.querySelector(`[data-class-detail-for="${String(row.id)}"]`);
     if (existing) {
       existing.remove();
+      rememberExpanded(false);
       button.textContent = '…⌄';
       button.setAttribute('aria-label', 'Chi tiết lớp học');
       button.setAttribute('aria-expanded', 'false');
@@ -4444,6 +4453,7 @@ function appendClassDetailButton(cell, row, api, tableBody, rowElement, columnCo
       if (links.textContent) detailCell.append(links);
       detailRow.append(detailCell);
       tableBody.insertBefore(detailRow, rowElement.nextSibling);
+      rememberExpanded(true);
       button.textContent = '⌃';
       button.setAttribute('aria-label', 'Ẩn chi tiết lớp học');
       button.setAttribute('aria-expanded', 'true');
@@ -4642,6 +4652,18 @@ function renderClassListContent(target, state) {
         else if (attempts < 25 && !target.querySelector(`[data-class-detail-for="${editId}"]`)) setTimeout(openEdit, 40);
       };
       setTimeout(openEdit, 30);
+    }
+  } else if (!editId && !state.loading) {
+    const detailId = String(globalThis.history?.state?.trainingClassDetailId || '');
+    const row = detailId ? [...target.querySelectorAll('[data-class-id]')].find((item) => item.dataset.classId === detailId) : null;
+    const detailButton = row?.querySelector('[aria-label="Chi tiết lớp học"]');
+    if (detailButton) detailButton.click();
+    else if (detailId && !state.error) {
+      const current = globalThis.history?.state && typeof globalThis.history.state === 'object'
+        ? { ...globalThis.history.state }
+        : {};
+      delete current.trainingClassDetailId;
+      globalThis.history?.replaceState(current, '', globalThis.location?.href);
     }
   }
   [0, 40, 140].forEach((delay) => setTimeout(() => reconcileObservedControls(target, '/training/class'), delay));
