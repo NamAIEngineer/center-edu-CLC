@@ -729,6 +729,20 @@ textarea {
 .attendance-roster-card select{min-width:145px;max-width:230px}
 .attendance-roster-card .table-wrap table{min-width:820px;table-layout:auto}
 .attendance-roster-card .table-wrap th:first-child,.attendance-roster-card .table-wrap td:first-child{min-width:145px;white-space:nowrap}
+@media(max-width:600px){
+  .attendance-roster-card .table-wrap,.attendance-log-card .table-wrap{overflow:visible}
+  .attendance-roster-card .table-wrap table,.attendance-log-card .table-wrap table{display:block;width:100%;min-width:0;table-layout:fixed}
+  .attendance-roster-card .table-wrap thead,.attendance-log-card .table-wrap thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+  .attendance-roster-card .table-wrap tbody,.attendance-log-card .table-wrap tbody{display:grid;width:100%;gap:10px}
+  .attendance-roster-card .table-wrap tr,.attendance-log-card .table-wrap tr{display:grid;width:100%;grid-template-columns:minmax(0,1fr);padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:#fff}
+  .attendance-roster-card .table-wrap td,.attendance-log-card .table-wrap td{display:block;width:100%;min-width:0;padding:8px 0;border:0;white-space:normal}
+  .attendance-roster-card .table-wrap td+td,.attendance-log-card .table-wrap td+td{border-top:1px solid #edf0f5}
+  .attendance-roster-card .table-wrap td:before,.attendance-log-card .table-wrap td:before{content:attr(data-label);display:block;margin-bottom:5px;color:var(--muted);font-size:12px;font-weight:600}
+  .attendance-roster-card .table-wrap td:first-child,.attendance-log-card .table-wrap td:first-child{min-width:0;white-space:normal}
+  .attendance-log-card .table-wrap td[colspan]:before{display:none}
+  .attendance-roster-card .table-wrap td>span{display:block;width:100%;min-width:0;overflow-wrap:break-word;word-break:normal}
+  .attendance-roster-card .table-wrap td select,.attendance-roster-card .table-wrap td input{width:100%;min-width:0;max-width:100%;box-sizing:border-box}
+}
 .attendance-route-tabs{margin:0 0 16px}
 .attendance-route-tabs .ref-tab{display:block;text-decoration:none}
 .attendance-departure-card{margin:0 0 18px}

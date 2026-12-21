@@ -3421,9 +3421,10 @@ function attendanceLogCard(rows) {
   const body = document.createElement('tbody');
   rows.forEach((row) => {
     const tr = document.createElement('tr');
-    [row.session_date, row.class_code, row.full_name, ATTENDANCE_STATUS_OPTIONS.find(([code]) => code === row.status)?.[1] || row.status,
-      homeworkCompletionLabel(row.homework_status ?? row.homework_completion), row.note || '—'].forEach((value) => {
-      const cell = document.createElement('td'); cell.textContent = value || '—'; tr.append(cell);
+    const values = [row.session_date, row.class_code, row.full_name, ATTENDANCE_STATUS_OPTIONS.find(([code]) => code === row.status)?.[1] || row.status,
+      homeworkCompletionLabel(row.homework_status ?? row.homework_completion), row.note || '—'];
+    ['Ngày', 'Lớp', 'Học viên', 'Điểm danh', 'Bài tập về nhà', 'Ghi chú'].forEach((label, index) => {
+      const cell = document.createElement('td'); cell.dataset.label = label; cell.textContent = values[index] || '—'; tr.append(cell);
     });
     body.append(tr);
   });
@@ -3617,15 +3618,15 @@ async function attendanceRosterCard(api, onSaved = async () => {}, classes = [])
       const tbody = document.createElement('tbody');
       roster.forEach((row, index) => {
         const tr = document.createElement('tr');
-        const codeTd = document.createElement('td'); codeTd.textContent = row.student_code; tr.append(codeTd);
-        const nameTd = document.createElement('td'); nameTd.textContent = row.full_name; tr.append(nameTd);
-        const statusTd = document.createElement('td'); const statusSelect = document.createElement('select'); statusSelect.dataset.rosterIndex = String(index);
+        const codeTd = document.createElement('td'); codeTd.dataset.label = 'Mã'; const codeText = document.createElement('span'); codeText.textContent = row.student_code; codeTd.append(codeText); tr.append(codeTd);
+        const nameTd = document.createElement('td'); nameTd.dataset.label = 'Học viên'; const nameText = document.createElement('span'); nameText.textContent = row.full_name; nameTd.append(nameText); tr.append(nameTd);
+        const statusTd = document.createElement('td'); statusTd.dataset.label = 'Trạng thái'; const statusSelect = document.createElement('select'); statusSelect.dataset.rosterIndex = String(index);
         ATTENDANCE_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.status; statusSelect.append(option); });
         statusTd.append(statusSelect); tr.append(statusTd);
-        const homeworkTd = document.createElement('td'); const homeworkSelect = document.createElement('select'); homeworkSelect.dataset.homeworkIndex = String(index);
+        const homeworkTd = document.createElement('td'); homeworkTd.dataset.label = 'Bài tập về nhà'; const homeworkSelect = document.createElement('select'); homeworkSelect.dataset.homeworkIndex = String(index);
         HOMEWORK_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.homework_status; homeworkSelect.append(option); });
         homeworkTd.append(homeworkSelect); tr.append(homeworkTd);
-        const noteTd = document.createElement('td'); const noteInput = document.createElement('input'); noteInput.value = row.note; noteInput.dataset.rosterIndex = String(index);
+        const noteTd = document.createElement('td'); noteTd.dataset.label = 'Ghi chú'; const noteInput = document.createElement('input'); noteInput.value = row.note; noteInput.dataset.rosterIndex = String(index);
         noteTd.append(noteInput); tr.append(noteTd);
         tbody.append(tr);
       });

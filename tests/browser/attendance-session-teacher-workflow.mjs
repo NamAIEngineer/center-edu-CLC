@@ -217,6 +217,62 @@ try {
   await primaryCard.getByRole('button', { name: 'Lưu điểm danh' }).click();
   await primaryCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
 
+  const mobileTeacher = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'vi-VN', timezoneId });
+  observePage(mobileTeacher);
+  const mobileScreenshot = async name => {
+    if (!captureDir) return;
+    await mobileTeacher.locator('.request-feedback').waitFor({ state: 'hidden' }).catch(() => {});
+    await mobileTeacher.evaluate(() => window.scrollTo(0, 0));
+    await mobileTeacher.waitForTimeout(100);
+    await mobileTeacher.screenshot({ path: join(captureDir, name), fullPage: true });
+  };
+  await login(mobileTeacher, 'a10_session');
+  await mobileTeacher.evaluate(() => navigate('/training/attendance'));
+  const mobileCard = mobileTeacher.locator('.attendance-roster-card');
+  await mobileCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
+  await mobileCard.locator('input[aria-label="Ngày"]').fill(assignedDate);
+  await mobileCard.getByText(student.full_name).waitFor();
+  const mobileLayout = await mobileTeacher.evaluate(() => {
+    const table = document.querySelector('.attendance-roster-card .table-wrap table');
+    const wrap = table?.parentElement;
+    const historyTable = document.querySelector('.attendance-log-card .table-wrap table');
+    const historyWrap = historyTable?.parentElement;
+    return {
+      viewportWidth: innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      tableWidth: table?.getBoundingClientRect().width || 0,
+      wrapWidth: wrap?.clientWidth || 0,
+      codeWidth: table?.querySelector('tbody td:first-child span')?.getBoundingClientRect().width || 0,
+      cellLabels: [...(table?.querySelectorAll('tbody td') || [])].map(cell => cell.dataset.label),
+      historyTableWidth: historyTable?.getBoundingClientRect().width || 0,
+      historyWrapWidth: historyWrap?.clientWidth || 0,
+      historyLabels: [...(historyTable?.querySelectorAll('tbody tr:first-child td') || [])].map(cell => cell.dataset.label),
+    };
+  });
+  assert.equal(mobileLayout.viewportWidth, 390, 'mobile screenshot uses a 390px viewport');
+  assert.equal(mobileLayout.documentWidth, mobileLayout.viewportWidth, 'attendance view does not overflow the phone page');
+  assert.ok(mobileLayout.tableWidth <= mobileLayout.wrapWidth + 1, 'roster fits its visible phone card without hidden table columns');
+  assert.ok(mobileLayout.codeWidth > 180, `student codes have enough width to stay readable instead of breaking one character at a time: ${JSON.stringify(mobileLayout)}`);
+  assert.deepEqual(mobileLayout.cellLabels, ['Mã', 'Học viên', 'Trạng thái', 'Bài tập về nhà', 'Ghi chú'], 'each stacked student field has a visible label');
+  assert.ok(mobileLayout.historyTableWidth <= mobileLayout.historyWrapWidth + 1, 'attendance history fits its visible phone card without clipped columns');
+  assert.deepEqual(mobileLayout.historyLabels, ['Ngày', 'Lớp', 'Học viên', 'Điểm danh', 'Bài tập về nhà', 'Ghi chú'], 'each stacked history field has a visible label');
+  await mobileScreenshot('07-mobile-attendance-roster.png');
+  await mobileCard.locator('select[data-roster-index="0"]').selectOption('LATE');
+  await mobileCard.locator('input[data-roster-index="0"]').fill('A10 mobile attendance edit');
+  await mobileCard.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  await mobileCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
+  await mobileScreenshot('08-mobile-attendance-saved.png');
+  await mobileTeacher.reload();
+  await mobileTeacher.locator('#main-view:not([hidden])').waitFor();
+  await mobileTeacher.evaluate(() => navigate('/training/attendance'));
+  const mobileAfterReload = mobileTeacher.locator('.attendance-roster-card');
+  await mobileAfterReload.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
+  await mobileAfterReload.locator('input[aria-label="Ngày"]').fill(assignedDate);
+  await mobileAfterReload.getByText(student.full_name).waitFor();
+  assert.equal(await mobileAfterReload.locator('select[data-roster-index="0"]').inputValue(), 'LATE');
+  assert.equal(await mobileAfterReload.locator('input[data-roster-index="0"]').inputValue(), 'A10 mobile attendance edit');
+  await mobileScreenshot('09-mobile-attendance-reloaded.png');
+
   const expectedForbidden = failedApiResponses.filter(({ status, url }) => {
     const responseUrl = new URL(url);
     return status === 403 && responseUrl.pathname === `/api/classes/${classroom.id}/students`
@@ -225,7 +281,7 @@ try {
   assert.ok(expectedForbidden.length > 0, 'the selected out-of-assignment date must be rejected by the API');
   assert.deepEqual(failedApiResponses, expectedForbidden, 'only the intentionally forbidden roster request may fail');
   assert.deepEqual(errors, [], 'unexpected browser errors');
-  console.log('PASS A10 session teacher can mark only assigned date, homework filter/reload and departure persist; class teacher retains class-wide access');
+  console.log('PASS A10 assigned-session attendance, homework and departure persist; teacher access stays scoped; the 390px roster displays and saves every labeled field after reload');
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');
