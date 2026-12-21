@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import net from 'node:net';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const dir = mkdtempSync(join(tmpdir(), 'center-edu-class-pagination-'));
+const password = 'class-pagination-disposable-test';
+const captureDir = process.env.CENTER_EDU_VISUAL_CAPTURE_DIR;
+const probe = net.createServer();
+await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+const port = probe.address().port;
+await new Promise(resolve => probe.close(resolve));
+const base = `http://127.0.0.1:${port}`;
+const server = spawn('python3', ['app.py', '--host', '127.0.0.1', '--port', String(port), '--db', join(dir, 'test.sqlite3'), '--production-bootstrap'], {
+  cwd: process.cwd(),
+  env: { ...process.env, CENTER_EDU_ADMIN_PASSWORD: password },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let serverOutput = '';
+server.stdout.on('data', chunk => { serverOutput += String(chunk); });
+server.stderr.on('data', chunk => { serverOutput += String(chunk); });
+let browser;
+const pageErrors = [];
+const capture = async name => {
+  if (!captureDir) return;
+  await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+  mkdirSync(captureDir, { recursive: true });
+  await page.screenshot({ path: join(captureDir, name), fullPage: true });
+};
+let page;
+
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (server.exitCode !== null) throw new Error(`Server exited: ${serverOutput}`);
+    try {
+      if ((await fetch(base)).status === 200) { ready = true; break; }
+    } catch { /* server is starting */ }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  if (!ready) throw new Error(`Server did not start: ${serverOutput}`);
+
+  browser = await chromium.launch({ headless: true });
+  page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  page.setDefaultTimeout(10000);
+  page.on('pageerror', error => pageErrors.push(error.message));
+  await page.goto(base);
+  await page.locator('[name=login]').fill('admin');
+  await page.locator('[name=password]').fill(password);
+  await page.locator('button[type=submit]').click();
+  await page.locator('#main-view:not([hidden])').waitFor();
+
+  const suffix = String(Date.now());
+  const fixture = await page.evaluate(async suffix => {
+    const branch = (await CenterEdu.api('/api/branch-manager/branches', { method: 'POST', body: {
+      code: `QA-CLASS-PAGE-${suffix}`, name: 'QA class page branch',
+    } })).data;
+    const course = (await CenterEdu.api('/api/courses', { method: 'POST', body: {
+      code: `QA-CLASS-PAGE-${suffix}`, name: 'QA pagination course', sessions_count: 12, fee_method: 'Theo khóa',
+    } })).data;
+    const classes = [];
+    for (let index = 1; index <= 12; index += 1) {
+      const code = `QA-PAGE-${suffix}-${String(index).padStart(2, '0')}`;
+      const row = (await CenterEdu.api('/api/classes', { method: 'POST', body: {
+        course_id: course.id, code, name: `QA class ${String(index).padStart(2, '0')}`,
+        status: 'OPEN', branch_id: branch.id,
+      } })).data;
+      classes.push({ id: row.id, code });
+    }
+    return { classes };
+  }, suffix);
+
+  await page.evaluate(() => navigate('/training/class?study_status=all'));
+  await page.locator('[data-training-observed-route="/training/class"] .training-observed-filters').waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('#screen tbody tr[data-class-id]').length === 10);
+  const headers = await page.locator('#screen table thead th').allTextContents();
+  assert.deepEqual(headers, ['No.', 'Lớp học', 'Khóa học', 'Học viên (Đang học)', 'Thời gian', 'Lịch học', 'CM', 'Giáo viên', 'Đã học/Số buổi', 'Hành động']);
+  assert.match(await page.locator('.training-table-footer').innerText(), /Hiển thị 1 đến 10 của 12 bản ghi/);
+  assert.equal(await page.locator('.training-pager button').count(), 4, 'two-page view has previous, page 1, page 2, and next');
+  assert.equal(await page.locator('.training-pager').getAttribute('aria-label'), 'Phân trang');
+  assert.equal(await page.locator('.training-pager button[aria-label="Trang 1"]').getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('.training-pager button[aria-label="Trang trước"]').isDisabled(), true);
+  assert.equal(await page.locator('.training-pager button[aria-label="Trang sau"]').isDisabled(), false);
+  await capture('class-list-page-1.png');
+
+  await page.locator('.training-pager button[aria-label="Trang sau"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('#screen tbody tr[data-class-id]').length === 2);
+  assert.match(await page.locator('.training-table-footer').innerText(), /Hiển thị 11 đến 12 của 12 bản ghi/);
+  assert.equal(await page.locator('.training-pager button.active').innerText(), '2');
+  assert.equal(await page.locator('.training-pager button[aria-label="Trang 2"]').getAttribute('aria-current'), 'page');
+  assert.equal(await page.locator('.training-pager button[aria-label="Trang trước"]').isDisabled(), false);
+  assert.equal(await page.locator('.training-pager button[aria-label="Trang sau"]').isDisabled(), true);
+  await capture('class-list-page-2.png');
+
+  const search = page.locator('#screen input[data-class-filter="q"]');
+  await search.fill(fixture.classes[6].code);
+  await page.waitForFunction(() => document.querySelectorAll('#screen tbody tr[data-class-id]').length === 1);
+  assert.equal(await page.locator('#screen tbody tr[data-class-id]').innerText().then(text => text.includes(fixture.classes[6].code)), true);
+  assert.match(await page.locator('.training-table-footer').innerText(), /Hiển thị 1 đến 1 của 1 bản ghi/);
+  const detailButton = page.locator('#screen tbody tr[data-class-id] button[aria-label="Chi tiết lớp học"]');
+  await detailButton.click();
+  const detail = page.locator('.training-class-detail');
+  await detail.waitFor();
+  assert.match(await detail.innerText(), /QA class 07/);
+  assert.match(await detail.innerText(), new RegExp(fixture.classes[6].code));
+  await capture('class-list-search-detail.png');
+
+  await page.locator('#screen input[data-class-filter="q"]').fill('QA-NO-SUCH-CLASS');
+  await page.getByText('Không tìm thấy dữ liệu', { exact: true }).waitFor();
+  assert.equal(await page.locator('.training-table-footer').count(), 0, 'empty search results should not show stale pagination');
+  await capture('class-list-no-match.png');
+
+  await page.locator('#screen input[data-class-filter="q"]').fill('');
+  await page.waitForFunction(() => document.querySelectorAll('#screen tbody tr[data-class-id]').length === 10);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('#screen tbody tr[data-class-id]').length === 10);
+  assert.match(await page.locator('.training-table-footer').innerText(), /Hiển thị 1 đến 10 của 12 bản ghi/);
+  const saved = await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data.length);
+  assert.equal(saved, 12, 'class rows remain available after reloading the list');
+  assert.deepEqual(pageErrors, []);
+  console.log('PASS class list: demo column layout, 10-row pagination, search, detail, no-match, clear, and reload persistence');
+} finally {
+  await browser?.close();
+  server.kill('SIGTERM');
+  await new Promise(resolve => server.once('exit', resolve));
+  rmSync(dir, { recursive: true, force: true });
+}

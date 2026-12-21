@@ -4616,6 +4616,8 @@ function classTableFooter(state, card) {
   const add = (label, page, disabled, active) => {
     const button = document.createElement('button'); button.type = 'button'; button.className = active ? 'active' : 'ghost';
     button.textContent = label; button.disabled = disabled;
+    button.setAttribute('aria-label', label === '‹' ? 'Trang trước' : label === '›' ? 'Trang sau' : `Trang ${label}`);
+    if (active) button.setAttribute('aria-current', 'page');
     if (!disabled && !active) button.addEventListener('click', () => go(page));
     pager.append(button);
   };
