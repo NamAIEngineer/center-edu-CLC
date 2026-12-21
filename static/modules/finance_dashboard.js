@@ -93,10 +93,13 @@ async function renderFinanceDashboard(screen, context = {}) {
   screen.replaceChildren();
   const style = document.createElement('style'); style.textContent = styleText(); screen.append(style);
   const section = document.createElement('section'); section.className = 'finance-dashboard-screen'; screen.append(section);
-  const showState = (message, alert = false, retry = false) => {
-    section.innerHTML = `<div class="finance-dashboard-state" role="${alert ? 'alert' : 'status'}">${escapeHtml(message)}${retry ? ' <button class="primary" type="button" data-retry>Thử tải lại</button>' : ''}</div>`;
+  const showState = (message, alert = false, retry = false, loading = false) => {
+    section.setAttribute('aria-busy', String(loading));
+    const spinner = loading ? '<span class="button-spinner" aria-hidden="true"></span>' : '';
+    section.innerHTML = `<div class="finance-dashboard-state" role="${alert ? 'alert' : 'status'}">${spinner}${escapeHtml(message)}${retry ? ' <button class="primary" type="button" data-retry>Thử tải lại</button>' : ''}</div>`;
     if (retry) section.querySelector('[data-retry]')?.addEventListener('click', () => renderFinanceDashboard(screen, context));
   };
+  showState('Đang tải dữ liệu…', false, false, true);
   if (!hasFinanceAccess(context.state)) {
     showState('Cần quyền Quản lý tài chính để xem các số liệu trên bảng điều khiển.');
     return true;
@@ -117,7 +120,8 @@ async function renderFinanceDashboard(screen, context = {}) {
   }
 
   const metric = (label, value, money = false) => `<div class="finance-dashboard-metric"><span>${escapeHtml(label)}</span><strong>${escapeHtml(money ? formatFinanceMetric(value) : Number(value || 0).toLocaleString('vi-VN'))}</strong></div>`;
-  section.innerHTML += `<div class="finance-dashboard-grid"><article class="card finance-dashboard-contract"><h2>${escapeHtml(financeDashboard.headings[0])}</h2>${metric(financeDashboard.headings[1], data.today_contract_count)}${metric(financeDashboard.headings[2], data.today_contract_amount_vnd, true)}${metric(financeDashboard.headings[3], data.today_bill_count)}</article><article class="card finance-dashboard-inventory"><h2>${escapeHtml(financeDashboard.headings[4])}</h2><div class="finance-dashboard-promotion">Đang phát triển</div></article><article class="card finance-dashboard-cash"><h2>${escapeHtml(financeDashboard.headings[5])}</h2><div class="finance-dashboard-legend" role="group" aria-label="Chọn dòng dữ liệu biểu đồ">${SERIES.map(series => `<span><button type="button" data-series="${series.key}" aria-pressed="true" style="--series-color:${series.color}">${series.name}</button></span>`).join('')}</div>${chart(data.monthly_chart)}</article><article class="card finance-dashboard-promotions"><h2>${escapeHtml(financeDashboard.headings[6])}</h2>${allowedPromotions(data)}</article></div>`;
+  section.setAttribute('aria-busy', 'false');
+  section.innerHTML = `<div class="finance-dashboard-grid"><article class="card finance-dashboard-contract"><h2>${escapeHtml(financeDashboard.headings[0])}</h2>${metric(financeDashboard.headings[1], data.today_contract_count)}${metric(financeDashboard.headings[2], data.today_contract_amount_vnd, true)}${metric(financeDashboard.headings[3], data.today_bill_count)}</article><article class="card finance-dashboard-inventory"><h2>${escapeHtml(financeDashboard.headings[4])}</h2><div class="finance-dashboard-promotion">Đang phát triển</div></article><article class="card finance-dashboard-cash"><h2>${escapeHtml(financeDashboard.headings[5])}</h2><div class="finance-dashboard-legend" role="group" aria-label="Chọn dòng dữ liệu biểu đồ">${SERIES.map(series => `<span><button type="button" data-series="${series.key}" aria-pressed="true" style="--series-color:${series.color}">${series.name}</button></span>`).join('')}</div>${chart(data.monthly_chart)}</article><article class="card finance-dashboard-promotions"><h2>${escapeHtml(financeDashboard.headings[6])}</h2>${allowedPromotions(data)}</article></div>`;
   const seriesButtons = [...section.querySelectorAll('[data-series]')];
   seriesButtons.forEach(button => button.addEventListener('click', () => {
     const active = button.getAttribute('aria-pressed') === 'true';

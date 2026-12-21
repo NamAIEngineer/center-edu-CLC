@@ -16,6 +16,40 @@ try {
   await page.locator('[name=password]').fill(password);
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
+  await page.evaluate(() => navigate('/center/manager/index'));
+  const brandForm = page.locator('.w6-center-brand-form');
+  await brandForm.waitFor();
+  await brandForm.locator('[name=name]').fill('Hệ thống anh ngữ Quốc tế EasyUp English');
+  await brandForm.locator('[name=address]').fill('175 Ngọc chi, Vĩnh Thanh, Hà Nội');
+  await brandForm.locator('[name=hotline]').fill('0867678896');
+  await brandForm.locator('[name=website]').fill('www.easyupenglish.edu.vn');
+  if (process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH) {
+    await brandForm.locator('[name=logo_file]').setInputFiles(process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH);
+  } else {
+    await brandForm.locator('[name=logo_file]').setInputFiles({
+      name: 'center-logo.png', mimeType: 'image/png',
+      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z/h8AAAAASUVORK5CYII=', 'base64'),
+    });
+  }
+  await brandForm.locator('[data-brand-logo-preview] img').waitFor();
+  await brandForm.getByRole('button', { name: 'Lưu thông tin' }).click();
+  await page.waitForFunction(() => document.querySelector('.w6-center-brand-status')?.textContent.includes('Đã lưu thông tin trung tâm.'));
+  const savedBrand = await page.evaluate(async () => (await api('/api/brand')).data);
+  assert.equal(savedBrand.name, 'Hệ thống anh ngữ Quốc tế EasyUp English');
+  assert.equal(savedBrand.address, '175 Ngọc chi, Vĩnh Thanh, Hà Nội');
+  assert.equal(savedBrand.hotline, '0867678896');
+  assert.equal(savedBrand.website, 'https://www.easyupenglish.edu.vn');
+  assert.match(savedBrand.logo_data, /^data:image\/(png|jpeg|webp);base64,/);
+  await page.reload();
+  await page.locator('#main-view:not([hidden])').waitFor();
+  await page.evaluate(() => navigate('/center/manager/index'));
+  await page.locator('.w6-center-brand-form').waitFor();
+  assert.equal(await page.locator('.w6-center-brand-form [name=name]').inputValue(), savedBrand.name);
+  assert.equal(await page.locator('.w6-center-brand-form [name=address]').inputValue(), savedBrand.address);
+  await page.locator('[data-brand-logo-preview] img').waitFor();
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  const brandScreenshot = process.env.CENTER_EDU_BRAND_SCREENSHOT || `/tmp/center-edu-brand-settings-${Date.now()}.png`;
+  await page.screenshot({ path: brandScreenshot, fullPage: true });
   await page.evaluate(() => navigate('/finance/bill/index'));
   await page.locator('#add-finance-bill').click();
   const emptyDialog = page.getByRole('dialog', { name: 'Tạo hóa đơn' });
@@ -68,10 +102,32 @@ try {
   await dialog.evaluate(el => { el.scrollTop = 0; });
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.screenshot({ path: screenshotPath, fullPage: true });
-  await page.evaluate(() => { window.__billPrintCount = 0; window.print = () => { window.__billPrintCount += 1; }; });
+  await page.evaluate(() => {
+    window.__billPrintCount = 0;
+    window.__printedInvoice = null;
+    window.print = () => {
+      window.__billPrintCount += 1;
+      const sheet = document.querySelector('#finance-bill-print');
+      window.__printedInvoice = sheet ? {
+        text: sheet.innerText,
+        logo: sheet.querySelector('.finance-bill-brand-logo')?.src || '',
+      } : null;
+    };
+  });
   await dialog.getByRole('button', { name: 'Tạo & In hóa đơn' }).click();
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => window.__billPrintCount), 1);
+  const printedInvoice = await page.evaluate(() => window.__printedInvoice);
+  assert.ok(printedInvoice?.text.includes('Hệ thống anh ngữ Quốc tế EasyUp English'));
+  assert.ok(printedInvoice.text.includes('175 Ngọc chi, Vĩnh Thanh, Hà Nội'));
+  assert.ok(printedInvoice.text.includes('Hotline: 0867678896'));
+  assert.ok(printedInvoice.text.includes('Web: https://www.easyupenglish.edu.vn'));
+  assert.match(printedInvoice.logo, /^data:image\/(png|jpeg|webp);base64,/);
+  const invoicePrintScreenshot = process.env.CENTER_EDU_INVOICE_PRINT_SCREENSHOT || screenshotPath.replace('.png', '-print.png');
+  await page.emulateMedia({ media: 'print' });
+  await page.locator('#finance-bill-print').screenshot({ path: invoicePrintScreenshot });
+  assert.ok(await page.locator('#finance-bill-print .finance-bill-brand-logo').evaluate(image => image.complete && image.naturalWidth > 0));
+  await page.emulateMedia({ media: 'screen' });
   const created = await page.evaluate(async code => (await api('/api/finance/bills')).data.find(x => x.invoice_code === code), `BILL-UI-${suffix}`);
   assert.ok(created);
   const detail = await page.evaluate(async id => (await api(`/api/finance/bills/${id}`)).data, created.id);
@@ -100,7 +156,7 @@ try {
   await detailTable.waitFor();
   assert.equal(await detailTable.locator('tbody tr').first().locator('td').nth(1).innerText(), 'AUDIT Invoice Class');
   await page.screenshot({ path: screenshotPath.replace('.png', '-view.png'), fullPage: true });
-  console.log(`PASS invoice UI: class link, lines, payments, due date, totals, print, create/edit/reload; screenshot=${screenshotPath}`);
+  console.log(`PASS invoice UI: EasyUp center details/logo on settings and printed invoice; class link, lines, payments, due date, totals, create/edit/reload; screenshots=${brandScreenshot},${invoicePrintScreenshot}`);
 } finally {
   await browser.close();
 }

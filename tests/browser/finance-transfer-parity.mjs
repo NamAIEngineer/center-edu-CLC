@@ -86,6 +86,18 @@ try {
     }
     await route.continue();
   });
+  let dashboardGetStarted;
+  let markDashboardGetStarted;
+  dashboardGetStarted = new Promise(resolve => { markDashboardGetStarted = resolve; });
+  let dashboardDelayedOnce = false;
+  await page.route(url => url.pathname === '/api/dashboard/finance' && url.search === '' && url.protocol.startsWith('http'), async route => {
+    if (!dashboardDelayedOnce) {
+      dashboardDelayedOnce = true;
+      markDashboardGetStarted();
+      await new Promise(resolve => setTimeout(resolve, 650));
+    }
+    await route.continue();
+  });
 
   const navigateFromSidebar = async (group, route) => {
     await page.locator(`.nav-rail-group[data-group="${group}"] .nav-rail-item`).click();
@@ -99,6 +111,13 @@ try {
   }, 30);
   await navigateFromSidebar('Dashboard', '/dashboard/crm');
   await page.waitForURL('**/dashboard/crm');
+  await dashboardGetStarted;
+  const dashboardLoading = page.locator('.finance-dashboard-screen .finance-dashboard-state[role="status"]');
+  await dashboardLoading.waitFor();
+  assert.equal((await dashboardLoading.innerText()).trim(), 'Đang tải dữ liệu…', 'dashboard shows its loading state while the API request is pending');
+  assert.equal(await dashboardLoading.locator('.button-spinner').count(), 1, 'dashboard loading state animates its spinner');
+  await capture(page, 'dashboard-crm-loading.png');
+  await page.locator('.finance-dashboard-grid').waitFor();
   await page.getByText(/Trang chủ quản lý CRM|Khách hàng tiềm năng/i).first().waitFor({ timeout: 10000 }).catch(() => {});
   await new Promise(resolve => setTimeout(resolve, 750));
   clearInterval(watcher);

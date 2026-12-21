@@ -75,8 +75,9 @@ try {
     await capture(`${routeSlug}-screen.png`);
   };
   await openFromMenu('Đào tạo', '/training/daily-evaluation-v2', 'Đánh giá hàng ngày');
+  await page.locator('#evaluation-class-status').waitFor();
   await page.locator('#evaluation-class-filter').waitFor();
-  await page.locator('#evaluation-status-filter').waitFor();
+  await page.locator('#evaluation-session-filter').waitFor();
   await openFromMenu('Đào tạo', '/training/homework', 'Bài tập về nhà');
   await page.locator('#screen [data-homework-tab="sessions"]').waitFor();
   await openFromMenu('Báo cáo', '/report/training/daily_evaluation/index', 'Báo cáo đánh giá hàng ngày');
