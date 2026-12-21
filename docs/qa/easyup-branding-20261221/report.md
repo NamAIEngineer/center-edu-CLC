@@ -4,7 +4,8 @@
 
 - Brand settings and invoice branding: `DEPLOYED`; production brand API read-back is `LIVE_PASS`.
 - Invoice route alias/filter behavior: `DEPLOYED`; local `/sale/bill/index` is `LOCAL_PASS` after reload. A print action against a production invoice was not run.
-- Teacher and parent demo login: `UNKNOWN`; both supplied role credentials were rejected at login. No retry was made.
+- Teacher and parent demo login: `DEMO_LOGIN_BLOCKED`; both supplied role credentials were rejected at login. No retry was made.
+- Local teacher API workflows: `LOCAL_PASS`; 13 focused attendance, evaluation and homework workflow tests passed on disposable databases.
 - Full teacher/parent app parity: `NOT VERIFIED`.
 - App-wide screen and CRUD parity: `IN PROGRESS`; this report covers the brand and invoice slice only.
 
@@ -50,6 +51,7 @@
 - The public parent app listing describes updates on learning progress and notices from the center: https://play.google.com/store/apps/details?id=vn.omt.centeronline
 - CenterOnline's role description additionally lists attendance, daily comments/progress, tests, photos/lessons and parent messages/support requests: https://center.edu.vn/details/32/vai-tro-cua-centeronline-doi-voi-giao-vien-phu-huynh-cua-trung-tam
 - The demo login rejected the supplied teacher and parent credentials. The role-specific screens therefore remain unknown from this session.
+- Local API tests used disposable databases and verified that a session-assigned teacher can mark attendance for that session and cannot read another session's attendance; a teacher can score an enrolled student's submitted homework and cannot submit homework as the student; a published evaluation cannot be edited by the teacher. The focused command `python3 -m unittest tests.test_daily_evaluation_detail tests.test_feedback_attendance_materials tests.test_homework_session_workflow -v` passed **13/13** tests.
 - In local code, `TEACHER` exists in the role policy; parent records have a separate `parents` table and management API, but the login handler looks up `users` and there is no `PARENT` policy. A parent portal cannot be claimed as implemented or tested.
 
 ## Data and release boundary
@@ -63,8 +65,8 @@
 
 ## Open work
 
-- Validate the exact supplied logo against the official EasyUp mark before storing production branding.
-- Verify the live production settings/print after deploy, including reload persistence.
-- Resolve the teacher and parent demo authentication blocker and inspect role screens when access is available.
+- Compare the stored logo with the exact customer-supplied image. The attachment binary was not available in the workspace, so the public official mark was used for local proof.
+- Exercise the print action with a safe production invoice only if one is available; no production invoice was changed for QA.
+- Resolve the teacher and parent demo authentication blocker and inspect role screens when access is available. The production invoice print action and exact supplied logo match also remain unverified; the deployed brand API was read back, while the invoice print and logo proof used local QA artifacts.
 - Continue the full route, role, CRUD and mobile UI audit; this slice does not establish full-app parity.
 
