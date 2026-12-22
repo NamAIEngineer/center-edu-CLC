@@ -124,14 +124,14 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   const menuToggle = page.locator('#sidebar-toggle');
   const sidebar = page.locator('#sidebar');
+  await page.waitForTimeout(250);
+  if (await menuToggle.isVisible() && !(await sidebar.evaluate(element => element.classList.contains('collapsed')))) {
+    await menuToggle.click();
+  }
   await page.waitForFunction(() => {
     const element = document.querySelector('#sidebar');
-    return element.classList.contains('collapsed') || element.getBoundingClientRect().right <= 0;
+    return element.classList.contains('collapsed') && element.getBoundingClientRect().right <= 0;
   });
-  if (await menuToggle.isVisible() && await sidebar.evaluate(element => element.classList.contains('collapsed'))) {
-    await menuToggle.click();
-    await page.waitForFunction(() => document.querySelector('#sidebar').getBoundingClientRect().right <= 0);
-  }
   const mobile = await page.evaluate(() => ({ overflow: document.documentElement.scrollWidth > innerWidth, tableOverflowsInsideCard: document.querySelector('#screen .table-wrap')?.scrollWidth > document.querySelector('#screen .table-wrap')?.clientWidth, sidebarVisible: document.querySelector('#sidebar').getBoundingClientRect().right > 0 }));
   assert.equal(mobile.overflow, false, 'matrix scrolls within its container on mobile');
   assert.equal(mobile.tableOverflowsInsideCard, true, 'room matrix remains horizontally scrollable inside its table card');

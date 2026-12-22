@@ -23,3 +23,11 @@ The demo timetable exposes multi-select filters for weekdays and classrooms. The
 ## Scope and remaining parity
 
 This closes only the multi-select weekday/room mismatch. Timetable response semantics, remaining filters, role actions, and exact private demo data remain unverified. It does not close the full-app parity goal.
+
+## Recheck current main — 2026-12-22
+
+- The first mobile recheck found a timing flaw in the browser harness: it could inspect the sidebar during its 180 ms closing transition. The test now leaves an already-collapsed drawer closed and waits for the transition to finish before measuring the viewport. No timetable or sidebar application code changed.
+- `node tests/browser/timetable-matrix-filter-flow.mjs` — **PASS** after that harness correction. Week matrix, multi-weekday and multi-room OR filtering, weekday/room intersection, Escape/focus restoration, CSV export, and 390 px mobile containment all passed with zero page/console errors.
+- Fresh screenshots: [week matrix](screenshots/recheck-2026-12-22/01-week-matrix.png), [multiple weekdays](screenshots/recheck-2026-12-22/02-multiple-weekdays.png), [weekday and room filter](screenshots/recheck-2026-12-22/03-weekday-and-room-filter.png), and [mobile matrix](screenshots/recheck-2026-12-22/04-mobile-matrix.png).
+- The test removed its temporary SQLite directory and server. The workspace, demo, and production databases were not used.
+- This closes the browser interaction proof for timetable day/room filtering and export only. Attendance filter/read-back checks and broader role/demo parity remain open under `TRN-005`.
