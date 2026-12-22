@@ -20,3 +20,9 @@ This verifies the public registration content path and currently served asset on
 The public JavaScript asset returned HTTP 200 and its SHA-256 matched the asset in the checked `main` source (`67d85a81143b9530b7109c492c1b4953c1d26fe2f8e9b8c39ba831c1cb1d5d9d`). The focused registration-form suite passed **2 tests**. The browser regression also passed on a temporary production-bootstrap SQLite database, and the temporary database was removed afterward.
 
 The confirmed content-safety issue is already addressed in the current source and served production asset; this verification found no additional runtime change to deploy. It covers the public registration content path only. No workspace, demo, or production database writes were made.
+
+## Reverification — 2026-12-22
+
+- `tests/browser/registration-form-xss.mjs` passed against a temporary local production-bootstrap SQLite database. No browser execution indicators were observed for disallowed content; safe HTTP and relative links remained available. The temporary test database and SQLite sidecars were removed.
+- Cache-busted public GET `/public-registration.js` returned HTTP 200 and SHA-256 `67d85a81143b9530b7109c492c1b4953c1d26fe2f8e9b8c39ba831c1cb1d5d9d`, exactly matching local `static/public-registration.js`.
+- No production or demo data was changed. This is bounded to public registration content handling; other rich-text surfaces and the broader security audit remain open.

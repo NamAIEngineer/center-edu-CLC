@@ -1493,7 +1493,7 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
     }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved,createLabel))) wrap.querySelector('.modal-error').textContent=err.message;}
   };
 }
-function confirmActionModal({title='Xác nhận thao tác', name='', message='', warning='', actionLabel='Xác nhận', danger=false, onConfirm}) {
+function confirmActionModal({title='Xác nhận thao tác', name='', message='', warning='', actionLabel='Xác nhận', pendingLabel='Đang xử lý…', danger=false, onConfirm}) {
   const wrap=document.createElement('div');
   wrap.className='modal-backdrop';
   const titleId=`action-dialog-title-${Math.random().toString(36).slice(2)}`;
@@ -1518,7 +1518,7 @@ function confirmActionModal({title='Xác nhận thao tác', name='', message='',
   const confirm=wrap.querySelector('.action-confirm');
   cancel?.addEventListener('click',close);
   confirm?.addEventListener('click',async()=>{
-    const restore=startButtonLoading(confirm,'Đang xóa…');
+    const restore=startButtonLoading(confirm,pendingLabel);
     try { await onConfirm(); close(); }
     catch (error) { wrap.querySelector('.modal-error').textContent=error?.message||'Không thể xóa bản ghi'; restore(); }
   });
@@ -1526,7 +1526,7 @@ function confirmActionModal({title='Xác nhận thao tác', name='', message='',
   return close;
 }
 function confirmDeleteModal({title='Xác nhận xóa', name='', message='Bạn có chắc muốn xóa bản ghi này không?', warning='', onConfirm}) {
-  return confirmActionModal({title,name,message,warning,actionLabel:'Xóa',danger:true,onConfirm});
+  return confirmActionModal({title,name,message,warning,actionLabel:'Xóa',pendingLabel:'Đang xóa…',danger:true,onConfirm});
 }
 async function referenceScreen(el) {
   if (!canReadRoute(state.route)) { accessDenied(el); return; }
@@ -1747,11 +1747,11 @@ async function appManagement(el){
       return;
     }
     if(button.classList.contains('app-invoice')){
-      confirmActionModal({title:'Tạo hóa đơn phí app',name:record.full_name,message:`Tạo hóa đơn riêng cho phí đăng ký app: ${Number(record.fee_amount||0).toLocaleString('vi-VN')} VND. Hóa đơn bắt đầu ở trạng thái chờ xác nhận và chưa ghi nhận tiền đã thu.`,actionLabel:'Tạo hóa đơn',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}/invoice`,{method:'POST',body:{version:record.version}});toast('Đã tạo và liên kết hóa đơn phí app');render();}});
+      confirmActionModal({title:'Tạo hóa đơn phí app',name:record.full_name,message:`Tạo hóa đơn riêng cho phí đăng ký app: ${Number(record.fee_amount||0).toLocaleString('vi-VN')} VND. Hóa đơn bắt đầu ở trạng thái chờ xác nhận và chưa ghi nhận tiền đã thu.`,actionLabel:'Tạo hóa đơn',pendingLabel:'Đang tạo hóa đơn…',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}/invoice`,{method:'POST',body:{version:record.version}});toast('Đã tạo và liên kết hóa đơn phí app');render();}});
       return;
     }
     const nextStatus=button.dataset.status;
-    confirmActionModal({title:nextStatus==='ACTIVE'?'Mở quyền truy cập app':'Khóa quyền truy cập app',name:record.full_name,message:nextStatus==='ACTIVE'?'Học viên có thể đăng nhập app trong thời hạn đăng ký.':'Học viên sẽ bị chặn đăng nhập và các phiên hiện tại sẽ bị chặn ở yêu cầu tiếp theo.',actionLabel:nextStatus==='ACTIVE'?'Mở app':'Khóa app',danger:nextStatus!=='ACTIVE',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}`,{method:'POST',body:{version:record.version,status:nextStatus}});toast(nextStatus==='ACTIVE'?'Đã mở quyền truy cập app':'Đã khóa quyền truy cập app');render();}});
+    confirmActionModal({title:nextStatus==='ACTIVE'?'Mở quyền truy cập app':'Khóa quyền truy cập app',name:record.full_name,message:nextStatus==='ACTIVE'?'Học viên có thể đăng nhập app trong thời hạn đăng ký.':'Học viên sẽ bị chặn đăng nhập và các phiên hiện tại sẽ bị chặn ở yêu cầu tiếp theo.',actionLabel:nextStatus==='ACTIVE'?'Mở app':'Khóa app',pendingLabel:nextStatus==='ACTIVE'?'Đang mở app…':'Đang khóa app…',danger:nextStatus!=='ACTIVE',onConfirm:async()=>{await api(`/api/app-registrations/${record.id}`,{method:'POST',body:{version:record.version,status:nextStatus}});toast(nextStatus==='ACTIVE'?'Đã mở quyền truy cập app':'Đã khóa quyền truy cập app');render();}});
   };
 }
 async function students(el){

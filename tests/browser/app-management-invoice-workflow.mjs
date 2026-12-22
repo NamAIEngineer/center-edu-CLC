@@ -130,6 +130,7 @@ try {
   await createInvoiceButton.click();
   await invoiceDialog.locator('.action-confirm:disabled').waitFor();
   assert.ok(await invoiceDialog.locator('.button-spinner').count(), 'invoice confirmation should show a loading spinner');
+  assert.equal((await invoiceDialog.locator('.action-confirm').innerText()).trim(), 'Đang tạo hóa đơn…', 'invoice action should show an accurate loading label');
   await save(page, '07-create-invoice-saving.png');
   const invoiceResult = await invoiceResponse;
   assert.equal(invoiceResult.status(), 201, `create invoice failed: ${await invoiceResult.text()}`);
@@ -190,17 +191,31 @@ try {
   assert.equal(await visibleFeeDueDate.isDisabled(), true, 'linked invoice due date is locked in registration');
   await save(page, '12-linked-registration-edit.png');
   await edit.getByRole('button', { name: 'Hủy' }).click();
+  const delayedRegistrationAction = async route => {
+    const { pathname } = new URL(route.request().url());
+    if (/^\/api\/app-registrations\/\d+$/.test(pathname) && ['POST', 'DELETE'].includes(route.request().method())) {
+      await new Promise(resolveDelay => setTimeout(resolveDelay, 350));
+    }
+    await route.continue();
+  };
+  await page.route('**/api/app-registrations/**', delayedRegistrationAction);
   await page.getByRole('button', { name: 'Khóa app' }).click();
   const lockDialog = page.getByRole('dialog', { name: 'Khóa quyền truy cập app' });
   await lockDialog.waitFor();
   await save(page, '13-lock-confirmation.png');
   await lockDialog.getByRole('button', { name: 'Khóa app' }).click();
+  await lockDialog.locator('.action-confirm:disabled').waitFor();
+  assert.equal((await lockDialog.locator('.action-confirm').innerText()).trim(), 'Đang khóa app…', 'lock action should show an accurate loading label');
+  await save(page, '18-lock-saving.png');
   await paidRow.getByText('Chưa kích hoạt').waitFor();
   await waitForToastToClose(page);
   await page.getByRole('button', { name: 'Mở app' }).click();
   const unlockDialog = page.getByRole('dialog', { name: 'Mở quyền truy cập app' });
   await unlockDialog.waitFor();
   await unlockDialog.getByRole('button', { name: 'Mở app' }).click();
+  await unlockDialog.locator('.action-confirm:disabled').waitFor();
+  assert.equal((await unlockDialog.locator('.action-confirm').innerText()).trim(), 'Đang mở app…', 'unlock action should show an accurate loading label');
+  await save(page, '19-unlock-saving.png');
   await paidRow.getByText('Hoạt động').waitFor();
 
   await page.locator('#app-add').click();
@@ -218,6 +233,9 @@ try {
   await deleteDialog.waitFor();
   await save(page, '14-delete-confirmation.png');
   await deleteDialog.getByRole('button', { name: 'Xóa' }).click();
+  await deleteDialog.locator('.action-confirm:disabled').waitFor();
+  assert.equal((await deleteDialog.locator('.action-confirm').innerText()).trim(), 'Đang xóa…', 'delete action should show an accurate loading label');
+  await save(page, '20-delete-saving.png');
   await secondRow.waitFor({ state: 'detached' });
   await waitForToastToClose(page);
   await page.reload({ waitUntil: 'networkidle' });
