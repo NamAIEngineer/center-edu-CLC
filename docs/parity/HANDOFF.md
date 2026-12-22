@@ -297,6 +297,13 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - ORCA confirmed exact release of `f18443d1d0fcae374fd464b4f78e211288767bca` from previous production `2fdcc802e8e5200f62c288003a985104d12d9dc1`. The mode-0600 pre-release SQLite backup was reported intact; service active; internal and public health checks passed; no business data write or restore.
 - Independent public GET confirmed `/api/health` 200 and `/app.css` SHA-256 `0b25c5501ae494174fcd45c815094c497d781483a734c810e275a94440b13984`, matching the tested release commit.
 
+## Current checkpoint — 2026-12-23
+
+- Commit `cee97e1fbca8ef65ab581900423aa9992bf47c06` is on `origin/main` and was deployed exactly after `f18443d1d0fcae374fd464b4f78e211288767bca`. Release agent reports mode-0600 SQLite backup integrity PASS, active service, internal/public health PASS, no database restore and no business-record writes. Independent public GET returned `/api/health` 200; SHA-256 matched local `static/public-registration.js` (`d3341a37c1b26a47114b8d5e81d0040e245ab8485070e17ecac1c6b5cae708b5`), CSS (`edb9ccabfbef767f0f6d9c8e2de7008036f8ca7e3e516736e8cc2e36d8811ec7`) and HTML (`0fdb0a88462e8f03a45a0e73947e27a549d5c3fb2d88cbc4acaa92a40bff122d`). Receipt path: `/Users/nam/Documents/ChatGPT/AI Agentic OS 2/edu-customer-followup-20261222/release-receipt.md`.
+- Public registration now has a tested accessible submit state, error retry and mobile label layout. This batch is **deployed**; its isolated local workflow and screenshots are in `docs/qa/public-registration-feedback-20261223/report.md`.
+- One read-only login attempt was made for each supplied teacher/parent demo account using isolated browser profiles; both produced the generic credential error and neither portal opened. No demo records were touched. Current evidence and screenshots are in `docs/qa/demo-role-login-recheck-20261223/report.md`; role parity remains UNKNOWN.
+- All earlier scope stays active: CRM and admissions, student/class transitions, training, contracts/invoices/debt/reports, all menu CRUD and role boundaries, printed details, responsive behavior and motion. Customer center branding and the EasyUp logo on printed invoices are implemented and were previously tested locally and production-read-only; full demo print parity is still open for extra contact/VAT/amount-in-words/signature fields.
+
 ## Reference login entry-point observation — 2026-12-23
 
 - Read-only Orca browser snapshot of `https://demo.center.edu.vn/login` returned HTTP 200 and showed account/password inputs, remember-account checkbox and login button; no center-code input is visible. Screenshot and exact profile/limits: `docs/qa/demo-role-entry-20261223/report.md`.
