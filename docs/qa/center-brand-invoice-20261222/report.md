@@ -52,6 +52,20 @@ Production still serves a different `/modules/finance_dashboard.js` (live SHA-25
 - `tests/browser/finance-contract-filters.mjs` passed against a disposable local SQLite DB. It verifies finance filtering, Sale read access, absence of the create button, and 403 on direct write. Full Python suite passed **447/447** after the UI change. The screenshot is [Sale contract read-only view](sale-contract-read-only.png).
 - The workspace and demo databases were not used. This correction is verified locally; its production delivery remains subject to the release boundary above.
 
+## Current production read-only comparison — 2026-12-22
+
+- `https://easyupenglish.edu.vn/api/health` returned HTTP 200 with `ok: true`.
+- `https://easyupenglish.edu.vn/api/brand` returned the requested center name, address, hotline, website, and a nonempty PNG logo.
+- Current `origin/main` is `c9e7d7a`. SHA-256 comparison shows production is behind for the main app assets:
+
+| Asset | Production SHA-256 | Current `main` SHA-256 | Match |
+|---|---|---|---|
+| `/app.js` | `3805c41931a6b297da0a1683a0e5502c49e39044a10b62903ee7296e3fdfec28` | `1b5148eed0297ef972fadb25b2ed4db688a6621b0798d6854fd1acfd402f1c13` | No |
+| `/modules/finance_dashboard.js` | `8888db1642d0f6a1a797732bcd2c1c2324264e8519c54526d069e4a1b6aeb07b` | `5dbc81a97b329e7132a2c32a85d702d93d7c2831f95185d591922a1025aa33f8` | No |
+| `/modules/training_routes.js` | `5d1ed4248082e194efd8004aac7680d69dc3e36770ef55231e9d2ab1d763f7c5` | `a4a123f51858ef4c4e234ee9af93c5568cadd9bdbd4043adbbef95f8a8e17a1f` | No |
+
+- The current ORCA terminal inventory has no connected VPS terminal; the live Center EDU terminal is on the local host. No production write or database action was made. Deployment remains unverified because this session has no authenticated VPS channel.
+
 ## Additional class and role QA — 2026-12-22
 
 - Class-list pagination already worked at 10 rows per page. The browser audit found the pager buttons lacked accessible names and a current-page marker. Commit `56b4e14` adds Vietnamese accessible labels and `aria-current`, with a local Playwright test for the demo-observed columns, page 1/page 2, search/detail, empty state, reload, and pager accessibility. The local test and `python3 test_all.py` passed; the full suite counted 447 tests. Synthetic screenshots are under [`../class-list-pagination-20261222/`](../class-list-pagination-20261222/).
