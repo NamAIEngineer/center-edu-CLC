@@ -265,3 +265,12 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - `python3 test_all.py` passed **454/454**: 110 root tests, 316 under `tests/`, and 28 under `modules/tests/`.
 - The suite ran with `CENTER_EDU_DB` pointed at a temporary directory and a disposable bootstrap password. The directory and database were removed on exit. No workspace, demo or production DB was opened by this run.
 - This is broad Python regression evidence. It does not close route-by-route browser CRUD, teacher/parent demo parity, full production write flows, responsive acceptance or animation acceptance.
+
+## Current continuation checkpoint — after ORCA resume — 2026-12-23
+
+- The thread goal remains active. Current checkout `d2badbd47b368be785426b78fb96c7ca8df143f6`, `origin/main` and remote `main` match. ORCA returned `No messages` for the supplied run/terminal.
+- The customer login-title and multi-permission fixes are already present in live assets: public health is 200, and live `/app.css` SHA-256 matches the current checkout. Current public DOM confirms the full EasyUp name, loaded logo, 25.92 px desktop heading and no horizontal overflow at 1440 px. Existing seven live viewport screenshots remain in `docs/qa/customer-feedback-login-permissions-20261223/live/`.
+- Re-ran `tests.test_staff_permission_groups` (**9/9**) and the customer login/permission browser workflow (**PASS**) with disposable local data. Re-ran the class create/roster/schedule browser workflow (**PASS**) and focused class Python tests (**23/23**). Fresh local screenshots and exact limitations are in `docs/qa/goal-recheck-20261223/report.md`.
+- No live class create or enrollment was attempted: the app has no supported class-delete path, so a production QA class would remain as a permanent record. Existing live student/class data was left untouched.
+- Teacher/parent demo login still has no authenticated evidence; the previously supplied credentials returned generic failures, and no retry was made. Role parity, print-field gaps, all remaining menu/CRUD flows, responsive/error/loading states and motion remain open in `MATRIX.csv`.
+- The public DOM measurement succeeded, but Orca screenshot capture timed out twice. No new live PNG is claimed; the previously committed live screenshots remain available. No runtime change or deployment was required in this evidence-only continuation.
