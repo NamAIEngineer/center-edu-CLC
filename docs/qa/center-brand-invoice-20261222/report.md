@@ -72,3 +72,9 @@ Production still serves a different `/modules/finance_dashboard.js` (live SHA-25
 - Six local teacher browser workflows passed on disposable databases: timetable/CSV, assigned-session attendance, daily evaluation and publish lock, homework/student submission and grading, material CRUD, and account administration. The fresh audit and 35 synthetic screenshots are under [`../teacher-role-browser-20261222/`](../teacher-role-browser-20261222/). This proves local workflows, not exact demo role UI parity.
 - Parent portal follow-up: a local read-only, child-scoped portal is now implemented and tested on disposable SQLite. The demo parent login was previously rejected, so exact role parity is still unknown; messaging and absence requests remain open. See [`../parent-portal-20261222/report.md`](../parent-portal-20261222/report.md) and the role row in [`../../parity/MATRIX.csv`](../../parity/MATRIX.csv).
 - The timetable code fix `7ed41f9` and refreshed release-status reports have been pushed to `main`. Production health returns HTTP 200, but public `training_routes.js` is SHA-256 `5d1ed4248082e194efd8004aac7680d69dc3e36770ef55231e9d2ab1d763f7c5`, while the `main` asset is `22d8c4653c746a5415c06aa4fe7c6bda794f07f55af7c7f4fee39334b090e4d4`. The new fix is not live. `gh run list --branch main` is empty; ORCA only sees the local host and no VPS terminal, and no macOS Terminal app is currently running.
+
+
+## Parent portal release check — 2026-12-22
+
+- Parent portal commit `c5936ca` is now on `origin/main`. Production `/api/health` returns HTTP 200, while `/modules/parent_portal.js` returns HTTP 404, confirming the VPS is not yet running this commit.
+- The public checks did not access or change the production database. Deployment remains pending an authenticated VPS connection; no deploy workflow is configured in this repository.

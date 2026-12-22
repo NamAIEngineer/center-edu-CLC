@@ -27,4 +27,6 @@ The portal has four sections: overview, schedule, learning results, and class no
 
 ## Release limits
 
-The demo's supplied parent credential was previously rejected, so exact role navigation, styling, and data parity remain unknown. The parent messaging, absence request, and support-request workflows remain unimplemented. This feature has not been pushed to `main` or deployed to the VPS yet; release and production verification are still pending.
+The demo's supplied parent credential was previously rejected, so exact role navigation, styling, and data parity remain unknown. The parent messaging, absence request, and support-request workflows remain unimplemented.
+
+Commit `c5936ca` is pushed to `origin/main`. A read-only production check returned HTTP 200 from `/api/health` but HTTP 404 for `/modules/parent_portal.js`, so this commit is not deployed to the VPS. No production database was opened or changed. Deployment remains pending an authenticated VPS channel.
