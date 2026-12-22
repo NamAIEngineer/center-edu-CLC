@@ -63,3 +63,10 @@ These checks cover login title sizing and staff permission create/edit behavior.
 - The live EasyUp title was 30 px on desktop. To make the customer's requested shrink more visible, the candidate changes the shared title clamp from 21–30 px to 21–26 px (`clamp(21px, 1.8vw, 26px)`). The mobile floor remains 21 px; no logo, contact or form styling changes.
 - `CENTER_EDU_VISUAL_CAPTURE_DIR=/tmp/easyup-cust1-smaller-20261222 node tests/browser/customer-feedback-login-permissions.mjs` passed on the test's disposable SQLite database. It verified about 26 px at 1440×1000 and 21 px at 390×844, then exercised multi-group staff create/reload, manager option limits, reduced/default motion, no page errors and no mobile horizontal overflow. Database cleanup is handled by the test.
 - This title follow-up is not yet on `main` or production. Live 26 px/21 px screenshots and cache-busted CSS verification are pending the release agent's deployment receipt.
+
+## CUST1 production recheck after f13d3dc — 2026-12-22
+
+- Release agent receipt confirms `f13d3dcea7eb22a27aca060a66ff78185170b339` was deployed. Independent cache-busted HTTPS reads returned `/api/health` `ok: true` and `/app.css` SHA-256 `ed5299e53b258f57b76f6a90141e9f98b6de7b46b314dada710987fa5aa825be`, matching local `static/app.css` exactly.
+- Independent Playwright used fresh pages at 1440×900 and 390×844, waited for responsive styles before measuring, and found the heading at 25.92 px and 21 px. The EasyUp logo loaded, document width equalled the viewport, and there were 0 page errors.
+- Screenshots: [live desktop](screenshots/11-live-production-login-desktop.png) and [live mobile](screenshots/12-live-production-login-mobile.png). These are public login reads only.
+- The title-size acceptance now passes. This does not close app-wide responsive, motion, CRUD or role coverage.
