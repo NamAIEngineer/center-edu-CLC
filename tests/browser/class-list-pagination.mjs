@@ -78,6 +78,12 @@ try {
   await page.evaluate(() => navigate('/training/class?study_status=all'));
   await page.locator('[data-training-observed-route="/training/class"] .training-observed-filters').waitFor();
   await page.waitForFunction(() => document.querySelectorAll('#screen tbody tr[data-class-id]').length === 10);
+  const pageHeading = page.locator('#screen h1.class-list-heading');
+  assert.equal(await pageHeading.innerText(), 'Lớp học', 'the route keeps an accessible page heading');
+  assert.deepEqual(await pageHeading.evaluate(node => {
+    const style = getComputedStyle(node);
+    return { position: style.position, width: style.width, height: style.height, overflow: style.overflow, clip: style.clip };
+  }), { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0px, 0px, 0px, 0px)' }, 'the heading is available to assistive technology without adding a visible title row');
   const headers = await page.locator('#screen table thead th').allTextContents();
   assert.deepEqual(headers, ['No.', 'Lớp học', 'Khóa học', 'Học viên (Đang học)', 'Thời gian', 'Lịch học', 'CM', 'Giáo viên', 'Đã học/Số buổi', 'Hành động']);
   assert.match(await page.locator('.training-table-footer').innerText(), /Hiển thị 1 đến 10 của 12 bản ghi/);
@@ -102,6 +108,18 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#screen tbody tr[data-class-id]').length === 1);
   assert.equal(await page.locator('#screen tbody tr[data-class-id]').innerText().then(text => text.includes(fixture.classes[6].code)), true);
   assert.match(await page.locator('.training-table-footer').innerText(), /Hiển thị 1 đến 1 của 1 bản ghi/);
+  const classNameLink = page.locator('#screen tbody tr[data-class-id] .class-primary-name');
+  assert.equal(await classNameLink.evaluate(node => node.tagName), 'A', 'the class name is an actionable link');
+  assert.equal(await classNameLink.getAttribute('href'), `/training/class/detail/${fixture.classes[6].id}`);
+  await capture('class-list-name-link.png');
+  await classNameLink.click();
+  await page.waitForURL(`**/training/class/detail/${fixture.classes[6].id}`);
+  await page.locator('#class-detail-students').waitFor();
+  await capture('class-detail-opened-from-name.png');
+  await page.goBack();
+  await page.waitForURL('**/training/class');
+  await page.locator('#screen input[data-class-filter="q"]').fill(fixture.classes[6].code);
+  await page.waitForFunction(() => document.querySelectorAll('#screen tbody tr[data-class-id]').length === 1);
   const detailButton = page.locator('#screen tbody tr[data-class-id] button[aria-label="Chi tiết lớp học"]');
   await detailButton.click();
   const detail = page.locator('.training-class-detail');
@@ -162,6 +180,9 @@ try {
 
   await page.evaluate(() => navigate('/training/class?study_status=all'));
   await page.locator('[data-training-observed-route="/training/class"] .training-observed-filters').waitFor();
+  const mobileListOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(mobileListOverflow <= 1, `class list should fit a 390 px viewport (overflow ${mobileListOverflow}px)`);
+  await capture('class-list-mobile.png');
   await page.locator('#screen input[data-class-filter="q"]').waitFor();
   await page.locator('#screen input[data-class-filter="q"]').fill('QA-NO-SUCH-CLASS');
   await page.getByText('Không tìm thấy dữ liệu', { exact: true }).waitFor();

@@ -4268,9 +4268,16 @@ function appendClassName(cell, row) {
   const projection = classListProjection(row);
   const stack = document.createElement('span');
   stack.className = 'class-multiline';
-  const name = document.createElement('span');
+  const name = document.createElement('a');
   name.className = 'class-primary-name';
+  const detailPath = `/training/class/detail/${encodeURIComponent(row.id)}`;
+  name.href = detailPath;
   name.textContent = projection.name;
+  name.addEventListener('click', (event) => {
+    if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    event.preventDefault();
+    navigate(detailPath);
+  });
   stack.append(name);
   if (projection.name !== projection.code && projection.code) {
     const code = document.createElement('small');
@@ -4767,7 +4774,12 @@ function classListStyle() {
     [data-training-observed-route="/training/class"] .class-status-text {font-weight:600;line-height:1.4}
     [data-training-observed-route="/training/class"] .class-status-text b {font-weight:600}
     [data-training-observed-route="/training/class"] .class-primary-name {
-      color:#596de3;font-weight:700;
+      color:#596de3;font-weight:700;text-decoration:none;cursor:pointer;
+    }
+    [data-training-observed-route="/training/class"] .class-primary-name:hover {text-decoration:underline}
+    [data-training-observed-route="/training/class"] .class-list-heading {
+      position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
+      clip:rect(0,0,0,0);white-space:nowrap;border:0;
     }
     [data-training-observed-route="/training/class"] .class-multiline > small {
       color:#8490a6;font-size:10px;font-weight:500;
@@ -4812,6 +4824,7 @@ function classListStyle() {
 function renderClassListContent(target, state) {
   target.replaceChildren(classListStyle());
   const heading = document.createElement('h1');
+  heading.className = 'class-list-heading';
   heading.textContent = 'Lớp học';
   target.append(heading);
   target.append(classSummary(state.baseRows, state.timetableRows));
