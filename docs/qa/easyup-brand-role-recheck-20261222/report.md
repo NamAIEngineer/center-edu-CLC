@@ -16,7 +16,7 @@ Date: 2026-12-22
 
 ## Demo access and release limits
 
-- The public demo URL redirects to its login page. The browser access host was unavailable in this session, so the authenticated teacher and parent demo screens could not be inspected. The supplied Drive video URL was also inaccessible through the available web reader.
+- The public demo URL redirects to its login page. An earlier interactive QA attempt submitted the supplied teacher and parent accounts, but each received the generic authentication error; the authenticated role screens stayed unavailable. That QA found the Drive video playable in the interactive browser, but sampled CRM/finance/training/leave sections did not show teacher or parent login or portal screens. In this session the browser access host was unavailable, and the Drive URL returned HTML rather than a video through the available web reader.
 - GitHub `main` contains commit `0c9ac3e`, but production `/app.js` has a different hash and `/modules/parent_portal.js` returns 404. Production therefore has not received the current parent portal build.
 - Key-only SSH to the VPS returned `Permission denied (publickey,password)`, the local SSH agent is unavailable, and no ORCA terminal is connected to the VPS. The deployment cannot be completed from the available authenticated channels.
 - No demo or production database was modified. Public production checks were GET-only.
