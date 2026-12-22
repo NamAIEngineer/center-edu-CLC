@@ -62,17 +62,23 @@ try {
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
 
-  const records = await page.evaluate(async ({ suffix, monday, wednesday }) => {
-    const course = (await api('/api/courses', { method: 'POST', body: { code: `TM-COURSE-${suffix}`, name: `QA Course ${suffix}`, sessions_count: 8 } })).data;
+  const records = await page.evaluate(async ({ suffix, monday, wednesday, nextMonday }) => {
+    const branch = (await api('/api/branch-manager/branches', { method: 'POST', body: { code: `TM-BRANCH-${suffix}`, name: `QA Branch ${suffix}` } })).data;
+    const teacher = (await api('/api/teachers', { method: 'POST', body: {
+      full_name: `QA Teacher ${suffix}`, username: `tm_teacher_${suffix}`, email: `tm_teacher_${suffix}@example.test`, password: 'Timetable_Teacher_123!', branch_id: branch.id,
+    } })).data;
+    const courseA = (await api('/api/courses', { method: 'POST', body: { code: `TM-COURSE-A-${suffix}`, name: `QA Course A ${suffix}`, sessions_count: 8 } })).data;
+    const courseB = (await api('/api/courses', { method: 'POST', body: { code: `TM-COURSE-B-${suffix}`, name: `QA Course B ${suffix}`, sessions_count: 8 } })).data;
     const roomA = (await api('/api/classrooms', { method: 'POST', body: { code: `TM-A-${suffix}`, name: `QA Room A ${suffix}` } })).data;
     const roomB = (await api('/api/classrooms', { method: 'POST', body: { code: `TM-B-${suffix}`, name: `QA Room B ${suffix}` } })).data;
-    const classA = (await api('/api/classes', { method: 'POST', body: { course_id: course.id, code: `TM-CLASS-A-${suffix}`, name: `QA Class A ${suffix}`, status: 'OPEN' } })).data;
-    const classB = (await api('/api/classes', { method: 'POST', body: { course_id: course.id, code: `TM-CLASS-B-${suffix}`, name: `QA Class B ${suffix}`, status: 'OPEN' } })).data;
+    const classA = (await api('/api/classes', { method: 'POST', body: { course_id: courseA.id, code: `TM-CLASS-A-${suffix}`, name: `QA Class A ${suffix}`, teacher_id: teacher.id, branch_id: branch.id, status: 'OPEN' } })).data;
+    const classB = (await api('/api/classes', { method: 'POST', body: { course_id: courseB.id, code: `TM-CLASS-B-${suffix}`, name: `QA Class B ${suffix}`, branch_id: branch.id, status: 'OPEN' } })).data;
     await api('/api/timetable', { method: 'POST', body: { class_id: classA.id, session_date: monday, start_time: '18:30', end_time: '20:00', classroom_id: roomA.id, room: roomA.name } });
     await api('/api/timetable', { method: 'POST', body: { class_id: classA.id, session_date: wednesday, start_time: '18:30', end_time: '20:00', classroom_id: roomA.id, room: roomA.name } });
-    await api('/api/timetable', { method: 'POST', body: { class_id: classB.id, session_date: monday, start_time: '18:30', end_time: '20:00', classroom_id: roomB.id, room: roomB.name } });
-    return { roomA: roomA.name, roomB: roomB.name, classA: classA.code, classB: classB.code };
-  }, { suffix: String(Date.now()), monday: isoDay(0), wednesday: isoDay(2) });
+    await api('/api/timetable', { method: 'POST', body: { class_id: classB.id, session_date: monday, start_time: '17:00', end_time: '18:00', classroom_id: roomB.id, room: roomB.name } });
+    await api('/api/timetable', { method: 'POST', body: { class_id: classA.id, session_date: nextMonday, start_time: '18:30', end_time: '20:00', classroom_id: roomA.id, room: roomA.name } });
+    return { roomA: roomA.name, roomB: roomB.name, classA: classA.code, classB: classB.code, teacher: teacher.full_name, courseA: courseA.name, courseB: courseB.name };
+  }, { suffix: String(Date.now()), monday: isoDay(0), wednesday: isoDay(2), nextMonday: isoDay(7) });
 
   await page.evaluate(() => navigate('/training/timetable'));
   const matrix = page.locator('#screen .timetable-matrix-card');
@@ -88,6 +94,19 @@ try {
   assert.ok((await matrix.innerText()).includes(records.classA));
   assert.ok((await matrix.innerText()).includes(records.classB));
   await capture(page, '01-week-matrix.png');
+
+  const week = page.locator('#screen select[name=week]');
+  const weekOptions = await week.locator('option').evaluateAll(items => items.map(option => ({ value: option.value, label: option.textContent })));
+  const weekLabel = date => `${date.slice(8, 10)}/${date.slice(5, 7)}`;
+  const currentWeek = weekOptions.find(option => option.label.includes(weekLabel(isoDay(0))));
+  const nextWeek = weekOptions.find(option => option.label.includes(weekLabel(isoDay(7))));
+  assert.ok(currentWeek && nextWeek, 'week choices include both fixture weeks');
+  await week.selectOption(nextWeek.value);
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 1);
+  assert.equal(await matrix.locator('.timetable-matrix-session strong').innerText(), records.classA);
+  await capture(page, '05-week-filter.png');
+  await week.selectOption(currentWeek.value);
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 3);
 
   const dayToggle = page.getByRole('button', { name: 'Chọn thứ' });
   await dayToggle.click();
@@ -116,6 +135,47 @@ try {
   assert.equal(await matrix.locator('.timetable-matrix-session strong').innerText(), records.classB);
   await capture(page, '03-weekday-and-room-filter.png');
 
+  await page.reload();
+  await matrix.waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 3);
+  const teacher = page.locator('#screen select[name=teacher]');
+  await teacher.selectOption({ label: records.teacher });
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 2);
+  assert.deepEqual((await matrix.locator('.timetable-matrix-session strong').allTextContents()).sort(), [records.classA, records.classA].sort());
+  await capture(page, '06-teacher-filter.png');
+
+  await teacher.selectOption('');
+  const course = page.locator('#screen select[name=course]');
+  await course.selectOption({ label: records.courseA });
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 2);
+  assert.ok((await matrix.innerText()).includes(records.classA));
+  assert.equal((await matrix.innerText()).includes(records.classB), false);
+  await course.selectOption('');
+  const classCode = page.locator('#screen select[name=class_code]');
+  await classCode.selectOption({ label: records.classB });
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 1);
+  assert.equal(await matrix.locator('.timetable-matrix-session strong').innerText(), records.classB);
+  await capture(page, '07-course-class-filters.png');
+
+  await classCode.selectOption('');
+  const sessionNumber = page.locator('#screen input[name=session_number]');
+  await sessionNumber.fill('2');
+  await sessionNumber.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 1);
+  assert.equal(await matrix.locator('.timetable-matrix-session strong').innerText(), records.classA);
+  const timeFrom = page.locator('#screen input[name=time_from]');
+  const timeTo = page.locator('#screen input[name=time_to]');
+  await sessionNumber.fill('');
+  await timeFrom.fill('18:00');
+  await timeFrom.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 2);
+  await timeFrom.fill('');
+  await timeTo.fill('18:00');
+  await timeTo.press('Enter');
+  await page.waitForFunction(() => document.querySelectorAll('#screen .timetable-matrix-session').length === 1);
+  assert.equal(await matrix.locator('.timetable-matrix-session strong').innerText(), records.classB);
+  await capture(page, '08-time-and-session-filters.png');
+
   const downloadPromise = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Excel' }).click();
   const download = await downloadPromise;
@@ -138,7 +198,7 @@ try {
   assert.equal(mobile.sidebarVisible, false, 'mobile navigation drawer is closed in the capture');
   await capture(page, '04-mobile-matrix.png');
   assert.deepEqual(errors, [], `browser errors: ${errors.join(' | ')}`);
-  console.log('PASS timetable matrix: demo weekday dropdown, room columns, day/room filters, CSV, mobile containment');
+  console.log('PASS timetable matrix: week/teacher/course/class/session/time filters, multi-day/room filters, CSV, mobile containment');
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');
