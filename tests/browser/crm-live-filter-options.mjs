@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdtempSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
@@ -187,4 +187,5 @@ try {
   await browser?.close();
   server.kill('SIGTERM');
   await new Promise(resolve => server.once('exit', resolve)).catch(() => {});
+  rmSync(workDir, { recursive: true, force: true });
 }
