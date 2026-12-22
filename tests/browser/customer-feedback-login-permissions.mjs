@@ -60,6 +60,41 @@ try {
   assert.equal(await title.evaluate(element => getComputedStyle(element).fontSize), '21px', 'mobile login heading should stay at the readable 21px floor');
   await screenshot(page, '02-login-mobile.png');
 
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reducedMotion = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.className = 'parent-spinner';
+    probe.style.transition = 'opacity 5s ease';
+    document.body.append(probe);
+    const style = getComputedStyle(probe);
+    const result = {
+      animationDuration: style.animationDuration,
+      animationIterationCount: style.animationIterationCount,
+      transitionDuration: style.transitionDuration,
+      scrollBehavior: getComputedStyle(document.documentElement).scrollBehavior,
+    };
+    probe.remove();
+    return result;
+  });
+  assert.ok(parseFloat(reducedMotion.animationDuration) < 0.001, 'reduced-motion should shorten infinite loading animation');
+  assert.equal(reducedMotion.animationIterationCount, '1', 'reduced-motion should stop repeating animation');
+  assert.ok(parseFloat(reducedMotion.transitionDuration) < 0.001, 'reduced-motion should shorten component transitions');
+  assert.equal(reducedMotion.scrollBehavior, 'auto', 'reduced-motion should disable animated scrolling');
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const defaultMotion = await page.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.className = 'parent-spinner';
+    probe.style.transition = 'opacity 5s ease';
+    document.body.append(probe);
+    const style = getComputedStyle(probe);
+    const result = { animationDuration: style.animationDuration, animationIterationCount: style.animationIterationCount, transitionDuration: style.transitionDuration };
+    probe.remove();
+    return result;
+  });
+  assert.equal(defaultMotion.animationDuration, '0.8s', 'default loading animation should remain unchanged');
+  assert.equal(defaultMotion.animationIterationCount, 'infinite', 'default spinner should remain continuous');
+  assert.equal(defaultMotion.transitionDuration, '5s', 'default component transition should remain unchanged');
+
   await page.locator('[name=login]').fill('admin');
   await page.locator('[name=password]').fill(adminPassword);
   await page.locator('#login-form button[type=submit]').click();

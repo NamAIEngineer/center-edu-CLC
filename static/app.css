@@ -1103,6 +1103,19 @@ body.parent-app #main-view #screen.parent-portal-root{min-height:100vh;backgroun
 .staff-permission-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
 .staff-permission-options label{display:flex;align-items:flex-start;gap:9px;min-width:0;padding:8px;border-radius:8px;font-weight:500;cursor:pointer}
 .staff-permission-options label:hover,.staff-permission-options label:focus-within{background:#f3f5ff}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-delay: 0ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 .staff-permission-options input[type=checkbox]{flex:0 0 17px;width:17px;height:17px;margin:1px 0 0;padding:0;accent-color:var(--primary)}
 .staff-permission-options span{min-width:0;line-height:1.4}
 .staff-permission-field small{display:block;margin-top:7px;color:var(--muted);font-size:12px;line-height:1.45}

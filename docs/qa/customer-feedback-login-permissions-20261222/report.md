@@ -32,7 +32,22 @@
 - [Saved groups in the staff list after reload](screenshots/04-staff-list-after-save.png)
 - [Admin edit form for existing groups](screenshots/03-admin-edit-existing-staff-permissions.png)
 - [Edited group in the staff list after reload](screenshots/05-admin-list-after-permission-edit.png)
+- [Production login heading at 1440 px](screenshots/06-live-production-login-desktop.png)
+- [Production login heading at 390 px](screenshots/07-live-production-login-mobile.png)
 
 ## Release boundary
 
-These checks cover login title sizing and staff permission create/edit behavior. They do not establish whole-app parity with the demo. The exact demo staff-permission edit UI remains unverified. Tested code commit `7d1761ab940c2612a04cb636d48a6f724c2d7d75` is confirmed on `origin/main`; VPS deployment has been handed off and is not confirmed yet. Tests use an isolated SQLite database; no production, demo, or workspace database was changed.
+These checks cover login title sizing and staff permission create/edit behavior. They do not establish whole-app parity with the demo. The exact demo staff-permission edit UI remains unverified. Commit `37c6289114cddaeec8b90d62afb7d5b44f1a5c19` is deployed and its public assets are verified below. Authenticated live staff-permission edits and role behavior are still open. Local write tests use isolated SQLite; no production, demo, or workspace database was changed.
+
+## Production recheck after 37c6289 — 2026-12-22
+
+- Cache-busted HTTPS GETs returned HTTP 200 for `/api/health`, `/app.js`, `/app.css`, `/modules/training_routes.js`, and `/modules/parent_portal.js`. Their SHA-256 values matched the current commit: `eaf7ac1e122bbc81a696ade4ae27fcf8f8f87d0441cbd35b1b0d73fa233d79a1`, `09027d0076ecfdc2e1a32af48903f2ce0b6af546c2c4667e9dad13656f16fb23`, `ad422bfb7b4570bfad06f72d9a0d458d875d4cb85b90ec974fd63527cca3399f`, and `9be4e63ba7f1d8eefceaca89f32b273783a528fda8769b2afdd08995e469ef48` respectively.
+- A cache-busted `/api/brand` response contained the exact requested center name, address, hotline and website, plus a PNG logo. The public login screen rendered that logo and center name at 1440×900, 768×1024 and 390×844. Heading sizes were 30 px, 23.04 px and 21 px; document width matched the viewport at each size and the browser reported no page errors.
+- Public screenshots: [desktop](screenshots/06-live-production-login-desktop.png) and [mobile](screenshots/07-live-production-login-mobile.png). These were read-only GETs; no authenticated production record was changed.
+- The production edit of existing staff permission groups was not exercised. Local disposable-browser evidence remains the only create/edit/reload proof for that flow.
+
+## Reduced-motion follow-up — local candidate
+
+- The shared stylesheet now applies near-zero animation and transition duration, one iteration, zero delay, and automatic scrolling when `prefers-reduced-motion: reduce` is active. Default motion is unchanged.
+- The disposable browser regression verified both reduced and default modes, including an infinite loading spinner, a component transition and scroll behavior. The browser flow, staff permission tests and syntax/diff checks passed on the candidate.
+- This CSS change is local and not yet published or deployed; the wider screen-by-screen motion and interaction audit remains open.
