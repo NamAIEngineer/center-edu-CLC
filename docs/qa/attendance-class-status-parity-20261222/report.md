@@ -63,3 +63,10 @@ Screenshots from the isolated local test are in `screenshots/`:
 
 - Demo teacher and parent accounts could not be inspected in this run because the browser access host was unavailable. Previous evidence records one rejected login attempt for each supplied account; role-specific parity remains unverified.
 - This evidence covers the attendance route only. It does not establish full-app screen/CRUD parity or release readiness.
+
+## API validation regression follow-up — 2026-12-22
+
+- `test_app.CenterEduApiTests.test_attendance_filter_contract_by_class_status_and_date` now verifies the filtered API result against the stored attendance row.
+- The test also verifies that an unsupported attendance mark and an impossible session date each return HTTP 400 with `VALIDATION_ERROR`, and that neither request creates an attendance row.
+- Focused command `python3 -m unittest test_app.CenterEduApiTests.test_attendance_filter_contract_by_class_status_and_date -v` passed after these assertions were added.
+- This closes the local attendance status/date persistence-validation check. Demo visual parity remains partial, so `TRN-005` stays `IN_PROGRESS`.

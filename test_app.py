@@ -1675,6 +1675,30 @@ class CenterEduApiTests(unittest.TestCase):
         reversed_dates = client.request("GET", "/api/attendance?date_from=2026-12-01&date_to=2026-11-01")[0]
         self.assertEqual(reversed_dates, 400)
 
+        db = self.server.service.db
+        persisted = db.execute(
+            "SELECT status FROM attendance WHERE class_id=? AND student_id=? AND session_date=?",
+            (classroom["id"], student["id"], "2026-11-02"),
+        ).fetchone()
+        self.assertEqual(persisted["status"], "ABSENT", "filtered attendance must match the stored row")
+        invalid_status, status_payload = client.request("POST", "/api/attendance", {
+            "class_id": classroom["id"], "student_id": student["id"],
+            "session_date": "2099-12-31", "status": "UNKNOWN",
+        })
+        self.assertEqual(invalid_status, 400, status_payload)
+        self.assertEqual(status_payload["error"]["code"], "VALIDATION_ERROR")
+        invalid_date, date_payload = client.request("POST", "/api/attendance", {
+            "class_id": classroom["id"], "student_id": student["id"],
+            "session_date": "2099-02-30", "status": "PRESENT",
+        })
+        self.assertEqual(invalid_date, 400, date_payload)
+        self.assertEqual(date_payload["error"]["code"], "VALIDATION_ERROR")
+        rejected_rows = db.execute(
+            "SELECT COUNT(*) FROM attendance WHERE class_id=? AND student_id=? AND session_date IN (?,?)",
+            (classroom["id"], student["id"], "2099-12-31", "2099-02-30"),
+        ).fetchone()[0]
+        self.assertEqual(rejected_rows, 0, "invalid attendance writes must not create rows")
+
     def test_query_date_and_class_id_validation_fails_closed(self):
         client = ApiClient(self.server)
         self.assertEqual(client.request("POST", "/api/auth/login", {"login": "admin", "password": TEST_PASSWORD})[0], 200)
