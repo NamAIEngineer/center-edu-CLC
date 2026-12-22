@@ -986,7 +986,7 @@ async function renderClassCreate(target, { api } = {}) {
   centerInput.readOnly = true;
   centerInput.setAttribute('aria-readonly', 'true');
   classPanel.append(centerField);
-  classPanel.append(classCreateSelect('Khóa học', 'course_id', courses, false, true));
+  classPanel.append(classCreateSelect('Khóa học', 'course_id', [{ value: '', label: 'Chọn khóa học' }, ...courses], false, true));
   const classNameField = classCreateInput('Tên lớp', 'name', 'text', '', true);
   const classNameInput = classNameField.querySelector('input');
   classNameInput.required = true;
@@ -1063,6 +1063,7 @@ async function renderClassCreate(target, { api } = {}) {
   const courseSelect = classPanel.querySelector('[name="course_id"]');
   const sessionCount = classPanel.querySelector('[name="number_of_session"]');
   const hoursInput = classPanel.querySelector('[name="number_of_hours"]');
+  let sessionsEdited = false;
   let hoursEdited = false;
   const paymentRadios = [...classPanel.querySelectorAll('[name="type_cost"]')];
   const evaluationSelectControl = evaluationSelect.querySelector('select');
@@ -1070,10 +1071,11 @@ async function renderClassCreate(target, { api } = {}) {
   const endDate = endDateField.querySelector('input');
   const syncCourseDefaults = () => {
     const course = courses.find((item) => String(item.id) === courseSelect.value);
-    if (course?.sessions_count != null && Number(course.sessions_count) > 0) {
-      sessionCount.value = String(course.sessions_count);
-      sessionCount.readOnly = true;
-    } else sessionCount.readOnly = false;
+    sessionCount.readOnly = false;
+    if (!sessionsEdited) {
+      sessionCount.value = course?.sessions_count != null && Number(course.sessions_count) > 0
+        ? String(course.sessions_count) : '';
+    }
     if (!hoursEdited) {
       const courseHours = course?.hours;
       hoursInput.value = courseHours != null && String(courseHours).trim() !== '' && Number.isFinite(Number(courseHours))
@@ -1109,6 +1111,7 @@ async function renderClassCreate(target, { api } = {}) {
     }
   };
   courseSelect.addEventListener('change', syncCourseDefaults);
+  sessionCount.addEventListener('input', () => { sessionsEdited = true; updatePreview(); });
   hoursInput.addEventListener('input', () => { hoursEdited = true; });
   startDate.addEventListener('change', updatePreview);
   sessionCount.addEventListener('input', updatePreview);
