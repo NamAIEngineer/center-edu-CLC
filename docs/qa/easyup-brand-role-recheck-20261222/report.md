@@ -23,8 +23,8 @@ Date: 2026-12-22
 ## Release and deploy limits
 
 - Public production `/api/brand` already returns the requested name, address, hotline, website and logo. The invoice UI/print test passed locally using that production logo on a disposable database.
-- GitHub `main` was at `a76c75f` before this local fix. Production `/app.js` differs from that release and `/modules/parent_portal.js` returns 404, so production is stale.
-- ORCA currently has no connected VPS terminal or saved remote environment. SSH key-only access was previously rejected; the browser role-audit terminal is local. The release can be pushed to GitHub when checks pass, but VPS deployment is not available through the authenticated channels in this session.
+- GitHub `main` was at `a76c75f` before this fix; commit `c13295c` is now pushed to `origin/main`. Post-push GET checks still show production `/app.js` differs from the local release and `/modules/parent_portal.js` returns 404. The repository has no automatic deployment workflow, so the VPS is not updated by the Git push.
+- ORCA has no connected VPS terminal or saved remote environment in this session. The available terminal is local, so VPS deployment remains unavailable through an authenticated channel.
 - No demo or production database was modified. Public production checks were GET-only.
 
 ## Screenshots
