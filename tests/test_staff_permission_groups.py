@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import tempfile
 import threading
 import unittest
@@ -33,7 +34,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.server.service.close()
         self.tmp.cleanup()
 
-    def test_groups_are_validated_at_creation_and_cannot_change_on_edit(self) -> None:
+    def test_admin_can_edit_validated_groups_with_concurrency_and_audit(self) -> None:
         self.assertEqual(len(STAFF_PERMISSION_GROUPS), 7)
         body = {
             "fullname": "Group QA", "username": "group_qa", "email": "group-qa@example.test",
@@ -49,13 +50,32 @@ class StaffPermissionGroupTests(unittest.TestCase):
         ).fetchone()["role"], "STAFF")
 
         status, payload = self.admin.request("POST", f"/api/staff/{row['id']}", {
-            "version": row["version"], "roles": ["Quản lý tài chính"],
+            "version": row["version"], "roles": [" Quản lý tài chính ", "Quản lý tài chính"],
         })
-        self.assertEqual(status, 400, payload)
-        self.assertEqual(payload["error"]["code"], "PERMISSIONS_IMMUTABLE")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["data"]["roles"], ["Quản lý tài chính"])
         status, payload = self.admin.request("GET", f"/api/staff/{row['id']}")
         self.assertEqual(status, 200, payload)
-        self.assertEqual(payload["data"]["roles"], body["roles"])
+        self.assertEqual(payload["data"]["roles"], ["Quản lý tài chính"])
+        audit = self.server.service.db.execute(
+            "SELECT metadata_json FROM audit_events WHERE entity='staff' AND entity_id=? ORDER BY id DESC LIMIT 1",
+            (str(row["id"]),),
+        ).fetchone()
+        self.assertEqual(json.loads(audit["metadata_json"])["roles"], ["Quản lý tài chính"])
+
+        status, payload = self.admin.request("POST", f"/api/staff/{row['id']}", {
+            "version": row["version"], "roles": ["Quản lý trung tâm"],
+        })
+        self.assertEqual(status, 409, f"stale edits must not overwrite a newer permission update: {payload}")
+        self.assertEqual(self.admin.request("GET", f"/api/staff/{row['id']}")[1]["data"]["roles"], ["Quản lý tài chính"])
+
+        current = self.admin.request("GET", f"/api/staff/{row['id']}")[1]["data"]
+        status, payload = self.admin.request("POST", f"/api/staff/{row['id']}", {
+            "version": current["version"], "roles": ["Nhân viên chăm sóc khách hàng"],
+        })
+        self.assertEqual(status, 400, payload)
+        self.assertEqual(payload["error"]["code"], "VALIDATION_ERROR")
+        self.assertEqual(self.admin.request("GET", f"/api/staff/{row['id']}")[1]["data"]["roles"], ["Quản lý tài chính"])
 
         status, payload = self.admin.request("POST", "/api/staff", {
             **body, "username": "group_qa_invalid", "email": "group-qa-invalid@example.test",
@@ -63,6 +83,45 @@ class StaffPermissionGroupTests(unittest.TestCase):
         })
         self.assertEqual(status, 400, payload)
         self.assertEqual(payload["error"]["code"], "VALIDATION_ERROR")
+
+    def test_staff_manager_cannot_change_groups_and_admin_cannot_apply_groups_to_branch_manager(self) -> None:
+        status, manager_payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Group Manager", "username": "group_manager", "email": "group-manager@example.test",
+            "password": "GroupManagerPassword123", "branch_id": self.branch_id,
+            "roles": ["Quản lý trung tâm"],
+        })
+        self.assertEqual(status, 201, manager_payload)
+        status, target_payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Managed Staff", "username": "managed_staff", "email": "managed-staff@example.test",
+            "password": "ManagedStaffPassword123", "branch_id": self.branch_id,
+            "roles": ["Quản lý trung tâm"],
+        })
+        self.assertEqual(status, 201, target_payload)
+
+        manager = ApiClient(self.server)
+        status, payload = manager.request("POST", "/api/auth/login", {
+            "login": "group_manager", "password": "GroupManagerPassword123",
+        })
+        self.assertEqual(status, 200, payload)
+        status, payload = manager.request("POST", f"/api/staff/{target_payload['data']['id']}", {
+            "version": target_payload["data"]["version"], "roles": ["Nhân viên sale"],
+        })
+        self.assertEqual(status, 403, payload)
+        self.assertEqual(self.admin.request("GET", f"/api/staff/{target_payload['data']['id']}")[1]["data"]["roles"], ["Quản lý trung tâm"])
+
+        status, branch_manager = self.admin.request("POST", "/api/staff", {
+            "fullname": "Branch Manager", "username": "branch_manager_qa", "email": "branch-manager-qa@example.test",
+            "password": "BranchManagerPassword123", "branch_id": self.branch_id, "role": "BRANCH_MANAGER",
+        })
+        self.assertEqual(status, 201, branch_manager)
+        status, payload = self.admin.request("POST", f"/api/staff/{branch_manager['data']['id']}", {
+            "version": branch_manager["data"]["version"], "roles": ["Quản lý trung tâm"],
+        })
+        self.assertEqual(status, 400, payload)
+        self.assertEqual(payload["error"]["code"], "PERMISSIONS_NOT_APPLICABLE")
+        row = self.server.service.db.execute("SELECT role,permissions_json FROM users WHERE id=?", (branch_manager["data"]["id"],)).fetchone()
+        self.assertEqual(row["role"], "BRANCH_MANAGER")
+        self.assertEqual(json.loads(row["permissions_json"]), [])
 
     def test_sale_only_staff_cannot_open_finance_or_training(self) -> None:
         status, payload = self.admin.request("POST", "/api/staff", {

@@ -39,6 +39,7 @@ async function waitForServer() {
 
 async function screenshot(page, name) {
   await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'));
   mkdirSync(evidence, { recursive: true });
   await page.screenshot({ path: join(evidence, name), fullPage: true });
 }
@@ -88,7 +89,29 @@ try {
   const manager = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
   assert.ok(manager?.id, 'admin should save a staff account with multiple permission groups');
   assert.deepEqual([...manager.roles].sort(), [...expectedRoles].sort(), 'both administrator-selected groups should be stored by the API');
+  const managerRow = page.locator('tr').filter({ hasText: managerUsername });
+  await managerRow.waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await managerRow.locator('button.small-action.staff-edit').click();
+  const editDialog = page.locator('.modal-backdrop');
+  await editDialog.waitFor();
+  const editRoles = editDialog.locator('.staff-permission-options input[type=checkbox]');
+  assert.equal(await editRoles.count(), 7, 'admin should be able to edit permission groups for an existing staff account');
+  assert.deepEqual(await editDialog.locator('[name=roles]:checked').evaluateAll(items => items.map(item => item.value).sort()), [...expectedRoles].sort(), 'existing permission groups should be loaded as selected');
+  await screenshot(page, '03-admin-edit-existing-staff-permissions.png');
+  await editDialog.getByLabel('Quản lý tài chính').uncheck();
+  await editDialog.locator('form button.primary').click();
+  await editDialog.waitFor({ state: 'detached' });
+  let managerAfterEdit = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
+  const remainingRoles = ['Quản lý trung tâm'];
+  assert.deepEqual(managerAfterEdit.roles, remainingRoles, 'admin edit should persist the selected group change');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('#main-view:not([hidden])').waitFor();
+  await page.evaluate(() => navigate('/center/staff'));
+  managerAfterEdit = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
+  assert.deepEqual(managerAfterEdit.roles, remainingRoles, 'edited groups should survive a browser reload');
   await page.locator('tr').filter({ hasText: managerUsername }).waitFor();
+  await screenshot(page, '05-admin-list-after-permission-edit.png');
 
   await page.evaluate(async () => CenterEdu.api('/api/auth/logout', { method: 'POST', body: {} }));
   await page.reload({ waitUntil: 'domcontentloaded' });
@@ -103,8 +126,8 @@ try {
   const managerDialog = page.locator('.modal-backdrop');
   const managerOptions = managerDialog.locator('.staff-permission-options input[type=checkbox]');
   const managerGroups = await managerOptions.evaluateAll(items => items.map(item => item.value));
-  assert.deepEqual(managerGroups, expectedRoles, 'staff managers should only receive permission groups they already hold');
-  await managerDialog.getByLabel('Quản lý tài chính').check();
+  assert.deepEqual(managerGroups, ['Quản lý trung tâm'], 'staff managers should only receive permission groups they currently hold');
+  await managerDialog.getByLabel('Quản lý trung tâm').check();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mobile permission form should not overflow horizontally');
   await screenshot(page, '03-staff-create-multi-permission-mobile.png');
@@ -124,7 +147,7 @@ try {
   await page.locator('tr').filter({ hasText: employeeUsername }).waitFor();
   const persisted = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), employeeUsername);
   assert.ok(persisted?.id, 'manager should save another staff account');
-  assert.deepEqual([...persisted.roles].sort(), [...expectedRoles].sort(), 'manager-selected groups should persist across reload');
+  assert.deepEqual(persisted.roles, remainingRoles, 'manager-selected groups should persist across reload');
   assert.equal(errors.length, 0, `browser page errors: ${errors.join('; ')}`);
   await screenshot(page, '04-staff-list-after-save.png');
   console.log(`PASS login heading and multi-permission staff create/reload; screenshots: ${evidence}`);

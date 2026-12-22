@@ -5506,13 +5506,27 @@ class CenterEduService:
         if status not in {"Hoạt động", "ACTIVE", "Đang khóa", "INACTIVE"}:
             raise AppError(400, "VALIDATION_ERROR", "staff status is invalid")
         active = 0 if status in {"Đang khóa", "INACTIVE"} else 1
+        permissions_json = current["permissions_json"] or "[]"
+        changed_permissions: Optional[List[str]] = None
         if "roles" in payload:
+            if current["role"] != "STAFF":
+                raise AppError(400, "PERMISSIONS_NOT_APPLICABLE", "Nhóm quyền chỉ áp dụng cho nhân viên")
+            if actor["role"] != "ADMIN":
+                raise AppError(403, "FORBIDDEN", "only ADMIN can change staff permission groups")
+            raw_roles = payload["roles"]
+            if not isinstance(raw_roles, list) or any(not isinstance(item, str) for item in raw_roles):
+                raise AppError(400, "VALIDATION_ERROR", "roles must be a list of permission groups")
+            changed_permissions = list(dict.fromkeys(item.strip() for item in raw_roles if item.strip()))
+            if any(item not in STAFF_PERMISSION_GROUPS for item in changed_permissions):
+                raise AppError(400, "VALIDATION_ERROR", "unknown staff permission group")
             try:
-                current_permissions = json.loads(current["permissions_json"] or "[]")
-            except (TypeError, ValueError):
-                current_permissions = []
-            if payload["roles"] != current_permissions:
-                raise AppError(400, "PERMISSIONS_IMMUTABLE", "Nhóm quyền chỉ được chọn khi tạo nhân viên")
+                existing_permissions = json.loads(permissions_json)
+            except (TypeError, ValueError, json.JSONDecodeError):
+                existing_permissions = []
+            if not isinstance(existing_permissions, list):
+                existing_permissions = []
+            if changed_permissions != existing_permissions:
+                permissions_json = json.dumps(changed_permissions, ensure_ascii=False)
         if "branch_ids" in payload or "branch_id" in payload:
             branch_ids = self._write_branch_ids(actor, payload)
         else:
@@ -5525,7 +5539,7 @@ class CenterEduService:
                 branch_ids = [] if resolved is None else [resolved]
         if not branch_ids:
             raise AppError(409, "BRANCH_REQUIRED", "select a branch before saving")
-        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,account_code=?,department=?,position=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", (clean_text(payload.get("fullname", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), self._optional_date(payload.get("dob", current["date_of_birth"]), "dob"), clean_text(payload.get("gender", current["gender"]), 16), clean_text(payload.get("code", current["account_code"]), 64), clean_text(payload.get("department", current["department"]), 120), clean_text(payload.get("position", current["position"]), 120), active, parsed, version))
+        cur = self.db.execute("UPDATE users SET full_name=?,email=?,phone=?,date_of_birth=?,gender=?,account_code=?,permissions_json=?,department=?,position=?,active=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=?", (clean_text(payload.get("fullname", current["full_name"]), 120), clean_text(payload.get("email", current["email"]), 254).lower(), clean_text(payload.get("phone", current["phone"]), 40), self._optional_date(payload.get("dob", current["date_of_birth"]), "dob"), clean_text(payload.get("gender", current["gender"]), 16), clean_text(payload.get("code", current["account_code"]), 64), permissions_json, clean_text(payload.get("department", current["department"]), 120), clean_text(payload.get("position", current["position"]), 120), active, parsed, version))
         if cur.rowcount != 1:
             self.db.rollback()
             raise AppError(409, "CONFLICT", "Dữ liệu đã thay đổi. Hãy tải lại rồi lưu lại.")
@@ -5540,7 +5554,10 @@ class CenterEduService:
                         "INSERT INTO bm_manager_assignments(tenant_id,branch_id,user_id,role,active) VALUES(?,?,?,?,1) ON CONFLICT(tenant_id,branch_id,user_id,role) DO UPDATE SET active=1",
                         (branch_actor.tenant_id, branch_id, parsed, "BRANCH_MANAGER"),
                     )
-        self.audit(actor["id"], "UPDATE", "staff", parsed, {"active": active}, commit=False)
+        audit_metadata: Dict[str, Any] = {"active": active}
+        if changed_permissions is not None and permissions_json != (current["permissions_json"] or "[]"):
+            audit_metadata["roles"] = changed_permissions
+        self.audit(actor["id"], "UPDATE", "staff", parsed, audit_metadata, commit=False)
         self.db.commit()
         return self._staff_row(self.db.execute("SELECT * FROM users WHERE id=?", (parsed,)).fetchone())
 
