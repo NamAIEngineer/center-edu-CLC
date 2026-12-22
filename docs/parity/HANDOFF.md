@@ -274,3 +274,18 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - No live class create or enrollment was attempted: the app has no supported class-delete path, so a production QA class would remain as a permanent record. Existing live student/class data was left untouched.
 - Teacher/parent demo login still has no authenticated evidence; the previously supplied credentials returned generic failures, and no retry was made. Role parity, print-field gaps, all remaining menu/CRUD flows, responsive/error/loading states and motion remain open in `MATRIX.csv`.
 - The public DOM measurement succeeded, but Orca screenshot capture timed out twice. No new live PNG is claimed; the previously committed live screenshots remain available. No runtime change or deployment was required in this evidence-only continuation.
+
+## Follow-up — shared request feedback and mobile overlap — 2026-12-23
+
+- Inspected the shared `window.fetch` wrapper and six fetch call sites: all app API calls use same-origin `/api/...` paths and receive the request feedback banner.
+- A new isolated Playwright test found a real UI defect: failed mutations kept a rotating spinner, and at a fresh 390×844 viewport the panel began at y=72 px while the header ended at y=98.5 px, covering header controls.
+- Fixed terminal feedback states to show a static check/warning mark and stop spinning. Mobile feedback now starts at y=112 px (also accounting for the 8 px entry motion) and has `pointer-events:none`.
+- `tests/browser/shared-request-feedback.mjs` passed against a temporary SQLite database with a mocked endpoint: POST/DELETE/GET/error, desktop/mobile placement, reduced motion `0s`, default spinner `0.7s`, no page errors. Evidence and four inspected screenshots: `docs/qa/shared-request-feedback-20261223/report.md`.
+- **Release status:** local only; the current public `/app.css` hash is the pre-change version. The runtime fix is not on `main` or production yet. After the exact tested commit is pushed, send it to the sole VPS release agent and independently verify the live asset/behavior before marking it deployed.
+- **Remaining goal:** this verifies the shared transport-level banner, not every route-specific submit lock, popup, CRUD path, teacher/parent demo flow or full motion/responsive design. Keep MOTION-001 and whole-app acceptance in progress; continue the remaining matrix rows.
+
+## Reference login entry-point observation — 2026-12-23
+
+- Read-only Orca browser snapshot of `https://demo.center.edu.vn/login` returned HTTP 200 and showed account/password inputs, remember-account checkbox and login button; no center-code input is visible. Screenshot and exact profile/limits: `docs/qa/demo-role-entry-20261223/report.md`.
+- A direct Python HTTP GET to the same URL returned 403, while the browser page loaded. No teacher/parent credentials were retried and no demo records were accessed or modified. The submitted teacher/parent auth failures remain unexplained; role workflow parity stays UNKNOWN.
+- The full Python regression rerun during the loader fix passed **454/454** on a temporary database, in addition to the new Playwright request-feedback check. The full-app objective remains active.
