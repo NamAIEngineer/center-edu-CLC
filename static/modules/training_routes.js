@@ -1062,16 +1062,23 @@ async function renderClassCreate(target, { api } = {}) {
   schedulePanel.append(preview);
   const courseSelect = classPanel.querySelector('[name="course_id"]');
   const sessionCount = classPanel.querySelector('[name="number_of_session"]');
+  const hoursInput = classPanel.querySelector('[name="number_of_hours"]');
+  let hoursEdited = false;
   const paymentRadios = [...classPanel.querySelectorAll('[name="type_cost"]')];
   const evaluationSelectControl = evaluationSelect.querySelector('select');
   const startDate = classPanel.querySelector('[name="open_at"]');
   const endDate = endDateField.querySelector('input');
-  const syncCourseCount = () => {
+  const syncCourseDefaults = () => {
     const course = courses.find((item) => String(item.id) === courseSelect.value);
     if (course?.sessions_count != null && Number(course.sessions_count) > 0) {
       sessionCount.value = String(course.sessions_count);
       sessionCount.readOnly = true;
     } else sessionCount.readOnly = false;
+    if (!hoursEdited) {
+      const courseHours = course?.hours;
+      hoursInput.value = courseHours != null && String(courseHours).trim() !== '' && Number.isFinite(Number(courseHours))
+        ? String(courseHours) : '';
+    }
     const feeMethod = String(course?.fee_method || '').trim().toLowerCase();
     const paymentValue = ({ '0': '0', '1': '1', '2': '2', 'theo khóa': '0', 'theo buổi': '1', 'theo tháng': '2' })[feeMethod];
     if (paymentValue) paymentRadios.forEach((radio) => { radio.checked = radio.value === paymentValue; });
@@ -1101,12 +1108,13 @@ async function renderClassCreate(target, { api } = {}) {
         : 'Chọn hai thứ học, ngày bắt đầu và khóa học để xem lịch dự kiến.';
     }
   };
-  courseSelect.addEventListener('change', syncCourseCount);
+  courseSelect.addEventListener('change', syncCourseDefaults);
+  hoursInput.addEventListener('input', () => { hoursEdited = true; });
   startDate.addEventListener('change', updatePreview);
   sessionCount.addEventListener('input', updatePreview);
   slots.addEventListener('input', updatePreview);
   slots.addEventListener('change', updatePreview);
-  syncCourseCount();
+  syncCourseDefaults();
   panels.push(schedulePanel);
   form.append(schedulePanel);
 

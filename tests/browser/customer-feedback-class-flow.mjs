@@ -71,7 +71,8 @@ try {
   await capture('dashboard-mobile-header.png');
   await page.setViewportSize({ width: 1440, height: 1000 });
   const setup = await page.evaluate(async () => {
-    const created = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'FEEDBACK-UI', name: 'Feedback UI', sessions_count: 3, fee_method: 'Theo khóa', daily_evaluation: 'Đánh giá chuẩn' } })).data;
+    const created = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'FEEDBACK-UI', name: 'Feedback UI', sessions_count: 3, hours: 6, fee_method: 'Theo khóa', daily_evaluation: 'Đánh giá chuẩn' } })).data;
+    const alternateCourse = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'FEEDBACK-ALT', name: 'Feedback UI alternate', sessions_count: 5, hours: 10, fee_method: 'Theo khóa', daily_evaluation: 'Đánh giá chuẩn' } })).data;
     await CenterEdu.api(`/api/courses/${created.id}/syllabus/sessions`, { method: 'POST', body: { session_number: 1, title: 'Bài chào hỏi', content: 'Nội dung buổi đầu' } });
     const roomA = (await CenterEdu.api('/api/classrooms', { method: 'POST', body: { code: 'R-A', name: 'Phòng kiểm thử trùng tên' } })).data;
     const roomB = (await CenterEdu.api('/api/classrooms', { method: 'POST', body: { code: 'R-B', name: 'Phòng kiểm thử trùng tên' } })).data;
@@ -82,7 +83,7 @@ try {
     const student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
       student_code: 'FEEDBACK-STUDENT', full_name: 'Học viên kiểm thử', email: 'class-feedback@example.test', branch_id: branch.id,
     } })).data;
-    return { course: created, student, roomA, roomB };
+    return { course: created, alternateCourse, student, roomA, roomB };
   });
   await page.evaluate(() => navigate('/training/class?study_status=all'));
   const addClass = page.getByRole('button', { name: 'Thêm mới', exact: true });
@@ -119,6 +120,17 @@ try {
   assert.equal(await form.locator('.training-wizard-actions button[type=submit]').innerText(), 'Lưu & đi tiếp', 'first step action should match the demo label');
   assert.equal(await form.locator('[name=fullname]').count(), 0);
   assert.equal(await form.getByRole('tab', { name: '2. Lịch học' }).isDisabled(), true, 'future steps cannot be opened before completing the current step');
+  assert.equal(await form.locator('[name=course_id]').inputValue(), String(setup.course.id), 'the first course should be selected by default');
+  assert.equal(await form.locator('[name=number_of_hours]').inputValue(), '6', 'hours should initialize from the default course');
+  await form.locator('[name=course_id]').selectOption(String(setup.alternateCourse.id));
+  assert.equal(await form.locator('[name=number_of_session]').inputValue(), '5', 'session count should follow the selected course');
+  assert.equal(await form.locator('[name=number_of_hours]').inputValue(), '10', 'hours should follow a changed course while still untouched');
+  await form.locator('[name=course_id]').selectOption(String(setup.course.id));
+  assert.equal(await form.locator('[name=number_of_hours]').inputValue(), '6', 'hours should follow the selected course while still untouched');
+  await form.locator('[name=number_of_hours]').fill('8');
+  await form.locator('[name=course_id]').selectOption(String(setup.alternateCourse.id));
+  assert.equal(await form.locator('[name=number_of_hours]').inputValue(), '8', 'changing course should preserve an hours value already entered by the user');
+  await form.locator('[name=course_id]').selectOption(String(setup.course.id));
   await form.locator('[name=name]').fill('Lớp phản hồi');
   const classCode = await form.locator('[name=code]').inputValue();
   assert.match(classCode, /^LOP-PHAN-HOI-[A-Z0-9]+$/, 'class code should be prefilled and distinct from the class name');
@@ -269,6 +281,7 @@ try {
   const classroom = classes.find(row => row.code === classCode);
   assert.ok(classroom, 'saved class is missing');
   assert.equal(classroom.name, 'Lớp phản hồi');
+  assert.equal(Number(classroom.hours), 8, 'the manually entered hours should persist with the saved class');
   assert.equal(classroom.primary_manager, 'CM kiểm thử chính');
   assert.equal(classroom.secondary_manager, 'CM kiểm thử phụ');
   assert.equal(classroom.daily_evaluation, 'Đánh giá chuẩn');

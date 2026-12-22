@@ -1,0 +1,6 @@
+{
+  "observationCommand": "CENTER_EDU_VISUAL_CAPTURE_DIR='/private/tmp/center-edu-class-list-detail-20261223/docs/qa/class-hours-default-20261223/screenshots/regression-replay-before-fix' node tests/browser/customer-feedback-class-flow.mjs",
+  "observed": "node:internal/modules/run_main:107\n    triggerUncaughtException(\n    ^\n\nAssertionError [ERR_ASSERTION]: hours should initialize from the default course\n\n'' !== '6'\n\n    at file:///private/tmp/center-edu-class-list-detail-20261222/tests/browser/customer-feedback-class-flow.mjs:124:10 {\n  generatedMessage: false,\n  code: 'ERR_ASSERTION',\n  actual: '',\n  expected: '6',\n  operator: 'strictEqual',\n  diff: 'simple'\n}\n\nNode.js v24.21.0",
+  "hypothesis": "A source-level sync now populates number_of_hours when hours has not been manually edited; re-running the full isolated flow should pass default, course-switch, manual-override, and adjacent create/schedule/roster checks.",
+  "nextCommand": "CENTER_EDU_VISUAL_CAPTURE_DIR='/private/tmp/center-edu-class-list-detail-20261222/docs/qa/class-hours-default-20261223/screenshots/after' node tests/browser/customer-feedback-class-flow.mjs"
+}

@@ -1,0 +1,6 @@
+{
+  "observationCommand": "CENTER_EDU_VISUAL_CAPTURE_DIR='/private/tmp/center-edu-class-list-detail-20261222/docs/qa/class-hours-default-20261223/screenshots/baseline' node tests/browser/customer-feedback-class-flow.mjs",
+  "observed": "PASS class create, roster, weekly schedule edit, syllabus, reschedule/cancel/replace history, clean browser console",
+  "hypothesis": "The existing browser flow passes but does not check course hours. The captured form shows the configured 6 hours blank; the new assertion should fail at initial form state before any class save.",
+  "nextCommand": "CENTER_EDU_VISUAL_CAPTURE_DIR='/private/tmp/center-edu-class-list-detail-20261223/docs/qa/class-hours-default-20261223/screenshots/regression-before-fix' node tests/browser/customer-feedback-class-flow.mjs"
+}

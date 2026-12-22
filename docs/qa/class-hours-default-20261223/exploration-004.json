@@ -1,0 +1,6 @@
+{
+  "observationCommand": "CENTER_EDU_VISUAL_CAPTURE_DIR='/private/tmp/center-edu-class-list-detail-20261222/docs/qa/class-hours-default-20261223/screenshots/after' node tests/browser/customer-feedback-class-flow.mjs",
+  "observed": "PASS class create, roster, weekly schedule edit, syllabus, reschedule/cancel/replace history, clean browser console",
+  "hypothesis": "The current flow passes with default hours, course changes, and user override. A final assertion now also checks that the user-entered 8 hours survive the class save in durable API state.",
+  "nextCommand": "CENTER_EDU_VISUAL_CAPTURE_DIR='/private/tmp/center-edu-class-list-detail-20261222/docs/qa/class-hours-default-20261223/screenshots/after-persistence-check' node tests/browser/customer-feedback-class-flow.mjs"
+}
