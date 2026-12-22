@@ -21,5 +21,7 @@ Check the contract creation path when there are no active courses or fee items, 
 ## Data and release boundary
 
 - Browser E2E used a disposable SQLite database and removed it when the run ended. No workspace, demo, or production database was opened for write.
-- The checkout is based on `origin/main` at `438e4e1`; no commit, push, or VPS deployment has been performed for this QA slice.
+- Commit `1e04a56` was pushed to `origin/main` after the passing tests; remote read-back confirmed it.
+- The VPS was not deployed. ORCA host inventory exposes only the local Mac, `gh run list --branch main --limit 5` is empty, and the public asset hashes remain different from this checkout (`/app.js`: `3805c419…` live vs `1b5148ee…` local; `/app.css`: `20776307…` live vs `48407053…` local).
+- Public `/api/health` returned HTTP 200 and `/api/brand` returned the requested EasyUp name, address, hotline, website and PNG logo. Those checks do not prove the current main assets are deployed.
 - This is one accepted UI/flow slice. It does not close app-wide demo parity. In particular, demo teacher and parent login attempts were rejected in prior QA; exact parent UI and child-data scope remain unverified, and local code has no parent login policy or portal.
