@@ -398,6 +398,25 @@ try {
   assert.equal(reloaded.body.data[0].total_amount, 7570000);
   await page.locator('#request-feedback').waitFor({ state: 'hidden' });
   await capture(page, '10-contract-reload-persistence');
+
+  const catalogRoute='**/api/finance/contract-catalog';
+  await page.route(catalogRoute, route => route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: [] }) }));
+  await page.locator('#add-finance-contract').click();
+  const emptyCatalogForm=page.locator('.finance-contract-dialog');
+  await emptyCatalogForm.locator('.finance-catalog-empty-state').waitFor();
+  assert.equal(await emptyCatalogForm.locator('[data-action="save"]').isDisabled(), true, 'contract save must be disabled without a course or fee');
+  assert.equal(await emptyCatalogForm.locator('[data-action="invoice"]').isDisabled(), true, 'linked invoice action must be disabled without a course or fee');
+  assert.equal(await emptyCatalogForm.locator('.finance-contract-add-line').isDisabled(), true, 'empty catalogue must not add unusable contract rows');
+  await capture(page, '11-contract-empty-catalog-guidance');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const emptyCatalogMobileBounds=await emptyCatalogForm.locator('.finance-catalog-empty-state').boundingBox();
+  const emptyCatalogMobileLayout=await page.evaluate(()=>{const node=document.querySelector('.finance-catalog-empty-state');const chain=[];for(let item=node;item&&chain.length<5;item=item.parentElement){const style=getComputedStyle(item),rect=item.getBoundingClientRect();chain.push({tag:item.tagName,className:typeof item.className==='string'?item.className:'',x:rect.x,width:rect.width,offsetWidth:item.offsetWidth,clientWidth:item.clientWidth,scrollWidth:item.scrollWidth,cssWidth:style.width,minWidth:style.minWidth,display:style.display});}return{innerWidth,documentClientWidth:document.documentElement.clientWidth,documentScrollWidth:document.documentElement.scrollWidth,chain};});
+  assert.ok(emptyCatalogMobileBounds&&emptyCatalogMobileBounds.x>=0&&emptyCatalogMobileBounds.x+emptyCatalogMobileBounds.width<=390,`empty-catalog guidance must fit a 390px viewport: ${JSON.stringify({bounds:emptyCatalogMobileBounds,layout:emptyCatalogMobileLayout})}`);
+  assert.equal(await emptyCatalogForm.locator('[data-open-contract-catalog]').isVisible(), true, 'course-management action must remain visible on mobile');
+  await capture(page, '12-contract-empty-catalog-mobile');
+  await emptyCatalogForm.locator('[data-open-contract-catalog]').click();
+  await page.waitForURL(url => new URL(url).pathname === '/training/course');
+  await page.unroute(catalogRoute);
   assert.deepEqual(pageErrors, []);
 
   console.log(JSON.stringify({
@@ -406,7 +425,7 @@ try {
     contractCode,
     courseCode,
     courseId: fixture.course_id,
-    checks: ['active course appears once in contract catalogue', 'two UI line items with class links persist', 'server calculates line, direct and additive promotion discounts', 'partial actual collection, two additive promotions and a valid two-date schedule persist', 'invoice opens with linked course and physical stock selection', 'inventory balance is visible on the selected invoice line', 'invoice preserves course and inventory IDs after save', 'pending invoice is excluded from collected total until confirmed', 'confirmation updates invoice status and collected total', 'editing preserves a linked inventory item after it is paused', 'edit reload preserves all contract sections', 'reload keeps contract and line identity'],
+    checks: ['active course appears once in contract catalogue', 'two UI line items with class links persist', 'server calculates line, direct and additive promotion discounts', 'partial actual collection, two additive promotions and a valid two-date schedule persist', 'invoice opens with linked course and physical stock selection', 'inventory balance is visible on the selected invoice line', 'invoice preserves course and inventory IDs after save', 'pending invoice is excluded from collected total until confirmed', 'confirmation updates invoice status and collected total', 'editing preserves a linked inventory item after it is paused', 'edit reload preserves all contract sections', 'reload keeps contract and line identity', 'empty catalogue shows guidance, disables create actions, and links to course management'],
     screenshots,
     pageErrors,
   }, null, 2));

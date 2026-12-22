@@ -1809,6 +1809,7 @@ class CenterEduApiTests(unittest.TestCase):
             "sale_assistant": "Sale B",
             "interest": "IELTS",
             "note": "Initial inquiry",
+            "branch_id": 1,
         })
         self.assertEqual(status, 201)
         prospect_id = created["data"]["id"]
