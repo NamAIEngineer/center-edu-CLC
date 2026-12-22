@@ -28,6 +28,6 @@ The production UI accepted and persisted more than one permission group on a new
 
 - No real staff account or customer record was changed. The test email uses the reserved `.invalid` domain; no outbound message was sent.
 - One synthetic account remains in the staff list, locked and with no groups. It was not hard-deleted.
-- While the QA branch was selected, the unfiltered class list also showed `EASYUP-KINDY 1A` alongside the QA class. It was not opened. Its branch mapping needs a separate read-only check before drawing conclusions about branch scoping.
+- While the QA branch was selected, the unfiltered class list also showed `EASYUP-KINDY 1A` alongside the QA class. The page's branch-selector help says this selection applies to writes and exports, and the class list GET has no branch query parameter for a normal `STAFF` account. This matches the current app's stated behavior; it is not evidence of a branch-scope defect. Demo cross-branch read semantics remain unknown.
 - This closes the live multi-group save, edit, reload and basic enforcement portion of `RBAC-001`. Demo permission-edit parity, invalid-group and staff-manager rejection, optimistic conflict handling, and broader role coverage remain open.
 - No runtime files changed in this batch; this is QA evidence only and does not need VPS deployment.
