@@ -259,3 +259,9 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - **Brand requirement:** current public `/api/brand` returns `Hệ thống anh ngữ Quốc tế EasyUp English`, `175 Ngọc chi, Vĩnh Thanh, Hà Nội`, `0867678896`, `https://www.easyupenglish.edu.vn`, and a configured logo. Existing local/live invoice-print evidence is in `docs/qa/finance-bill-print-only-20261223/`; no new invoice was created for this check.
 - **Reference-video boundary:** the supplied Drive file is titled as the CenterOnline recording, but Drive shows 3.5 GB and a virus-scan download warning. It was not downloaded or inspected; teacher/parent demo role workflows remain unknown. The prior admin-side account check found those demo accounts active, but their sign-ins failed generically; no password was reset.
 - **Still open:** no live class save/enrollment was performed because no supported demo delete action was found. Keep `TRN-006` and overall acceptance open, and continue remaining menu, CRUD, role, responsive, loading/error and motion checks.
+
+## Full Python suite — 2026-12-23
+
+- `python3 test_all.py` passed **454/454**: 110 root tests, 316 under `tests/`, and 28 under `modules/tests/`.
+- The suite ran with `CENTER_EDU_DB` pointed at a temporary directory and a disposable bootstrap password. The directory and database were removed on exit. No workspace, demo or production DB was opened by this run.
+- This is broad Python regression evidence. It does not close route-by-route browser CRUD, teacher/parent demo parity, full production write flows, responsive acceptance or animation acceptance.
