@@ -45,7 +45,8 @@
     const button = form.querySelector('button[type="submit"]');
     const fields = new FormData(form);
     button.disabled = true;
-    button.textContent = 'Đang gửi…';
+    button.setAttribute('aria-busy', 'true');
+    button.innerHTML = '<span class="registration-submit-spinner" aria-hidden="true"></span><span>Đang gửi…</span>';
     message.textContent = '';
     try {
       await request(`${endpoint}/submissions`, {
@@ -57,6 +58,6 @@
       message.className = 'success';
       state.textContent = 'Đăng ký thành công. Trung tâm sẽ liên hệ với bạn.';
     } catch (error) { message.className = ''; message.textContent = error.message; }
-    finally { button.disabled = false; button.textContent = 'Gửi'; }
+    finally { button.disabled = false; button.removeAttribute('aria-busy'); button.textContent = 'Gửi'; }
   });
 })();

@@ -277,12 +277,25 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 
 ## Follow-up — shared request feedback and mobile overlap — 2026-12-23
 
-- Inspected the shared `window.fetch` wrapper and six fetch call sites: all app API calls use same-origin `/api/...` paths and receive the request feedback banner.
+- Inspected the shared `window.fetch` wrapper and five authenticated-shell fetch call sites: their app API requests use same-origin `/api/...` paths and receive the request feedback banner. The public registration form uses a separate shell and custom submit handler.
 - A new isolated Playwright test found a real UI defect: failed mutations kept a rotating spinner, and at a fresh 390×844 viewport the panel began at y=72 px while the header ended at y=98.5 px, covering header controls.
 - Fixed terminal feedback states to show a static check/warning mark and stop spinning. Mobile feedback now starts at y=112 px (also accounting for the 8 px entry motion) and has `pointer-events:none`.
 - `tests/browser/shared-request-feedback.mjs` passed against a temporary SQLite database with a mocked endpoint: POST/DELETE/GET/error, desktop/mobile placement, reduced motion `0s`, default spinner `0.7s`, no page errors. Evidence and four inspected screenshots: `docs/qa/shared-request-feedback-20261223/report.md`.
-- **Release status:** local only; the current public `/app.css` hash is the pre-change version. The runtime fix is not on `main` or production yet. After the exact tested commit is pushed, send it to the sole VPS release agent and independently verify the live asset/behavior before marking it deployed.
+- **Release status:** this line was superseded by the release receipt recorded below; do not treat the old local-only state as current.
 - **Remaining goal:** this verifies the shared transport-level banner, not every route-specific submit lock, popup, CRUD path, teacher/parent demo flow or full motion/responsive design. Keep MOTION-001 and whole-app acceptance in progress; continue the remaining matrix rows.
+
+## Follow-up — public registration submit and mobile labels — 2026-12-23
+
+- The public registration HTML is a separate shell, so the authenticated-app request banner did not cover its POST. Added a disabled busy state with a short spinner and `aria-busy`; the error message remains available and the button returns to “Gửi” for retry. The spinner stops under `prefers-reduced-motion`.
+- Wrapped all five required labels, including address, so the required marker stays on the same line at mobile width.
+- `tests/browser/registration-form-workflow.mjs` passed with local disposable SQLite data: create admin form/course/branch, public form rendering, forced 503, restored retry state, successful retry, reload count, and resulting CRM lead. It checks one write on successful retry, five required-marker positions, 390 px overflow, both motion settings and zero browser errors. Four inspected local screenshots: `docs/qa/public-registration-feedback-20261223/report.md`.
+- No reference-demo submission or record write was made. This local workflow does not establish demo parity.
+- **Remaining goal:** all other menu/action, role, print, responsive and motion checks remain open.
+
+## Release receipt — shared request feedback — 2026-12-23
+
+- ORCA confirmed exact release of `f18443d1d0fcae374fd464b4f78e211288767bca` from previous production `2fdcc802e8e5200f62c288003a985104d12d9dc1`. The mode-0600 pre-release SQLite backup was reported intact; service active; internal and public health checks passed; no business data write or restore.
+- Independent public GET confirmed `/api/health` 200 and `/app.css` SHA-256 `0b25c5501ae494174fcd45c815094c497d781483a734c810e275a94440b13984`, matching the tested release commit.
 
 ## Reference login entry-point observation — 2026-12-23
 

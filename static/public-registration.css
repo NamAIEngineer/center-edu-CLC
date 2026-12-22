@@ -25,7 +25,8 @@ h2 { font-size: 20px; margin: 26px 0 20px; color: #1e70b4; }
 form { display: grid; gap: 17px; }
 form[hidden] { display: none; }
 form > label { display: grid; gap: 7px; font-weight: 600; }
-form > label span { color: #e24c4c; }
+.registration-field-label { display: inline-flex; align-items: baseline; white-space: nowrap; }
+.registration-field-label > span { color: #e24c4c; }
 input, select { font: inherit; width: 100%; padding: 11px; border: 1px solid #c9d3df; border-radius: 5px; background: #fff; }
 input:focus, select:focus { outline: 2px solid #5aa8e4; outline-offset: 1px; }
 fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 16px; }
@@ -44,6 +45,10 @@ button {
   cursor: pointer;
 }
 button:disabled { opacity: .6; cursor: wait; }
+button[aria-busy="true"] { display: inline-flex; align-items: center; gap: 8px; }
+.registration-submit-spinner { display: inline-block; width: 15px; height: 15px; flex: none; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: registration-submit-spin .65s linear infinite; }
+@keyframes registration-submit-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .registration-submit-spinner { animation: none; } }
 #form-message { margin: 0; color: #b42318; }
 #form-message.success { color: #16803b; }
 #form-state { color: #6c788b; }

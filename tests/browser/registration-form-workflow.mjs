@@ -57,6 +57,8 @@ try {
   assert.ok(href);
   await capture(page, 'admin-form-saved');
   const publicPage = await browser.newPage({ viewport: { width: 1440, height: 900 }, locale: 'vi-VN' });
+  const pageErrors = [];
+  publicPage.on('pageerror', error => pageErrors.push(error.message));
   await publicPage.goto(base+href);
   await publicPage.getByRole('heading', {name:`Form test ${suffix}`}).waitFor();
   await publicPage.getByText('Trung tâm: Form Test Center').waitFor();
@@ -67,9 +69,51 @@ try {
   await publicPage.locator('[name=course_id]').selectOption(String(courseId));
   await publicPage.locator('[name=address]').fill('Hà Nội');
   await capture(publicPage, 'public-form-ready-to-submit');
-  await publicPage.getByRole('button', {name:'Gửi'}).click();
+  let releaseFirstAttempt;
+  let submissionRequests = 0;
+  await publicPage.route('**/api/public/registration-forms/*/submissions', async route => {
+    submissionRequests++;
+    if (submissionRequests === 1) {
+      await new Promise(resolve => { releaseFirstAttempt = resolve; });
+      return route.fulfill({status:503, contentType:'application/json', body:JSON.stringify({error:{message:'QA thử gửi lỗi, vui lòng thử lại'}})});
+    }
+    return route.continue();
+  });
+  await publicPage.setViewportSize({width:390,height:844});
+  assert.ok(await publicPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'public form must not overflow the mobile viewport');
+  for (const field of ['fullname', 'phone', 'email', 'course_id', 'address']) {
+    const label = publicPage.locator(`label:has([name=${field}]) .registration-field-label`);
+    const titleBounds = await label.boundingBox();
+    const requiredBounds = await label.locator('[aria-hidden="true"]').boundingBox();
+    assert.ok(titleBounds && requiredBounds && Math.abs(titleBounds.y - requiredBounds.y) < 1, `${field} required marker should stay on its label line`);
+  }
+  const submitButton = publicPage.locator('#registration-form button[type=submit]');
+  await submitButton.click({noWaitAfter:true});
+  await publicPage.waitForFunction(() => {
+    const button=document.querySelector('#registration-form button[type=submit]');
+    return button?.disabled && button.getAttribute('aria-busy')==='true' && button.querySelector('.registration-submit-spinner');
+  });
+  assert.equal(await submitButton.textContent(), 'Đang gửi…');
+  assert.equal(await submitButton.locator('.registration-submit-spinner').evaluate(node=>getComputedStyle(node).animationDuration), '0.65s', 'default request spinner should animate briefly');
+  await publicPage.emulateMedia({reducedMotion:'reduce'});
+  assert.equal(await submitButton.locator('.registration-submit-spinner').evaluate(node=>getComputedStyle(node).animationDuration), '0s', 'reduced-motion should stop the public form spinner');
+  await publicPage.emulateMedia({reducedMotion:'no-preference'});
+  await capture(publicPage, 'public-submit-pending-mobile');
+  releaseFirstAttempt();
+  await publicPage.getByText('QA thử gửi lỗi, vui lòng thử lại').waitFor();
+  await publicPage.waitForFunction(() => {
+    const button=document.querySelector('#registration-form button[type=submit]');
+    return button && !button.disabled && !button.hasAttribute('aria-busy') && !button.querySelector('.registration-submit-spinner');
+  });
+  assert.equal(submissionRequests, 1, 'the rejected attempt must not create a registration request on the server');
+  await capture(publicPage, 'public-submit-error-retry-ready-mobile');
+  await submitButton.click({noWaitAfter:true});
   await publicPage.getByText('Đăng ký thành công. Trung tâm sẽ liên hệ với bạn.').waitFor();
-  await capture(publicPage, 'public-submission-success');
+  assert.equal(submissionRequests, 2, 'retry should make exactly one new submission request');
+  assert.equal(await submitButton.isDisabled(), false, 'submit button should restore after success');
+  assert.equal(await submitButton.getAttribute('aria-busy'), null, 'success should clear aria-busy');
+  await capture(publicPage, 'public-submission-success-mobile');
+  assert.deepEqual(pageErrors, [], 'public registration should not emit browser errors');
   await page.reload();
   const saved = page.locator('#screen table tbody tr', {hasText:`Form test ${suffix}`});
   await saved.waitFor();

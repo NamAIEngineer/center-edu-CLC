@@ -2,7 +2,7 @@
 
 ## Finding and change
 
-The shared `window.fetch` wrapper covers the app's six fetch call sites. Each performs same-origin `/api/...` requests, so list loads and API-backed creates, edits, and deletes receive shared pending/success/error feedback. A focused browser run found two visual defects in those shared states:
+The shared `window.fetch` wrapper covers five fetch call sites in the authenticated app shell. Each performs same-origin `/api/...` requests, so list loads and API-backed creates, edits, and deletes receive shared pending/success/error feedback. The public registration form has a separate HTML shell and submit handler; its custom submit state is outside this wrapper. A focused browser run found two visual defects in the shared states:
 
 - A successful request stopped spinning but showed only a filled green circle; a failed request continued to look like it was loading.
 - At a fresh 390×844 viewport, the mobile top bar ended at y=98.5 px while the feedback panel started at y=72 px. The panel overlapped the header icons and could intercept clicks.
@@ -32,6 +32,6 @@ Screenshots, captured from the authenticated disposable local dashboard:
 
 ## Release and limits
 
-This is **LOCAL_PASS only**. Before this change, live `/app.css` matched the pre-change source; the new CSS has not been published or deployed. No VPS action or production data write occurred. After publication, the release agent must deploy the exact tested commit and report the live CSS hash; then repeat the panel-position and success/error icon checks on the public EasyUp app.
+At initial report time this was **LOCAL_PASS only** and no VPS action or production data write had occurred. The exact tested commit `f18443d1d0fcae374fd464b4f78e211288767bca` was subsequently pushed to `main` and deployed by the release agent. The agent reported an intact mode-0600 backup, active service and passing internal/public health checks. An independent GET confirmed live `/api/health` is 200 and live `/app.css` SHA-256 `0b25c5501ae494174fcd45c815094c497d781483a734c810e275a94440b13984` matches that commit. No business-record writes or database restore were reported. This verifies asset release and health, while the full public route/action and role audit remains open.
 
-This test proves the shared request banner on the API transport path. It does not prove that every custom form disables duplicate submission or that every route-specific action message is equivalent to the demo. The route/action ledger, role parity, full responsive audit and overall goal remain open.
+This test proves the shared request banner on the API transport path. It does not prove that every custom form disables duplicate submission or that every route-specific action message is equivalent to the demo. A separate public-registration workflow test is recorded in `docs/qa/public-registration-feedback-20261223/report.md`. The route/action ledger, role parity, full responsive audit and overall goal remain open.
