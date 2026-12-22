@@ -55,7 +55,7 @@ export const COURSE_CREATE_ROUTE = '/training/course/create';
 export const CLASS_CREATE_STEPS = Object.freeze([
   { key: 'class', label: 'Lớp học', actionLabel: 'Lưu & đi tiếp' },
   { key: 'schedule', label: 'Lịch học', actionLabel: 'Lưu & đi tiếp' },
-  { key: 'students', label: 'Học viên', actionLabel: 'Mở danh sách học viên' },
+  { key: 'students', label: 'Học viên', actionLabel: 'Hoàn tất' },
 ]);
 export const CLASS_CREATE_FIELDS = Object.freeze([
   { name: 'name', label: 'Tên lớp', required: true, type: 'text', payloadName: 'name' },
@@ -1193,7 +1193,7 @@ async function renderClassCreate(target, { api } = {}) {
         }
         scheduleSaved = true;
         const classId = Number(savedClass.id);
-        window.history.pushState({}, '', `/training/class/student/list/${classId}`);
+        window.history.pushState({}, '', `/training/class/student/list/${classId}?wizard=class-create`);
         window.dispatchEvent(new PopStateEvent('popstate'));
         return;
       }

@@ -274,7 +274,7 @@ class TrainingSupervisionTests(unittest.TestCase):
             "Học viên",
         ):
             self.assertIn(marker, source)
-        self.assertIn("window.history.pushState({}, '', `/training/class/student/list/${classId}`)", source)
+        self.assertIn("window.history.pushState({}, '', `/training/class/student/list/${classId}?wizard=class-create`)", source)
         self.assertIn("window.dispatchEvent(new PopStateEvent('popstate'))", source)
 
     def test_frontend_javascript_syntax(self) -> None:

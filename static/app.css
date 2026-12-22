@@ -783,6 +783,7 @@ textarea {
 .training-class-step-icon svg { display: block; width: 22px; height: 22px; }
 .training-class-step-icon[data-state="active"],.training-class-step-icon[data-state="complete"] { border-color: #56c8aa; background: #56c8aa; }
 .training-class-step-icon[data-state="complete"] svg { visibility: hidden; }
+.training-class-step-icon[data-state="complete"] .training-class-step-number { visibility: hidden; }
 .training-class-step-icon[data-state="complete"]::after { content: '✓'; position: absolute; font-size: 21px; line-height: 1; font-weight: 700; }
 .training-class-create-steps .training-class-wizard-step[aria-selected="true"] { color: #505a6b; background: transparent; font-weight: 700; }
 .training-class-create-steps .training-class-wizard-step[aria-selected="true"]::before { border-color: #56c8aa; color: #fff; background: #56c8aa; }
@@ -816,6 +817,12 @@ textarea {
 .class-student-roster th:first-child,.class-student-roster td:first-child { min-width: 130px; }
 .training-wizard-actions { display: flex; justify-content: flex-end; margin-top: 22px; }
 .training-wizard-actions button,.training-class-edit-form button { min-height: 40px; }
+.class-student-wizard-search { display: block; width: min(320px, 100%); margin: 0 0 14px; }
+.class-student-create-flow .screen-head { justify-content: space-between; }
+.class-student-create-flow .screen-title { display: block; }
+.class-student-wizard-search input { width: 100%; min-height: 40px; box-sizing: border-box; border: 1px solid #cfd8e6; border-radius: 7px; padding: 8px 12px; color: #18243b; font: inherit; }
+.class-student-wizard-search input:focus-visible { outline: 2px solid #5d55e9; outline-offset: 1px; }
+.class-student-wizard-footer { justify-content: space-between; gap: 12px; }
 .training-wizard-actions .is-loading::after,.training-class-edit-form .is-loading::after { content: ''; display: inline-block; width: 13px; height: 13px; margin-left: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: training-save-spin .65s linear infinite; }
 @keyframes training-save-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .training-wizard-actions .is-loading::after,.training-class-edit-form .is-loading::after { animation: none; } }
