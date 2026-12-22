@@ -18,6 +18,13 @@ Root cause was `resetSessionState()` clearing session data and other popovers wi
 - Screenshots: [menu open before logout](screenshots/06-account-menu-open-before-logout.png) and [menu closed after the next login](screenshots/07-account-menu-closed-after-login.png).
 - The test server and database were temporary; the test removes them in `finally`.
 
+## Production proof after release
+
+- Commit `32c8f1a6c122a5482445026626f642140a511676` was pushed to `main` and deployed. The release agent reported a successful online SQLite integrity-checked backup, an active service and passing internal/public health checks. No migration, restore or production data write was performed.
+- Independent public checks returned `/api/health` `ok: true` and `/app.js` SHA-256 `9647f5267a4fe308c53099b8d97c54cf1362a89c744509e405498102017a1849`, matching the exact candidate.
+- An isolated production browser session logged in, opened the account menu, logged out, logged in again, and confirmed the menu was closed. It then opened and canceled a staff Edit dialog without changing data; there were zero browser page errors.
+- Production screenshots are clipped to the top-right app header/menu: [open before logout](live/production-menu-open-before-logout.png) and [closed after login](live/production-menu-closed-after-login.png).
+
 ## Release state
 
-The runtime change is locally tested in `/private/tmp/center-edu-class-list-detail-20261222`. It is not yet published or deployed. No database schema or production record changed for this UI fix.
+The runtime change is on `main` and deployed to production as `32c8f1a6c122a5482445026626f642140a511676`; independent public asset and authenticated-browser checks passed. No database schema or production record changed for this UI fix.
