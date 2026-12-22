@@ -13,7 +13,7 @@ Check the contract creation path when there are no active courses or fee items, 
 
 - `CENTER_EDU_EVIDENCE_DIR=docs/qa/finance-contract-empty-catalog-20261222 node tests/browser/finance-contract-course-catalog-flow.mjs` — PASS on the latest run.
 - E2E checked contract and invoice creation, linked course and physical inventory, payment confirmation, installment progression, editing and reload persistence, plus empty-catalog guidance and navigation. It reported `pageErrors: []`.
-- The 390 px check confirms the empty-catalog message remains inside the viewport. Desktop and mobile screenshots from the passing run are [desktop](2026-12-22T01-20-36-606Z-11-contract-empty-catalog-guidance.png) and [mobile](2026-12-22T01-20-36-606Z-12-contract-empty-catalog-mobile.png); the same run captured the preceding contract/invoice states.
+- The 390 px check confirms the empty-catalog message remains inside the viewport. Desktop and mobile screenshots from the latest passing run are [desktop](2026-12-22T01-37-12-140Z-11-contract-empty-catalog-guidance.png) and [mobile](2026-12-22T01-37-12-140Z-12-contract-empty-catalog-mobile.png); the same run captured the preceding contract/invoice states.
 - `node --check static/app.js`, `node --check tests/browser/finance-contract-course-catalog-flow.mjs`, and `git diff --check` — PASS.
 - Python CRM test `python3 -m unittest test_app.CenterEduApiTests.test_potential_customer_crm_vertical_slice -v` — PASS after correcting its fixture to provide the required branch.
 - `python3 test_all.py` — PASS: 110 root tests, 309 `tests/` tests, and 28 `modules/tests/` tests (447 total).

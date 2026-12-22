@@ -377,6 +377,8 @@ try {
   await editableRow.locator('.contract-action-edit').click();
   const edit = page.locator('.finance-contract-dialog');
   await edit.waitFor();
+  await edit.locator('.finance-contract-lines tbody tr').nth(1).waitFor({ state: 'attached' });
+  await edit.locator('.finance-contract-due tbody tr').nth(1).waitFor({ state: 'attached' });
   assert.equal(await edit.locator('.finance-contract-lines tbody tr').count(), 2);
   assert.equal(await edit.locator('.finance-contract-due tbody tr').count(), 2);
   await edit.locator('[name="note"]').fill('Edited contract note');
@@ -410,8 +412,7 @@ try {
   await capture(page, '11-contract-empty-catalog-guidance');
   await page.setViewportSize({ width: 390, height: 844 });
   const emptyCatalogMobileBounds=await emptyCatalogForm.locator('.finance-catalog-empty-state').boundingBox();
-  const emptyCatalogMobileLayout=await page.evaluate(()=>{const node=document.querySelector('.finance-catalog-empty-state');const chain=[];for(let item=node;item&&chain.length<5;item=item.parentElement){const style=getComputedStyle(item),rect=item.getBoundingClientRect();chain.push({tag:item.tagName,className:typeof item.className==='string'?item.className:'',x:rect.x,width:rect.width,offsetWidth:item.offsetWidth,clientWidth:item.clientWidth,scrollWidth:item.scrollWidth,cssWidth:style.width,minWidth:style.minWidth,display:style.display});}return{innerWidth,documentClientWidth:document.documentElement.clientWidth,documentScrollWidth:document.documentElement.scrollWidth,chain};});
-  assert.ok(emptyCatalogMobileBounds&&emptyCatalogMobileBounds.x>=0&&emptyCatalogMobileBounds.x+emptyCatalogMobileBounds.width<=390,`empty-catalog guidance must fit a 390px viewport: ${JSON.stringify({bounds:emptyCatalogMobileBounds,layout:emptyCatalogMobileLayout})}`);
+  assert.ok(emptyCatalogMobileBounds&&emptyCatalogMobileBounds.x>=0&&emptyCatalogMobileBounds.x+emptyCatalogMobileBounds.width<=390,`empty-catalog guidance must fit a 390px viewport: ${JSON.stringify(emptyCatalogMobileBounds)}`);
   assert.equal(await emptyCatalogForm.locator('[data-open-contract-catalog]').isVisible(), true, 'course-management action must remain visible on mobile');
   await capture(page, '12-contract-empty-catalog-mobile');
   await emptyCatalogForm.locator('[data-open-contract-catalog]').click();
