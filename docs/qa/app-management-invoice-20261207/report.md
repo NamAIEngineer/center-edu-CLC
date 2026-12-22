@@ -59,3 +59,12 @@ Các ghi chú chặn triển khai phía trên là trạng thái trước lần S
 - Ảnh `15-mobile-paid-registration.png` giờ chụp đúng viewport 390×844 sau khi transition sidebar 180 ms kết thúc; ảnh xác nhận menu không phủ nội dung và chỉ dẫn vuốt ngang vẫn hiện. Ảnh full-page trước đó khiến menu cố định trông như đang phủ màn hình nên không dùng làm bằng chứng bố cục mobile.
 - `python3 -m unittest tests.test_app_management tests.test_finance_bill_workflow tests.test_finance_pending_delete tests.test_staff_permission_groups` — **23 tests passed**. `node --check tests/browser/app-management-invoice-workflow.mjs` và `git diff --check` — **passed**.
 - Test tạo SQLite riêng dưới `/tmp` và xóa thư mục cùng sidecar trong `finally`; database workspace, demo và production không được dùng hay thay đổi.
+
+## Recheck current main — 2026-12-22
+
+- `node tests/browser/app-management-invoice-workflow.mjs` — **PASS** on a fresh production-bootstrap SQLite database under `/tmp`.
+- Rechecked registration create/edit/delete when unlinked, activation, separate app-fee invoice, partial and full payment synchronization, reload persistence, lock/unlock, Sale permission hiding, mobile layout (**0 px** document overflow), and load-error retry. No browser page or console errors were recorded in the successful path.
+- Focused Python regression command `python3 -m unittest tests.test_app_management tests.test_finance_bill_workflow tests.test_finance_pending_delete tests.test_staff_permission_groups`: **25 tests passed**.
+- The run generated 17 screenshots. Selected fresh evidence: [linked invoice pending](recheck-2026-12-22/08-linked-invoice-pending.png), [partial payment](recheck-2026-12-22/10-partially-paid.png), [full payment](recheck-2026-12-22/11-fully-paid.png), [lock confirmation](recheck-2026-12-22/13-lock-confirmation.png), [390 px mobile table](recheck-2026-12-22/15-mobile-paid-registration.png), [Sale actions](recheck-2026-12-22/16-sale-role-actions.png), and [retry after a load error](recheck-2026-12-22/17-load-error-retry.png).
+- The test's `finally` removed its temporary SQLite database and sidecars. No workspace, demo, or production database was opened.
+- This verifies the app-management feature on current `main`; it does not close the remaining whole-app demo parity or parent portal gap.
