@@ -1094,3 +1094,16 @@ body.parent-app #main-view #screen.parent-portal-root{min-height:100vh;backgroun
 @media(max-width:760px){.parent-app-header{height:auto;min-height:64px;padding:12px 17px;align-items:flex-start}.parent-brand{max-width:60%;font-size:13px}.parent-brand img{max-width:110px;height:34px}.parent-account{align-items:flex-end;flex-direction:column;gap:2px;font-size:11px}.parent-account button{padding:5px}.parent-app-main{width:calc(100% - 28px);padding-top:23px}.parent-page-title{align-items:flex-start;flex-direction:column}.parent-contact{display:flex;align-items:center;gap:8px}.parent-child-control{align-items:stretch;flex-direction:column;gap:8px;margin-top:18px}.parent-child-control>div{align-items:flex-start;flex-direction:column;gap:7px}.parent-child-control select{width:100%}.parent-tabs button{padding:11px 10px;font-size:12px}.parent-welcome{align-items:flex-start;flex-direction:column;padding:21px}.parent-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.parent-metrics article{padding:14px}.parent-metrics strong{font-size:22px}.parent-dashboard-grid,.parent-progress-grid{grid-template-columns:1fr}.parent-panel{padding:16px}.parent-row{align-items:flex-start;gap:9px;flex-wrap:wrap}.parent-row-date{min-width:80px}.parent-row-main{min-width:calc(100% - 105px)}.parent-status{margin-left:auto}.parent-section-head{align-items:flex-start}}
 @media(prefers-reduced-motion:reduce){.parent-spinner{animation-duration:2s}}
 @media(max-width:760px){.parent-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}.parent-tabs button{white-space:normal;text-align:center;border:1px solid #e5e8f0;border-radius:9px;padding:10px 7px;line-height:1.25}.parent-tabs button[aria-selected="true"]{border-color:#d5d8fa;background:#eeefff}}
+
+/* Keep the center's login title within the compact card on desktop and mobile. */
+.login-card h1.login-brand-name{font-size:clamp(21px,3vw,30px);line-height:1.2;letter-spacing:-.02em}
+
+.staff-permission-field{grid-column:1/-1;min-width:0;margin:0;padding:12px;border:1px solid var(--line);border-radius:10px}
+.staff-permission-field legend{padding:0 5px;font-size:13px;font-weight:650}
+.staff-permission-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px}
+.staff-permission-options label{display:flex;align-items:flex-start;gap:9px;min-width:0;padding:8px;border-radius:8px;font-weight:500;cursor:pointer}
+.staff-permission-options label:hover,.staff-permission-options label:focus-within{background:#f3f5ff}
+.staff-permission-options input[type=checkbox]{flex:0 0 17px;width:17px;height:17px;margin:1px 0 0;padding:0;accent-color:var(--primary)}
+.staff-permission-options span{min-width:0;line-height:1.4}
+.staff-permission-field small{display:block;margin-top:7px;color:var(--muted);font-size:12px;line-height:1.45}
+@media(max-width:600px){.staff-permission-options{grid-template-columns:minmax(0,1fr)}}

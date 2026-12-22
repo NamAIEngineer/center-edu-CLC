@@ -16,9 +16,11 @@ Date: 2026-12-22
 
 ## Live demo role research
 
-- The demo is reachable: the existing manager session in the ORCA default profile is authenticated and shows the training timetable.
-- Rechecked the supplied teacher and parent logins in an isolated role-audit profile. Each submission returned the demo's generic “Đăng nhập không thành công” message and stayed on the sign-in page. No teacher or parent screen was reached, so exact navigation, actions, and data scope for those roles remain unverified. The screenshot contains only the generic error, with no entered credentials.
-- The supplied Google Drive video metadata is available, but the current player shows “Đã xảy ra lỗi không mong muốn. Hãy thử lại sau.” and its transcript control is disabled. It cannot currently establish teacher/parent behavior. This is a current player observation; earlier sampled timestamps are documented in the invoice QA report and did not show teacher or parent login/portal workflows.
+- The demo is reachable: the existing manager session in the ORCA default profile is authenticated and shows the CRM prospect list and training routes.
+- Rechecked the supplied teacher and parent logins in an isolated role-audit profile. Each submission returned the demo's generic “Đăng nhập không thành công” message and stayed on the sign-in page. No teacher or parent screen was reached, so exact navigation, actions, and data scope for those demo roles remain unverified. The screenshot contains only the generic error, with no entered credentials. Earlier manager-side reads found matching teacher and parent records marked active; the cause of the login failures is unresolved and no password was reset.
+- The supplied Google Drive preview now plays in the isolated ORCA browser. A sampled frame around 09:50 shows the management CRM prospect list, not a teacher or parent app. The transcript control is disabled, and Google Drive blocked the separate download after its “Vẫn tải xuống” confirmation with a high-traffic quota message. This video therefore does not provide role-portal evidence.
+- Public app references, separate from the live demo: the [CO Teacher Google Play page](https://play.google.com/store/apps/details?hl=vi&id=vn.omt.centeronline.teacher) describes class lists, attendance, daily evaluations, tests, lesson-content edits, student information, leave/substitution, communication, schedules and notices. Its public screenshots show a teacher menu and an attendance roster. The [CenterOnline parent app page](https://play.google.com/store/apps/details?hl=vi&id=vn.omt.centeronline) describes learning updates and center notices; its screenshots show login, home, class posts and account screens. The [provider role page](https://center.edu.vn/details/32/vai-tro-cua-centeronline-doi-voi-giao-vien-phu-huynh-cua-trung-tam) also lists parent progress/attendance, two-way communication, class activities, absence requests and support.
+- The local teacher flows cover attendance, evaluations, homework/tests, materials, timetable and departure requests. The local parent portal covers overview, schedule, progress and class notices. Local parent messaging, absence requests, support requests and account/profile screens are not implemented. The public app pages suggest these are feature gaps, but do not establish how the EasyUp demo configures them; keep them open until the reference role can be authenticated and workflows confirmed.
 
 ## Release and deploy limits
 
@@ -34,6 +36,5 @@ Date: 2026-12-22
 - [Parent portal mobile view](screenshots/parent-overview-mobile.png)
 - [Teacher attendance after mobile reload](screenshots/teacher-attendance-mobile-after-reload.png)
 - [Current demo teacher/parent login error](screenshots/demo-role-login-error-current.png)
-- [Current Google Drive video player error](screenshots/demo-role-video-player-error-current.png)
 - [Teacher attendance mobile after the final local rerun](screenshots/teacher-attendance-mobile-final.png)
 - Parent account create/edit/filter and portal rerun screenshots are in [the parent portal report](../parent-portal-20261222/report.md).

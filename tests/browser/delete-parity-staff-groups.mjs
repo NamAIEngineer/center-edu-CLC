@@ -76,12 +76,16 @@ try {
 
   await page.goto(base + '/center/staff');
   await page.getByRole('button', { name: 'Thêm nhân viên' }).click();
-  const names = await page.locator('.modal-backdrop select[name=roles] option').allTextContents();
+  const names = await page.locator('.modal-backdrop input[name=roles]').evaluateAll(items => items.map(item => item.value));
   assert.deepEqual(names, [
     'Quản lý khách hàng tiềm năng', 'Hỗ trợ khách hàng', 'Quản lý tài chính',
     'Nhân viên sale', 'Quản lý trung tâm', 'Quản lý đào tạo', 'Đào tạo không ghi danh',
   ]);
-  console.log('PASS UI edit/delete confirmation and seven staff permission groups');
+  assert.equal(await page.locator('.staff-permission-options input[type=checkbox]').count(), 7);
+  await page.getByLabel('Quản lý trung tâm').check();
+  await page.getByLabel('Quản lý tài chính').check();
+  assert.equal(await page.locator('.staff-permission-options input:checked').count(), 2);
+  console.log('PASS UI edit/delete confirmation and multi-select staff permission groups');
 } finally {
   await browser.close();
 }

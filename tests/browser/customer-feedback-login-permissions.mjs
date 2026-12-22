@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRequire } from 'node:module';
+import net from 'node:net';
+
+const require = createRequire(import.meta.url);
+const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
+const root = process.cwd();
+const dir = mkdtempSync(join(tmpdir(), 'center-edu-feedback-login-permissions-'));
+const adminPassword = 'feedback-disposable-admin';
+const staffPassword = 'feedback-disposable-staff';
+const probe = net.createServer();
+await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+const port = probe.address().port;
+await new Promise(resolve => probe.close(resolve));
+const base = `http://127.0.0.1:${port}`;
+const server = spawn('python3', ['app.py', '--host', '127.0.0.1', '--port', String(port), '--db', join(dir, 'feedback.sqlite3')], {
+  cwd: root,
+  env: { ...process.env, CENTER_EDU_DEMO_PASSWORD: adminPassword },
+  stdio: ['ignore', 'pipe', 'pipe'],
+});
+let serverOutput = '';
+server.stdout.on('data', chunk => { serverOutput += String(chunk); });
+server.stderr.on('data', chunk => { serverOutput += String(chunk); });
+const evidence = process.env.CENTER_EDU_VISUAL_CAPTURE_DIR || join(root, 'docs/qa/customer-feedback-login-permissions-20261222/screenshots');
+let browser;
+
+async function waitForServer() {
+  for (let attempt = 0; attempt < 100; attempt++) {
+    if (server.exitCode !== null) throw new Error(`Temporary server exited: ${serverOutput}`);
+    try { if ((await fetch(`${base}/api/health`)).ok) return; } catch { /* startup */ }
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  throw new Error(`Temporary server did not start: ${serverOutput}`);
+}
+
+async function screenshot(page, name) {
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  mkdirSync(evidence, { recursive: true });
+  await page.screenshot({ path: join(evidence, name), fullPage: true });
+}
+
+try {
+  await waitForServer();
+  browser = await chromium.launch({ headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(base, { waitUntil: 'domcontentloaded' });
+
+  const title = page.locator('#login-brand-name');
+  assert.equal(await title.evaluate(element => getComputedStyle(element).fontSize), '30px', 'desktop login heading should be capped at 30px');
+  await screenshot(page, '01-login-desktop.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await title.evaluate(element => getComputedStyle(element).fontSize), '21px', 'mobile login heading should stay at the readable 21px floor');
+  await screenshot(page, '02-login-mobile.png');
+
+  await page.locator('[name=login]').fill('admin');
+  await page.locator('[name=password]').fill(adminPassword);
+  await page.locator('#login-form button[type=submit]').click();
+  await page.locator('#main-view:not([hidden])').waitFor();
+  await page.evaluate(() => navigate('/center/staff'));
+  await page.locator('#add-staff').waitFor();
+  await page.locator('#add-staff').click();
+
+  const dialog = page.locator('.modal-backdrop');
+  await dialog.waitFor();
+  const roleInputs = dialog.locator('.staff-permission-options input[type=checkbox]');
+  assert.equal(await roleInputs.count(), 7, 'admin should be able to grant each of the seven permission groups');
+  await page.getByLabel('Quản lý trung tâm').check();
+  await page.getByLabel('Quản lý tài chính').check();
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 2, 'checkbox selection must allow multiple groups without modifier keys');
+
+  const suffix = String(Date.now());
+  const managerUsername = `QA-MANAGER-${suffix}`;
+  await dialog.locator('[name=fullname]').fill('Nhân viên kiểm thử quyền');
+  await dialog.locator('[name=email]').fill(`qa-perm-${suffix}@example.test`);
+  await dialog.locator('[name=username]').fill(managerUsername);
+  await dialog.locator('[name=password]').fill(staffPassword);
+  await dialog.locator('[name=code]').fill(`QA-MANAGER-${suffix}`);
+  await dialog.locator('form button.primary').click();
+  await dialog.waitFor({ state: 'detached' });
+  const expectedRoles = ['Quản lý tài chính', 'Quản lý trung tâm'];
+  const manager = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
+  assert.ok(manager?.id, 'admin should save a staff account with multiple permission groups');
+  assert.deepEqual([...manager.roles].sort(), [...expectedRoles].sort(), 'both administrator-selected groups should be stored by the API');
+  await page.locator('tr').filter({ hasText: managerUsername }).waitFor();
+
+  await page.evaluate(async () => CenterEdu.api('/api/auth/logout', { method: 'POST', body: {} }));
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('#login-view:not([hidden])').waitFor();
+  await page.locator('[name=login]').fill(managerUsername);
+  await page.locator('[name=password]').fill(staffPassword);
+  await page.locator('#login-form button[type=submit]').click();
+  await page.locator('#main-view:not([hidden])').waitFor();
+  await page.evaluate(() => navigate('/center/staff'));
+  await page.locator('#add-staff').waitFor();
+  await page.locator('#add-staff').click();
+  const managerDialog = page.locator('.modal-backdrop');
+  const managerOptions = managerDialog.locator('.staff-permission-options input[type=checkbox]');
+  const managerGroups = await managerOptions.evaluateAll(items => items.map(item => item.value));
+  assert.deepEqual(managerGroups, expectedRoles, 'staff managers should only receive permission groups they already hold');
+  await managerDialog.getByLabel('Quản lý tài chính').check();
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mobile permission form should not overflow horizontally');
+  await screenshot(page, '03-staff-create-multi-permission-mobile.png');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const employeeUsername = `QA-STAFF-${suffix}`;
+  await managerDialog.locator('[name=fullname]').fill('Nhân viên tổng hợp kiểm thử');
+  await managerDialog.locator('[name=email]').fill(`qa-staff-${suffix}@example.test`);
+  await managerDialog.locator('[name=username]').fill(employeeUsername);
+  await managerDialog.locator('[name=password]').fill('feedback-disposable-employee');
+  await managerDialog.locator('[name=code]').fill(`QA-STAFF-${suffix}`);
+  await managerDialog.locator('form button.primary').click();
+  await managerDialog.waitFor({ state: 'detached' });
+
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('#main-view:not([hidden])').waitFor();
+  await page.evaluate(() => navigate('/center/staff'));
+  await page.locator('tr').filter({ hasText: employeeUsername }).waitFor();
+  const persisted = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), employeeUsername);
+  assert.ok(persisted?.id, 'manager should save another staff account');
+  assert.deepEqual([...persisted.roles].sort(), [...expectedRoles].sort(), 'manager-selected groups should persist across reload');
+  assert.equal(errors.length, 0, `browser page errors: ${errors.join('; ')}`);
+  await screenshot(page, '04-staff-list-after-save.png');
+  console.log(`PASS login heading and multi-permission staff create/reload; screenshots: ${evidence}`);
+} finally {
+  if (browser) await browser.close();
+  server.kill('SIGTERM');
+  await new Promise(resolve => {
+    if (server.exitCode !== null) return resolve();
+    server.once('exit', resolve);
+    setTimeout(() => { server.kill('SIGKILL'); resolve(); }, 4000).unref();
+  });
+  rmSync(dir, { recursive: true, force: true });
+}
