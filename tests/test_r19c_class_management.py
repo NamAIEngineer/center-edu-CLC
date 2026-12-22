@@ -135,12 +135,23 @@ class R19cClassManagementTests(unittest.TestCase):
         db.execute("INSERT INTO bm_manager_assignments(tenant_id,branch_id,user_id,role) VALUES(?,?,?,?)", (1, 1, manager_id, "BRANCH_MANAGER"))
         db.commit()
         course_id = self.admin.request("GET", "/api/courses")[1]["data"][0]["id"]
+        branch_a = next(row for row in self.admin.request("GET", "/api/branch-manager/branches")[1]["data"] if row["id"] == 1)
+        status, assigned_class = self.admin.request("POST", "/api/classes", {
+            "course_id": course_id, "code": "TEST-R19C-BRANCH-A", "name": "TEST R19C assigned branch class", "status": "OPEN", "branch_id": 1,
+        })
+        self.assertEqual(status, 201, assigned_class)
+        self.assertEqual(assigned_class["data"]["branch_name"], branch_a["name"])
         status, created = self.admin.request("POST", "/api/classes", {
             "course_id": course_id, "code": "TEST-R19C-BRANCH-B", "name": "TEST R19C branch B class", "status": "OPEN", "branch_id": 2,
         })
         self.assertEqual(status, 201, created)
         manager = ApiClient(self.server)
         self.assertEqual(manager.request("POST", "/api/auth/login", {"login": "TEST_R19C_MANAGER", "password": TEST_PASSWORD})[0], 200)
+        status, detail = manager.request("GET", f"/api/classes/{assigned_class['data']['id']}")
+        self.assertEqual(status, 200, detail)
+        self.assertEqual(detail["data"]["branch_name"], branch_a["name"])
+        status, hidden = manager.request("GET", f"/api/classes/{created['data']['id']}")
+        self.assertEqual(status, 404, hidden)
         status, payload = manager.request("POST", f"/api/classes/{created['data']['id']}/close", {
             "apply_from": "2026-11-24", "version": created["data"]["version"], "updated_at": created["data"]["updated_at"],
         })

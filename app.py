@@ -6804,9 +6804,12 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "class id must be numeric") from exc
         row = self.db.execute(
             "SELECT c.*,co.code AS course_code,co.name AS course_name,u.full_name AS teacher, "
+            "bs.branch_id AS branch_id,b.name AS branch_name, "
             "(SELECT COUNT(*) FROM enrollments e WHERE e.class_id=c.id AND e.status='ENROLLED') AS student_count, "
             "(SELECT COUNT(*) FROM timetable_sessions ts WHERE ts.class_id=c.id AND ts.status='COMPLETED') AS completed_sessions "
-            "FROM classes c JOIN courses co ON co.id=c.course_id LEFT JOIN users u ON u.id=c.teacher_id WHERE c.id=?",
+            "FROM classes c JOIN courses co ON co.id=c.course_id LEFT JOIN users u ON u.id=c.teacher_id "
+            "LEFT JOIN bm_entity_scopes bs ON bs.entity='class' AND bs.entity_id=c.id "
+            "LEFT JOIN bm_branches b ON b.id=bs.branch_id AND b.tenant_id=bs.tenant_id WHERE c.id=?",
             (parsed_id,),
         ).fetchone()
         if row is None:

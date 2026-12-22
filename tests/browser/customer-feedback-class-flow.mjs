@@ -83,7 +83,7 @@ try {
     const student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
       student_code: 'FEEDBACK-STUDENT', full_name: 'Học viên kiểm thử', email: 'class-feedback@example.test', branch_id: branch.id,
     } })).data;
-    return { course: created, alternateCourse, student, roomA, roomB };
+    return { course: created, alternateCourse, student, roomA, roomB, branch };
   });
   await page.evaluate(() => navigate('/training/class?study_status=all'));
   const addClass = page.getByRole('button', { name: 'Thêm mới', exact: true });
@@ -236,6 +236,8 @@ try {
   assert.equal(await form.locator('.training-wizard-actions button[type=submit]').innerText(), 'Lưu & đi tiếp', 'schedule step action should match the demo label');
   const savedClassAfterStepOne = (await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data)).find(row => row.code === classCode);
   assert.ok(savedClassAfterStepOne, 'step 1 must persist the class before moving to schedule setup');
+  const savedClassDetail = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}`)).data, savedClassAfterStepOne.id);
+  assert.equal(savedClassDetail.branch_name, setup.branch.name, 'class detail must return the persisted branch name');
   assert.equal((await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, savedClassAfterStepOne.id)).length, 0, 'no timetable should exist before step 2 is saved');
   const slots = form.locator('[data-weekly-slot]');
   assert.equal(await slots.count(), 2);
@@ -316,6 +318,9 @@ try {
   await page.getByRole('button', { name: 'Quay lại' }).click();
   await page.waitForURL(new RegExp(`/training/class/detail/${classroom.id}$`));
   await page.locator('#class-detail-edit').waitFor();
+  const detailText = await page.locator('.class-detail-screen .detail-grid').innerText();
+  assert.match(detailText, new RegExp(`Trung tâm \/ chi nhánh\\s+${setup.branch.name}`), 'class details should display the saved branch name');
+  await capture('class-detail-branch.png');
   await page.goto(`${base}/training/class/student/list/${classroom.id}?wizard=class-create`);
   await page.locator('#enroll-student').waitFor();
   await page.locator('#enroll-student').click();

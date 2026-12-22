@@ -332,3 +332,10 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - A read-only scout suggested homework and evaluation spinners missed reduced-motion. Independent source inspection found the later global rule in `static/app.css:1118-1129` already applies to all elements and pseudo-elements, making animation duration 0.01ms and iteration count 1. The report's suspected runtime defect is a false positive; no CSS change was needed.
 - Expanded `tests/browser/customer-feedback-login-permissions.mjs` to assert reduced and default motion for parent, homework, evaluation, shared button and class-wizard loading indicators. `node --check` and the full disposable-browser login/permission workflow passed with the motion checks at 390×844. The disposable SQLite DB was removed by the test.
 - This is test coverage only and does not require deployment. Whole-app route-specific loading, popup, responsive and motion acceptance remains open in `MATRIX.csv`.
+
+## Follow-up — class detail branch label — 2026-12-23
+
+- The isolated class-create browser flow reproduced a production-visible display bug: a class saved in `Chi nhánh QA` had no `branch_name` in `GET /api/classes/{id}`, so class detail fell back to `—`. Class branch ownership is stored in `bm_entity_scopes`, not the `classes` row.
+- `class_detail` now projects the branch id/name through a tenant-qualified join. Existing `require_entity_scope` still controls access. The class flow screenshot and report are in `docs/qa/class-detail-branch-display-20261223/`.
+- Local proof: browser class flow PASS; `tests.test_r19c_class_management` + `tests.test_class_weekly_slots` 15/15 PASS; login/multi-permission browser flow PASS; `git diff --check` PASS. The branch manager gets its assigned class detail and a 404 for an out-of-scope class.
+- This batch is not yet committed/pushed or live. Keep `TRN-008` IN_PROGRESS until the exact tested SHA is published, the single VPS agent confirms the release and an authorized synthetic EasyUp detail page shows the branch after reload. Whole-app acceptance remains active.
