@@ -1,19 +1,20 @@
-# Parent portal implementation and QA — 2026-12-22
+# Parent portal and account management QA — 2026-12-22
 
 ## Result
 
-A local, responsive, read-only parent portal is implemented in the isolated release worktree. Parent accounts now authenticate from the existing `parents` records, receive a separate session, and can read only student records listed in their active parent record. The demo parent credential was rejected in the earlier live check, so this proves local functionality, not exact demo parity.
+A local, responsive parent portal and its account-management entry flow are implemented in the isolated release worktree. Parent accounts authenticate from the existing `parents` records, receive a separate session, and can read only student records listed in their active parent record. Admins can create/edit parent accounts, link students, filter by status/source/student count, and reset a parent password. Parent passwords must be nonblank and 6–512 characters; password updates revoke existing parent sessions. The demo parent credential was rejected in the live recheck, so this proves local functionality, not exact demo parity.
 
 The portal has four sections: overview, schedule, learning results, and class notices. Data shown includes enrolled classes, timetable, attendance, published daily evaluations, non-draft tests and homework, the student's own homework submissions, and published class posts. A parent with no linked child sees a support message. The portal does not add parent messaging, absence requests, or support tickets; those flows have no local workflow/storage contract and were not observable in the authenticated demo.
 
 ## Verification
 
-- `python3 -m unittest tests.test_parent_portal -v` — 4/4 passed.
+- `python3 -m unittest discover -s tests -p 'test_parent_portal.py' -v` — 6/6 passed.
 - `node --input-type=module --check < static/modules/parent_portal.js` — passed.
 - `node --check static/app.js` and `node --check tests/browser/parent-portal.mjs` — passed.
-- `python3 test_all.py` — 451/451 passed (110 root + 313 in `tests` + 28 in `modules/tests`).
-- `tests/browser/parent-portal.mjs` — passed against a disposable SQLite server. It creates an isolated parent linked to one student, logs in, visits all four sections, reloads, verifies session persistence, logs out, and checks 390px mobile document/body width. The temporary database is deleted at the end.
-- API tests verify parent username and phone-alias login, session persistence, logout, immediate session revocation for inactive parent accounts, linked-child reads, 404 for an unlinked child, and 403 for generic student, finance, module-list, and student-mutation APIs.
+- `python3 test_all.py` — 453/453 passed (110 root + 315 in `tests` + 28 in `modules/tests`).
+- `tests/browser/parent-portal.mjs` — passed against a disposable SQLite server. Through the staff UI it creates a parent linked to one student, edits the record and password, exercises status/source/student-count filters, logs in with the new password, visits all four parent sections, reloads, logs out, and checks 390px mobile document/body width. The temporary database is deleted at the end.
+- API tests verify parent username and phone-alias login, session persistence, logout, immediate session revocation for inactive parent accounts and password resets, blank/short/oversized password rejection, status/source/student-count filters, linked-child reads, 404 for an unlinked child, and 403 for generic student, finance, module-list, and student-mutation APIs.
+- The browser regression also covers a real post-save list failure: stale generated-screen filters could survive CRUD refresh and hide a newly created parent. Dedicated filter names are now preserved, list refreshes ignore stale legacy controls, and out-of-order list responses cannot overwrite newer filter results.
 - Dashboard visibility tests verify draft tests and draft class posts are not returned.
 - Screenshots were visually reviewed. The mobile tabs use a 2×2 layout; no horizontal page overflow was found.
 
@@ -24,6 +25,14 @@ The portal has four sections: overview, schedule, learning results, and class no
 - [Learning results — desktop](screenshots/03-parent-progress-desktop.png)
 - [Class notices — desktop](screenshots/04-parent-updates-desktop.png)
 - [Overview — mobile, 390px](screenshots/05-parent-overview-mobile.png)
+- [Create parent account form](screenshots/06-parent-account-create-form-rerun.png)
+- [Edit parent and reset password form](screenshots/07-parent-account-edit-password-rerun.png)
+- [Parent list after filter checks](screenshots/08-parent-list-after-filters-rerun.png)
+- [Overview — desktop rerun](screenshots/09-parent-overview-desktop-rerun.png)
+- [Schedule — desktop rerun](screenshots/10-parent-schedule-desktop-rerun.png)
+- [Learning results — desktop rerun](screenshots/11-parent-progress-desktop-rerun.png)
+- [Class notices — desktop rerun](screenshots/12-parent-updates-desktop-rerun.png)
+- [Overview — mobile rerun, 390px](screenshots/13-parent-overview-mobile-rerun.png)
 
 ## Release limits
 

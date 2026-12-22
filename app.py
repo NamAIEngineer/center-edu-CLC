@@ -4996,7 +4996,16 @@ class CenterEduService:
         result.pop("password_hash", None)
         return result
 
-    def parents(self, actor: sqlite3.Row, query: str = "", status: str = "", branch_id: Any = None) -> List[Dict[str, Any]]:
+    def parents(
+        self,
+        actor: sqlite3.Row,
+        query: str = "",
+        status: str = "",
+        branch_id: Any = None,
+        source_type: str = "",
+        source: str = "",
+        student_count: str = "",
+    ) -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
         sql = "SELECT p.* FROM parents p"
         clauses: List[str] = []
@@ -5007,11 +5016,20 @@ class CenterEduService:
             params.extend([needle] * 5)
         if status:
             normalized = clean_text(status, 30)
-            status_value = "ACTIVE" if normalized in {"ACTIVE", "Hoạt động"} else "INACTIVE" if normalized in {"INACTIVE", "Đang khóa"} else ""
-            if not status_value:
+            status_value = "ACTIVE" if normalized in {"ACTIVE", "Hoạt động"} else "INACTIVE" if normalized in {"INACTIVE", "Đang khóa"} else None
+            if status_value is None and normalized.casefold() not in {"tất cả", "tất cả trạng thái", "chọn trạng thái"}:
                 raise AppError(400, "VALIDATION_ERROR", "parent status is invalid")
-            clauses.append("p.status=?")
-            params.append(status_value)
+            if status_value:
+                clauses.append("p.status=?")
+                params.append(status_value)
+        normalized_source_type = clean_text(source_type, 80)
+        if normalized_source_type and normalized_source_type.casefold() not in {"tất cả", "tất cả nguồn", "chọn nguồn"}:
+            clauses.append("p.source_type=?")
+            params.append(normalized_source_type)
+        if source:
+            needle = f"%{clean_text(source, 160)}%"
+            clauses.append("(p.source_type LIKE ? OR p.source_id LIKE ?)")
+            params.extend([needle, needle])
         scope_ids = self.scoped_entity_ids(actor, "parent", branch_id)
         if scope_ids is not None:
             if not scope_ids:
@@ -5023,6 +5041,14 @@ class CenterEduService:
             sql += " WHERE " + " AND ".join(clauses)
         sql += " ORDER BY p.id DESC"
         rows = [self._parent_row(row) for row in self.db.execute(sql, params).fetchall()]
+        normalized_student_count = clean_text(student_count, 80).casefold()
+        if normalized_student_count not in {"", "tất cả", "tất cả phụ huynh"}:
+            if normalized_student_count in {"phụ huynh có 1 học viên", "1 học viên"}:
+                rows = [row for row in rows if len(row["student_ids"]) == 1]
+            elif normalized_student_count in {"phụ huynh có nhiều học viên", "nhiều học viên"}:
+                rows = [row for row in rows if len(row["student_ids"]) > 1]
+            else:
+                raise AppError(400, "VALIDATION_ERROR", "parent student count filter is invalid")
         return rows
 
     def parent_detail(self, actor: sqlite3.Row, parent_id: Any) -> Dict[str, Any]:
@@ -5234,8 +5260,8 @@ class CenterEduService:
         email = clean_text(payload.get("email"), 254).lower()
         password = payload.get("password")
         student_ids = self._parent_student_ids(payload)
-        if not full_name or not username or not parent_code or not isinstance(password, str) or len(password) < 6 or not student_ids:
-            raise AppError(400, "VALIDATION_ERROR", "fullname, username, password, code and at least one student are required")
+        if not full_name or not username or not parent_code or not isinstance(password, str) or not password.strip() or not 6 <= len(password) <= 512 or not student_ids:
+            raise AppError(400, "VALIDATION_ERROR", "fullname, username, a 6-to-512-character password, code and at least one student are required")
         if self.db.execute("SELECT 1 FROM parents WHERE username=? OR parent_code=? OR (email<>'' AND email=?)", (username, parent_code, email)).fetchone():
             raise AppError(409, "DUPLICATE_PARENT", "username, email or code already exists")
         marks = ",".join("?" for _ in student_ids)
@@ -5299,11 +5325,16 @@ class CenterEduService:
         if next_branch_id is None:
             raise AppError(409, "BRANCH_REQUIRED", "select a branch before saving")
         self._validate_parent_student_branches(next_branch_id, student_ids)
+        raw_password = payload.get("password")
+        password_changed = raw_password not in (None, "")
+        if password_changed and (not isinstance(raw_password, str) or not raw_password.strip() or not 6 <= len(raw_password) <= 512):
+            raise AppError(400, "VALIDATION_ERROR", "parent password must be 6 to 512 characters")
+        password_hash_value = password_hash(raw_password) if password_changed else None
         status = "ACTIVE" if clean_text(payload.get("status", current.get("status")), 30) in {"ACTIVE", "Hoạt động"} else "INACTIVE"
         parent_code = clean_text(payload.get("code", current.get("code")), 64).upper()
-        values = (parent_code, clean_text(payload.get("fullname", current.get("fullname")), 120), clean_text(payload.get("phone", current.get("phone")), 40), email, username, self._optional_date(payload.get("dob", current.get("dob")), "dob"), clean_text(payload.get("gender", current.get("gender")), 16), clean_text(payload.get("image_data", current.get("image_data")), 800000), clean_text(payload.get("job", current.get("job")), 120), clean_text(payload.get("organization", current.get("organization")), 160), clean_text(payload.get("position", current.get("position")), 120), clean_text(payload.get("zalo", current.get("zalo")), 120), clean_text(payload.get("facebook", current.get("facebook")), 240), clean_text(payload.get("address", current.get("address")), 500), json.dumps(student_ids), clean_text(payload.get("source_type", current.get("source_type")), 80), clean_text(payload.get("source_id", current.get("source_id")), 80), next_branch_id, student_ids[0], status)
+        values = (parent_code, clean_text(payload.get("fullname", current.get("fullname")), 120), clean_text(payload.get("phone", current.get("phone")), 40), email, username, self._optional_date(payload.get("dob", current.get("dob")), "dob"), clean_text(payload.get("gender", current.get("gender")), 16), clean_text(payload.get("image_data", current.get("image_data")), 800000), clean_text(payload.get("job", current.get("job")), 120), clean_text(payload.get("organization", current.get("organization")), 160), clean_text(payload.get("position", current.get("position")), 120), clean_text(payload.get("zalo", current.get("zalo")), 120), clean_text(payload.get("facebook", current.get("facebook")), 240), clean_text(payload.get("address", current.get("address")), 500), json.dumps(student_ids), clean_text(payload.get("source_type", current.get("source_type")), 80), clean_text(payload.get("source_id", current.get("source_id")), 80), next_branch_id, student_ids[0], password_hash_value, status)
         try:
-            cur = self.db.execute("UPDATE parents SET parent_code=?,full_name=?,phone=?,email=?,username=?,date_of_birth=?,gender=?,image_data=?,job=?,organization=?,position=?,zalo=?,facebook=?,address=?,student_ids_json=?,source_type=?,source_id=?,branch_id=?,student_id=?,status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version= ?", (*values, parsed, version))
+            cur = self.db.execute("UPDATE parents SET parent_code=?,full_name=?,phone=?,email=?,username=?,date_of_birth=?,gender=?,image_data=?,job=?,organization=?,position=?,zalo=?,facebook=?,address=?,student_ids_json=?,source_type=?,source_id=?,branch_id=?,student_id=?,password_hash=COALESCE(?,password_hash),status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version= ?", (*values, parsed, version))
         except sqlite3.IntegrityError as exc:
             self.db.rollback()
             raise AppError(409, "DUPLICATE_PARENT", "username, email or code already exists") from exc
@@ -5313,7 +5344,9 @@ class CenterEduService:
         branch_actor = self.branch_actor(actor)
         if branch_actor is not None:
             self.branch_store.map_entity(entity="parent", entity_id=parsed, tenant_id=branch_actor.tenant_id, branch_id=next_branch_id, commit=False)
-        self.audit(actor["id"], "UPDATE", "parent", parsed, {"status": status}, commit=False)
+        if password_changed or status == "INACTIVE":
+            self.db.execute("DELETE FROM parent_sessions WHERE parent_id=?", (parsed,))
+        self.audit(actor["id"], "UPDATE", "parent", parsed, {"status": status, "password_changed": password_changed}, commit=False)
         self.db.commit()
         return self.parent_detail(actor, parsed)
 
@@ -13435,7 +13468,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.teacher_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/parents":
                 params = parse_qs(parsed.query)
-                self.send_json(200, {"ok": True, "data": self.service.parents(user, params.get("q", [""])[0], params.get("status", [""])[0], params.get("branch_id", [None])[0])})
+                self.send_json(200, {"ok": True, "data": self.service.parents(
+                    user,
+                    params.get("q", [""])[0],
+                    params.get("status", [""])[0],
+                    params.get("branch_id", [None])[0],
+                    params.get("source_type", [""])[0],
+                    params.get("source", [""])[0],
+                    params.get("student_count", [""])[0],
+                )})
             elif path.startswith("/api/parents/"):
                 self.send_json(200, {"ok": True, "data": self.service.parent_detail(user, path.rsplit("/", 1)[1])})
             elif path == "/api/staff-options":

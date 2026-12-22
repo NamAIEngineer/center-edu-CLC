@@ -594,9 +594,14 @@ async function fileDataUrl(file) {
 async function renderPeopleScreen(centerEdu, route, config, screen) {
   const endpoint = PEOPLE_ROUTES[route];
   if (!endpoint) return false;
+  const renderToken = String((Number(screen.dataset.w6PeopleRenderToken) || 0) + 1);
+  screen.dataset.w6PeopleRenderToken = renderToken;
   const branchState = await peopleBranchState(centerEdu);
+  const filterContract = (config.filters || []).map((filter, index) => String(filter.name || `w6_filter_${index + 1}`)).join('|');
   const query = new URLSearchParams();
-  const oldControls = [...screen.querySelectorAll('.w6-filter-strip input,.w6-filter-strip select')];
+  const oldControls = screen.dataset.w6FilterContract === filterContract
+    ? [...screen.querySelectorAll('.w6-filter-strip input,.w6-filter-strip select')]
+    : [];
   oldControls.forEach((control) => { if (control.value && control.name && control.name !== 'student_table_length' && control.name !== 'staff_table_length') query.set(control.name, control.value); });
   const payload = await centerEdu.api(`${endpoint}${query.toString() ? `?${query}` : ''}`);
   const rows = Array.isArray(payload?.data) ? payload.data : [];
@@ -607,10 +612,12 @@ async function renderPeopleScreen(centerEdu, route, config, screen) {
       students = (Array.isArray(studentPayload?.data) ? studentPayload.data : []).map((item) => ({ value: String(item.id), label: `${item.full_name || item.fullname || ''} (${item.student_code || item.code || item.id})` }));
     } catch { students = []; }
   }
+  if (screen.dataset.w6PeopleRenderToken !== renderToken) return true;
   const records = rows.map((data) => ({ id: data.id, data }));
   const routeConfig = { ...config, fields: peopleFields(route, null, students, branchState) };
   screen.className = `${screen.className || ''} w6-people-screen`.trim();
   screen.innerHTML = `<section class="w6-screen w6-reference-screen">${actionHtml(centerEdu, route, routeConfig, screen, records)}${filtersHtml(config.filters || [], config)}${tableHtml(routeConfig, records)}</section>`;
+  screen.dataset.w6FilterContract = filterContract;
   installW6Layout();
   enhanceMultiSelects(screen);
   const openForm = (record = null) => {
@@ -867,6 +874,14 @@ function attachForm(centerEdu, route, config, screen, records, formCard, record 
       const body = dedicated ? payload : (record ? { route, data: payload, version: record.version, updated_at: record.updated_at, full_body: true } : { route, data: payload });
       await centerEdu.api(url, { method: 'POST', body });
       formCard.closest('.w6-holiday-modal,.w6-setup-modal')?.remove();
+      if (dedicated) {
+        // A successful entity save should reveal the saved row. Clear the old
+        // filter state so legacy controls or a changed status/source cannot
+        // hide it during the immediate refresh.
+        formCard.closest('.w6-screen')?.querySelectorAll('.w6-filter-strip input,.w6-filter-strip select')
+          .forEach((control) => { control.value = ''; control.checked = false; });
+        screen.dataset.w6FilterContract = '';
+      }
       await (dedicated ? renderPeopleScreen(centerEdu, route, config, screen) : renderW6Screen(centerEdu, route, config, screen));
     } catch (error) {
       const message = form.querySelector('.w6-form-error');

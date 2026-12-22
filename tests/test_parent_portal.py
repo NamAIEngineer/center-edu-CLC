@@ -92,8 +92,8 @@ class ParentPortalApiTests(unittest.TestCase):
                 (session_id, child_id, "QA private answer body", today.isoformat(), 8, "answer.pdf"),
             )
             service.db.execute(
-                "INSERT INTO parents(parent_code,full_name,phone,email,username,password_hash,student_ids_json,student_id,status) VALUES(?,?,?,?,?,?,?,?,?)",
-                ("PORTAL-PARENT-1", "QA Parent", "0340000001", "parent@example.test", "qa-parent", password_hash("parent-portal-test-password"), json.dumps([child_id]), child_id, "ACTIVE"),
+                "INSERT INTO parents(parent_code,full_name,phone,email,username,password_hash,student_ids_json,student_id,source_type,source_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                ("PORTAL-PARENT-1", "QA Parent", "0340000001", "parent@example.test", "qa-parent", password_hash("parent-portal-test-password"), json.dumps([child_id]), child_id, "Học viên", "QA-REFERRAL-001", "ACTIVE"),
             )
             service.db.execute(
                 "INSERT INTO class_post_events(class_id,author_id,content,status,posted_at) VALUES(?,?,?,'PUBLISHED',?)",
@@ -105,6 +105,26 @@ class ParentPortalApiTests(unittest.TestCase):
             )
             service.db.commit()
         return child_id, other_id, class_id
+
+    def test_parent_list_filters_accept_default_and_match_status_source_and_student_count(self) -> None:
+        status, all_parents = self.admin.request("GET", "/api/parents?status=T%E1%BA%A5t+c%E1%BA%A3+tr%E1%BA%A1ng+th%C3%A1i")
+        self.assertEqual(status, 200, all_parents)
+        self.assertEqual([row["username"] for row in all_parents["data"]], ["qa-parent"])
+
+        status, filtered = self.admin.request(
+            "GET",
+            "/api/parents?status=Ho%E1%BA%A1t+%C4%91%E1%BB%99ng&source_type=H%E1%BB%8Dc+vi%C3%AAn"
+            "&source=QA-REFERRAL-001&student_count=Ph%E1%BB%A5+huynh+c%C3%B3+1+h%E1%BB%8Dc+vi%C3%AAn",
+        )
+        self.assertEqual(status, 200, filtered)
+        self.assertEqual([row["username"] for row in filtered["data"]], ["qa-parent"])
+
+        status, none = self.admin.request("GET", "/api/parents?student_count=Ph%E1%BB%A5+huynh+c%C3%B3+nhi%E1%BB%81u+h%E1%BB%8Dc+vi%C3%AAn")
+        self.assertEqual(status, 200, none)
+        self.assertEqual(none["data"], [])
+
+        status, invalid = self.admin.request("GET", "/api/parents?status=not-a-status")
+        self.assertEqual(status, 400, invalid)
 
     def _parent_login(self) -> ApiClient:
         client = ApiClient(self.server)
@@ -159,6 +179,65 @@ class ParentPortalApiTests(unittest.TestCase):
         status, response = parent.request("GET", "/api/auth/me")
         self.assertEqual(status, 200)
         self.assertFalse(response["authenticated"])
+
+    def test_admin_password_reset_validates_and_revokes_parent_sessions(self) -> None:
+        status, branch = self.admin.request("POST", "/api/branch-manager/branches", {
+            "code": "PORTAL-PASSWORD-QA", "name": "Parent Password QA",
+        })
+        self.assertEqual(status, 201, branch)
+        branch_id = branch["data"]["id"]
+        status, student = self.admin.request("POST", "/api/students", {
+            "student_code": "PORTAL-PASSWORD-CHILD", "full_name": "QA Password Reset Child",
+            "email": "portal-password-child@example.test", "branch_id": branch_id,
+        })
+        self.assertEqual(status, 201, student)
+        status, created = self.admin.request("POST", "/api/parents", {
+            "code": "PORTAL-PASSWORD-PARENT", "fullname": "QA Password Reset Parent",
+            "username": "portal_password_parent", "email": "portal-password-parent@example.test",
+            "phone": "0340000098", "password": "Parent-Old-Password-123",
+            "branch_id": branch_id, "student_ids": [student["data"]["id"]],
+        })
+        self.assertEqual(status, 201, created)
+        parent_id = created["data"]["id"]
+
+        existing_session = ApiClient(self.server)
+        status, login = existing_session.request("POST", "/api/auth/login", {
+            "login": "portal_password_parent", "password": "Parent-Old-Password-123",
+        })
+        self.assertEqual(status, 200, login)
+
+        status, short_password = self.admin.request("POST", f"/api/parents/{parent_id}", {
+            "version": created["data"]["version"], "password": "short",
+        })
+        self.assertEqual(status, 400, short_password)
+        status, long_password = self.admin.request("POST", f"/api/parents/{parent_id}", {
+            "version": created["data"]["version"], "password": "x" * 513,
+        })
+        self.assertEqual(status, 400, long_password)
+        status, blank_password = self.admin.request("POST", f"/api/parents/{parent_id}", {
+            "version": created["data"]["version"], "password": " " * 6,
+        })
+        self.assertEqual(status, 400, blank_password)
+        self.assertEqual(existing_session.request("GET", "/api/parent/children")[0], 200)
+
+        status, updated = self.admin.request("POST", f"/api/parents/{parent_id}", {
+            "version": created["data"]["version"], "password": "Parent-New-Password-456",
+        })
+        self.assertEqual(status, 200, updated)
+        self.assertNotIn("password_hash", updated["data"])
+        self.assertEqual(existing_session.request("GET", "/api/parent/children")[0], 401)
+
+        old_account = ApiClient(self.server)
+        self.assertEqual(old_account.request("POST", "/api/auth/login", {
+            "login": "portal_password_parent", "password": "Parent-Old-Password-123",
+        })[0], 401)
+        new_account = ApiClient(self.server)
+        status, new_login = new_account.request("POST", "/api/auth/login", {
+            "login": "portal_password_parent", "password": "Parent-New-Password-456",
+        })
+        self.assertEqual(status, 200, new_login)
+        self.assertEqual(new_login["user"]["role"], "PARENT")
+        self.assertEqual(new_account.request("GET", "/api/parent/children")[1]["data"][0]["id"], student["data"]["id"])
 
     def test_ambiguous_parent_username_fails_closed(self) -> None:
         service = self.server.service

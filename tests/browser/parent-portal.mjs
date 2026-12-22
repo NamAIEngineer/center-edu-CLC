@@ -60,25 +60,98 @@ try {
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await login(page, 'admin', password);
 
-  const created = await page.evaluate(async parentPasswordValue => {
+  const created = await page.evaluate(async () => {
+    const branches = (await CenterEdu.api('/api/branch-manager/branches')).data || [];
+    const branch = branches[0];
+    if (!branch) throw new Error('The isolated customer fixture must provide a branch');
     const listed = (await CenterEdu.api('/api/students')).data || [];
-    let student = listed[0];
+    let student = listed.find(item => String(item.branch_id) === String(branch.id));
     if (!student) student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
-      student_code: 'PARENT-PORTAL-CHILD', full_name: 'Học viên cổng phụ huynh', email: 'parent-portal-child@example.test',
+      student_code: `PARENT-PORTAL-CHILD-${Date.now()}`, full_name: 'Học viên cổng phụ huynh',
+      email: 'parent-portal-child@example.test', branch_id: branch.id,
     } })).data;
     const suffix = String(Date.now());
-    const parent = (await CenterEdu.api('/api/parents', { method: 'POST', body: {
-      code: `PARENT-PORTAL-${suffix}`, fullname: 'Phụ huynh kiểm thử', username: `PARENT-PORTAL-${suffix}`,
-      password: parentPasswordValue, email: `parent-portal-${suffix}@example.test`, phone: '0340000099', student_ids: [student.id],
-    } })).data;
-    return { studentName: student.full_name, username: parent.username };
-  }, parentPassword);
+    return { studentId: student.id, studentName: student.full_name, studentCode: student.student_code, branchId: branch.id,
+      code: `PARENT-PORTAL-${suffix}`, username: `PARENT-PORTAL-${suffix}` };
+  });
+
+  await page.evaluate(() => navigate('/center/parent/index'));
+  await page.locator('.w6-people-screen').waitFor();
+  await page.locator('[data-w6-action="create"]').click();
+  const parentForm = page.locator('.w6-form-card form');
+  await parentForm.waitFor();
+  await parentForm.locator('[name=fullname]').fill('Phụ huynh kiểm thử');
+  await parentForm.locator('[name=username]').fill(created.username);
+  await parentForm.locator('[name=password]').fill(parentPassword);
+  await parentForm.locator('[name=code]').fill(created.code);
+  await parentForm.locator('[name=source_type]').fill('Học viên');
+  await parentForm.locator('[name=source_id]').fill('QA-REFERRAL-001');
+  await parentForm.locator('[name=branch_id]').selectOption(String(created.branchId));
+  const studentPicker = parentForm.locator('.w6-compact-multi');
+  await studentPicker.locator('summary').click();
+  await studentPicker.locator('.w6-compact-options label').filter({ hasText: `${created.studentName} (${created.studentCode})` }).locator('input').check();
+  assert.deepEqual(
+    await page.locator('.w6-filter-strip input,.w6-filter-strip select').evaluateAll(items => items.map(item => item.name)),
+    ['q', 'status', 'source_type', 'source', 'student_count', 'student_table_length'],
+    'dedicated parent filter names must survive generated-screen normalization',
+  );
+  await screenshot(page, '00-parent-account-create-form.png');
+  await parentForm.locator('button[type=submit]').click();
+  const parentRow = page.locator('tr[data-record-id]').filter({ hasText: created.username });
+  try {
+    await parentRow.waitFor();
+  } catch {
+    const error = await page.locator('.w6-form-card .w6-form-error').innerText().catch(() => '');
+    await screenshot(page, '00-parent-account-create-error.png').catch(() => {});
+    throw new Error(`Parent account create did not save: ${error || 'row did not appear'}; server: ${serverOutput}`);
+  }
+  const parentRecord = await page.evaluate(async username => (await CenterEdu.api('/api/parents'))?.data?.find(item => item.username === username), created.username);
+  assert.ok(parentRecord?.id, 'parent account created through the management screen');
+  assert.deepEqual(parentRecord.student_ids, [created.studentId]);
+  assert.equal(parentRecord.password, '', 'the list response must not expose a password');
+  assert.equal(Object.hasOwn(parentRecord, 'password_hash'), false, 'the list response must not expose a password hash');
+
+  await parentRow.locator('.row-action').first().click();
+  const editParentForm = page.locator('.w6-form-card form');
+  await editParentForm.waitFor();
+  const parentPasswordReset = 'parent-portal-browser-reset';
+  await editParentForm.locator('[name=fullname]').fill('Phụ huynh kiểm thử đã cập nhật');
+  await editParentForm.locator('[name=password]').fill(parentPasswordReset);
+  await screenshot(page, '01-parent-account-edit-password.png');
+  await editParentForm.locator('button[type=submit]').click();
+  try {
+    await editParentForm.waitFor({ state: 'detached', timeout: 8000 });
+  } catch {
+    const error = await editParentForm.locator('.w6-form-error').innerText().catch(() => '');
+    throw new Error(`Parent account edit did not save: ${error || 'form remained open'}`);
+  }
+  await page.locator('tr[data-record-id]').filter({ hasText: 'Phụ huynh kiểm thử đã cập nhật' }).waitFor();
+  const updatedParent = await page.evaluate(async id => (await CenterEdu.api(`/api/parents/${id}`)).data, parentRecord.id);
+  assert.equal(updatedParent.fullname, 'Phụ huynh kiểm thử đã cập nhật');
+  assert.equal(updatedParent.password, '', 'the detail response must not expose a password');
+
+  const statusFilter = page.locator('.w6-filter-strip select[name=status]');
+  await statusFilter.selectOption({ label: 'Đang khóa' });
+  await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor({ state: 'detached' });
+  await statusFilter.selectOption({ label: 'Hoạt động' });
+  await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor();
+  await page.locator('.w6-filter-strip select[name=source_type]').selectOption({ label: 'Học viên' });
+  await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor();
+  await page.locator('.w6-filter-strip input[name=source]').fill('QA-REFERRAL-001');
+  await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor();
+  await page.locator('.w6-filter-strip select[name=student_count]').selectOption({ label: 'Phụ huynh có 1 học viên' });
+  await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor();
+  await page.locator('.w6-filter-strip select[name=student_count]').selectOption({ label: 'Phụ huynh có nhiều học viên' });
+  await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor({ state: 'detached' });
+  await page.locator('.w6-filter-strip select[name=student_count]').selectOption({ label: 'Tất cả' });
+  await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor();
+  await screenshot(page, '02-parent-list-after-filters.png');
 
   const logoutResponse = await page.evaluate(async () => (await CenterEdu.api('/api/auth/logout', { method: 'POST', body: {} })).ok);
   assert.equal(logoutResponse, true, 'admin session should end before parent sign-in');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('#login-view:not([hidden])').waitFor();
-  await login(page, created.username, parentPassword);
+  await login(page, created.username, parentPasswordReset);
   await page.locator('.parent-welcome').waitFor();
   assert.equal(await page.locator('.parent-app-header').count(), 1);
   assert.equal(await page.locator('.topbar').isVisible(), false, 'parent should not see the staff toolbar');

@@ -169,7 +169,7 @@ const CONFIGS = {
   '/center/parent/index': {
     title: 'Danh sách phụ huynh',
     columns: [['no','No.'],['fullname','Phụ huynh'],['username','Tài khoản'],['student_name','Học viên'],['phone','Liên hệ'],['center','Trung tâm'],['source','Nguồn giới thiệu'],['status','Trạng thái'],['action','Hành động']].map(([key,label])=>({key,label})),
-    filters: [{name:'q', placeholder:'Tìm kiếm...', kind:'text'}, {name:'status', options:['Chọn trạng thái','Tất cả','Phụ huynh có 1 học viên','Phụ huynh có nhiều học viên']}, {name:'source_type', options:['Phụ huynh','Giáo viên','Nhân viên','Học viên']}, {name:'source', placeholder:'Nguồn giới thiệu', kind:'search'}, {name:'student_table_length', label:'Hiển thị 10 25 50 100 bản ghi', options:['10','25','50','100']}],
+    filters: [{name:'q', placeholder:'Tìm kiếm...', kind:'text'}, {name:'status', options:['Tất cả trạng thái','Hoạt động','Đang khóa']}, {name:'source_type', options:['Tất cả nguồn','Phụ huynh','Giáo viên','Nhân viên','Học viên']}, {name:'source', placeholder:'Nguồn giới thiệu', kind:'search'}, {name:'student_count', options:['Tất cả','Phụ huynh có 1 học viên','Phụ huynh có nhiều học viên']}, {name:'student_table_length', label:'Hiển thị 10 25 50 100 bản ghi', options:['10','25','50','100']}],
     buttons: ['Excel','Thêm mới'], fields: [],
   },
   '/center/staff': {
