@@ -21,9 +21,15 @@
 - `tests/browser/finance-contract-filters.mjs` PASS trên cùng DB tạm: bộ lọc Finance/Sale và từ chối ghi hợp đồng cho Sale-only.
 - `python3 -m unittest tests.test_finance_bill_workflow -v` — **8/8 PASS**; `node --check static/app.js`, `node --check tests/browser/finance-bill-workflow.mjs` và `git diff --check` PASS. DB thử và mật khẩu tạm đã được dọn sau khi dừng server.
 
+## Kiểm tra production sau phát hành
+
+- Release agent xác nhận `2a6e7b6769129b23d5b702c06e37d1ca3e53a5a0` được deploy sau `6c260a382b63752273d67f19a163bcff51150137`; backup online `/var/lib/center-edu-backups/pre-2a6e7b6769129b23d5b702c06e37d1ca3e53a5a0-20261223.sqlite3` qua SQLite integrity check, mode `0600`; service active và health nội bộ/public đạt.
+- Kiểm tra độc lập: public `/api/health` trả `ok: true`; cache-busted `/app.js` và `/app.css` đều khớp byte-for-byte với SHA-256 local của commit `2a6e7b6`.
+- Trên UI production, bấm `In hóa đơn` của hóa đơn QA sở hữu `HD-MXGD6CF3` (ghi chú cho biết chưa thu tiền/chưa đối soát). Network ghi nhận GET chi tiết hóa đơn thành công; không thấy request ghi hóa đơn. Orca chặn system print dialog, vì vậy mình dùng export PDF của browser để kiểm tra luồng print CSS. [PDF production](easyup-invoice-live-production.pdf) là PDF một trang, tỷ lệ A4; bản xem có logo/tên/địa chỉ/hotline/web, mã hóa đơn/hợp đồng, khách hàng, khoản thu và số dư.
+- Hóa đơn QA production này không có lịch hẹn; lịch hẹn và hai phương thức thanh toán được kiểm tra trên hóa đơn local giả lập. Không có dữ liệu production nào được ghi/sửa/xóa trong lần live check.
+
 ## Giới hạn và bước kế
 
 - Demo và production DB không được ghi trong batch này. Demo chỉ được đọc để xác nhận hành động in từng dòng.
 - Mẫu in demo còn có số điện thoại/email/phụ huynh, thuế, số tiền bằng chữ và khu vực ký. Bill local chưa lưu đầy đủ các trường này; batch này không tự bịa hoặc tính thêm dữ liệu thuế. Đây là phần còn khác cần xác nhận theo yêu cầu nghiệp vụ trước khi tuyên bố parity mẫu in hoàn toàn.
-- Production chưa được kiểm tra nút in mới vì commit chưa phát hành. Sau deploy, dùng hóa đơn tổng hợp QA đã có, không bấm Xác nhận/Sửa, rồi so ảnh bản in và hash live.
 - Đây là một điểm của `FIN-001`; role/permission finance, đối soát/công nợ/báo cáo và toàn bộ demo parity vẫn mở.
