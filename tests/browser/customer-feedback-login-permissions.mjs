@@ -62,38 +62,56 @@ try {
   await screenshot(page, '02-login-mobile.png');
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  const reducedMotion = await page.evaluate(() => {
+  const readLoadingMotion = () => page.evaluate(() => {
+    const classes = ['parent-spinner', 'homework-spinner', 'homework-spinner homework-spinner-light', 'evaluation-loading-dot', 'button-spinner'];
+    const animations = Object.fromEntries(classes.map(className => {
+      const probe = document.createElement('span');
+      probe.className = className;
+      document.body.append(probe);
+      const style = getComputedStyle(probe);
+      const result = { duration: style.animationDuration, iterations: style.animationIterationCount, name: style.animationName };
+      probe.remove();
+      return [className, result];
+    }));
+    const wizard = document.createElement('div');
+    wizard.className = 'training-wizard-actions';
+    wizard.innerHTML = '<button class="is-loading"></button>';
+    document.body.append(wizard);
+    const wizardStyle = getComputedStyle(wizard.querySelector('button'), '::after');
+    animations['training-wizard-actions .is-loading::after'] = {
+      duration: wizardStyle.animationDuration,
+      iterations: wizardStyle.animationIterationCount,
+      name: wizardStyle.animationName,
+    };
+    wizard.remove();
     const probe = document.createElement('div');
-    probe.className = 'parent-spinner';
     probe.style.transition = 'opacity 5s ease';
     document.body.append(probe);
-    const style = getComputedStyle(probe);
-    const result = {
-      animationDuration: style.animationDuration,
-      animationIterationCount: style.animationIterationCount,
-      transitionDuration: style.transitionDuration,
-      scrollBehavior: getComputedStyle(document.documentElement).scrollBehavior,
-    };
+    const transitionDuration = getComputedStyle(probe).transitionDuration;
     probe.remove();
-    return result;
+    return { animations, transitionDuration, scrollBehavior: getComputedStyle(document.documentElement).scrollBehavior };
   });
-  assert.ok(parseFloat(reducedMotion.animationDuration) < 0.001, 'reduced-motion should shorten infinite loading animation');
-  assert.equal(reducedMotion.animationIterationCount, '1', 'reduced-motion should stop repeating animation');
+  const reducedMotion = await readLoadingMotion();
+  for (const [selector, style] of Object.entries(reducedMotion.animations)) {
+    assert.ok(parseFloat(style.duration) < 0.001, `reduced-motion should shorten ${selector} animation, got ${style.duration}`);
+    assert.equal(style.iterations, '1', `reduced-motion should stop repeating ${selector}`);
+  }
   assert.ok(parseFloat(reducedMotion.transitionDuration) < 0.001, 'reduced-motion should shorten component transitions');
   assert.equal(reducedMotion.scrollBehavior, 'auto', 'reduced-motion should disable animated scrolling');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
-  const defaultMotion = await page.evaluate(() => {
-    const probe = document.createElement('div');
-    probe.className = 'parent-spinner';
-    probe.style.transition = 'opacity 5s ease';
-    document.body.append(probe);
-    const style = getComputedStyle(probe);
-    const result = { animationDuration: style.animationDuration, animationIterationCount: style.animationIterationCount, transitionDuration: style.transitionDuration };
-    probe.remove();
-    return result;
-  });
-  assert.equal(defaultMotion.animationDuration, '0.8s', 'default loading animation should remain unchanged');
-  assert.equal(defaultMotion.animationIterationCount, 'infinite', 'default spinner should remain continuous');
+  const defaultMotion = await readLoadingMotion();
+  const expectedDurations = {
+    'parent-spinner': '0.8s',
+    'homework-spinner': '0.7s',
+    'homework-spinner homework-spinner-light': '0.7s',
+    'evaluation-loading-dot': '0.7s',
+    'button-spinner': '0.65s',
+    'training-wizard-actions .is-loading::after': '0.65s',
+  };
+  for (const [selector, duration] of Object.entries(expectedDurations)) {
+    assert.equal(defaultMotion.animations[selector].duration, duration, `default ${selector} animation should remain unchanged`);
+    assert.equal(defaultMotion.animations[selector].iterations, 'infinite', `default ${selector} spinner should remain continuous`);
+  }
   assert.equal(defaultMotion.transitionDuration, '5s', 'default component transition should remain unchanged');
 
   await page.locator('[name=login]').fill('admin');

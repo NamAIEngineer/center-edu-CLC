@@ -24,4 +24,15 @@
 
 Local bước 3 đang dùng roster đầy đủ với tab trạng thái, lịch và ghi chú; demo ảnh tham chiếu có cột phụ huynh và bộ cột tối giản. API roster hiện không trả tên phụ huynh. Không mở rộng payload phụ huynh trong lần sửa này vì endpoint cũng phục vụ giáo viên và học viên; chưa chứng minh được quy tắc hiển thị dữ liệu đó cho các role này. Khác biệt này và parity chính xác các role/demo vẫn mở.
 
-Chưa tạo lớp trên production. Runtime candidate chưa commit, chưa đẩy `main` và chưa triển khai.
+Runtime candidate đã được commit, đẩy `main` và triển khai sau khi test local; bằng chứng production được ghi dưới đây.
+
+
+## Production verification — 2026-12-23
+
+- Trên `https://easyupenglish.edu.vn`, dùng tài khoản admin hiện có và chỉ dữ liệu QA tổng hợp ở chi nhánh `QA EasyUp LIVE01 Branch`. Tạo lớp `QA Live Wizard 20261223` / `QA-LIVE-WIZARD-20261223-01` thuộc khóa `QA-EASYUP-20261209-LIVE01 Course`, ngày 04–28/01/2027, 8 buổi, tối đa 8 học viên.
+- Lưu hai khung lịch hàng tuần: Thứ 2 và Thứ 5, 18:00–19:30. Save chuyển đúng sang `/training/class/student/list/3?wizard=class-create`, bước 3 “Học viên”.
+- Ghi danh duy nhất hồ sơ QA `QA EasyUp LIVE01 Learner` / `QA-EASYUP-20261209-LIVE01-LEAD`, ngày bắt đầu 04/01/2027, 8 buổi. Danh sách hiển thị “Đang học” cùng hai ngày học.
+- Tải lại URL wizard: lớp, học viên, trạng thái, ngày bắt đầu, số buổi, lịch và ghi chú QA còn nguyên. Bấm “Hoàn tất” chuyển sang roster thường; mở `/training/class?study_status=all` xác nhận lớp hiện 1 học viên, thời gian 04–28/01/2027 và lịch Thứ 2/Thứ 5. ORCA browser snapshots trả HTTP 200 ở cả ba trang.
+- Ảnh production: [`wizard roster sau reload`](screenshots/production/01-wizard-roster-after-reload.png), [`roster thường sau Hoàn tất`](screenshots/production/02-finished-ordinary-roster.png), [`danh sách lớp sau lưu`](screenshots/production/03-class-list-after-save.png).
+- Fixture lớp và enrollment là dữ liệu QA có nhãn rõ ràng, được giữ lại theo chỉ thị; không sửa/xóa dữ liệu người dùng thật. Không thực hiện SQL hoặc ghi trực tiếp DB. Hệ thống không có thao tác xóa lớp được hỗ trợ trong quy trình này.
+- Kết quả chứng minh journey save → 2 buổi/tuần → ghi danh → reload → hoàn tất trên production. Chưa chứng minh parity toàn bộ role, cột roster, tìm kiếm và các nghiệp vụ tài chính/đào tạo khác; các mục đó vẫn mở.
