@@ -201,3 +201,10 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - Visual review of `07-create-invoice-saving.png` caught a real defect: the shared action confirmation showed the deletion loading label while creating an app-fee invoice.
 - Fixed the shared helper to take a pending label per operation. App-fee invoice create, lock, unlock and delete now show distinct correct labels. The browser regression deliberately delays local requests and asserts the button spinner, disabled state and exact label; full app-management flow passed again on disposable SQLite with 0px mobile overflow.
 - Evidence: `docs/qa/easyup-action-feedback-fix-20261222/report.md` and its four pending-state screenshots. This is a runtime candidate in the current checkout; it is not yet on `main` or production. Whole-app CRUD loading labels remain open.
+
+## Release checkpoint — app-management loading copy — 2026-12-23
+
+- **Source:** clean checkout and `origin/main` were both `6c260a382b63752273d67f19a163bcff51150137` before release. The previous dirty checkout remains untouched.
+- **Release agent:** ORCA mail `msg_92986186f473`; completion status `msg_eaef6ff6d0c2`. The agent reports exact SHA deployed, online SQLite backup integrity pass at `/var/lib/center-edu-backups/pre-6c260a382b63752273d67f19a163bcff51150137-20261223.sqlite3` (`0600`), active service, internal/public health pass, and no DB restore or business-record writes.
+- **Independent live check:** `https://easyupenglish.edu.vn/api/health` HTTP 200, `ok: true`; cache-busted `/app.js` HTTP 200 with SHA-256 `fdb871f166d7b97c3ce2189f4b178b3a515b482d8494296065b86a35b9bdae61`, matching this checkout. This proves the candidate asset is served, not the rest of whole-app acceptance.
+- **Next:** continue B1–B6/CUST1–CUST4 and the existing route/role ledger. Live invoice print, live staff permission save/revoke, EasyUp teacher/parent role actions, exact teacher/parent demo parity, remaining screens/CRUD/responsive/motion checks remain open. The release agent remains the only VPS writer; each runtime batch needs focused evidence, an agent receipt, and an independent live check.
