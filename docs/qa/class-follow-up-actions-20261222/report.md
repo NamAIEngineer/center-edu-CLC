@@ -23,9 +23,16 @@
 - [Class list page 2](screenshots/class-list-page-2.png)
 - [No matching classes](screenshots/class-list-no-match.png)
 
+## Release verification
+
+- Commit `4025e98a9c1462086e29899d6fc1822e7833443d` is published on `origin/main`; `git ls-remote` returned the same SHA.
+- Production `/api/brand` still returns the requested EasyUp name, address, hotline, website and PNG logo. No production database write was made.
+- The production `/app.js`, `/app.css` and `/modules/training_routes.js` hashes do not match this main commit, so these class and mobile fixes are not live.
+- One key-only SSH attempt returned `Permission denied (publickey,password)`. ORCA has no connected non-local/VPS terminal. Production deployment remains blocked until an SSH key or connected VPS shell is available.
+
 ## Boundaries
 
 - All class-flow writes were made in the disposable QA database. The workspace database and demo database were not changed.
 - Teacher local workflows have separate evidence in [`../teacher-role-browser-20261222/report.md`](../teacher-role-browser-20261222/report.md). The demo's supplied teacher and parent logins returned the generic authentication error, so the role-specific reference screens remain unobserved.
 - Parent is still an implementation gap in this repository: there is no `PARENT` login/session role or child-scoped portal. No student data scope was inferred from the rejected demo login.
-- This change is a local release candidate until tests, main publication and production deployment are verified.
+- Main publication is verified; VPS deployment and the full app parity goal remain open.
