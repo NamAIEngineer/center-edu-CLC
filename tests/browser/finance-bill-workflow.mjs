@@ -84,6 +84,7 @@ try {
   await dialog.locator('[name=invoice_code]').fill(`BILL-UI-${suffix}`);
   await dialog.locator('[name=customer_id]').selectOption(String(studentId.studentId));
   const line = dialog.locator('.finance-bill-lines tbody tr').first();
+  await dialog.locator('[name=contract_code]').fill(`CONTRACT-UI-${suffix}`);
   await line.locator('.bill-catalog').selectOption(`COURSE:${studentId.courseId}`);
   await line.locator('.bill-class').selectOption(String(studentId.classId));
   await line.locator('.bill-description').fill('Học phí thử');
@@ -95,6 +96,7 @@ try {
   await dialog.locator('.finance-bill-add-due').click();
   await dialog.locator('.bill-due-date').fill('15/12/2026');
   await dialog.locator('.bill-due-amount').fill('400000');
+  await dialog.locator('.bill-due-note').fill('Đợt đóng tiếp theo');
   assert.match(await dialog.locator('[data-total]').innerText(), /900\.000/);
   assert.match(await dialog.locator('[data-debt]').innerText(), /400\.000/);
   const screenshotPath = process.env.CENTER_EDU_TEST_SCREENSHOT || `/tmp/center-edu-invoice-class-${suffix}.png`;
@@ -122,6 +124,14 @@ try {
   assert.ok(printedInvoice.text.includes('175 Ngọc chi, Vĩnh Thanh, Hà Nội'));
   assert.ok(printedInvoice.text.includes('Hotline: 0867678896'));
   assert.ok(printedInvoice.text.includes('Web: https://www.easyupenglish.edu.vn'));
+  assert.ok(printedInvoice.text.includes('HÓA ĐƠN THU TIỀN'));
+  assert.ok(printedInvoice.text.includes(`Mã hợp đồng: CONTRACT-UI-${suffix}`));
+  assert.ok(printedInvoice.text.includes('Lịch hẹn đóng tiền'));
+  assert.ok(printedInvoice.text.includes('15/12/2026'));
+  assert.ok(printedInvoice.text.includes('400.000 VND'));
+  assert.ok(printedInvoice.text.includes('Đợt đóng tiếp theo'));
+  assert.ok(printedInvoice.text.includes('Tiền mặt: 300.000 VND'));
+  assert.ok(printedInvoice.text.includes('Chuyển khoản: 200.000 VND'));
   assert.match(printedInvoice.logo, /^data:image\/(png|jpeg|webp);base64,/);
   const invoicePrintScreenshot = process.env.CENTER_EDU_INVOICE_PRINT_SCREENSHOT || screenshotPath.replace('.png', '-print.png');
   await page.emulateMedia({ media: 'print' });
@@ -156,7 +166,42 @@ try {
   await detailTable.waitFor();
   assert.equal(await detailTable.locator('tbody tr').first().locator('td').nth(1).innerText(), 'AUDIT Invoice Class');
   await page.screenshot({ path: screenshotPath.replace('.png', '-view.png'), fullPage: true });
-  console.log(`PASS invoice UI: EasyUp center details/logo on settings and printed invoice; class link, lines, payments, due date, totals, create/edit/reload; screenshots=${brandScreenshot},${invoicePrintScreenshot}`);
+  await page.locator('.modal-backdrop').last().getByRole('button', { name: 'Đóng' }).click();
+  await page.evaluate(() => {
+    document.querySelectorAll('#finance-bill-print').forEach(sheet => sheet.remove());
+    window.__billPrintOnlyCount = 0;
+    window.print = () => { window.__billPrintOnlyCount += 1; };
+  });
+  const invoiceRow = page.locator('#screen table tbody tr').filter({ hasText: `BILL-UI-${suffix}` });
+  const printOnlyButton = invoiceRow.getByRole('button', { name: 'In hóa đơn' });
+  await printOnlyButton.waitFor();
+  const invoiceListScreenshot = process.env.CENTER_EDU_INVOICE_LIST_SCREENSHOT || invoicePrintScreenshot.replace(/-print\.png$/, '-list.png');
+  await invoiceRow.screenshot({ path: invoiceListScreenshot });
+  const beforePrintOnly = await page.evaluate(async id => {
+    const bill = (await api(`/api/finance/bills/${id}`)).data;
+    return { invoice_code: bill.invoice_code, confirmation_status: bill.confirmation_status, total_amount: bill.total_amount, payment_amount: bill.payment_amount, note: bill.note, lines: bill.lines };
+  }, created.id);
+  const writeRequests = [];
+  const observeInvoiceWrite = request => {
+    if (new URL(request.url()).pathname === `/api/finance/bills/${created.id}` && request.method() !== 'GET') writeRequests.push(request.method());
+  };
+  page.on('request', observeInvoiceWrite);
+  await printOnlyButton.click();
+  await page.waitForFunction(() => window.__billPrintOnlyCount === 1);
+  page.off('request', observeInvoiceWrite);
+  assert.deepEqual(writeRequests, []);
+  const afterPrintOnly = await page.evaluate(async id => {
+    const bill = (await api(`/api/finance/bills/${id}`)).data;
+    return { invoice_code: bill.invoice_code, confirmation_status: bill.confirmation_status, total_amount: bill.total_amount, payment_amount: bill.payment_amount, note: bill.note, lines: bill.lines };
+  }, created.id);
+  assert.deepEqual(afterPrintOnly, beforePrintOnly);
+  const printOnlyScreenshot = process.env.CENTER_EDU_INVOICE_PRINT_ONLY_SCREENSHOT || invoicePrintScreenshot.replace(/-print\.png$/, '-print-only.png');
+  await page.emulateMedia({ media: 'print' });
+  await page.locator('#finance-bill-print').screenshot({ path: printOnlyScreenshot });
+  assert.ok(await page.locator('#finance-bill-print .finance-bill-brand-logo').evaluate(image => image.complete && image.naturalWidth > 0));
+  if (process.env.CENTER_EDU_INVOICE_PDF) await page.pdf({ path: process.env.CENTER_EDU_INVOICE_PDF, format: 'A4', printBackground: true });
+  await page.emulateMedia({ media: 'screen' });
+  console.log(`PASS invoice UI: EasyUp brand settings, save-and-print, and read-only print; class line, split payments, due dates, totals, create/edit/reload; no bill write on print-only; screenshots=${brandScreenshot},${invoiceListScreenshot},${invoicePrintScreenshot},${printOnlyScreenshot}`);
 } finally {
   await browser.close();
 }
