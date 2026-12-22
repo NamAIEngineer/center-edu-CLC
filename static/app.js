@@ -510,10 +510,21 @@ function navigate(route, screen = screenForRoute(route), replace = false) {
   buildReferenceNav(); return render();
 }
 window.addEventListener('popstate', () => { closeRouteOverlays(); state.route = routePath(); state.screen = screenForRoute(state.route); buildReferenceNav(); render(); });
+const sidebar = $('#sidebar');
+const sidebarToggle = $('#sidebar-toggle');
+const sidebarBreakpoint = window.matchMedia('(max-width: 900px)');
+const syncSidebarForViewport = () => {
+  if (!sidebar) return;
+  sidebar.classList.toggle('collapsed', sidebarBreakpoint.matches);
+  sidebarToggle?.setAttribute('aria-expanded', String(!sidebar.classList.contains('collapsed')));
+  sidebarToggle?.setAttribute('aria-label', sidebar.classList.contains('collapsed') ? 'Mở menu' : 'Thu gọn menu');
+};
+syncSidebarForViewport();
+sidebarBreakpoint.addEventListener('change', syncSidebarForViewport);
 $('#sidebar-toggle')?.addEventListener('click', () => {
-  const sidebar = $('#sidebar');
   sidebar?.classList.toggle('collapsed');
-  $('#sidebar-toggle')?.setAttribute('aria-expanded', sidebar?.classList.contains('collapsed') ? 'true' : 'false');
+  sidebarToggle?.setAttribute('aria-expanded', String(!sidebar?.classList.contains('collapsed')));
+  sidebarToggle?.setAttribute('aria-label', sidebar?.classList.contains('collapsed') ? 'Mở menu' : 'Thu gọn menu');
 });
 
 // Topbar controls are real navigation/actions, rather than decorative icons.
@@ -2032,7 +2043,9 @@ async function classDetailScreen(el) {
     const lifecycle = canEdit && !['COMPLETED', 'CANCELLED'].includes(String(detail.status || '').toUpperCase())
       ? '<button type="button" class="ghost" id="class-detail-close">Đóng lớp</button><button type="button" class="ghost danger" id="class-detail-cancel">Hủy lớp</button>' : '';
     el.innerHTML = head(`${esc(detail.code || 'Lớp')} : Thông tin chung`, 'Chi tiết lớp học.', canEdit ? '<button type="button" class="primary" id="class-detail-edit">Cập nhật</button>' : '') +
-      `<div class="card class-detail-screen"><dl class="detail-grid">${values.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value == null || value === '' ? '—' : value)}</dd>`).join('')}</dl><div class="form-actions"><button type="button" class="ghost" id="class-detail-back">Trở về</button><button type="button" class="ghost" id="class-detail-students">Học viên</button><button type="button" class="ghost" id="class-detail-schedule">Lịch học</button><button type="button" class="ghost" id="class-detail-timetable">Thời khóa biểu</button>${lifecycle}</div><p class="muted">Chương trình học, bộ kỹ năng và bài kiểm tra: Chưa triển khai trong rebuild.</p><p class="error" id="class-detail-error" role="alert"></p></div>`;
+      `<div class="card class-detail-screen"><dl class="detail-grid">${values.map(([label, value]) => `<dt>${esc(label)}</dt><dd>${esc(value == null || value === '' ? '—' : value)}</dd>`).join('')}</dl><div class="form-actions"><button type="button" class="ghost" id="class-detail-back">Trở về</button><button type="button" class="ghost" id="class-detail-students">Học viên</button><button type="button" class="ghost" id="class-detail-schedule">Lịch học</button><button type="button" class="ghost" id="class-detail-timetable">Thời khóa biểu</button>${lifecycle}</div><p class="error" id="class-detail-error" role="alert"></p></div>`;
+    const courseActions = classCourseActionNav(detail);
+    if (courseActions) el.querySelector('.class-detail-screen')?.append(courseActions);
     el.querySelector('#class-detail-back').onclick = () => navigate('/training/class');
     el.querySelector('#class-detail-students').onclick = () => navigate(`/training/class/student/list/${encodeURIComponent(id)}`);
     el.querySelector('#class-detail-schedule').onclick = () => navigate('/training/timetable');
@@ -2079,6 +2092,28 @@ async function classDetailScreen(el) {
   } catch (error) {
     el.innerHTML = `<div class="card empty">${esc(error?.message || 'Không thể tải thông tin lớp.')}</div>`;
   }
+}
+
+function classCourseActionNav(detail) {
+  const courseId = Number(detail?.course_id);
+  if (!Number.isSafeInteger(courseId) || courseId <= 0) return null;
+  const nav = document.createElement('nav');
+  nav.className = 'form-actions class-course-actions';
+  nav.setAttribute('aria-label', 'Các mục của khóa học');
+  [
+    ['Chương trình học', `/training/course/curriculum/info/${courseId}`],
+    ['Giáo án', `/training/course/curriculum/lecture/${courseId}`],
+    ['Bộ kỹ năng', `/training/course/skill/info/${courseId}`],
+    ['Bài kiểm tra', `/training/course/assignment/info/${courseId}`],
+  ].forEach(([label, path]) => {
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'ghost';
+    action.textContent = label;
+    action.addEventListener('click', () => navigate(path));
+    nav.append(action);
+  });
+  return nav;
 }
 
 async function classes(el) {

@@ -4617,15 +4617,26 @@ function appendClassDetailButton(cell, row, api, tableBody, rowElement, columnCo
       detailCell.append(await classSessionControls(detail, api, async () => {
         window.dispatchEvent(new PopStateEvent('popstate'));
       }));
-      const links = document.createElement('p'); links.className = 'training-class-related-routes';
-      if (detail.course_id && globalThis.CenterEdu?.state?.policy?.allowed_actions?.includes('create')) {
-        const courseLink = document.createElement('a');
-        courseLink.href = `${COURSE_CREATE_ROUTE}?course_id=${encodeURIComponent(detail.course_id)}&step=1`;
-        courseLink.textContent = 'Bộ kỹ năng và bài kiểm tra của khóa học';
-        courseLink.addEventListener('click', (event) => { event.preventDefault(); courseWizardGo(detail.course_id, 1); });
-        links.append(courseLink);
+      const courseId = Number(detail.course_id);
+      if (Number.isSafeInteger(courseId) && courseId > 0) {
+        const links = document.createElement('nav');
+        links.className = 'training-class-related-routes';
+        links.setAttribute('aria-label', 'Các mục của khóa học');
+        [
+          ['Chương trình học', `/training/course/curriculum/info/${courseId}`],
+          ['Giáo án', `/training/course/curriculum/lecture/${courseId}`],
+          ['Bộ kỹ năng', `/training/course/skill/info/${courseId}`],
+          ['Bài kiểm tra', `/training/course/assignment/info/${courseId}`],
+        ].forEach(([label, path]) => {
+          const action = document.createElement('button');
+          action.type = 'button';
+          action.className = 'small-action';
+          action.textContent = label;
+          action.addEventListener('click', () => courseDrilldownGo(path));
+          links.append(action);
+        });
+        detailCell.append(links);
       }
-      if (links.textContent) detailCell.append(links);
       detailRow.append(detailCell);
       tableBody.insertBefore(detailRow, rowElement.nextSibling);
       rememberExpanded(true);

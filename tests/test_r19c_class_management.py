@@ -146,11 +146,18 @@ class R19cClassManagementTests(unittest.TestCase):
         })
         self.assertEqual(status, 404, payload)
 
-    def test_detail_route_contract_is_present_without_unsupported_buttons(self) -> None:
+    def test_detail_route_contract_includes_course_follow_up_actions(self) -> None:
         source = Path(__file__).resolve().parents[1] / "static" / "app.js"
         text = source.read_text(encoding="utf-8")
         self.assertIn("K1 deep link", text)
-        self.assertIn("Chương trình học, bộ kỹ năng và bài kiểm tra: Chưa triển khai", text)
+        self.assertIn("function classCourseActionNav(detail)", text)
+        for route in (
+            "/training/course/curriculum/info/",
+            "/training/course/curriculum/lecture/",
+            "/training/course/skill/info/",
+            "/training/course/assignment/info/",
+        ):
+            self.assertIn(route, text)
 
 
 if __name__ == "__main__":

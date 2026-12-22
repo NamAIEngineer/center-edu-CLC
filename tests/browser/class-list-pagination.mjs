@@ -72,7 +72,7 @@ try {
       } })).data;
       classes.push({ id: row.id, code });
     }
-    return { classes };
+    return { courseId: course.id, classes };
   }, suffix);
 
   await page.evaluate(() => navigate('/training/class?study_status=all'));
@@ -108,8 +108,61 @@ try {
   await detail.waitFor();
   assert.match(await detail.innerText(), /QA class 07/);
   assert.match(await detail.innerText(), new RegExp(fixture.classes[6].code));
+  const relatedRoutes = page.getByRole('navigation', { name: 'Các mục của khóa học' });
+  assert.deepEqual(await relatedRoutes.locator('button').allTextContents(), ['Chương trình học', 'Giáo án', 'Bộ kỹ năng', 'Bài kiểm tra']);
+  const routeChecks = [
+    ['Chương trình học', 'curriculum/info'],
+    ['Giáo án', 'curriculum/lecture'],
+    ['Bộ kỹ năng', 'skill/info'],
+    ['Bài kiểm tra', 'assignment/info'],
+  ];
+  for (const [label, section] of routeChecks) {
+    await relatedRoutes.getByRole('button', { name: label }).click();
+    await page.waitForURL(`**/training/course/${section}/${fixture.courseId}`);
+    await page.locator('.course-drilldown').waitFor();
+    assert.equal(await page.locator('.course-drilldown h1').innerText(), 'Thông tin khóa học');
+    await page.goBack();
+    await page.waitForURL('**/training/class');
+    await page.locator('.training-class-detail').waitFor();
+  }
   await capture('class-list-search-detail.png');
 
+  await page.evaluate(id => navigate(`/training/class/detail/${id}`), fixture.classes[6].id);
+  await page.waitForURL(`**/training/class/detail/${fixture.classes[6].id}`);
+  const detailScreenLinks = page.getByRole('navigation', { name: 'Các mục của khóa học' });
+  assert.deepEqual(await detailScreenLinks.locator('button').allTextContents(), ['Chương trình học', 'Giáo án', 'Bộ kỹ năng', 'Bài kiểm tra']);
+  await capture('class-detail-screen-course-actions.png');
+  await page.getByRole('button', { name: 'Bài kiểm tra' }).click();
+  await page.waitForURL(`**/training/course/assignment/info/${fixture.courseId}`);
+  await page.locator('.course-drilldown').waitFor();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.evaluate(id => navigate(`/training/class/detail/${id}`), fixture.classes[6].id);
+  await page.waitForURL(`**/training/class/detail/${fixture.classes[6].id}`);
+  const mobileOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(mobileOverflow <= 1, `class detail should fit a 390 px viewport (overflow ${mobileOverflow}px)`);
+  await page.waitForFunction(() => document.querySelector('#sidebar').getBoundingClientRect().right <= 1);
+  const mobileSidebar = await page.evaluate(() => {
+    const sidebar = document.querySelector('#sidebar');
+    const rect = sidebar.getBoundingClientRect();
+    return { x: rect.x, width: rect.width, classes: sidebar.className, mobile: matchMedia('(max-width: 900px)').matches };
+  });
+  assert.ok(mobileSidebar.x + mobileSidebar.width <= 1, `collapsed mobile sidebar should start offscreen (${JSON.stringify(mobileSidebar)})`);
+  assert.equal(await page.locator('#sidebar-toggle').getAttribute('aria-expanded'), 'false');
+  await page.locator('#sidebar-toggle').click();
+  await page.waitForFunction(() => Math.abs(document.querySelector('#sidebar').getBoundingClientRect().left) <= 1);
+  assert.ok(Math.abs((await page.locator('#sidebar').boundingBox()).x) <= 1, 'menu button opens the mobile sidebar');
+  assert.equal(await page.locator('#sidebar-toggle').getAttribute('aria-expanded'), 'true');
+  await page.locator('#sidebar-toggle').click();
+  await page.waitForFunction(() => document.querySelector('#sidebar').getBoundingClientRect().right <= 1);
+  assert.equal(await page.locator('#sidebar-toggle').getAttribute('aria-expanded'), 'false');
+  assert.ok((await page.locator('#sidebar').boundingBox()).x + (await page.locator('#sidebar').boundingBox()).width <= 1, 'menu button closes the mobile sidebar');
+  assert.equal(await page.getByRole('navigation', { name: 'Các mục của khóa học' }).getByRole('button').count(), 4);
+  await capture('class-detail-screen-course-actions-mobile.png');
+
+  await page.evaluate(() => navigate('/training/class?study_status=all'));
+  await page.locator('[data-training-observed-route="/training/class"] .training-observed-filters').waitFor();
+  await page.locator('#screen input[data-class-filter="q"]').waitFor();
   await page.locator('#screen input[data-class-filter="q"]').fill('QA-NO-SUCH-CLASS');
   await page.getByText('Không tìm thấy dữ liệu', { exact: true }).waitFor();
   assert.equal(await page.locator('.training-table-footer').count(), 0, 'empty search results should not show stale pagination');
@@ -123,7 +176,7 @@ try {
   const saved = await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data.length);
   assert.equal(saved, 12, 'class rows remain available after reloading the list');
   assert.deepEqual(pageErrors, []);
-  console.log('PASS class list: demo column layout, 10-row pagination, search, detail, no-match, clear, and reload persistence');
+  console.log('PASS class list/detail: demo columns, pagination, search, empty state, reload, and all four course actions open their persisted course routes');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');
