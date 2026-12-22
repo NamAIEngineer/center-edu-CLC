@@ -22,7 +22,8 @@ These runs used new temporary databases under the OS temp directory. Their synth
 ## Parent access gap
 
 - The live demo's supplied parent login was rejected; no authenticated parent route could be inspected.
-- In local code, the `users.role` constraint does not include `PARENT`, the login handler authenticates from `users`, and parent contacts are stored separately. There is no parent login/session policy or parent portal route to verify. This is a real implementation gap, not a UI-only gap.
+- Local parent-management records already hold a username, password hash, and linked student IDs. They are not connected to authentication: the `users.role` constraint excludes `PARENT`, and login lookup searches only `users`. On a disposable SQLite database, I created a synthetic parent record linked to one synthetic student; login with that record returned HTTP 401 `INVALID_CREDENTIALS`. This confirms the existing parent record cannot sign into the app.
+- There is no parent login/session policy or parent portal route to verify. This is a real implementation gap, not a UI-only gap.
 - CenterOnline's public parent-app description confirms learning updates and center notifications; its role description adds attendance/progress, teacher communication, class media/lessons, absence requests, and support feedback. Those are reference-level requirements, not evidence that this app implements them.
 
 ## Evidence limits
