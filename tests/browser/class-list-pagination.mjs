@@ -68,11 +68,11 @@ try {
       const code = `QA-PAGE-${suffix}-${String(index).padStart(2, '0')}`;
       const row = (await CenterEdu.api('/api/classes', { method: 'POST', body: {
         course_id: course.id, code, name: `QA class ${String(index).padStart(2, '0')}`,
-        status: 'OPEN', branch_id: branch.id,
+        status: 'OPEN', sessions_count: 12, branch_id: branch.id,
       } })).data;
       classes.push({ id: row.id, code });
     }
-    return { courseId: course.id, classes };
+    return { courseId: course.id, branchId: branch.id, classes };
   }, suffix);
 
   await page.evaluate(() => navigate('/training/class?study_status=all'));
@@ -86,6 +86,9 @@ try {
   }), { position: 'absolute', width: '1px', height: '1px', overflow: 'hidden', clip: 'rect(0px, 0px, 0px, 0px)' }, 'the heading is available to assistive technology without adding a visible title row');
   const headers = await page.locator('#screen table thead th').allTextContents();
   assert.deepEqual(headers, ['No.', 'Lớp học', 'Khóa học', 'Học viên (Đang học)', 'Thời gian', 'Lịch học', 'CM', 'Giáo viên', 'Đã học/Số buổi', 'Hành động']);
+  const openProgress = await page.locator('#screen tbody tr[data-class-id] .class-progress-cell').first().innerText();
+  assert.match(openProgress, /Đang học/, 'the progress column should include the active state like the demo');
+  assert.match(openProgress, /0\/12/, 'the active state should remain alongside session progress');
   assert.match(await page.locator('.training-table-footer').innerText(), /Hiển thị 1 đến 10 của 12 bản ghi/);
   assert.equal(await page.locator('.training-pager button').count(), 4, 'two-page view has previous, page 1, page 2, and next');
   assert.equal(await page.locator('.training-pager').getAttribute('aria-label'), 'Phân trang');
@@ -196,8 +199,22 @@ try {
   assert.match(await page.locator('.training-table-footer').innerText(), /Hiển thị 1 đến 10 của 12 bản ghi/);
   const saved = await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data.length);
   assert.equal(saved, 12, 'class rows remain available after reloading the list');
+  const planned = await page.evaluate(async ({ suffix, courseId, branchId }) => (await CenterEdu.api('/api/classes', { method: 'POST', body: {
+    course_id: courseId, code: `QA-PAGE-${suffix}-PLANNED`, name: 'QA planned class', status: 'PLANNED', sessions_count: 12, branch_id: branchId,
+  } })).data, { suffix, courseId: fixture.courseId, branchId: fixture.branchId });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(`${base}/training/class?study_status=all`);
+  await page.locator('[data-training-observed-route="/training/class"]').waitFor();
+  const plannedRow = page.locator(`#screen tbody tr[data-class-id="${planned.id}"]`);
+  await plannedRow.waitFor();
+  const studyStatusFilter = page.locator('#screen button.class-filter-multiselect[aria-label="Trạng thái học"]');
+  assert.match(await studyStatusFilter.innerText(), /Tất cả/, 'the all-states URL should not display an active-only filter chip');
+  const plannedProgress = await plannedRow.locator('.class-progress-cell').innerText();
+  assert.match(plannedProgress, /Chưa học/, 'the all-states list should render planned status like the demo');
+  assert.match(plannedProgress, /0\/12/, 'the planned state should remain alongside session progress');
+  await capture('class-list-status-progress.png');
   assert.deepEqual(pageErrors, []);
-  console.log('PASS class list/detail: demo columns, pagination, search, empty state, reload, and all four course actions open their persisted course routes');
+  console.log('PASS class list/detail: demo columns and status/progress, pagination, search, empty state, reload, and all four course actions open their persisted course routes');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

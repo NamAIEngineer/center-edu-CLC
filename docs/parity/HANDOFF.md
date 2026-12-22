@@ -303,6 +303,7 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - Public registration now has a tested accessible submit state, error retry and mobile label layout. This batch is **deployed**; its isolated local workflow and screenshots are in `docs/qa/public-registration-feedback-20261223/report.md`.
 - One read-only login attempt was made for each supplied teacher/parent demo account using isolated browser profiles; both produced the generic credential error and neither portal opened. No demo records were touched. Current evidence and screenshots are in `docs/qa/demo-role-login-recheck-20261223/report.md`; role parity remains UNKNOWN.
 - All earlier scope stays active: CRM and admissions, student/class transitions, training, contracts/invoices/debt/reports, all menu CRUD and role boundaries, printed details, responsive behavior and motion. Customer center branding and the EasyUp logo on printed invoices are implemented and were previously tested locally and production-read-only; full demo print parity is still open for extra contact/VAT/amount-in-words/signature fields.
+- A fresh read-only demo class-list snapshot confirms ten matching columns and status-plus-session-progress text in the last status cell. The local class list previously omitted the status label; it is now added, and the “all states” route displays “Tất cả” instead of an active-only chip. Focused evidence is in `docs/qa/class-list-pagination-20261222/report.md`; test release is pending.
 
 ## Reference login entry-point observation — 2026-12-23
 

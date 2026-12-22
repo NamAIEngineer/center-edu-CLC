@@ -53,3 +53,11 @@ Follow-up verification: `node tests/browser/class-list-pagination.mjs` **PASS**;
 
 - `origin/main` was rechecked at `a2ae03dd3a29fea6f79ef75fbd42a440cf6831a3` before this UI change. The class-name-link fix is on candidate branch `codex/class-list-detail-link-20261222`; it has not been pushed yet.
 - The ORCA handoff assigns VPS cutover to the separate `easyup-vps-release` agent. The code/test owner will send it the tested commit and evidence after publication; no parallel VPS change is being made here.
+
+## Follow-up: populated status/progress cells — 2026-12-23
+
+- A fresh read-only snapshot of the demo class table confirmed the same ten column labels. In the “Đã học/Số buổi” column, visible rows show a class status label followed by its completed/total session count.
+- The local renderer previously showed only the ratio. It now shows the class status first (for example “Đang học” or “Chưa học”) and keeps the session count and progress bar. The class status filter also has an explicit “Tất cả” choice so an all-status list does not still display an “Đang học” chip.
+- `CENTER_EDU_VISUAL_CAPTURE_DIR=/tmp/easyup-class-list-status-20261223 node tests/browser/class-list-pagination.mjs` — **PASS** against an isolated temporary SQLite DB. The run checks demo headers, open and planned row labels with `0/12` progress, all-state filter label, pagination, search, no-match, reload, class detail and four course links; it also checks the 390 px layout and zero page errors. The database and sidecars are deleted in the test `finally` block.
+- Inspected synthetic desktop evidence: [status and progress cell](../class-list-pagination-20261223/screenshots/class-list-status-progress.png). No demo row data or screenshot is stored.
+- The demo’s status-filter semantics, full populated row parity, all remaining role behavior and broader class CRUD parity remain open.

@@ -1265,6 +1265,16 @@ function classDateLabel(value) {
   return match ? `${match[3]}/${match[2]}/${match[1]}` : '';
 }
 
+function classListStatusLabel(value) {
+  const status = String(value ?? '').toUpperCase();
+  if (status === 'PLANNED') return 'Chưa học';
+  if (status === 'OPEN' || status === 'IN_PROGRESS') return 'Đang học';
+  if (status === 'ENDING' || status === 'ENDING_SOON') return 'Sắp kết thúc';
+  if (status === 'COMPLETED') return 'Đã xong';
+  if (status === 'CANCELLED') return 'Bị hủy';
+  return '';
+}
+
 export function classListProjection(row = {}) {
   const startDate = classDateLabel(row.start_date);
   const endDate = classDateLabel(row.end_date);
@@ -1282,6 +1292,7 @@ export function classListProjection(row = {}) {
   return {
     name: String(row.name ?? '').trim() || String(row.code ?? ''),
     code: String(row.code ?? ''),
+    statusLabel: classListStatusLabel(row.status),
     courseName,
     studentCount,
     period,
@@ -4123,6 +4134,7 @@ function createClassFilterStrip(state) {
   const teachers = [...new Set(state.baseRows.map((row) => String(row.teacher ?? '').trim()).filter(Boolean))]
     .sort((left, right) => left.localeCompare(right, 'vi'));
   appendClassSelect(strip, 'study_status', 'Trạng thái học', [
+    { value: '', label: 'Tất cả' },
     { value: 'OPEN', label: 'Đang học' },
     { value: 'PLANNED', label: 'Chưa học' },
     { value: 'COMPLETED', label: 'Đã xong' },
@@ -4300,13 +4312,21 @@ function appendClassName(cell, row) {
 
 function appendClassProgress(cell, row) {
   const projection = classListProjection(row);
-  if (!projection.sessionProgress) return;
+  if (!projection.statusLabel && !projection.sessionProgress) return;
   const completed = Number(projection.completedSessions);
   const total = Number(projection.sessionsCount);
   cell.className = 'class-progress-cell';
-  const label = document.createElement('span');
-  label.textContent = projection.sessionProgress;
-  cell.append(label);
+  if (projection.statusLabel) {
+    const status = document.createElement('span');
+    status.className = 'class-progress-status';
+    status.textContent = projection.statusLabel;
+    cell.append(status);
+  }
+  if (projection.sessionProgress) {
+    const label = document.createElement('span');
+    label.textContent = projection.sessionProgress;
+    cell.append(label);
+  }
   if (Number.isFinite(completed) && Number.isFinite(total) && total > 0) {
     const track = document.createElement('span');
     track.className = 'class-progress-track';
