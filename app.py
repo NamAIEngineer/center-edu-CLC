@@ -1012,6 +1012,20 @@ CREATE TABLE IF NOT EXISTS parents (
 );
 CREATE INDEX IF NOT EXISTS idx_parents_student ON parents(student_id, id);
 
+-- Parent logins use their own identity table and keep sessions separate from
+-- staff/student accounts.  Each request resolves the active parent record so
+-- removing a child link or disabling a parent takes effect immediately.
+CREATE TABLE IF NOT EXISTS parent_sessions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    parent_id INTEGER NOT NULL REFERENCES parents(id) ON DELETE CASCADE,
+    token_hash TEXT NOT NULL UNIQUE,
+    csrf_token TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    last_seen_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_parent_sessions_parent ON parent_sessions(parent_id, expires_at);
+
 CREATE TABLE IF NOT EXISTS surveys (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
@@ -4065,6 +4079,54 @@ class CenterEduService:
             "SELECT * FROM users WHERE active=1 AND (username=? OR email=?)", (login, login)
         ).fetchone()
 
+    def parent_by_login(self, login: str) -> Optional[sqlite3.Row]:
+        """Return one active parent account by username, or an unambiguous phone alias."""
+        username_matches = self.db.execute(
+            "SELECT * FROM parents WHERE status='ACTIVE' AND username<>'' AND username=? ORDER BY id LIMIT 2",
+            (login,),
+        ).fetchall()
+        if len(username_matches) == 1:
+            return username_matches[0]
+        if username_matches:
+            return None
+        rows = self.db.execute(
+            "SELECT * FROM parents WHERE status='ACTIVE' AND username<>'' AND phone=? ORDER BY id LIMIT 2",
+            (login,),
+        ).fetchall()
+        return rows[0] if len(rows) == 1 else None
+
+    def parent_user(self, parent_id: Any) -> Optional[sqlite3.Row]:
+        try:
+            parsed = int(parent_id)
+        except (TypeError, ValueError):
+            return None
+        return self.db.execute(
+            "SELECT p.id,p.id AS parent_id,p.username,p.email,p.full_name,'PARENT' AS role,p.phone,"
+            "p.date_of_birth,p.gender,'' AS nationality,'' AS english_name,p.address,'' AS skype,"
+            "p.facebook,p.zalo,'' AS note,p.image_data AS avatar_data,'[]' AS permissions_json,"
+            "p.branch_id,p.student_id,p.student_ids_json,p.status "
+            "FROM parents p WHERE p.id=? AND p.status='ACTIVE' AND p.username<>''",
+            (parsed,),
+        ).fetchone()
+
+    def create_parent_session(self, parent_id: int) -> Tuple[str, str, int]:
+        token = secrets.token_urlsafe(32)
+        csrf = secrets.token_urlsafe(24)
+        expiry = now() + SESSION_TTL
+        token_digest = hashlib.sha256(token.encode()).hexdigest()
+        self.db.execute("DELETE FROM parent_sessions WHERE expires_at < ?", (now(),))
+        self.db.execute(
+            "INSERT INTO parent_sessions(parent_id,token_hash,csrf_token,expires_at,last_seen_at) VALUES(?,?,?,?,?)",
+            (parent_id, token_digest, csrf, expiry, now()),
+        )
+        self.db.commit()
+        return token, csrf, expiry
+
+    def authenticated_user(self, session: sqlite3.Row) -> Optional[sqlite3.Row]:
+        if session["principal_type"] == "PARENT":
+            return self.parent_user(session["parent_id"])
+        return self.user(session["user_id"])
+
     def assert_student_app_access(self, actor: sqlite3.Row) -> None:
         if actor["role"] != "STUDENT":
             return
@@ -4119,7 +4181,7 @@ class CenterEduService:
             return None
         digest = hashlib.sha256(token.encode()).hexdigest()
         row = self.db.execute(
-            "SELECT s.*,u.id AS user_id,u.username,u.email,u.full_name,u.role,u.active FROM sessions s "
+            "SELECT s.*, 'USER' AS principal_type, u.id AS user_id,u.username,u.email,u.full_name,u.role,u.active FROM sessions s "
             "JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.active=1",
             (digest, now()),
         ).fetchone()
@@ -4130,7 +4192,17 @@ class CenterEduService:
                 return None
             self.db.execute("UPDATE sessions SET last_seen_at=? WHERE id=?", (now(), row["id"]))
             self.db.commit()
-        return row
+            return row
+        parent_session = self.db.execute(
+            "SELECT ps.*, 'PARENT' AS principal_type, p.id AS parent_id,p.username,p.email,p.full_name,"
+            "'PARENT' AS role,p.phone,p.status FROM parent_sessions ps JOIN parents p ON p.id=ps.parent_id "
+            "WHERE ps.token_hash=? AND ps.expires_at>? AND p.status='ACTIVE' AND p.username<>''",
+            (digest, now()),
+        ).fetchone()
+        if parent_session:
+            self.db.execute("UPDATE parent_sessions SET last_seen_at=? WHERE id=?", (now(), parent_session["id"]))
+            self.db.commit()
+        return parent_session
 
     def student_app_access_error(self, user_id: Any) -> Optional[str]:
         """Enforce an explicit app registration while preserving legacy accounts.
@@ -4163,6 +4235,7 @@ class CenterEduService:
     def destroy_session(self, token: str) -> None:
         digest = hashlib.sha256(token.encode()).hexdigest()
         self.db.execute("DELETE FROM sessions WHERE token_hash=?", (digest,))
+        self.db.execute("DELETE FROM parent_sessions WHERE token_hash=?", (digest,))
         self.db.commit()
 
     def audit(
@@ -4963,6 +5036,167 @@ class CenterEduService:
             raise AppError(404, "PARENT_NOT_FOUND", "parent not found")
         self.require_entity_scope(actor, "parent", parsed)
         return self._parent_row(row)
+
+    def parent_accessible_student_ids(self, parent_id: int) -> List[int]:
+        parent = self.db.execute(
+            "SELECT student_id,student_ids_json FROM parents WHERE id=? AND status='ACTIVE'",
+            (parent_id,),
+        ).fetchone()
+        if parent is None:
+            return []
+        try:
+            raw_ids = json.loads(parent["student_ids_json"] or "[]")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            raw_ids = []
+        ids: List[int] = []
+        if isinstance(raw_ids, list):
+            for value in raw_ids:
+                try:
+                    parsed = int(value)
+                except (TypeError, ValueError):
+                    continue
+                if parsed > 0 and parsed not in ids:
+                    ids.append(parsed)
+        # Older parent rows only had the required student_id foreign key.
+        if not ids:
+            try:
+                legacy_id = int(parent["student_id"])
+            except (TypeError, ValueError):
+                legacy_id = 0
+            if legacy_id > 0:
+                ids.append(legacy_id)
+        if not ids:
+            return []
+        marks = ",".join("?" for _ in ids)
+        existing = self.db.execute(
+            f"SELECT id FROM students WHERE id IN ({marks}) ORDER BY id", tuple(ids)
+        ).fetchall()
+        available = {int(row["id"]) for row in existing}
+        return [student_id for student_id in ids if student_id in available]
+
+    def _parent_student(self, actor: sqlite3.Row, student_id: Any) -> sqlite3.Row:
+        if actor["role"] != "PARENT":
+            raise AppError(403, "FORBIDDEN", "parent access is required")
+        try:
+            parsed = int(student_id)
+            parent_id = int(actor["parent_id"])
+        except (TypeError, ValueError, IndexError) as exc:
+            raise AppError(404, "STUDENT_NOT_FOUND", "student not found") from exc
+        if parsed not in self.parent_accessible_student_ids(parent_id):
+            raise AppError(404, "STUDENT_NOT_FOUND", "student not found")
+        row = self.db.execute(
+            "SELECT id,student_code,full_name,status FROM students WHERE id=?", (parsed,)
+        ).fetchone()
+        if row is None:
+            raise AppError(404, "STUDENT_NOT_FOUND", "student not found")
+        return row
+
+    def parent_children(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
+        if actor["role"] != "PARENT":
+            raise AppError(403, "FORBIDDEN", "parent access is required")
+        try:
+            parent_id = int(actor["parent_id"])
+        except (TypeError, ValueError, IndexError) as exc:
+            raise AppError(403, "FORBIDDEN", "parent access is unavailable") from exc
+        student_ids = self.parent_accessible_student_ids(parent_id)
+        if not student_ids:
+            return []
+        marks = ",".join("?" for _ in student_ids)
+        students = self.db.execute(
+            f"SELECT id,student_code,full_name,status FROM students WHERE id IN ({marks}) ORDER BY full_name COLLATE NOCASE,id",
+            tuple(student_ids),
+        ).fetchall()
+        result: List[Dict[str, Any]] = []
+        for student in students:
+            classes = self.db.execute(
+                "SELECT c.id,c.code,c.name,co.name AS course_name,c.status FROM enrollments e "
+                "JOIN classes c ON c.id=e.class_id JOIN courses co ON co.id=c.course_id "
+                "WHERE e.student_id=? AND e.status IN ('ENROLLED','COMPLETED') ORDER BY c.name,c.code",
+                (student["id"],),
+            ).fetchall()
+            result.append({
+                "id": int(student["id"]), "student_code": student["student_code"],
+                "full_name": student["full_name"], "status": student["status"],
+                "classes": rows_dict(classes),
+            })
+        return result
+
+    def parent_child_dashboard(self, actor: sqlite3.Row, student_id: Any) -> Dict[str, Any]:
+        student = self._parent_student(actor, student_id)
+        parsed_id = int(student["id"])
+        classes = self.db.execute(
+            "SELECT c.id,c.code,c.name,c.status,c.start_date,c.end_date,co.name AS course_name "
+            "FROM enrollments e JOIN classes c ON c.id=e.class_id JOIN courses co ON co.id=c.course_id "
+            "WHERE e.student_id=? AND e.status IN ('ENROLLED','COMPLETED') ORDER BY c.name,c.code",
+            (parsed_id,),
+        ).fetchall()
+        sessions = self.db.execute(
+            "SELECT ts.id,ts.session_date,ts.start_time,ts.end_time,ts.room,ts.status,"
+            "c.code AS class_code,c.name AS class_name,co.name AS course_name,u.full_name AS teacher_name "
+            "FROM timetable_sessions ts JOIN enrollments e ON e.class_id=ts.class_id "
+            "JOIN classes c ON c.id=ts.class_id JOIN courses co ON co.id=c.course_id "
+            "LEFT JOIN users u ON u.id=ts.teacher_id "
+            "WHERE e.student_id=? AND e.status IN ('ENROLLED','COMPLETED') AND ts.status<>'CANCELLED' "
+            "ORDER BY ts.session_date DESC,ts.start_time DESC LIMIT 40",
+            (parsed_id,),
+        ).fetchall()
+        attendance = self.db.execute(
+            "SELECT a.session_date,a.status,a.homework_status,c.code AS class_code,c.name AS class_name "
+            "FROM attendance a JOIN classes c ON c.id=a.class_id "
+            "WHERE a.student_id=? ORDER BY a.session_date DESC,a.id DESC LIMIT 40",
+            (parsed_id,),
+        ).fetchall()
+        evaluation_rows = self.db.execute(
+            "SELECT ev.session_date,ev.score,ev.criteria_scores_json,ev.note,c.code AS class_code,c.name AS class_name "
+            "FROM evaluations ev JOIN classes c ON c.id=ev.class_id "
+            "WHERE ev.student_id=? AND ev.status='PUBLISHED' ORDER BY ev.session_date DESC,ev.id DESC LIMIT 40",
+            (parsed_id,),
+        ).fetchall()
+        evaluations: List[Dict[str, Any]] = []
+        for row in evaluation_rows:
+            item = row_dict(row) or {}
+            try:
+                criteria = json.loads(item.pop("criteria_scores_json", "{}") or "{}")
+            except (TypeError, ValueError, json.JSONDecodeError):
+                criteria = {}
+            item["criteria_scores"] = criteria if isinstance(criteria, (dict, list)) else {}
+            evaluations.append(item)
+        tests = self.db.execute(
+            "SELECT t.name,t.test_date,t.max_score,tr.score,tr.note,c.code AS class_code,c.name AS class_name "
+            "FROM test_results tr JOIN tests t ON t.id=tr.test_id JOIN classes c ON c.id=t.class_id "
+            "WHERE tr.student_id=? AND t.status<>'DRAFT' ORDER BY t.test_date DESC,tr.id DESC LIMIT 40",
+            (parsed_id,),
+        ).fetchall()
+        homework = self.db.execute(
+            "SELECT h.title,h.description,h.due_date,h.status,c.code AS class_code,c.name AS class_name "
+            "FROM homework h JOIN classes c ON c.id=h.class_id "
+            "JOIN enrollments e ON e.class_id=h.class_id AND e.student_id=? AND e.status IN ('ENROLLED','COMPLETED') "
+            "WHERE h.status<>'DRAFT' ORDER BY h.due_date DESC,h.id DESC LIMIT 40",
+            (parsed_id,),
+        ).fetchall()
+        submissions = self.db.execute(
+            "SELECT ts.session_date,ts.session_number,hs.submitted_at,hs.score,"
+            "c.code AS class_code,c.name AS class_name FROM homework_submissions hs "
+            "JOIN timetable_sessions ts ON ts.id=hs.session_id JOIN classes c ON c.id=ts.class_id "
+            "JOIN enrollments e ON e.class_id=ts.class_id AND e.student_id=hs.student_id "
+            "WHERE hs.student_id=? AND e.status IN ('ENROLLED','COMPLETED') "
+            "ORDER BY ts.session_date DESC,ts.id DESC LIMIT 40",
+            (parsed_id,),
+        ).fetchall()
+        posts = self.db.execute(
+            "SELECT p.content,p.posted_at,c.code AS class_code,c.name AS class_name "
+            "FROM class_post_events p JOIN classes c ON c.id=p.class_id "
+            "JOIN enrollments e ON e.class_id=p.class_id AND e.student_id=? AND e.status IN ('ENROLLED','COMPLETED') "
+            "WHERE p.status='PUBLISHED' ORDER BY p.posted_at DESC,p.id DESC LIMIT 40",
+            (parsed_id,),
+        ).fetchall()
+        return {
+            "student": row_dict(student) or {}, "classes": rows_dict(classes),
+            "sessions": rows_dict(sessions), "attendance": rows_dict(attendance),
+            "evaluations": evaluations, "tests": rows_dict(tests),
+            "homework": rows_dict(homework), "submissions": rows_dict(submissions),
+            "class_posts": rows_dict(posts),
+        }
 
     @staticmethod
     def _parent_student_ids(payload: Mapping[str, Any]) -> List[int]:
@@ -12662,6 +12896,8 @@ def strict_class_name(value: Any, *, required: bool = False) -> str:
 
 def public_user(user: sqlite3.Row) -> Dict[str, Any]:
     result = {"id": user["id"], "username": user["username"], "email": user["email"], "full_name": user["full_name"], "role": user["role"], "phone": user["phone"], "date_of_birth": user["date_of_birth"], "gender": user["gender"], "nationality": user["nationality"], "english_name": user["english_name"], "address": user["address"], "skype": user["skype"], "facebook": user["facebook"], "zalo": user["zalo"], "note": user["note"], "avatar_data": user["avatar_data"]}
+    if user["role"] == "PARENT":
+        result["parent_id"] = user["parent_id"]
     result["permission_groups"] = list(staff_permission_groups(user))
     return result
 
@@ -12906,7 +13142,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             if required:
                 raise AppError(401, "AUTH_REQUIRED", "login is required")
             return None, None
-        user = self.service.user(session["user_id"])
+        user = self.service.authenticated_user(session)
         if enforce_app_access and user is not None and user["role"] == "STUDENT":
             self.service.assert_student_app_access(user)
         return user, session
@@ -12975,6 +13211,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.serve_static(path.lstrip("/"))
                 return
             user, _ = self.current_user()
+            if user["role"] == "PARENT":
+                if path == "/api/parent/children":
+                    self.send_json(200, {"ok": True, "data": self.service.parent_children(user)})
+                    return
+                match = re.fullmatch(r"/api/parent/children/(\d+)/dashboard", path)
+                if match:
+                    self.send_json(200, {"ok": True, "data": self.service.parent_child_dashboard(user, match.group(1))})
+                    return
+                raise AppError(403, "FORBIDDEN", "This account can only access its linked student portal")
             require_staff_finance_api(user, path)
             require_staff_read_api(user, path)
             if path == "/api/_modules":
@@ -13956,11 +14201,21 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if not isinstance(password, str) or not login:
                     raise AppError(400, "VALIDATION_ERROR", "login and password are required")
                 user = self.service.user_by_login(login)
-                if not user or not password_matches(password, user["password_hash"]):
-                    raise AppError(401, "INVALID_CREDENTIALS", "invalid login or password")
-                self.service.assert_student_app_access(user)
-                token, csrf, expiry = self.service.create_session(user["id"])
-                self.service.audit(user["id"], "LOGIN", "session", None, {})
+                if user is not None:
+                    if not password_matches(password, user["password_hash"]):
+                        raise AppError(401, "INVALID_CREDENTIALS", "invalid login or password")
+                    self.service.assert_student_app_access(user)
+                    token, csrf, expiry = self.service.create_session(user["id"])
+                    self.service.audit(user["id"], "LOGIN", "session", None, {})
+                else:
+                    parent = self.service.parent_by_login(login)
+                    if parent is None or not password_matches(password, parent["password_hash"]):
+                        raise AppError(401, "INVALID_CREDENTIALS", "invalid login or password")
+                    user = self.service.parent_user(parent["id"])
+                    if user is None:
+                        raise AppError(401, "INVALID_CREDENTIALS", "invalid login or password")
+                    token, csrf, expiry = self.service.create_parent_session(int(parent["id"]))
+                    self.service.audit(None, "LOGIN", "parent_session", parent["id"], {"parent_id": int(parent["id"])})
                 secure = "; Secure" if cookie_secure_enabled() else ""
                 cookie = "center_session={}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}{}".format(token, SESSION_TTL, secure)
                 self.send_json(200, {"ok": True, "user": public_user(user), "policy": sanitized_policy(user["role"], staff_permission_groups(user)), "csrf_token": csrf, "expires_at": expiry}, headers={"Set-Cookie": cookie})
@@ -13979,6 +14234,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             user, session = self.current_user()
             self.check_csrf(session)
+            if user["role"] == "PARENT":
+                raise AppError(403, "FORBIDDEN", "This account is read-only")
             require_staff_finance_api(user, path, write=True)
             require_staff_write_api(user, path)
             if path == "/api/report-export-settings":

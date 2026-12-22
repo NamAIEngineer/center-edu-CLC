@@ -62,6 +62,9 @@ _POLICIES = {
         ("/", "/dashboard/training", "/change_profile", "/training/*", "/report/training/attendance"),
         ("read",), ("/training/attendance/departure",),
     ),
+    # Parent screens use a dedicated child-scoped portal and API allowlist;
+    # they do not inherit the generic training, student, or staff routes.
+    "PARENT": RolePolicy(("/parent/home",), ("read",)),
     # Branch managers receive only the screens whose backend scope is proven.
     # In particular, do not expose call-center, finance, setup, teacher, report,
     # or generic generated-screen routes until their row scope is implemented.

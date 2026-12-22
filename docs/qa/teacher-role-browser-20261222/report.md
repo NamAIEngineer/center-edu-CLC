@@ -19,13 +19,8 @@
 
 These runs used new temporary databases under the OS temp directory. Their synthetic rows and SQLite files were removed after each run. Screenshots retain only synthetic QA records.
 
-## Parent access gap
+## Parent role — follow-up on 2026-12-22
 
-- The live demo's supplied parent login was rejected; no authenticated parent route could be inspected.
-- Local parent-management records already hold a username, password hash, and linked student IDs. They are not connected to authentication: the `users.role` constraint excludes `PARENT`, and login lookup searches only `users`. On a disposable SQLite database, I created a synthetic parent record linked to one synthetic student; login with that record returned HTTP 401 `INVALID_CREDENTIALS`. This confirms the existing parent record cannot sign into the app.
-- There is no parent login/session policy or parent portal route to verify. This is a real implementation gap, not a UI-only gap.
-- CenterOnline's public parent-app description confirms learning updates and center notifications; its role description adds attendance/progress, teacher communication, class media/lessons, absence requests, and support feedback. Those are reference-level requirements, not evidence that this app implements them.
+The earlier parent-access findings above describe the pre-feature baseline. The local implementation gap has since been closed for a read-only, child-scoped portal. See [`../parent-portal-20261222/report.md`](../parent-portal-20261222/report.md) for API, browser, security-boundary, and screenshot evidence.
 
-## Evidence limits
-
-The source demo role credentials were rejected and the sampled Google Drive video frames did not show a parent portal. A parent login and child-specific data scope therefore remain unimplemented and unverified. We need an accepted parent account or demo screens before claiming exact parent-role parity. The public role descriptions support a future scope definition but do not specify all data-sharing and account-linking rules.
+The live demo parent credential was rejected, so exact parent UI parity remains unverified. Local parent messaging, absence requests, and support-request workflows are still missing; public CenterOnline descriptions identify these as parent app capabilities, but no authenticated demo evidence or matching local workflows were available.

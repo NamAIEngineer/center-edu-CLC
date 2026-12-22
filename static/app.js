@@ -233,7 +233,7 @@ async function loadFrontendModules() {
   })();
   return frontendModuleState.promise;
 }
-function showLogin() { $('#login-view').hidden=false; $('#main-view').hidden=true; }
+function showLogin() { document.body.classList.remove('parent-app'); $('#login-view').hidden=false; $('#main-view').hidden=true; }
 function profileSilhouetteSvg(className='profile-avatar-silhouette') {
   return `<svg class="${className}" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="22" r="11"></circle><path d="M12 56c2-13 10-20 20-20s18 7 20 20v4H12z"></path></svg>`;
 }
@@ -324,7 +324,7 @@ function screenRendererForRoute(route) {
   return undefined;
 }
 function canAction(action='read') { return Array.isArray(state.policy?.allowed_actions) && state.policy.allowed_actions.includes(String(action).toLowerCase()); }
-function resetSessionState() { state.user=null; state.csrf=''; state.policy=null; state.data={}; state.tableRegistry={}; state.tableSeq=0; document.querySelectorAll('.topbar-panel,.notif-panel,.modal-backdrop').forEach(node=>node.remove()); }
+function resetSessionState() { document.body.classList.remove('parent-app'); state.user=null; state.csrf=''; state.policy=null; state.data={}; state.tableRegistry={}; state.tableSeq=0; document.querySelectorAll('.topbar-panel,.notif-panel,.modal-backdrop').forEach(node=>node.remove()); }
 function accessDenied(screen=$('#screen')) {
   if (!screen) return;
   const fallback = canReadRoute('/dashboard/training') ? '/dashboard/training' : '/';
@@ -332,7 +332,37 @@ function accessDenied(screen=$('#screen')) {
   screen.querySelector('[data-access-return]')?.addEventListener('click',()=>navigate(fallback));
   screen.focus();
 }
-async function showApp() { $('#login-view').hidden=true; $('#main-view').hidden=false; document.documentElement.lang = state.language; const languageButton = document.querySelector('.language-button'); if (languageButton) languageButton.textContent = state.language.toUpperCase(); renderHeaderAvatar(); document.dispatchEvent(new Event('center-edu:authenticated')); await loadFrontendModules(); buildReferenceNav(); await renderBranchManagerScope(); await render(); }
+async function showApp() {
+  $('#login-view').hidden = true;
+  $('#main-view').hidden = false;
+  document.documentElement.lang = state.language;
+  const languageButton = document.querySelector('.language-button');
+  if (languageButton) languageButton.textContent = state.language.toUpperCase();
+  renderHeaderAvatar();
+  document.dispatchEvent(new Event('center-edu:authenticated'));
+  if (state.user?.role === 'PARENT') {
+    document.body.classList.add('parent-app');
+    const root = $('#screen');
+    root.className = 'parent-portal-root';
+    try {
+      if (!window.CenterEdu.parentPortal?.mount) {
+        const parentModule = await import('/modules/parent_portal.js');
+        await parentModule.register(window.CenterEdu);
+      }
+      await window.CenterEdu.parentPortal.mount(root, { api, user: state.user, brand: state.brand, logout: () => window.CenterEdu.logout?.() });
+    } catch (error) {
+      root.innerHTML = '<section class="card parent-portal-error" role="alert"><h1>Chưa tải được cổng phụ huynh</h1><p>Hãy tải lại trang hoặc đăng xuất rồi thử lại.</p><button class="primary" type="button" data-parent-logout>Đăng xuất</button></section>';
+      root.querySelector('[data-parent-logout]')?.addEventListener('click', () => window.CenterEdu.logout?.());
+      console.error('[center-edu] parent portal failed to load', error);
+    }
+    return;
+  }
+  document.body.classList.remove('parent-app');
+  await loadFrontendModules();
+  buildReferenceNav();
+  await renderBranchManagerScope();
+  await render();
+}
 function parseDisplayDate(value){const m=String(value||'').trim().match(/^(\d{1,2})[\\/-](\d{1,2})[\\/-](\d{4})$/);return m?`${m[3]}-${String(m[2]).padStart(2,'0')}-${String(m[1]).padStart(2,'0')}`:value;}
 function formatDisplayDate(value){const m=String(value||'').match(/^(\d{4})-(\d{2})-(\d{2})/);return m?`${m[3]}/${m[2]}/${m[1]}`:value;}
 function wireDateInputs(root=document){root.querySelectorAll('[data-date-input]').forEach(input=>{if(input.dataset.dateWired)return; input.dataset.dateWired='1'; const iso=parseDisplayDate(input.value); if(input.dataset.dateText==='1'){if(iso) input.value=formatDisplayDate(iso); input.inputMode='numeric'; input.addEventListener('change',()=>{input.dataset.iso=parseDisplayDate(input.value);}); return;} if(iso) input.value=iso; if(input.type!=='date'){try{input.type='date';}catch(_){}} input.addEventListener('change',()=>{input.dataset.iso=input.value;});});}
@@ -368,7 +398,14 @@ const rememberedLogin = window.localStorage.getItem(rememberedLoginKey);
 if (rememberedLogin) { $('#login-form [name="login"]').value = rememberedLogin; $('#remember-login').checked = true; }
 $('#remember-login').addEventListener('change',e=>{if(!e.currentTarget.checked) window.localStorage.removeItem(rememberedLoginKey);});
 $('#login-form').addEventListener('submit', async(e)=>{e.preventDefault(); $('#login-error').textContent=''; const f=new FormData(e.currentTarget); const login=String(f.get('login')||'').trim(); try { const j=await api('/api/auth/login',{method:'POST',body:{login,password:f.get('password')}}); if ($('#remember-login').checked) window.localStorage.setItem(rememberedLoginKey,login); else window.localStorage.removeItem(rememberedLoginKey); resetSessionState(); state.user=j.user;state.csrf=j.csrf_token;state.policy=j.policy||null;await showApp(); } catch(err){ $('#login-error').textContent=err.status===401?'Thông tin đăng nhập không đúng.':'Không thể đăng nhập lúc này.'; } });
-$('#logout').addEventListener('click', async()=>{try{await api('/api/auth/logout',{method:'POST',body:{}})}catch{} const branchKey=state.user?.id?`center_edu_branch_${state.user.id}`:''; if(branchKey) window.localStorage.removeItem(branchKey); resetSessionState(); showLogin();});
+window.CenterEdu.logout = async () => {
+  try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch {}
+  const branchKey = state.user?.id ? `center_edu_branch_${state.user.id}` : '';
+  if (branchKey) window.localStorage.removeItem(branchKey);
+  resetSessionState();
+  showLogin();
+};
+$('#logout').addEventListener('click', window.CenterEdu.logout);
 function referenceNavPath(route) { return String(route || '/').split('?')[0] || '/'; }
 const NAV_GROUP_ORDER = ['Trang chủ','Tương tác','Đào tạo','CRM','Sale','Tài chính','Báo cáo','Khảo sát','CSO','Callcenter','Tài khoản','Thiết lập','Dashboard'];
 const ICON_PATHS = {
