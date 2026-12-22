@@ -327,7 +327,7 @@ function screenRendererForRoute(route) {
   return undefined;
 }
 function canAction(action='read') { return Array.isArray(state.policy?.allowed_actions) && state.policy.allowed_actions.includes(String(action).toLowerCase()); }
-function resetSessionState() { document.body.classList.remove('parent-app'); state.user=null; state.csrf=''; state.policy=null; state.data={}; state.tableRegistry={}; state.tableSeq=0; document.querySelectorAll('.topbar-panel,.notif-panel,.modal-backdrop').forEach(node=>node.remove()); }
+function resetSessionState() { document.body.classList.remove('parent-app'); state.user=null; state.csrf=''; state.policy=null; state.data={}; state.tableRegistry={}; state.tableSeq=0; document.querySelectorAll('.avatar-menu[open]').forEach(menu=>{menu.open=false;}); document.querySelectorAll('.topbar-panel,.notif-panel,.modal-backdrop').forEach(node=>node.remove()); }
 function accessDenied(screen=$('#screen')) {
   if (!screen) return;
   const fallback = canReadRoute('/dashboard/training') ? '/dashboard/training' : '/';

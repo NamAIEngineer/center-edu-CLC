@@ -149,13 +149,17 @@ try {
   await page.locator('tr').filter({ hasText: managerUsername }).waitFor();
   await screenshot(page, '05-admin-list-after-permission-edit.png');
 
-  await page.evaluate(async () => CenterEdu.api('/api/auth/logout', { method: 'POST', body: {} }));
-  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('.avatar-menu summary').click();
+  assert.equal(await page.locator('.avatar-menu').evaluate(menu => menu.open), true, 'the account menu should open before logout');
+  await screenshot(page, '06-account-menu-open-before-logout.png');
+  await page.locator('#logout').click();
   await page.locator('#login-view:not([hidden])').waitFor();
   await page.locator('[name=login]').fill(managerUsername);
   await page.locator('[name=password]').fill(staffPassword);
   await page.locator('#login-form button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
+  assert.equal(await page.locator('.avatar-menu').evaluate(menu => menu.open), false, 'the account menu should close after logout and stay closed for the next user');
+  await screenshot(page, '07-account-menu-closed-after-login.png');
   await page.evaluate(() => navigate('/center/staff'));
   await page.locator('#add-staff').waitFor();
   await page.locator('#add-staff').click();

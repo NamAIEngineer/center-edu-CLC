@@ -1,0 +1,37 @@
+# EasyUp customer follow-up — 2026-12-23
+
+## Unverified first
+
+- **UNKNOWN:** authenticated teacher and parent screens in the CenterOnline demo. Their supplied logins had already returned the generic login error in the prior role audit; this pass did not retry them. A public fetch of the supplied Drive link returned Google's virus-scan interstitial rather than the video. Existing role reports record that a browser preview reached only management/CRM content and that a separate download hit a quota block.
+- **IN_PROGRESS:** all-app acceptance, demo parity, and the live teacher/parent workflow checks. Local teacher and parent workflows pass in their focused QA reports, but they do not establish demo parity.
+- **IN_PROGRESS:** exact class-create save and roster flow on production. The training asset is deployed and hash-verified; this pass made no production class write.
+
+## EasyUp name, logo and responsive login — CUST1
+
+- Production `/api/brand` returned `name=Hệ thống anh ngữ Quốc tế EasyUp English`, address `175 Ngọc chi, Vĩnh Thanh, Hà Nội`, hotline `0867678896`, website `https://www.easyupenglish.edu.vn`, and a PNG logo.
+- The public login was opened in fresh browser pages at 1440×900, 1280×800, 768×1024, 430×932, 390×844, 360×800 and 390×667. The full name and PNG logo rendered at each size; the title measured 25.92 px at 1440, 23.04 px at 1280, and 21 px at tablet/mobile widths. Page errors were 0 and document width equalled the viewport at all seven sizes. At 390×667, the sign-in controls and hotline remained visible.
+- Live screenshots: [1440×900](../customer-feedback-login-permissions-20261223/live/1440x900.png), [1280×800](../customer-feedback-login-permissions-20261223/live/1280x800.png), [768×1024](../customer-feedback-login-permissions-20261223/live/768x1024.png), [430×932](../customer-feedback-login-permissions-20261223/live/430x932.png), [390×844](../customer-feedback-login-permissions-20261223/live/390x844.png), [360×800](../customer-feedback-login-permissions-20261223/live/360x800.png), and [390×667](../customer-feedback-login-permissions-20261223/live/390x667.png).
+- Current deployed commit at inspection was `811f673c8b12e70e3a63467bc2d4cc6d5502042e`. `/api/health` returned `ok: true`; public cache-busted `/app.js`, `/app.css` and `/modules/training_routes.js` SHA-256 values matched the checkout. The current code did not alter the live brand or invoice implementation.
+
+## Multiple permission groups and role enforcement — CUST2/CUST3
+
+- The exact-candidate local browser flow passed on disposable SQLite. It selected multiple groups independently, created a staff account, opened the edit form with saved groups selected, removed one group, saved and reloaded. `python3 -m unittest tests.test_staff_permission_groups -v` passed **9/9**.
+- Live EasyUp UI created one clearly synthetic staff account on the `QA EasyUp LIVE01 Branch` with `Quản lý khách hàng tiềm năng` and `Quản lý đào tạo`. The API read-back preserved both groups. On edit, both boxes reopened checked; removing CRM and saving left only Training after a full page reload.
+- With only Training assigned, the synthetic account opened `/training/class`; `/crm/potential` showed the access-denied screen; a GET to `/api/finance/bills` returned **403** and no response data was read or displayed.
+- Cleanup: Admin removed the remaining group and locked the same QA account. API read-back returned `active=0` and `roles=[]`; a controlled login attempt with the test account was rejected. The account remains as a locked QA row because the UI/API has no supported hard-delete action. No real user account, customer/student record, invoice or payment was changed.
+- Live UI evidence: [create form with two groups selected](../customer-feedback-login-permissions-20261223/live/live-staff-create-multigroup-before-save.png), [created account row](../customer-feedback-login-permissions-20261223/live/live-staff-created-two-groups.png), and [edited group after reload](../customer-feedback-login-permissions-20261223/live/live-staff-edited-permission-after-reload.png). The local test also has [permission edit](../customer-feedback-login-permissions-20261222/screenshots/03-admin-edit-existing-staff-permissions.png) and [account-menu screenshots](../easyup-account-menu-reset-20261223/screenshots/06-account-menu-open-before-logout.png).
+- Demo permission UI parity, invalid-group behavior in production, low-privilege administrator limits, branch mapping and optimistic-conflict behavior remain open. The local 9/9 API tests cover those server-side cases.
+
+## Logout overlay regression found and fixed locally
+
+- During the live role walkthrough, the account menu remained open across logout and the next login. Its `#logout` control covered the staff row's Edit button, and the browser correctly blocked the click.
+- Root cause: `resetSessionState()` cleared session data and other popovers but left the open `<details class="avatar-menu">` state behind.
+- Regression proof: the browser test failed before the fix (`the account menu should close after logout and stay closed for the next user`, actual `true`). The reset function now closes open avatar menus. The complete multi-permission browser flow passed after the fix and captured before/after screenshots.
+- Local screenshots: [menu before logout](../easyup-account-menu-reset-20261223/screenshots/06-account-menu-open-before-logout.png) and [menu closed after the next login](../easyup-account-menu-reset-20261223/screenshots/07-account-menu-closed-after-login.png).
+- The runtime change is currently in the local audit checkout and must be published and deployed through the existing release agent before it can be called live-fixed.
+
+## Related work still open
+
+- Invoice print brand fields have an existing live A4 proof in `docs/qa/finance-bill-print-only-20261223/report.md`; demo-only fields for parent/contact, VAT, amount in words and signatures are still unmatched to supported local data.
+- Local parent portal CRUD, linked-child scope, four sections, reload/logout and mobile proof is in `docs/qa/parent-portal-20261222/report.md`. Local teacher session scope, attendance, evaluations, homework, materials and mobile proof is in `docs/qa/teacher-role-browser-20261222/report.md`. No successful authenticated demo teacher/parent role session is established.
+- Continue the original whole-app matrix: CRM and admissions, class create/edit/roster, training routes, contracts/invoices/debt/reports, all roles/permissions, app management, responsive behavior, all CRUD loading/error/popup states, and purposeful motion. No overall parity or completion claim is made here.

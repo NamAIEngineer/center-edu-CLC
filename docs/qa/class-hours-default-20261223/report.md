@@ -25,3 +25,7 @@ All test runs used the existing Playwright workflow against a new temporary SQLi
 ## Release state and scope
 
 This is a local runtime change on the EasyUp audit branch. It has not yet been pushed to `main` or deployed. The exact production class-create save flow has not been written to or tested in the live system in this pass. This report verifies only the class-hours default and the existing local class workflow; all-app parity, other roles and screens remain open in [`HANDOFF.md`](../../parity/HANDOFF.md).
+
+## Release correction — 2026-12-23
+
+The release state above records the point when this report was first written and is superseded by the following proof. Commit `811f673c8b12e70e3a63467bc2d4cc6d5502042e` was subsequently pushed to `origin/main` and the existing release agent reported it deployed. Independent public GETs returned `/api/health` `ok: true` and `/modules/training_routes.js` SHA-256 `82cf2b956fe39e27a62713b77531a65465d6fd4827ce8a1964592e31924e42d1`, matching this checkout. No production class record was created or edited. The production class-create save and roster flow remain open.
