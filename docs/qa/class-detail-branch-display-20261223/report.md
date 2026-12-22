@@ -16,6 +16,8 @@
 
 ## Release state
 
-- **LOCAL_PASS** for API, UI and branch-scope regression.
-- **MAIN_PENDING / DEPLOYED_UNKNOWN / LIVE_PASS_PENDING.** This report alone does not prove publication or production. Send the exact tested source commit to the sole VPS release agent after code review and publication; repeat the same detail action on EasyUp after the agent confirms deployment.
+- **MAIN_PUBLISHED:** `d47c28bd609c4b7b451c45608e00c425c5428917` is verified at `origin/main`.
+- **DEPLOYED:** the sole VPS release agent confirmed this exact SHA active from `2e13db3b7401eb0f94e0bf857dcad2ef1b0c3714`. The agent reports a mode-0600 online SQLite backup with integrity PASS, active service, and internal/public health PASS. No database restore or business-data write was made.
+- **LIVE_PASS:** independently reloaded `https://easyupenglish.edu.vn/training/class/detail/3` in the authenticated QA browser. The existing QA class `QA-LIVE-WIZARD-20261223-01` changed from `—` to `QA EasyUp LIVE01 Branch`. Public `GET /api/health` returned `ok: true`.
+- Live screenshots: [`before deployment`](screenshots/live-before.png) and [`after d47c28b`](screenshots/live-after-d47c28b.png). No CRUD was performed after the pre-existing synthetic fixture was created.
 - The wider EasyUp parity goal remains active. Teacher/parent demo access, printed invoice parity and screen-by-screen menu/role acceptance remain open in `docs/parity/MATRIX.csv`.
