@@ -46,8 +46,20 @@ These checks cover login title sizing and staff permission create/edit behavior.
 - Public screenshots: [desktop](screenshots/06-live-production-login-desktop.png) and [mobile](screenshots/07-live-production-login-mobile.png). These were read-only GETs; no authenticated production record was changed.
 - The production edit of existing staff permission groups was not exercised. Local disposable-browser evidence remains the only create/edit/reload proof for that flow.
 
-## Reduced-motion follow-up — local candidate
+## Production UI-only multi-permission check — 2026-12-22
 
-- The shared stylesheet now applies near-zero animation and transition duration, one iteration, zero delay, and automatic scrolling when `prefers-reduced-motion: reduce` is active. Default motion is unchanged.
-- The disposable browser regression verified both reduced and default modes, including an infinite loading spinner, a component transition and scroll behavior. The browser flow, staff permission tests and syntax/diff checks passed on the candidate.
-- This CSS change is local and not yet published or deployed; the wider screen-by-screen motion and interaction audit remains open.
+- On the already authorized admin session in the QA branch, the staff list contained 0 rows. The add-staff dialog was opened without submitting it; `Quản lý khách hàng tiềm năng` and `Quản lý đào tạo` were both checked at once, and the form stated that multiple groups can be selected.
+- The dialog was canceled with **Hủy**. The staff list remained at 0 rows, so this inspection did not create or change a production account. No password was entered or saved.
+- Screenshot: [two permission groups selected in the unsaved form](screenshots/08-live-unsaved-multi-permission-form.png). This establishes live control usability only. Production persistence, edit/reopen, reload and permission enforcement remain open; local disposable tests cover those behaviors.
+
+## Reduced-motion follow-up — deployed and rechecked
+
+- Commit `2af7ed5a3af0f6e2e3935322eaa503d4c7f6f6f0` is on `origin/main` and was deployed to EasyUp by the release owner. A fresh cache-busted HTTPS GET returned HTTP 200 for `/app.css`; its SHA-256 matched the commit's `static/app.css` (`27edfce33c50c34804463b4006d1d80da545c44ed32f75a933eb5be0bf16f811`). `/api/health` returned `ok: true`.
+- Independent public Playwright recheck at 1440×900 and 390×844 measured the full center name at 30 px and 21 px, respectively; the logo loaded, document width matched each viewport, and there were no browser page errors. Screenshots: [desktop](screenshots/09-live-production-login-desktop.png) and [mobile with reduced motion](screenshots/10-live-production-login-mobile-reduced-motion.png).
+- With `prefers-reduced-motion: reduce`, a live DOM probe computed `animation-duration` and `transition-duration` as `1e-05s`, and root scroll behavior as `auto`. With no preference, both probe durations remained `1s`. This confirms the shared CSS rule is live; whole-app purposeful motion, action-specific loading feedback and slow/failing CRUD interaction review remain open.
+
+## CUST1 desktop title follow-up — local candidate
+
+- The live EasyUp title was 30 px on desktop. To make the customer's requested shrink more visible, the candidate changes the shared title clamp from 21–30 px to 21–26 px (`clamp(21px, 1.8vw, 26px)`). The mobile floor remains 21 px; no logo, contact or form styling changes.
+- `CENTER_EDU_VISUAL_CAPTURE_DIR=/tmp/easyup-cust1-smaller-20261222 node tests/browser/customer-feedback-login-permissions.mjs` passed on the test's disposable SQLite database. It verified about 26 px at 1440×1000 and 21 px at 390×844, then exercised multi-group staff create/reload, manager option limits, reduced/default motion, no page errors and no mobile horizontal overflow. Database cleanup is handled by the test.
+- This title follow-up is not yet on `main` or production. Live 26 px/21 px screenshots and cache-busted CSS verification are pending the release agent's deployment receipt.

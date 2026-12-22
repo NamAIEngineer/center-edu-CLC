@@ -54,7 +54,8 @@ try {
   await page.goto(base, { waitUntil: 'domcontentloaded' });
 
   const title = page.locator('#login-brand-name');
-  assert.equal(await title.evaluate(element => getComputedStyle(element).fontSize), '30px', 'desktop login heading should be capped at 30px');
+  const desktopTitleSize = await title.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
+  assert.ok(Math.abs(desktopTitleSize - 25.92) < 0.1, `desktop login heading should be about 26px, got ${desktopTitleSize}px`);
   await screenshot(page, '01-login-desktop.png');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await title.evaluate(element => getComputedStyle(element).fontSize), '21px', 'mobile login heading should stay at the readable 21px floor');

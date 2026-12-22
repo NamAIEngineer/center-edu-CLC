@@ -73,6 +73,12 @@ try {
     // Wait for async route renderers to replace the shell's loading state.
     // A fixed delay counted slow empty screens inconsistently under load.
     await page.waitForFunction(() => !/Đang tải dữ liệu…/.test(document.querySelector('#screen')?.innerText || ''), null, { timeout: 10000 });
+    try {
+      await page.waitForFunction(() => document.querySelectorAll('.modal-backdrop').length === 0, null, { timeout: 3000 });
+    } catch (error) {
+      const remaining = await page.locator('.modal-backdrop').evaluateAll(nodes => nodes.map(node => ({ className: node.className, text: node.innerText?.slice(0, 120) || '' })));
+      throw new Error(`A modal overlay appeared while loading ${route}: ${JSON.stringify(remaining)}`, { cause: error });
+    }
     await page.waitForTimeout(50);
     const state = await page.evaluate(() => {
       const screen = document.querySelector('#screen');
@@ -127,6 +133,7 @@ try {
       emptyGuideScreenshotRoute = route;
     }
     if (!state.cta && state.createActionIndex < 0) { missing.push({ route, visibleButtons: state.visibleButtons }); continue; }
+    assert.equal(await page.locator('.modal-backdrop').count(), 0, `no stale modal may block the first action on ${route}`);
     try {
       if (state.createActionIndex >= 0) await page.locator('#screen button').nth(state.createActionIndex).click();
       else await page.locator('#screen .empty-data-trigger').first().click();
@@ -139,6 +146,12 @@ try {
     }), route);
     if (!opened.dialog && !opened.routeChanged) dead.push(route);
     await page.keyboard.press('Escape');
+    try {
+      await page.waitForFunction(() => document.querySelectorAll('.modal-backdrop').length === 0, null, { timeout: 3000 });
+    } catch (error) {
+      const remaining = await page.locator('.modal-backdrop').evaluateAll(nodes => nodes.map(node => ({ className: node.className, text: node.innerText?.slice(0, 120) || '' })));
+      throw new Error(`Escape left a modal overlay open after the first action on ${route}: ${JSON.stringify(remaining)}`, { cause: error });
+    }
   }
   if (routes.includes('/training/daily-evaluation-v2')) {
     await page.route('**/api/classes*', route => route.abort());
