@@ -121,6 +121,8 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   const row = page.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).first();
   await row.locator('.potential-action-inline').waitFor({ state: 'visible' });
+  assert.equal(await row.locator('.potential-action-toggle').count(), 1, 'the lead row should show one clear action trigger');
+  assert.equal((await row.locator('.potential-action-inline').innerText()).trim(), 'Thao tác ▾');
   await shot(page, 'lead-row-after-reload.png');
   const lead = (await get('/api/potential-customers')).find(x => x.full_name === 'Khách thử sau lưu');
   assert.ok(lead?.id);
@@ -301,6 +303,8 @@ try {
   const saleLead = saleProspectsAfterReload.find(x => x.full_name === 'Khách Sale tự tạo');
   assert.ok(saleLead?.id, 'Sale-created lead should persist after reload');
   const saleRow = salePage.locator('#screen table tbody tr', { hasText: 'Khách Sale tự tạo' }).first();
+  await saleRow.locator('.potential-action-inline').waitFor({ state: 'visible' });
+  assert.equal(await saleRow.locator('.potential-action-toggle').count(), 1, 'Sale should also have one clear action trigger');
   await shot(salePage, 'sale-new-lead-visible-after-reload.png');
   await saleRow.locator('.potential-action-inline').click();
   const saleMenu = salePage.getByRole('menu', { name: 'Thao tác với Khách Sale tự tạo' });

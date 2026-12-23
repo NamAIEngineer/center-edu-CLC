@@ -412,6 +412,13 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - Five selected synthetic screenshots were visually reviewed and preserved in `docs/qa/app-management-recheck-20261223/`.
 - No demo, workspace or production DB was used. `APP-001` remains `IN_PROGRESS` because exact demo app-management parity is still UNKNOWN; no runtime change or deploy was made.
 
+## CRM post-save action discoverability — 2026-12-23
+
+- The prospect row had a visible `Thao tác ▾` control beneath the customer name and a duplicate `⋯` control in a trailing column. Removed the duplicate so each editable row has one clearly labeled trigger; the existing role-filtered menu is unchanged.
+- Local Playwright on a fresh disposable SQLite DB passed the full CRM post-save workflow. It now asserts one visible action trigger for both Admin and Sale, and continues to verify reload persistence, CRM actions, contract/student/guardian conversion, invoice, Sale financial denial and desktop/mobile menu bounds. JS syntax checks passed; no browser/console errors.
+- Visually reviewed screenshot: `docs/qa/crm-action-discovery-20261223/screenshots/01-admin-post-save-actions.png`. Full evidence: `docs/qa/crm-action-discovery-20261223/report.md`.
+- **Limits:** this is a local UX improvement, not proof of demo parity or the cause of an individual user's missing menu. Production/demo data was not written. Runtime change is awaiting exact-SHA publication/release and independent live asset check; whole-app goal remains active.
+
 ## Invoice print and finance recheck — 2026-12-23
 
 - Re-ran `tests.test_finance_bill_workflow`: **8/8 PASS** using temporary SQLite. The browser flow used the current public EasyUp logo only as a local fixture. The reviewed invoice print-view image is `docs/qa/finance-bill-print-only-20261223/screenshots/06-local-print-recheck-with-easyup-logo.png`; the separate Chromium PDF evidence establishes A4 page geometry.
