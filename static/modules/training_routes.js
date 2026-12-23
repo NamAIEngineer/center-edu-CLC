@@ -4901,6 +4901,13 @@ function renderClassListContent(target, state) {
   [0, 40, 140].forEach((delay) => setTimeout(() => reconcileObservedControls(target, '/training/class'), delay));
 }
 
+function renderClassListTableContent(target, state) {
+  const current = target.querySelector('.table-card');
+  const replacement = renderClassTable(state);
+  if (current) current.replaceWith(replacement);
+  else target.append(replacement);
+}
+
 async function renderTrainingClassProjection(target, { api } = {}) {
   if (!target || typeof api !== 'function') return false;
   let baseRows;
@@ -4950,7 +4957,7 @@ async function renderTrainingClassProjection(target, { api } = {}) {
     const query = classListQuery(state.filters);
     state.loading = true;
     state.error = false;
-    renderClassListContent(target, state);
+    renderClassListTableContent(target, state);
     try {
       const classResult = (query || state.filters.study_status?.length) ? await classSelectionResponse(api, state.filters, state.baseRows, state.timetableRows)
         : { rows: state.baseRows, searchApplied: true };
@@ -4972,13 +4979,13 @@ async function renderTrainingClassProjection(target, { api } = {}) {
       state.rows = rows; state.page = 1;
       if (sequence !== state.requestSequence) return;
       state.loading = false;
-      renderClassListContent(target, state);
+      renderClassListTableContent(target, state);
     } catch (_error) {
       if (sequence !== state.requestSequence) return;
       state.loading = false;
       state.error = true;
       state.rows = [];
-      renderClassListContent(target, state);
+      renderClassListTableContent(target, state);
     }
   };
   // Keep the default "Đang học" chip authoritative on the first render too.

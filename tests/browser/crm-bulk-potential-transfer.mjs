@@ -31,6 +31,10 @@ const capture = async (page, name) => {
   if (!captureDir) return;
   await page.locator('.request-feedback').waitFor({ state: 'hidden' });
   mkdirSync(captureDir, { recursive: true });
+  await page.evaluate(() => new Promise(resolve => {
+    window.scrollTo(0, 0);
+    requestAnimationFrame(() => requestAnimationFrame(resolve));
+  }));
   await page.screenshot({ path: join(captureDir, name), fullPage: true });
 };
 
@@ -112,11 +116,18 @@ try {
     documentWidth: document.documentElement.scrollWidth,
     viewportWidth: innerWidth,
     dialog: document.querySelector('[role="dialog"]').getBoundingClientRect().toJSON(),
+    footer: document.querySelector('.potential-transfer-footer').getBoundingClientRect().toJSON(),
+    fields: (() => { const node = document.querySelector('.potential-transfer-fields'); return { scrollHeight: node.scrollHeight, clientHeight: node.clientHeight }; })(),
   }));
   assert.ok(mobileFit.documentWidth <= mobileFit.viewportWidth, JSON.stringify(mobileFit));
   assert.ok(mobileFit.dialog.left >= 0 && mobileFit.dialog.right <= mobileFit.viewportWidth, JSON.stringify(mobileFit));
+  assert.ok(mobileFit.footer.top >= mobileFit.dialog.top && mobileFit.footer.bottom <= mobileFit.dialog.bottom, JSON.stringify(mobileFit));
+  assert.ok(mobileFit.footer.bottom <= 844, JSON.stringify(mobileFit));
+  assert.ok(mobileFit.fields.scrollHeight > mobileFit.fields.clientHeight, `long form fields must scroll separately from the footer: ${JSON.stringify(mobileFit)}`);
   await dialog.locator('[name=sale_owner]').scrollIntoViewIfNeeded();
   assert.equal(await dialog.locator('[name=sale_owner]').isVisible(), true);
+  const saveBounds = await dialog.locator('[data-transfer-save]').boundingBox();
+  assert.ok(saveBounds && saveBounds.y >= 0 && saveBounds.y + saveBounds.height <= 844, `save action remains visible after field scroll: ${JSON.stringify(saveBounds)}`);
   await capture(adminPage, 'crm-bulk-transfer-form-mobile.png');
 
   let releaseBulkTransfer;

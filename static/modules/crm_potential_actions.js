@@ -25,7 +25,27 @@ async function transferModal(centerEdu) {
     .map(branch => ({ id: String(branch.id), name: String(branch.name || branch.code || branch.id) }));
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
-  wrap.innerHTML = `<div class="modal modal-wide potential-transfer-modal" role="dialog" aria-modal="true" aria-labelledby="potential-transfer-title"><h2 id="potential-transfer-title">Chuyển khách hàng</h2><p class="muted">Chọn hồ sơ, nhân viên sale phụ trách và chi nhánh cần chuyển đến.</p><form><div class="potential-transfer-lists"><label>Danh sách khách hàng (${data.length})<input type="search" placeholder="Tìm theo tên hoặc mã khách hàng" data-transfer-search><select multiple size="10" aria-label="Danh sách khách hàng" data-transfer-source>${data.map(row => `<option value="${esc(row.id)}">${esc(row.full_name)} (${esc(row.customer_code)})</option>`).join('')}</select></label><div class="potential-transfer-list-actions"><button type="button" class="ghost" data-transfer-add>Thêm ›</button><button type="button" class="ghost" data-transfer-remove>‹ Bỏ</button></div><label>Hồ sơ sẽ chuyển <span data-transfer-count>0 / 900</span><select multiple size="10" aria-label="Hồ sơ sẽ chuyển" data-transfer-selected></select></label></div><div class="form-grid"><label>Chi nhánh<select name="branch_id"><option value="">Giữ nguyên chi nhánh</option>${branches.map(branch => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('')}</select></label><label>Nhân viên sale phụ trách<input name="sale_owner" list="potential-transfer-owners" autocomplete="off" placeholder="Chọn hoặc nhập tên nhân viên" required><datalist id="potential-transfer-owners">${owners.map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary" data-transfer-save disabled>Lưu thay đổi</button></div><p class="error modal-error" role="alert" aria-live="polite"></p></form></div>`;
+  wrap.innerHTML = `<div class="modal modal-wide potential-transfer-modal" role="dialog" aria-modal="true" aria-labelledby="potential-transfer-title">
+    <h2 id="potential-transfer-title">Chuyển khách hàng</h2>
+    <p class="muted">Chọn hồ sơ, nhân viên sale phụ trách và chi nhánh cần chuyển đến.</p>
+    <form>
+      <div class="potential-transfer-fields">
+        <div class="potential-transfer-lists">
+          <label>Danh sách khách hàng (${data.length})<input type="search" placeholder="Tìm theo tên hoặc mã khách hàng" data-transfer-search><select multiple size="10" aria-label="Danh sách khách hàng" data-transfer-source>${data.map(row => `<option value="${esc(row.id)}">${esc(row.full_name)} (${esc(row.customer_code)})</option>`).join('')}</select></label>
+          <div class="potential-transfer-list-actions"><button type="button" class="ghost" data-transfer-add>Thêm ›</button><button type="button" class="ghost" data-transfer-remove>‹ Bỏ</button></div>
+          <label>Hồ sơ sẽ chuyển <span data-transfer-count>0 / 900</span><select multiple size="10" aria-label="Hồ sơ sẽ chuyển" data-transfer-selected></select></label>
+        </div>
+        <div class="form-grid">
+          <label>Chi nhánh<select name="branch_id"><option value="">Giữ nguyên chi nhánh</option>${branches.map(branch => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('')}</select></label>
+          <label>Nhân viên sale phụ trách<input name="sale_owner" list="potential-transfer-owners" autocomplete="off" placeholder="Chọn hoặc nhập tên nhân viên" required><datalist id="potential-transfer-owners">${owners.map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist></label>
+        </div>
+      </div>
+      <div class="potential-transfer-footer">
+        <div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary" data-transfer-save disabled>Lưu thay đổi</button></div>
+        <p class="error modal-error" role="alert" aria-live="polite"></p>
+      </div>
+    </form>
+  </div>`;
   document.body.append(wrap);
   const form = wrap.querySelector('form');
   const source = wrap.querySelector('[data-transfer-source]');
@@ -107,6 +127,6 @@ export function register(centerEdu = globalThis.CenterEdu) {
     finally { stopLoading(); }
   });
   const style = document.createElement('style');
-  style.textContent = '.potential-transfer-modal{width:min(1050px,94vw);max-height:min(90vh,900px);overflow:auto}.potential-transfer-lists{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:20px;margin-bottom:24px}.potential-transfer-lists select{width:100%;min-width:0;border:1px solid #ebedf2;border-radius:3px;padding:6px;background:white;color:#575962}.potential-transfer-lists input{height:35px;border-radius:4px}.potential-transfer-list-actions{display:flex;flex-direction:column;justify-content:center;gap:10px}.potential-transfer-lists label{min-width:0;font-weight:400}.potential-transfer-modal .form-grid select,.potential-transfer-modal .form-grid input{height:38px;border-radius:4px}.potential-transfer-modal .form-grid label{font-weight:400}@media(max-width:650px){.potential-transfer-modal{width:min(94vw,520px);padding:18px;max-height:92vh}.potential-transfer-lists{grid-template-columns:minmax(0,1fr);gap:10px}.potential-transfer-list-actions{flex-direction:row}.potential-transfer-lists select{height:140px}.potential-transfer-modal .form-actions{flex-wrap:wrap}}@media(prefers-reduced-motion:reduce){.potential-transfer-modal .button-spinner{animation:none}}';
+  style.textContent = '.potential-transfer-modal{display:flex;flex-direction:column;width:min(1050px,94vw);max-height:min(90vh,900px);overflow:hidden}.potential-transfer-modal form{display:flex;flex:1 1 auto;flex-direction:column;min-height:0}.potential-transfer-fields{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}.potential-transfer-footer{flex:0 0 auto;padding-top:12px;margin-top:12px;border-top:1px solid #e8ebf2;background:#fff}.potential-transfer-footer .form-actions{margin-top:0}.potential-transfer-footer .modal-error:empty{display:none}.potential-transfer-lists{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:20px;margin-bottom:24px}.potential-transfer-lists select{width:100%;min-width:0;border:1px solid #ebedf2;border-radius:3px;padding:6px;background:white;color:#575962}.potential-transfer-lists input{height:35px;border-radius:4px}.potential-transfer-list-actions{display:flex;flex-direction:column;justify-content:center;gap:10px}.potential-transfer-lists label{min-width:0;font-weight:400}.potential-transfer-modal .form-grid select,.potential-transfer-modal .form-grid input{height:38px;border-radius:4px}.potential-transfer-modal .form-grid label{font-weight:400}@media(max-width:650px){.potential-transfer-modal{width:min(94vw,520px);padding:18px;max-height:92vh}.potential-transfer-lists{grid-template-columns:minmax(0,1fr);gap:10px}.potential-transfer-list-actions{flex-direction:row}.potential-transfer-lists select{height:140px}.potential-transfer-modal .form-actions{flex-wrap:wrap}}@media(prefers-reduced-motion:reduce){.potential-transfer-modal .button-spinner{animation:none}}';
   document.head.append(style);
 }

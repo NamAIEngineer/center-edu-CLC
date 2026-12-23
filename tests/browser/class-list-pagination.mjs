@@ -29,6 +29,7 @@ const pageErrors = [];
 const capture = async name => {
   if (!captureDir) return;
   await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.scrollTo(0, 0));
   mkdirSync(captureDir, { recursive: true });
   await page.screenshot({ path: join(captureDir, name), fullPage: true });
 };
@@ -213,6 +214,24 @@ try {
   assert.match(plannedProgress, /Chưa học/, 'the all-states list should render planned status like the demo');
   assert.match(plannedProgress, /0\/12/, 'the planned state should remain alongside session progress');
   await capture('class-list-status-progress.png');
+
+  await page.goto(`${base}/training/class`);
+  await page.locator('[data-training-observed-route="/training/class"] .training-observed-filters').waitFor();
+  const statusTrigger = page.locator('#screen button.class-filter-multiselect[aria-label="Trạng thái học"]');
+  await statusTrigger.click();
+  const statusDialog = page.getByRole('dialog', { name: 'Trạng thái học' });
+  await statusDialog.waitFor();
+  await statusDialog.locator('label').filter({ hasText: 'Chưa học' }).locator('input').check();
+  await statusDialog.waitFor({ state: 'visible' });
+  await statusDialog.locator('label').filter({ hasText: 'Đang học' }).locator('input').uncheck();
+  await statusDialog.waitFor({ state: 'visible' });
+  await page.waitForFunction(id => {
+    const rows = [...document.querySelectorAll('#screen tbody tr[data-class-id]')];
+    return rows.length === 1 && rows[0].dataset.classId === String(id);
+  }, planned.id);
+  assert.match(await statusTrigger.innerText(), /Chưa học/, 'the multi-status filter keeps the planned status selected');
+  await capture('class-list-multi-status-filter.png');
+
   assert.deepEqual(pageErrors, []);
   console.log('PASS class list/detail: demo columns and status/progress, pagination, search, empty state, reload, and all four course actions open their persisted course routes');
 } finally {

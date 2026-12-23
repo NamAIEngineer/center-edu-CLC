@@ -372,3 +372,19 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - Four local report browser tests passed. The learning-registration report recovered from a simulated fetch failure with localized retry guidance, kept branch/class filtering consistent, translated the entered date range to ISO request values, and preserved the values after a delayed screen update. CRM care-center/group/sale tabs and grouped headers matched the recorded reference structure. Finance debt showed 36 UI columns and matching CSV header tail. Learning-registration/student-pause stable columns (12/10) and teacher-hours date columns matched their filters.
 - New evidence and four failure/recovery/filter screenshots: `docs/qa/report-workflows-20261223/report.md`. The 390/1440 debt screenshots link to the fresh all-route captures.
 - The browser runs used local temporary SQLite databases, cleaned after each run. These results do not establish report formulas or exact live demo parity. `REP-001` stays IN_PROGRESS; no runtime source changed.
+
+## CRM bulk-transfer mobile action fix — 2026-12-23
+
+- The bulk-transfer dialog previously put its action row in the same long scroll area as the selectable prospects and assignment fields. At 390 × 844 the `Hủy` / `Lưu thay đổi` row could sit below the visible form. The dialog now scrolls fields separately and keeps the action/error footer visible.
+- Playwright passes on both Admin CRM and Sale route entry points; verifies the footer bounds and Save button remain within the mobile viewport after scrolling. Admin moves two synthetic leads to another branch/Sale; reload preserves both assignments and each care history. A CRM permission-group account can reassign within scope; Sale-only cannot see the bulk action, cannot edit branch/owner, and direct writes return 403. Loading, CSV scope, mobile width and zero page errors also pass. Python API tests 4/4 PASS; JS syntax checks PASS.
+- Nine screenshots and test details are in `docs/qa/crm-bulk-transfer-ux-20261223/report.md`. A fresh disposable SQLite DB and random passwords were removed after the run; no demo or production writes.
+- Full Python suite after both runtime fixes: **455/455 PASS** (110 root, 317 under `tests/`, 28 under `modules/tests/`). CRM browser/API and class-list browser regressions pass on isolated fixtures.
+- Runtime deployment is pending the tested commit and independent production check. Demo transfer parity and `CRM-001` remain open.
+
+## Class status filter refresh — 2026-12-23
+
+- Selecting a class-study status rebuilt the entire class list and detached the active checkbox. This prevented reliable consecutive selections in the multi-select filter.
+- The class list now updates only its table during filter refresh, leaving the current filter controls and open menu mounted through loading, success, and error states.
+- `tests/browser/class-list-pagination.mjs` passes the prior class-list checks and a regression sequence that adds `Chưa học`, removes `Đang học`, keeps the menu open, and shows only the synthetic planned class. The disposable database is removed in `finally`; no demo or production records were changed. `node --check` passes for the renderer and test. Full Python suite after the change: **455/455 PASS**.
+- Screenshot and full evidence are in `docs/qa/class-list-pagination-20261223/report.md`. Exact demo status-filter semantics remain open under `TRN-001`.
+- The CRM mobile footer fix and this class-filter fix are awaiting the final full test run and release to the VPS agent.
