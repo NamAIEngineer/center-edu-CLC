@@ -83,7 +83,25 @@ try {
     const student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
       student_code: 'FEEDBACK-STUDENT', full_name: 'Học viên kiểm thử', email: 'class-feedback@example.test', branch_id: branch.id,
     } })).data;
-    return { course: created, alternateCourse, student, roomA, roomB, branch };
+    const teacherA = (await CenterEdu.api('/api/teachers', { method: 'POST', body: {
+      full_name: 'Giáo viên kiểm thử A', username: 'feedback_teacher_a', email: 'feedback-teacher-a@example.test', password: 'feedback-class-disposable-test',
+    } })).data;
+    const teacherB = (await CenterEdu.api('/api/teachers', { method: 'POST', body: {
+      full_name: 'Giáo viên kiểm thử B', username: 'feedback_teacher_b', email: 'feedback-teacher-b@example.test', password: 'feedback-class-disposable-test',
+    } })).data;
+    const sessionSlotA = (await CenterEdu.api('/api/session-slots', { method: 'POST', body: {
+      code: 'QA-CLASS-MONDAY', name: 'Lịch Thứ Hai', start_time: '18:30', end_time: '20:00', day_of_weeks: [1],
+    } })).data;
+    const sessionSlotB = (await CenterEdu.api('/api/session-slots', { method: 'POST', body: {
+      code: 'QA-CLASS-WEDNESDAY', name: 'Lịch Thứ Tư', start_time: '17:00', end_time: '18:30', day_of_weeks: [3],
+    } })).data;
+    const sessionSlotC = (await CenterEdu.api('/api/session-slots', { method: 'POST', body: {
+      code: 'QA-CLASS-TUESDAY', name: 'Lịch Thứ Ba', start_time: '18:00', end_time: '19:30', day_of_weeks: [2],
+    } })).data;
+    const sessionSlotD = (await CenterEdu.api('/api/session-slots', { method: 'POST', body: {
+      code: 'QA-CLASS-THURSDAY', name: 'Lịch Thứ Năm', start_time: '16:00', end_time: '17:30', day_of_weeks: [4],
+    } })).data;
+    return { course: created, alternateCourse, student, roomA, roomB, branch, teacherA, teacherB, sessionSlotA, sessionSlotB, sessionSlotC, sessionSlotD };
   });
   await page.evaluate(() => navigate('/training/class?study_status=all'));
   const addClass = page.getByRole('button', { name: 'Thêm mới', exact: true });
@@ -102,7 +120,7 @@ try {
   await page.waitForURL(/\/training\/class\/create$/);
   const loadError = page.locator('.training-class-reference-error');
   await loadError.waitFor();
-  assert.match(await loadError.innerText(), /Không thể tải khóa học, giáo viên hoặc phòng học/);
+  assert.match(await loadError.innerText(), /Không thể tải khóa học, giáo viên, phòng học hoặc ca học/);
   assert.doesNotMatch(await loadError.innerText(), /failed to fetch/i);
   assert.equal(await page.locator('.training-create-wizard').count(), 0, 'do not show an empty class form when required references failed');
   await capture('class-reference-load-error.png');
@@ -141,6 +159,7 @@ try {
   await form.locator('[name=course_id]').selectOption(String(setup.course.id));
   await form.locator('[name=number_of_session]').fill('3');
   await form.locator('[name=name]').fill('Lớp phản hồi');
+  await form.locator('[name=teacher_id]').selectOption(String(setup.teacherA.id));
   const classCode = await form.locator('[name=code]').inputValue();
   assert.match(classCode, /^LOP-PHAN-HOI-[A-Z0-9]+$/, 'class code should be prefilled and distinct from the class name');
   assert.match(await form.locator('.training-wizard-field:has([name="name"])').innerText(), /\*/);
@@ -241,23 +260,27 @@ try {
   assert.equal((await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, savedClassAfterStepOne.id)).length, 0, 'no timetable should exist before step 2 is saved');
   const slots = form.locator('[data-weekly-slot]');
   assert.equal(await slots.count(), 2);
+  assert.equal(await form.locator('[name=weekly_teacher_id]').count(), 2);
+  assert.deepEqual(await form.locator('[name=weekly_teacher_id]').evaluateAll(nodes => nodes.map(node => node.value)), [String(setup.teacherA.id), String(setup.teacherA.id)], 'class-level teacher should seed both weekly lesson assignments');
   for (const slot of await slots.all()) {
     const duplicateRoomLabels = await slot.locator('[name=weekly_room] option').allTextContents();
     assert.ok(duplicateRoomLabels.some(label => label.includes(`${setup.roomA.code} — ${setup.roomA.name}`)));
     assert.ok(duplicateRoomLabels.some(label => label.includes(`${setup.roomB.code} — ${setup.roomB.name}`)));
   }
-  await slots.nth(0).locator('[name=weekly_day]').selectOption('1');
-  await slots.nth(0).locator('[name=weekly_start_time]').fill('18:30');
-  await slots.nth(0).locator('[name=weekly_end_time]').fill('20:00');
+  await slots.nth(0).locator('[name=weekly_session_slot]').selectOption(`slot:1:${setup.sessionSlotA.id}`);
   await slots.nth(0).locator('[name=weekly_room]').selectOption(String(setup.roomA.id));
-  await slots.nth(1).locator('[name=weekly_day]').selectOption('1');
-  await slots.nth(1).locator('[name=weekly_start_time]').fill('17:00');
-  await slots.nth(1).locator('[name=weekly_end_time]').fill('18:30');
+  await slots.nth(1).locator('[name=weekly_session_slot]').selectOption(`slot:1:${setup.sessionSlotA.id}`);
   await slots.nth(1).locator('[name=weekly_room]').selectOption(String(setup.roomB.id));
+  await slots.nth(1).locator('[name=weekly_teacher_id]').selectOption(String(setup.teacherB.id));
   await form.locator('.training-wizard-actions button[type=submit]').click();
   await form.getByRole('alert').getByText(/hai thứ khác nhau/i).waitFor();
-  await slots.nth(1).locator('[name=weekly_day]').selectOption('3');
+  await slots.nth(1).locator('[name=weekly_session_slot]').selectOption(`slot:3:${setup.sessionSlotB.id}`);
   assert.equal(await form.getByRole('alert').isHidden(), true, 'correcting the duplicate weekday should clear stale feedback');
+  await slots.nth(1).locator('[name=weekly_teacher_id]').selectOption('');
+  await form.locator('.training-wizard-actions button[type=submit]').click();
+  await form.getByRole('alert').getByText(/hãy chọn giáo viên/i).waitFor();
+  await slots.nth(1).locator('[name=weekly_teacher_id]').selectOption(String(setup.teacherB.id));
+  assert.equal(await form.getByRole('alert').isHidden(), true, 'selecting a teacher should clear the missing-teacher feedback');
   await slots.nth(1).locator('[name=weekly_end_time]').dispatchEvent('change');
   assert.equal(await form.locator('[name=close_at]').inputValue(), '2026-12-09');
   assert.equal(await form.getByRole('alert').isVisible(), false, 'correcting the second weekday should clear the stale validation message');
@@ -313,6 +336,8 @@ try {
   const createdSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, classroom.id);
   assert.deepEqual(createdSessions.map(item => item.classroom_id), [setup.roomB.id, setup.roomA.id, setup.roomB.id]);
   assert.deepEqual(createdSessions.map(item => item.room), ['Phòng kiểm thử trùng tên', 'Phòng kiểm thử trùng tên', 'Phòng kiểm thử trùng tên']);
+  assert.deepEqual(createdSessions.map(item => item.teacher_id), [setup.teacherB.id, setup.teacherA.id, setup.teacherB.id], 'each weekly slot must save its selected teacher across recurring dates');
+  assert.deepEqual(createdSessions.map(item => item.session_slot_id), [setup.sessionSlotB.id, setup.sessionSlotA.id, setup.sessionSlotB.id], 'each recurring session must persist the configured Ca học');
   let roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
   assert.equal(roster.rows.length, 0, 'new class should open its empty roster before enrollment');
   await page.getByRole('button', { name: 'Quay lại' }).click();
@@ -431,13 +456,14 @@ try {
   await capture('class-detail-after-replacement.png');
   const finalClass = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}`)).data, classroom.id);
   assert.equal(finalClass.end_date, '2026-12-10');
-  const futureClass = await page.evaluate(async ({ courseId, roomA, roomB }) => (await CenterEdu.api('/api/classes/workflow', { method: 'POST', body: {
+  const futureClass = await page.evaluate(async ({ courseId, roomA, roomB, teacherA, teacherB }) => (await CenterEdu.api('/api/classes/workflow', { method: 'POST', body: {
     course_id: courseId, code: 'FEEDBACK-FUTURE', name: 'Feedback Future', start_date: '2099-01-01',
+    teacher_id: teacherA,
     weekly_slots: [
-      { weekday: 1, start_time: '18:00', end_time: '19:30', classroom_id: roomA },
-      { weekday: 3, start_time: '17:00', end_time: '18:30', classroom_id: roomB },
+      { weekday: 1, start_time: '18:00', end_time: '19:30', classroom_id: roomA, teacher_id: teacherA },
+      { weekday: 3, start_time: '17:00', end_time: '18:30', classroom_id: roomB, teacher_id: teacherB },
     ], sessions: [], student_ids: [],
-  } })).data.class, { courseId: setup.course.id, roomA: setup.roomA.id, roomB: setup.roomB.id });
+  } })).data.class, { courseId: setup.course.id, roomA: setup.roomA.id, roomB: setup.roomB.id, teacherA: setup.teacherA.id, teacherB: setup.teacherB.id });
   await page.goto(`${base}/training/class?study_status=all&edit=${futureClass.id}`);
   const futureEdit = page.locator('.training-class-edit-form');
   await futureEdit.waitFor();
@@ -448,12 +474,10 @@ try {
     await capture('class-edit-mobile.png');
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
-  await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_day]').selectOption('2');
-  await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_day]').selectOption('4');
+  await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_session_slot]').selectOption(`slot:2:${setup.sessionSlotC.id}`);
+  await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_session_slot]').selectOption(`slot:4:${setup.sessionSlotD.id}`);
   await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_room]').selectOption(String(setup.roomB.id));
   await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_room]').selectOption(String(setup.roomA.id));
-  await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_start_time]').fill('16:00');
-  await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_end_time]').fill('17:30');
   await futureEdit.locator('[name=effective_from]').fill('2099-01-01');
   await futureEdit.getByRole('button', { name: 'Lưu' }).click();
   await futureEdit.waitFor({ state: 'detached' });
@@ -461,6 +485,8 @@ try {
   assert.deepEqual(futureSessions.filter(item => item.status === 'SCHEDULED').map(item => new Date(`${item.session_date}T00:00:00Z`).getUTCDay()), [4, 2, 4]);
   assert.equal(futureSessions.find(item => item.start_time === '16:00')?.classroom_id, setup.roomA.id);
   assert.equal(futureSessions.find(item => item.start_time === '16:00')?.room, setup.roomA.name);
+  assert.deepEqual(futureSessions.filter(item => item.status === 'SCHEDULED').map(item => item.teacher_id), [setup.teacherB.id, setup.teacherA.id, setup.teacherB.id], 'editing recurring slots must preserve each assigned teacher');
+  assert.deepEqual(futureSessions.filter(item => item.status === 'SCHEDULED').map(item => item.session_slot_id), [setup.sessionSlotD.id, setup.sessionSlotC.id, setup.sessionSlotD.id], 'editing recurring slots must persist the newly selected Ca học');
   await page.evaluate(() => navigate('/training/timetable'));
   const matrix = page.locator('.timetable-matrix-card table');
   await matrix.waitFor();

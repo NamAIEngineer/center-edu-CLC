@@ -836,7 +836,7 @@ textarea {
 .training-class-edit-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; width: 100%; box-sizing: border-box; padding: 18px; border: 1px solid #e0e6ef; border-radius: 9px; background: #fff; text-align: left; }
 .training-class-edit-form > label { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
 .training-class-edit-form > label input,.training-class-edit-form > label select,.training-class-edit-form > label textarea { width: 100%; min-height: 40px; box-sizing: border-box; }
-.training-class-edit-form > .training-weekly-slots,.training-class-edit-form > .training-wizard-schedule-preview,.training-class-edit-form > .form-error { grid-column: 1 / -1; }
+.training-class-edit-form > .training-weekly-slots,.training-class-edit-form > .training-wizard-schedule-preview,.training-class-edit-form > .training-wizard-help,.training-class-edit-form > .form-error { grid-column: 1 / -1; }
 .training-class-create-title { margin: 0 0 14px; font-size: 20px; line-height: 1.35; }
 .training-class-create-wizard { max-width: none; margin: 0; padding: 0; border: 0; border-radius: 0; box-shadow: none; }
 .training-class-create-wizard .training-class-create-steps { margin-bottom: 18px; }

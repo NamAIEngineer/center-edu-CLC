@@ -63,7 +63,10 @@ class ClassWeeklySlotsTests(unittest.TestCase):
         before = self.service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0]
         bad = [two_slots(1, 1), two_slots()[:1],
                [{**two_slots()[0], "end_time": "17:00"}, two_slots()[1]],
-               [{**two_slots()[0], "weekday": True}, two_slots()[1]]]
+               [{**two_slots()[0], "weekday": True}, two_slots()[1]],
+               [{**two_slots()[0], "teacher_id": self.admin["id"]}, two_slots()[1]],
+               [{**two_slots()[0], "teacher_id": 1.5}, two_slots()[1]],
+               [{**two_slots()[0], "session_slot_id": 1.5}, two_slots()[1]]]
         for index, slots in enumerate(bad):
             with self.subTest(index=index), self.assertRaises(AppError):
                 self.create(code=f"INVALID-{index}", slots=slots)
@@ -73,6 +76,103 @@ class ClassWeeklySlotsTests(unittest.TestCase):
                 "weekly_slots": two_slots(), "sessions": [{"session_date": "2027-01-02", "start_time": "18:00", "end_time": "19:30"}],
             })
         self.assertEqual(self.service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0], before)
+
+    def test_two_weekly_slots_keep_distinct_teachers_and_scope_teacher_reads(self):
+        teachers = self.service.db.execute(
+            "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 2"
+        ).fetchall()
+        if len(teachers) < 2:
+            self.service.db.execute(
+                "INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)",
+                ("qa_weekly_slot_teacher", "qa-weekly-slot-teacher@example.test", "QA weekly-slot teacher",
+                 password_hash("disposable-test-only"), "TEACHER"),
+            )
+            self.service.db.commit()
+            teachers = self.service.db.execute(
+                "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 2"
+            ).fetchall()
+        self.assertEqual(len(teachers), 2)
+        primary, per_session = teachers
+        student_id = self.service.db.execute(
+            "SELECT id FROM students WHERE status='ACTIVE' ORDER BY id LIMIT 1"
+        ).fetchone()[0]
+        start = (vietnam_today() + dt.timedelta(days=21)).isoformat()
+        slots = two_slots()
+        slots[0]["teacher_id"] = primary["id"]
+        slots[1]["teacher_id"] = per_session["id"]
+        created = self.service.create_class_workflow(self.admin, {
+            "course_id": self.course_id, "code": "QA-PER-SESSION-TEACHERS", "name": "QA per-session teachers",
+            "start_date": start, "teacher_id": primary["id"], "weekly_slots": slots,
+            "sessions": [], "student_ids": [student_id],
+        })
+        class_id = created["class"]["id"]
+        sessions = self.service.class_sessions(self.admin, class_id)
+        self.assertEqual({row["teacher_id"] for row in sessions if row["session_date"]},
+                         {primary["id"], per_session["id"]})
+        self.assertTrue(all(row["teacher"] for row in sessions))
+
+        updated_slots = [dict(slots[0], teacher_id=per_session["id"]), dict(slots[1], teacher_id=primary["id"])]
+        updated = self.service.update_class_schedule(self.admin, class_id, {
+            "version": created["class"]["version"], "effective_from": start,
+            "weekly_slots": updated_slots,
+            "class_updates": {"name": "QA per-session teachers", "code": "QA-PER-SESSION-TEACHERS",
+                              "course_id": self.course_id, "sessions_count": 8},
+        })
+        self.assertEqual({row["teacher_id"] for row in updated["sessions"]},
+                         {primary["id"], per_session["id"]})
+        teachers_by_day = {
+            dt.date.fromisoformat(row["session_date"]).isoweekday(): row["teacher_id"]
+            for row in updated["sessions"]
+        }
+        self.assertEqual(teachers_by_day, {1: per_session["id"], 3: primary["id"]})
+
+        secondary_rows = self.service.class_sessions(per_session, class_id)
+        self.assertTrue(secondary_rows)
+        self.assertEqual({row["teacher_id"] for row in secondary_rows}, {per_session["id"]})
+        assigned_session = secondary_rows[0]
+        detail = self.service.timetable_detail(per_session, assigned_session["id"])
+        self.assertEqual(detail["teacher_id"], per_session["id"])
+        roster = self.service.class_students(per_session, class_id, session_date=assigned_session["session_date"])
+        self.assertEqual([row["student_id"] for row in roster["rows"]], [student_id])
+        other_session = next(row for row in updated["sessions"] if row["teacher_id"] == primary["id"])
+        with self.assertRaises(AppError) as denied:
+            self.service.timetable_detail(per_session, other_session["id"])
+        self.assertEqual(denied.exception.status, 403)
+
+    def test_configured_session_slots_drive_class_time_and_persist(self):
+        monday = self.service.add_session_slot(self.admin, {
+            "code": "QA-WEEKLY-MONDAY", "name": "Ca thứ Hai QA", "start_time": "18:30", "end_time": "20:00",
+            "day_of_weeks": [1],
+        })
+        wednesday = self.service.add_session_slot(self.admin, {
+            "code": "QA-WEEKLY-WEDNESDAY", "name": "Ca thứ Tư QA", "start_time": "17:00", "end_time": "18:30",
+            "day_of_weeks": [3],
+        })
+        start = (vietnam_today() + dt.timedelta(days=21)).isoformat()
+        created = self.service.create_class_workflow(self.admin, {
+            "course_id": self.course_id, "code": "QA-CONFIGURED-SESSION-SLOTS", "name": "QA configured slots",
+            "start_date": start,
+            "weekly_slots": [
+                {"weekday": 1, "session_slot_id": monday["id"], "start_time": "08:00", "end_time": "09:00"},
+                {"weekday": 3, "session_slot_id": wednesday["id"], "start_time": "09:00", "end_time": "10:00"},
+            ],
+            "sessions": [], "student_ids": [],
+        })
+        rows = created["sessions"]
+        self.assertTrue(all(row["session_slot_id"] in {monday["id"], wednesday["id"]} for row in rows))
+        self.assertEqual({(row["session_slot_id"], row["start_time"], row["end_time"]) for row in rows}, {
+            (monday["id"], "18:30", "20:00"), (wednesday["id"], "17:00", "18:30"),
+        })
+        with self.assertRaises(AppError):
+            self.service.create_class_workflow(self.admin, {
+                "course_id": self.course_id, "code": "QA-CONFIGURED-SLOT-WEEKDAY", "name": "Invalid slot day",
+                "start_date": start,
+                "weekly_slots": [
+                    {"weekday": 2, "session_slot_id": monday["id"]},
+                    {"weekday": 3, "session_slot_id": wednesday["id"]},
+                ],
+                "sessions": [], "student_ids": [],
+            })
 
     def test_edit_keeps_past_completed_and_attendance_but_updates_future_with_metadata(self):
         start = (vietnam_today() - dt.timedelta(days=14)).isoformat()
