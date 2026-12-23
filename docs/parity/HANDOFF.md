@@ -411,3 +411,10 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - `tests/browser/app-management-invoice-workflow.mjs` passed again on a disposable local SQLite DB: registration, activation, app-fee invoice, partial/full payment sync, lock/unlock, unlinked delete, Sale action guard, error retry and action-specific pending labels. The 390 px page had 0 px document overflow.
 - Five selected synthetic screenshots were visually reviewed and preserved in `docs/qa/app-management-recheck-20261223/`.
 - No demo, workspace or production DB was used. `APP-001` remains `IN_PROGRESS` because exact demo app-management parity is still UNKNOWN; no runtime change or deploy was made.
+
+## Invoice print and finance recheck — 2026-12-23
+
+- Re-ran `tests.test_finance_bill_workflow`: **8/8 PASS** using temporary SQLite. The browser flow used the current public EasyUp logo only as a local fixture. The reviewed invoice print-view image is `docs/qa/finance-bill-print-only-20261223/screenshots/06-local-print-recheck-with-easyup-logo.png`; the separate Chromium PDF evidence establishes A4 page geometry.
+- The current invoice print shows EasyUp branding, invoice/contract, student, course/class, due schedule, payment methods, total, paid and debt. No production invoice/payment/brand setting was changed.
+- The bill stores `customer_type`/`customer_id`; linked student/lead records do have contact and guardian fields, but the bill-detail API does not project them to print. The exact source/policy for parent contact remains open because this would put personal contact details into an external-facing invoice. VAT, amount-in-words and signatures remain unmodeled and do not get guessed.
+- `FIN-001` remains `IN_PROGRESS`; no runtime change or deploy was made in this finance recheck.

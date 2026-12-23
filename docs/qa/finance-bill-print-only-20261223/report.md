@@ -33,3 +33,10 @@
 - Demo và production DB không được ghi trong batch này. Demo chỉ được đọc để xác nhận hành động in từng dòng.
 - Mẫu in demo còn có số điện thoại/email/phụ huynh, thuế, số tiền bằng chữ và khu vực ký. Bill local chưa lưu đầy đủ các trường này; batch này không tự bịa hoặc tính thêm dữ liệu thuế. Đây là phần còn khác cần xác nhận theo yêu cầu nghiệp vụ trước khi tuyên bố parity mẫu in hoàn toàn.
 - Đây là một điểm của `FIN-001`; role/permission finance, đối soát/công nợ/báo cáo và toàn bộ demo parity vẫn mở.
+
+## Rerun print with the current EasyUp logo — 2026-12-23
+
+- Re-ran `python3 -m unittest tests.test_finance_bill_workflow -v` on disposable SQLite: **8/8 PASS**. The browser child used the PNG from public `GET /api/brand` as a local fixture; no production record or setting was changed.
+- Visually reviewed [the current local invoice print view](screenshots/06-local-print-recheck-with-easyup-logo.png). It shows the actual EasyUp logo and the configured center name/address/hotline/website with invoice/contract codes, student, course/class line, due schedule, payment methods, total, paid amount and debt. The separate Chromium PDF test above establishes A4 page geometry.
+- **Source trace correction:** the bill stores `customer_type`/`customer_id`; `students` and `potential_customers` contain phone/email and guardian fields, but `finance_bill_detail` does not project them to the bill response or print. Adding such details would expose contact data in the invoice/print flow and needs an approved recipient/contact source policy (including whether to read student parent snapshots or linked parent records). No contact data was added.
+- VAT, amount-in-words and signature output still have no verified source/rule in the local bill model. `FIN-001` remains `IN_PROGRESS`; no financial totals or payment semantics were changed.
