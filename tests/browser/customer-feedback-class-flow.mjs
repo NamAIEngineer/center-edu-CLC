@@ -115,6 +115,20 @@ try {
     }
     await route.continue();
   });
+  const emptySessionSlotsRoute = route => route.request().method() === 'GET' ? route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: true, data: [] }),
+  }) : route.continue();
+  const sessionSlotsRequest = '**/api/session-slots*';
+  await page.route(sessionSlotsRequest, emptySessionSlotsRoute);
+  const emptyRoomsRoute = route => route.request().method() === 'GET' ? route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: true, data: [] }),
+  }) : route.continue();
+  const roomsRequest = '**/api/classrooms*';
+  await page.route(roomsRequest, emptyRoomsRoute);
   await capture('class-list-before-create.png');
   await addClass.click();
   await page.waitForURL(/\/training\/class\/create$/);
@@ -126,6 +140,86 @@ try {
   await capture('class-reference-load-error.png');
   await page.unroute('**/api/courses');
   await page.getByRole('button', { name: 'Thử tải lại' }).click();
+  const manualForm = page.locator('.training-create-wizard');
+  await manualForm.waitFor();
+  assert.equal(await manualForm.locator('[data-schedule-mode="manual"]').count(), 2, 'empty active Ca học configuration should expose two manual schedule entries');
+  assert.equal(await manualForm.locator('[name="weekly_session_slot"]').count(), 0, 'manual entry should not require an unavailable configured slot');
+  assert.equal(await manualForm.locator('[name="weekly_day"]').count(), 2, 'manual entry should use a weekday dropdown');
+  assert.equal(await manualForm.locator('[name="weekly_start_time"]').first().getAttribute('type'), 'time');
+  assert.match(await manualForm.locator('.training-wizard-panel').nth(1).innerText(), /Chưa có ca học đang hoạt động.*chọn thứ và nhập giờ trực tiếp/s);
+  await manualForm.locator('[name=course_id]').selectOption(String(setup.course.id));
+  await manualForm.locator('[name=number_of_session]').fill('5');
+  await manualForm.locator('[name=name]').fill('Lớp lịch nhập trực tiếp');
+  await manualForm.locator('[name=code]').fill('FEEDBACK-MANUAL-SLOTS');
+  await manualForm.locator('[name=open_at]').fill('2027-01-04');
+  await manualForm.locator('[name=teacher_id]').selectOption(String(setup.teacherA.id));
+  await manualForm.locator('.training-wizard-actions button[type=submit]').click();
+  const manualSlots = manualForm.locator('[data-weekly-slot]');
+  await manualSlots.first().waitFor({ state: 'visible' });
+  await manualSlots.nth(0).locator('[name=weekly_day]').selectOption('1');
+  await manualSlots.nth(0).locator('[name=weekly_start_time]').fill('18:00');
+  await manualSlots.nth(0).locator('[name=weekly_end_time]').fill('19:30');
+  await manualSlots.nth(0).locator('[name=weekly_room_label]').fill('Phòng QA nhập tay A');
+  await manualSlots.nth(0).locator('[name=weekly_teacher_id]').selectOption(String(setup.teacherA.id));
+  await manualSlots.nth(1).locator('[name=weekly_day]').selectOption('3');
+  await manualSlots.nth(1).locator('[name=weekly_start_time]').fill('17:00');
+  await manualSlots.nth(1).locator('[name=weekly_end_time]').fill('18:30');
+  await manualSlots.nth(1).locator('[name=weekly_room_label]').fill('Phòng QA nhập tay B');
+  await manualSlots.nth(1).locator('[name=weekly_teacher_id]').selectOption(String(setup.teacherB.id));
+  await page.setViewportSize({ width: 390, height: 844 });
+  const manualLayout = await page.evaluate(() => ({
+    width: document.documentElement.scrollWidth,
+    entries: document.querySelectorAll('.training-create-wizard [data-schedule-mode="manual"]').length,
+  }));
+  assert.equal(manualLayout.width, 390, `manual weekly schedule should fit mobile: ${JSON.stringify(manualLayout)}`);
+  assert.equal(manualLayout.entries, 2);
+  assert.equal(await manualSlots.locator('[name=weekly_room]').count(), 0, 'empty room inventory should allow a room name instead of an empty select');
+  await manualSlots.nth(1).locator('[name=weekly_room_label]').blur();
+  await capture('class-schedule-manual-fallback-mobile.png');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await manualForm.locator('.training-wizard-actions button[type=submit]').click();
+  await page.waitForURL(/\/training\/class\/student\/list\/\d+\?wizard=class-create$/);
+  const manualClassId = Number(new URL(page.url()).pathname.match(/\/student\/list\/(\d+)$/)?.[1]);
+  const manualSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, manualClassId);
+  assert.equal(manualSessions.length, 5, 'manual fallback should generate the requested session count');
+  assert.deepEqual(manualSessions.map(item => item.session_slot_id ?? null), [null, null, null, null, null], 'manual fallback should not invent configured slot IDs');
+  assert.deepEqual(manualSessions.map(item => item.classroom_id ?? null), [null, null, null, null, null], 'manual room entry should not invent configured room IDs');
+  assert.deepEqual(manualSessions.map(item => item.room), ['Phòng QA nhập tay A', 'Phòng QA nhập tay B', 'Phòng QA nhập tay A', 'Phòng QA nhập tay B', 'Phòng QA nhập tay A']);
+  assert.deepEqual(manualSessions.map(item => item.start_time), ['18:00', '17:00', '18:00', '17:00', '18:00']);
+  assert.deepEqual(manualSessions.map(item => item.teacher_id), [setup.teacherA.id, setup.teacherB.id, setup.teacherA.id, setup.teacherB.id, setup.teacherA.id]);
+  await page.goto(`${base}/training/class?study_status=all&edit=${manualClassId}`);
+  const manualEdit = page.locator('.training-class-edit-form');
+  await manualEdit.waitFor();
+  const manualEditRows = manualEdit.locator('[data-weekly-slot]');
+  assert.equal(await manualEditRows.count(), 2);
+  assert.equal(await manualEdit.locator('[data-schedule-mode="manual"]').count(), 2, 'schedule edit should stay editable when no configured Ca học exists');
+  assert.deepEqual(await manualEditRows.locator('[name=weekly_room_label]').evaluateAll(nodes => nodes.map(node => node.value)), ['Phòng QA nhập tay A', 'Phòng QA nhập tay B']);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(150);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'manual schedule edit should fit mobile');
+  await capture('class-schedule-manual-edit-mobile.png');
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await manualEditRows.nth(0).locator('[name=weekly_day]').selectOption('2');
+  await manualEditRows.nth(0).locator('[name=weekly_start_time]').fill('18:15');
+  await manualEdit.locator('[name=effective_from]').fill('2027-01-11');
+  await manualEdit.getByRole('button', { name: 'Lưu' }).click();
+  await Promise.race([
+    manualEdit.waitFor({ state: 'detached' }),
+    manualEdit.locator('[role=alert]:not(:empty)').waitFor({ state: 'visible' }),
+  ]);
+  const manualEditError = await manualEdit.count() ? await manualEdit.locator('[role=alert]').innerText() : '';
+  assert.equal(manualEditError, '', 'manual schedule edit should save without validation or server errors');
+  const editedManualSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, manualClassId);
+  const futureManualSessions = editedManualSessions.filter(item => item.session_date >= '2027-01-11' && item.status === 'SCHEDULED');
+  assert.equal(futureManualSessions.length, 3, 'manual weekly schedule edit should regenerate the remaining course sessions');
+  assert.equal(futureManualSessions.find(item => item.start_time === '18:15')?.room, 'Phòng QA nhập tay A');
+  assert.ok(futureManualSessions.some(item => item.room === 'Phòng QA nhập tay B'));
+  await page.evaluate(() => navigate('/training/class?study_status=all'));
+  await addClass.waitFor();
+  await page.unroute(sessionSlotsRequest, emptySessionSlotsRoute);
+  await page.unroute(roomsRequest, emptyRoomsRoute);
+  await addClass.click();
+  await page.waitForURL(/\/training\/class\/create$/);
   const form = page.locator('.training-create-wizard');
   await form.waitFor();
   await capture('class-create-opened-from-list.png');
@@ -490,8 +584,9 @@ try {
   await page.evaluate(() => navigate('/training/timetable'));
   const matrix = page.locator('.timetable-matrix-card table');
   await matrix.waitFor();
-  assert.equal(await matrix.locator('thead th').count(), 9, 'seven room records plus two fixed columns should match the demo timetable width');
+  assert.equal(await matrix.locator('thead th').count(), 11, 'seven configured rooms, two manual room labels and two fixed columns should appear in the test timetable');
   assert.equal(await matrix.locator('thead th[data-classroom-id]').count(), 7, 'same-name room records must remain separate room identities');
+  assert.equal(await matrix.locator('thead th[data-room-key^="legacy:"]').count(), 2, 'manually entered room labels should remain distinct legacy timetable lanes');
   const futureWeeks = await page.evaluate(async classId => {
     const sessions = (await CenterEdu.api(`/api/classes/${classId}/sessions`)).data.filter(item => item.status === 'SCHEDULED');
     const format = value => `${value.slice(8, 10)}/${value.slice(5, 7)}`;

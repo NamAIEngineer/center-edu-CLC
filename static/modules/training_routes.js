@@ -561,9 +561,20 @@ function classRoomField(label, name, roomInventory = [], { classroomId = '', roo
   const wrap = document.createElement('label');
   wrap.className = 'training-wizard-field';
   const caption = document.createElement('span'); caption.textContent = label; wrap.append(caption);
+  const inventory = Array.isArray(roomInventory) ? roomInventory : [];
+  const currentId = classroomId === null || classroomId === undefined ? '' : String(classroomId);
+  if (!inventory.length && !currentId) {
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.name = roomNameField;
+    input.value = String(room || '');
+    input.maxLength = 80;
+    input.placeholder = 'Nhập phòng học';
+    wrap.append(input);
+    return wrap;
+  }
   const select = document.createElement('select'); select.name = name;
   select.append(new Option('Chưa xếp phòng', ''));
-  const inventory = Array.isArray(roomInventory) ? roomInventory : [];
   const nameCounts = new Map();
   inventory.forEach(item => {
     const key = String(item?.name || item?.code || '').trim().toLocaleLowerCase();
@@ -578,7 +589,6 @@ function classRoomField(label, name, roomInventory = [], { classroomId = '', roo
     option.dataset.roomName = String(item.name || item.code || '');
     select.append(option);
   });
-  const currentId = classroomId === null || classroomId === undefined ? '' : String(classroomId);
   if (currentId && ![...select.options].some(option => option.value === currentId)) {
     const option = new Option(String(room || `Phòng #${currentId}`), currentId);
     option.dataset.roomName = String(room || '');
@@ -641,15 +651,16 @@ function classCreateFormData(form) {
   if (weeklyRows.length) {
     data.weekly_slots = weeklyRows.map((row) => {
       const choice = row.querySelector('[name="weekly_session_slot"]')?.selectedOptions?.[0];
-      return {
-        weekday: choice?.dataset.weekday || '',
-        start_time: choice?.dataset.startTime || '',
-        end_time: choice?.dataset.endTime || '',
-        session_slot_id: choice?.dataset.sessionSlotId || '',
+      const slot = {
+        weekday: choice?.dataset.weekday || row.querySelector('[name="weekly_day"]')?.value || '',
+        start_time: choice?.dataset.startTime || row.querySelector('[name="weekly_start_time"]')?.value || '',
+        end_time: choice?.dataset.endTime || row.querySelector('[name="weekly_end_time"]')?.value || '',
         classroom_id: row.querySelector('[name="weekly_room"]')?.value || '',
         room: row.querySelector('[name="weekly_room_label"]')?.value || '',
         teacher_id: row.querySelector('[name="weekly_teacher_id"]')?.value || '',
       };
+      if (choice?.dataset.sessionSlotId) slot.session_slot_id = choice.dataset.sessionSlotId;
+      return slot;
     });
     data.sessions = [];
   }
@@ -886,40 +897,59 @@ function classWeeklySlotRow(number, values = {}, roomInventory = [], teacherInve
     (values.session_slot_id && String(slot.sessionSlotId) === String(values.session_slot_id) && Number(slot.weekday) === Number(values.weekday))
     || (!values.session_slot_id && Number(slot.weekday) === Number(values.weekday)
       && slot.startTime === values.start_time && slot.endTime === values.end_time));
-  let selectedScheduleValue = matchedSlot?.value || '';
-  if (!selectedScheduleValue && values.weekday && values.start_time && values.end_time) {
-    selectedScheduleValue = `legacy|${values.weekday}|${values.start_time}|${values.end_time}`;
-    scheduleOptions.push({ value: selectedScheduleValue,
-      label: `${CLASS_WEEKDAY_LABELS[Number(values.weekday)] || `Thứ ${values.weekday}`} · ${values.start_time}–${values.end_time} (lịch hiện tại)` });
+  const hasActiveConfiguredSlot = sessionSlotInventory.some((sessionSlot) =>
+    String(sessionSlot.status || 'ACTIVE').toUpperCase() === 'ACTIVE'
+    && Array.isArray(sessionSlot.day_of_weeks)
+    && sessionSlot.day_of_weeks.some((day) => CLASS_WEEKDAY_LABELS[Number(day) === 0 ? 7 : Number(day)]));
+  const useManualSchedule = !hasActiveConfiguredSlot && !values.session_slot_id;
+  row.dataset.scheduleMode = useManualSchedule ? 'manual' : 'configured';
+  if (useManualSchedule) {
+    const dayOptions = [
+      { value: '', label: 'Chọn thứ' },
+      ...Object.entries(CLASS_WEEKDAY_LABELS).map(([value, label]) => ({ value, label })),
+    ];
+    const dayField = classCreateSelect('Ngày học', 'weekly_day', dayOptions, false, true);
+    dayField.querySelector('select').value = values.weekday ? String(values.weekday) : '';
+    row.append(dayField);
+    row.append(classCreateInput('Giờ bắt đầu', 'weekly_start_time', 'time', values.start_time || '', true));
+    row.append(classCreateInput('Giờ kết thúc', 'weekly_end_time', 'time', values.end_time || '', true));
+  } else {
+    let selectedScheduleValue = matchedSlot?.value || '';
+    if (!selectedScheduleValue && values.weekday && values.start_time && values.end_time) {
+      selectedScheduleValue = `legacy|${values.weekday}|${values.start_time}|${values.end_time}`;
+      scheduleOptions.push({ value: selectedScheduleValue,
+        label: `${CLASS_WEEKDAY_LABELS[Number(values.weekday)] || `Thứ ${values.weekday}`} · ${values.start_time}–${values.end_time} (lịch hiện tại)` });
+    }
+    const scheduleField = classCreateSelect('Ca học', 'weekly_session_slot', scheduleOptions, false, true);
+    const scheduleSelect = scheduleField.querySelector('select');
+    slotRows.forEach((slot) => {
+      const option = [...scheduleSelect.options].find((candidate) => candidate.value === slot.value);
+      if (!option) return;
+      option.dataset.weekday = String(slot.weekday);
+      option.dataset.sessionSlotId = String(slot.sessionSlotId);
+      option.dataset.startTime = slot.startTime;
+      option.dataset.endTime = slot.endTime;
+    });
+    if (selectedScheduleValue.startsWith('legacy|')) {
+      const [, weekday, startTime, endTime] = selectedScheduleValue.split('|');
+      const option = [...scheduleSelect.options].find((candidate) => candidate.value === selectedScheduleValue);
+      if (option) Object.assign(option.dataset, { weekday, sessionSlotId: '', startTime, endTime });
+    }
+    scheduleSelect.value = selectedScheduleValue;
+    row.append(scheduleField);
+    const hiddenFields = {};
+    for (const name of ['weekly_day', 'weekly_start_time', 'weekly_end_time']) {
+      const hidden = document.createElement('input'); hidden.type = 'hidden'; hidden.name = name; row.append(hidden); hiddenFields[name] = hidden;
+    }
+    const setScheduleValues = () => {
+      const selected = scheduleSelect.selectedOptions[0];
+      hiddenFields.weekly_day.value = selected?.dataset.weekday || '';
+      hiddenFields.weekly_start_time.value = selected?.dataset.startTime || '';
+      hiddenFields.weekly_end_time.value = selected?.dataset.endTime || '';
+    };
+    setScheduleValues();
+    scheduleSelect.addEventListener('change', setScheduleValues);
   }
-  const scheduleField = classCreateSelect('Ca học *', 'weekly_session_slot', scheduleOptions);
-  const scheduleSelect = scheduleField.querySelector('select');
-  slotRows.forEach((slot) => {
-    const option = [...scheduleSelect.options].find((candidate) => candidate.value === slot.value);
-    if (!option) return;
-    option.dataset.weekday = String(slot.weekday);
-    option.dataset.sessionSlotId = String(slot.sessionSlotId);
-    option.dataset.startTime = slot.startTime;
-    option.dataset.endTime = slot.endTime;
-  });
-  if (selectedScheduleValue.startsWith('legacy|')) {
-    const [, weekday, startTime, endTime] = selectedScheduleValue.split('|');
-    const option = [...scheduleSelect.options].find((candidate) => candidate.value === selectedScheduleValue);
-    if (option) Object.assign(option.dataset, { weekday, sessionSlotId: '', startTime, endTime });
-  }
-  scheduleSelect.value = selectedScheduleValue;
-  row.append(scheduleField);
-  const setScheduleValues = () => {
-    const selected = scheduleSelect.selectedOptions[0];
-    row.querySelector('[name="weekly_day"]').value = selected?.dataset.weekday || '';
-    row.querySelector('[name="weekly_start_time"]').value = selected?.dataset.startTime || '';
-    row.querySelector('[name="weekly_end_time"]').value = selected?.dataset.endTime || '';
-  };
-  for (const [name, type] of [['weekly_day', 'hidden'], ['weekly_start_time', 'hidden'], ['weekly_end_time', 'hidden']]) {
-    const hidden = document.createElement('input'); hidden.type = type; hidden.name = name; row.append(hidden);
-  }
-  setScheduleValues();
-  scheduleSelect.addEventListener('change', setScheduleValues);
   row.append(classRoomField('Phòng học', 'weekly_room', roomInventory, {
     classroomId: values.classroom_id, room: values.room || '', roomNameField: 'weekly_room_label',
   }));
@@ -930,7 +960,7 @@ function classWeeklySlotRow(number, values = {}, roomInventory = [], teacherInve
   if (values.teacher_id && !teacherOptions.some((option) => String(option.value) === String(values.teacher_id))) {
     teacherOptions.push({ value: values.teacher_id, label: values.teacher || `Giáo viên #${values.teacher_id}` });
   }
-  const teacherField = classCreateSelect('Giáo viên *', 'weekly_teacher_id', teacherOptions);
+  const teacherField = classCreateSelect('Giáo viên', 'weekly_teacher_id', teacherOptions, false, true);
   teacherField.querySelector('select').value = values.teacher_id ? String(values.teacher_id) : '';
   row.append(teacherField);
   return row;
@@ -1152,11 +1182,11 @@ async function renderClassCreate(target, { api } = {}) {
     && Array.isArray(sessionSlot.day_of_weeks) && sessionSlot.day_of_weeks.length)) {
     const noSessionSlots = document.createElement('p');
     noSessionSlots.className = 'training-wizard-help';
-    noSessionSlots.textContent = 'Chưa có ca học đang hoạt động. ';
+    noSessionSlots.textContent = 'Chưa có ca học đang hoạt động. Bạn có thể chọn thứ và nhập giờ trực tiếp, hoặc ';
     const setupLink = document.createElement('a');
     setupLink.href = '/setup/session';
     setupLink.textContent = 'Tạo ca học';
-    noSessionSlots.append(setupLink, document.createTextNode(' trước khi lưu lịch lớp.'));
+    noSessionSlots.append(setupLink, document.createTextNode(' để dùng lại khung giờ đã lưu.'));
     schedulePanel.append(noSessionSlots);
   }
   const teacherAssignmentHelp = document.createElement('p');
