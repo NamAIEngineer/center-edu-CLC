@@ -427,3 +427,9 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - `SET-001` stays `IN_PROGRESS`: classroom demo parity, other center settings, role coverage and complete workflow parity remain open. The screenshots in this slice use the default local Center EDU shell; EasyUp brand/print evidence remains in its separate report.
 - The tested runtime commit `b517ca168c66375a3d8ab23534b2c2bb6698f366` is on `origin/main` and the release owner reports it deployed with an online integrity-checked backup, healthy service, and public static assets matching the commit. This independent follow-up verified the live holiday empty state and blank Date/DateTime form read-only; it did not write production data. Release owner remains the only VPS operator. Workspace, demo and production databases were not modified; local test DB was disposable.
 - Live screenshot: `docs/qa/center-settings-crud-20261223/screenshots/16-live-production-holiday-empty.png`. The native calendar popup, production CRUD and classroom demo parity remain unverified.
+
+## CRM promotion form live check — 2026-12-23
+
+- Opened the EasyUp production `/crm/discount` create form read-only. It displays Vietnamese field labels and the expected empty state; no raw schema keys from the customer screenshot appear. The generated code was not submitted; the form was canceled and no production record changed.
+- Public `app.js` SHA-256 `e2c16738d6ec469137677a0038e079d5193450c395857c1aa2cbe5812e99da6a` matches the local file. Screenshot: `docs/qa/crm-discount-production-base-20261207/screenshots/14-easyup-live-create-form-20261223.png`.
+- The reported raw-label defect is verified fixed in the served UI. Local disposable create/edit/validation/mobile evidence is in the existing CRM discount form report. Live CRUD and full role/demo parity remain open under `CRM-006`.

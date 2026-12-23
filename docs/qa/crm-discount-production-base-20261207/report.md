@@ -80,3 +80,12 @@ A read-only GET to `https://easyupenglish.edu.vn/app.js` returned HTTP 200 with 
 - The local empty-state copy has not been compared to a live empty demo state because the demo has records. Live visual comparison was read-only and covered this promotion dialog only; it did not exercise live create/update/delete.
 - The broader whole-app acceptance remains partial. This slice does not prove all-route parity, all-role behavior, or production readiness.
 - No workspace or demo database was accessed directly or modified. The disposable QA database and its sidecars were removed after the local browser run.
+
+## Later live EasyUp verification — 2026-12-23
+
+- **FACT:** The earlier 2026-12-07 production snapshot above described the older release. On 2026-12-23 the authenticated EasyUp admin opened `/crm/discount`; the create form showed localized labels (`Mã ưu đãi`, `Tên ưu đãi`, `Ngày bắt đầu`, `Ngày kết thúc`, `Giảm`, `Quà tặng`, `Giá trị quà`, `Ghi chú`, `Áp dụng`, `Trung tâm áp dụng`, `Trạng thái`) and no customer-facing raw keys such as `sale`, `discount_type`, `item_detail`, `total_price_item`, `apply_type` or `field_8`.
+- **FACT:** The form's auto-generated code was left unsaved; the form was canceled. Production list remained at `0 mục`. No production record was created, edited or deleted.
+- **FACT:** Public `/api/health` returned `ok: true`. Cache-busted GET `/app.js` SHA-256 `e2c16738d6ec469137677a0038e079d5193450c395857c1aa2cbe5812e99da6a` matched local `static/app.js`. The page's request-feedback element was hidden after API requests completed; there was no visible `Failed to fetch` error.
+- **FACT:** The reviewed live form screenshot is [`14-easyup-live-create-form-20261223.png`](screenshots/14-easyup-live-create-form-20261223.png). It shows the unsaved form and an empty list with no record details.
+- **LIMIT:** Local disposable browser evidence still covers create/edit/validation/loading/persistence/mobile behavior. This live check was read-only and does not prove production create/edit CRUD. Exact role-specific CRUD and broader app parity remain open.
+- **STATUS:** The raw field-name complaint is fixed and verified in the currently served UI. The broader promotion workflow remains **IN_PROGRESS** pending live CRUD/role parity evidence.
