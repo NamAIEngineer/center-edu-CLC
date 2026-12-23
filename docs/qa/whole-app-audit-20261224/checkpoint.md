@@ -12,6 +12,7 @@
 - **FACT:** ORCA handoff for runtime commit `78aae383` was received and handled by the single VPS release terminal; the follow-up test-only main commit was sent as a status update.
 - **FACT:** The current client has shared request feedback around same-origin `/api/` calls, with a spinning/progress bar and success/error state. Components using the local action helper keep their own button/modal loading state and suppress the global panel. The full suite includes targeted slow-action and failure-feedback browser tests; this is evidence for implemented paths, not proof that every screen was visually exercised.
 - **FACT:** Empty-state browser coverage passed **137/137 routes**, including **106 empty screens** with a working first action and **0 JavaScript page errors**, on a disposable local SQLite database. The generic “Nhập dữ liệu để thử” prompt is removed. A screenshot-backed flow opened “Cách bắt đầu” and reached the actual `/training/course/create` form with editable fields and “Lưu và tiếp tục”; no row was saved. See [`empty-state-entry-20261224`](../empty-state-entry-20261224/report.md).
+- **FACT:** The demo management account reached the dashboard in an isolated browser session. One login attempt each for the supplied teacher and parent accounts stayed at `/login` with the generic sign-in error; cause remains unknown and no CRUD request was sent. Local disposable-database parent portal, teacher-admin/actions and teacher timetable-edit suites passed **6/6, 4/4 and 1/1**. This is local role proof, not demo parity. See [`demo-role-access-20261224`](../demo-role-access-20261224/report.md).
 
 ## Earlier scoped evidence (not re-run in this continuation)
 
@@ -22,7 +23,7 @@
 
 ## Open work
 
-- **UNKNOWN:** Authenticated teacher and parent behavior on the demo. Prior documented teacher/parent sign-ins returned the same generic login error. This continuation did not repeat those rejected credentials. The supplied Drive preview was reachable, but a seek attempt returned “Đã xảy ra lỗi không mong muốn”; no teacher/parent screen was observed in that attempt.
+- **UNKNOWN:** Authenticated teacher and parent behavior on the demo. This continuation tried each supplied role credential once in an isolated browser; both returned the generic sign-in error while the demo management account logged in. No teacher/parent screen was observed. The supplied Drive preview was reachable, but a seek attempt returned “Đã xảy ra lỗi không mong muốn”.
 - **OPEN:** Authenticated live production import UI/save/reload. It was deliberately not exercised against production business records; demo synthetic workflow and local disposable-browser flow provide the write/reload proof so far.
 - **OPEN:** Remaining menu and role action matrix. Historical route/read-only/responsive smokes do not establish every CRUD, permission, empty/loading/error/popup path or exact demo visual parity.
 - **OPEN:** A14 multi-teacher/assistant schedule parity and live save/reload; App Management exact demo entry/parity; finance debt/reconciliation/report coverage; complete teacher/parent role parity; whole-app responsive and motion coverage.
