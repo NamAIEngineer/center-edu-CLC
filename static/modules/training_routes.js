@@ -449,8 +449,16 @@ export function classWorkflowPayload(input = {}) {
         teacher_id = Number(rawTeacherId);
         if (!Number.isInteger(teacher_id) || teacher_id < 1) throw new Error(`Buổi ${index + 1}: giáo viên không hợp lệ`);
       }
+      let assistant_teacher_id = '';
+      if (Object.prototype.hasOwnProperty.call(slot || {}, 'assistant_teacher_id')
+        && slot.assistant_teacher_id != null && String(slot.assistant_teacher_id).trim() !== '') {
+        assistant_teacher_id = Number(slot.assistant_teacher_id);
+        if (!Number.isInteger(assistant_teacher_id) || assistant_teacher_id < 1) throw new Error(`Buổi ${index + 1}: trợ giảng không hợp lệ`);
+        if (teacher_id && assistant_teacher_id === teacher_id) throw new Error(`Buổi ${index + 1}: trợ giảng phải khác giáo viên chính`);
+      }
       return { weekday: day, start_time: start, end_time: end, classroom_id, room,
-        ...(teacher_id ? { teacher_id } : {}), ...(session_slot_id ? { session_slot_id } : {}) };
+        ...(teacher_id ? { teacher_id } : {}), ...(assistant_teacher_id ? { assistant_teacher_id } : {}),
+        ...(session_slot_id ? { session_slot_id } : {}) };
     });
     return payload;
   }
@@ -659,6 +667,7 @@ function classCreateFormData(form) {
         classroom_id: row.querySelector('[name="weekly_room"]')?.value || '',
         room: row.querySelector('[name="weekly_room_label"]')?.value || '',
         teacher_id: row.querySelector('[name="weekly_teacher_id"]')?.value || '',
+        assistant_teacher_id: row.querySelector('[name="weekly_assistant_teacher_id"]')?.value || '',
       };
       if (choice?.dataset.sessionSlotId) slot.session_slot_id = choice.dataset.sessionSlotId;
       return slot;
@@ -964,6 +973,14 @@ function classWeeklySlotRow(number, values = {}, roomInventory = [], teacherInve
   const teacherField = classCreateSelect('Giáo viên', 'weekly_teacher_id', teacherOptions, false, true);
   teacherField.querySelector('select').value = values.teacher_id ? String(values.teacher_id) : '';
   row.append(teacherField);
+  const assistantOptions = [{ value: '', label: 'Không chọn trợ giảng' },
+    ...teacherInventory.map((teacher) => ({ value: teacher.id, label: teacher.full_name }))];
+  if (values.assistant_teacher_id && !assistantOptions.some((option) => String(option.value) === String(values.assistant_teacher_id))) {
+    assistantOptions.push({ value: values.assistant_teacher_id, label: values.assistant_teacher || `Giáo viên #${values.assistant_teacher_id}` });
+  }
+  const assistantField = classCreateSelect('Trợ giảng', 'weekly_assistant_teacher_id', assistantOptions);
+  assistantField.querySelector('select').value = values.assistant_teacher_id ? String(values.assistant_teacher_id) : '';
+  row.append(assistantField);
   return row;
 }
 
@@ -2870,7 +2887,10 @@ function observedValue(route, key, row, index) {
   }
   if (route === '/training/timetable') {
     if (key === 'room_session') return [row.room, row.session_slot_name || row.session_name].filter(Boolean).join(' · ');
-    if (key === 'A01' || key === 'A02' || key === 'c5' || key === 'room_01' || key === 'room_1' || key.startsWith('sky_room')) return row.room === key ? `${row.class_code || ''} · ${row.teacher || row.teacher_name || ''}` : '';
+    if (key === 'A01' || key === 'A02' || key === 'c5' || key === 'room_01' || key === 'room_1' || key.startsWith('sky_room')) {
+      const assignment = [row.teacher || row.teacher_name, row.assistant_teacher ? `Trợ giảng: ${row.assistant_teacher}` : ''].filter(Boolean).join(' · ');
+      return row.room === key ? `${row.class_code || ''} · ${assignment}` : '';
+    }
   }
   if (route === '/training/attendance' && key === 'status') return statusLabel(row.status);
   if (route === '/training/class_enroll_trail_wait') {
@@ -3174,6 +3194,7 @@ function timetableMatrix(rows = [], weekStart = '', roomInventory = [], knownRow
     const title = document.createElement('strong'); title.textContent = String(row.class_code || row.class_name || ''); item.append(title);
     if (row.session_number != null || row.session_no != null) { const lesson = document.createElement('small'); lesson.textContent = `Buổi ${row.session_number ?? row.session_no}`; item.append(lesson); }
     const teacher = document.createElement('span'); teacher.textContent = String(row.teacher || row.teacher_name || ''); if (teacher.textContent) item.append(teacher);
+    if (row.assistant_teacher) { const assistant = document.createElement('span'); assistant.textContent = `Trợ giảng: ${row.assistant_teacher}`; item.append(assistant); }
     const status = document.createElement('span'); status.className = 'timetable-matrix-status'; status.textContent = statusLabel(row.status); item.append(status);
     if (row.id != null && String(row.id) !== '') {
       const actions = document.createElement('div'); actions.className = 'timetable-matrix-actions';
@@ -3365,7 +3386,7 @@ async function renderTeacherTimetableRoute(target, { api } = {}) {
   weekSelect.value = ((currentHasRows && weekOptions.find(option => option.start === currentWeek)) || weekOptions[weekOptions.length - 1])?.value || '';
   const selectedRows = () => {
     const week = timetableDate(weekSelect.value);
-    return rows.filter(row => String(row.teacher_id ?? '') === teacherSelect.value
+    return rows.filter(row => (String(row.teacher_id ?? '') === teacherSelect.value || String(row.assistant_teacher_id ?? '') === teacherSelect.value)
       && week && String(row.session_date || '').slice(0, 10) >= week.start && String(row.session_date || '').slice(0, 10) <= week.end);
   };
   const update = () => {
@@ -4426,15 +4447,22 @@ export function enrichClassRows(rows, timetableRows) {
     if (schedule && !current.schedules.includes(schedule)) current.schedules.push(schedule);
     const teacher = session.teacher || session.teacher_name;
     if (teacher && !current.teachers.includes(String(teacher))) current.teachers.push(String(teacher));
+    const assistant = session.assistant_teacher || session.assistant_teacher_name;
+    if (assistant) {
+      const assistantLabel = `Trợ giảng: ${assistant}`;
+      if (!current.teachers.includes(assistantLabel)) current.teachers.push(assistantLabel);
+    }
     byCode.set(code, current);
   });
   return rows.map((row) => {
     const meta = byCode.get(String(row?.code ?? '').trim());
     if (!meta) return row;
+    const primaryTeacher = String(row.teacher ?? '').trim();
+    const teacherLabels = [...new Set([primaryTeacher, ...meta.teachers].filter(Boolean))];
     return {
       ...row,
       schedule: meta.schedules.join(' · ') || String(row.schedule ?? '').trim(),
-      teacher: String(row.teacher ?? '').trim() || meta.teachers.join(' · '),
+      teacher: teacherLabels.join(' · '),
     };
   });
 }
@@ -4617,6 +4645,7 @@ function classLifecycleControls(detail, api, refresh) {
         weekday: day, start_time: sample?.start_time, end_time: sample?.end_time,
         classroom_id: sample?.classroom_id, room: sample?.room || detail.room,
         teacher_id: sample?.teacher_id, teacher: sample?.teacher,
+        assistant_teacher_id: sample?.assistant_teacher_id, assistant_teacher: sample?.assistant_teacher,
       }, roomInventory, teacherInventory, sessionSlotInventory);
       const slotTeacherSelect = slot.querySelector('[name="weekly_teacher_id"]');
       slotTeacherSelect.dataset.followsClassTeacher = String(sample?.teacher_id ?? '') === String(detail.teacher_id ?? '') ? 'true' : 'false';
@@ -4667,6 +4696,7 @@ function classLifecycleControls(detail, api, refresh) {
             classroom_id: row.querySelector('[name="weekly_room"]')?.value || '',
             room: row.querySelector('[name="weekly_room_label"]')?.value || '',
             teacher_id: Number(teacherId),
+            assistant_teacher_id: row.querySelector('[name="weekly_assistant_teacher_id"]')?.value || '',
           };
         });
         const changedName = label !== (detail.name || detail.code || '');

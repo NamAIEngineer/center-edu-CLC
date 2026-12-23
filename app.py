@@ -578,6 +578,7 @@ CREATE TABLE IF NOT EXISTS timetable_sessions (
     end_time TEXT NOT NULL,
     room TEXT NOT NULL DEFAULT '',
     teacher_id INTEGER REFERENCES users(id),
+    assistant_teacher_id INTEGER REFERENCES users(id),
     status TEXT NOT NULL DEFAULT 'SCHEDULED' CHECK (status IN ('SCHEDULED','COMPLETED','CANCELLED')),
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1553,6 +1554,11 @@ def connect(db_path: Path) -> sqlite3.Connection:
         },
         "app_registrations": {
             "invoice_id": "INTEGER REFERENCES finance_bills(id) ON DELETE SET NULL",
+        },
+        "timetable_sessions": {
+            "session_number": "INTEGER",
+            "classroom_id": "INTEGER REFERENCES classrooms(id) ON DELETE SET NULL",
+            "assistant_teacher_id": "INTEGER REFERENCES users(id)",
         },
         "customer_tests": {"confirmation_status": "TEXT NOT NULL DEFAULT '' CHECK (confirmation_status IN ('','CONFIRMED'))"},
     }
@@ -6905,8 +6911,9 @@ class CenterEduService:
         if row is None:
             raise AppError(404, "CLASS_NOT_FOUND", "class not found")
         if actor["role"] == "TEACHER" and row["teacher_id"] != actor["id"] and self.db.execute(
-            "SELECT 1 FROM timetable_sessions WHERE class_id=? AND teacher_id=? AND status<>'CANCELLED' LIMIT 1",
-            (parsed_id, actor["id"]),
+            "SELECT 1 FROM timetable_sessions WHERE class_id=? AND (teacher_id=? OR assistant_teacher_id=?) "
+            "AND status<>'CANCELLED' LIMIT 1",
+            (parsed_id, actor["id"], actor["id"]),
         ).fetchone() is None:
             raise AppError(403, "FORBIDDEN", "teacher is not assigned to this class")
         if actor["role"] == "STUDENT" and self.db.execute(
@@ -7059,6 +7066,29 @@ class CenterEduService:
             raise AppError(409, "CLASSROOM_INACTIVE", "Phòng học đã ngừng sử dụng")
         return parsed_id, clean_text(row["name"], 80)
 
+    def _resolve_timetable_teacher_assignment(
+        self,
+        value: Any,
+        field: str,
+        *,
+        actor: Optional[sqlite3.Row] = None,
+        allow_inactive_ids: Iterable[int] = (),
+    ) -> Optional[int]:
+        if value in (None, ""):
+            return None
+        if isinstance(value, bool):
+            raise AppError(400, "VALIDATION_ERROR", f"{field} không hợp lệ")
+        teacher_id = self._integer(value, field, minimum=1)
+        teacher = self.db.execute(
+            "SELECT id,active FROM users WHERE id=? AND role='TEACHER'", (teacher_id,)
+        ).fetchone()
+        allowed_inactive = {int(item) for item in allow_inactive_ids if item is not None}
+        if teacher is None or (not teacher["active"] and teacher_id not in allowed_inactive):
+            raise AppError(404, "TEACHER_NOT_FOUND", "Giáo viên không tồn tại hoặc đã ngừng hoạt động")
+        if actor is not None:
+            self.require_entity_scope(actor, "teacher", teacher_id)
+        return teacher_id
+
     def _validated_weekly_slots(
         self,
         value: Any,
@@ -7078,7 +7108,7 @@ class CenterEduService:
         for index, item in enumerate(value, start=1):
             if not isinstance(item, dict):
                 raise AppError(400, "VALIDATION_ERROR", f"Buổi {index} không hợp lệ")
-            if set(item) - {"weekday", "start_time", "end_time", "room", "classroom_id", "teacher_id", "session_slot_id"}:
+            if set(item) - {"weekday", "start_time", "end_time", "room", "classroom_id", "teacher_id", "assistant_teacher_id", "session_slot_id"}:
                 raise AppError(400, "VALIDATION_ERROR", f"Buổi {index} có trường không được hỗ trợ")
             weekday = item.get("weekday")
             if isinstance(weekday, bool) or not isinstance(weekday, int) or weekday < 1 or weekday > 7 or weekday in slots:
@@ -7113,22 +7143,20 @@ class CenterEduService:
                 item.get("classroom_id"), room,
                 allow_inactive_ids=allow_inactive_ids,
             )
-            raw_teacher_id = item.get("teacher_id", default_teacher_id)
-            teacher_id = None
-            if raw_teacher_id not in (None, ""):
-                if isinstance(raw_teacher_id, bool):
-                    raise AppError(400, "VALIDATION_ERROR", f"Giáo viên buổi {index} không hợp lệ")
-                teacher_id = self._integer(raw_teacher_id, f"weekly_slots[{index}].teacher_id", minimum=1)
-                teacher = self.db.execute(
-                    "SELECT id,active FROM users WHERE id=? AND role='TEACHER'", (teacher_id,)
-                ).fetchone()
-                if teacher is None or (not teacher["active"] and teacher_id not in inactive_teacher_ids):
-                    raise AppError(404, "TEACHER_NOT_FOUND", "Giáo viên không tồn tại hoặc đã ngừng hoạt động")
-                if actor is not None:
-                    self.require_entity_scope(actor, "teacher", teacher_id)
+            teacher_id = self._resolve_timetable_teacher_assignment(
+                item.get("teacher_id", default_teacher_id), f"weekly_slots[{index}].teacher_id",
+                actor=actor, allow_inactive_ids=inactive_teacher_ids,
+            )
+            assistant_teacher_id = self._resolve_timetable_teacher_assignment(
+                item.get("assistant_teacher_id"), f"weekly_slots[{index}].assistant_teacher_id",
+                actor=actor, allow_inactive_ids=inactive_teacher_ids,
+            )
+            if assistant_teacher_id is not None and assistant_teacher_id == teacher_id:
+                raise AppError(400, "VALIDATION_ERROR", f"Trợ giảng buổi {index} phải khác giáo viên chính")
             slots[weekday] = {
                 "start_time": start, "end_time": end, "room": room_name,
                 "classroom_id": classroom_id, "teacher_id": teacher_id,
+                "assistant_teacher_id": assistant_teacher_id,
                 "session_slot_id": session_slot_id,
             }
         return slots
@@ -7224,9 +7252,19 @@ class CenterEduService:
                 classroom_id, room = self._resolve_classroom_assignment(
                     item.get("classroom_id"), item.get("room", classroom.get("room", "")),
                 )
+                primary_teacher_id = self._resolve_timetable_teacher_assignment(
+                    item.get("teacher_id", classroom.get("teacher_id")),
+                    f"sessions[{index}].teacher_id", actor=actor,
+                )
+                assistant_teacher_id = self._resolve_timetable_teacher_assignment(
+                    item.get("assistant_teacher_id"), f"sessions[{index}].assistant_teacher_id", actor=actor,
+                )
+                if assistant_teacher_id is not None and str(primary_teacher_id or "") == str(assistant_teacher_id):
+                    raise AppError(400, "VALIDATION_ERROR", f"Trợ giảng buổi {index} phải khác giáo viên chính")
                 self._assert_timetable_conflict(
                     class_id=class_id,
-                    teacher_id=item.get("teacher_id", classroom.get("teacher_id")),
+                    teacher_id=primary_teacher_id,
+                    assistant_teacher_id=assistant_teacher_id,
                     classroom_id=classroom_id,
                     room=room,
                     session_date=session_date,
@@ -7235,9 +7273,9 @@ class CenterEduService:
                 )
                 try:
                     cur = self.db.execute(
-                        "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,classroom_id,session_date,start_time,end_time,room,teacher_id) VALUES(?,?,?,?,?,?,?,?,?)",
+                        "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,classroom_id,session_date,start_time,end_time,room,teacher_id,assistant_teacher_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
                         (class_id, index, item.get("session_slot_id"), classroom_id, session_date, start_time, end_time, room,
-                         item.get("teacher_id", classroom.get("teacher_id"))),
+                         primary_teacher_id, assistant_teacher_id),
                     )
                 except sqlite3.IntegrityError as exc:
                     raise AppError(409, "DUPLICATE_TIMETABLE", "a session already exists at this class/date/time") from exc
@@ -7457,7 +7495,7 @@ class CenterEduService:
         allowed_inactive_rooms = {int(row["classroom_id"]) for row in future if row["classroom_id"] is not None}
         slots = self._validated_weekly_slots(
             payload.get("weekly_slots"), allow_inactive_ids=allowed_inactive_rooms,
-            allow_inactive_teacher_ids={int(row["teacher_id"]) for row in future if row["teacher_id"] is not None},
+            allow_inactive_teacher_ids={int(value) for row in future for value in (row["teacher_id"], row["assistant_teacher_id"]) if value is not None},
             allow_inactive_session_slot_ids={int(row["session_slot_id"]) for row in future if row["session_slot_id"] is not None},
             default_teacher_id=class_updates.get("teacher_id", current["teacher_id"]), actor=actor,
         )
@@ -7518,17 +7556,19 @@ class CenterEduService:
                 for row, target in zip(future, desired):
                     self._assert_timetable_conflict(
                         class_id=int(current["id"]), teacher_id=target["teacher_id"],
+                        assistant_teacher_id=target["assistant_teacher_id"],
                         classroom_id=target["classroom_id"], room=target["room"],
                         session_date=target["session_date"], start_time=target["start_time"],
                         end_time=target["end_time"], exclude_id=int(row["id"]),
                     )
                     self.db.execute(
-                        "UPDATE timetable_sessions SET session_date=?,start_time=?,end_time=?,room=?,classroom_id=?,teacher_id=?,"
+                        "UPDATE timetable_sessions SET session_date=?,start_time=?,end_time=?,room=?,classroom_id=?,teacher_id=?,assistant_teacher_id=?,"
                         "session_slot_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
                         (target["session_date"], target["start_time"], target["end_time"],
-                         target["room"], target["classroom_id"], target["teacher_id"], target["session_slot_id"], row["id"]),
+                         target["room"], target["classroom_id"], target["teacher_id"], target["assistant_teacher_id"],
+                         target["session_slot_id"], row["id"]),
                     )
-                    before = {key: row[key] for key in ("session_date", "start_time", "end_time", "room", "teacher_id")}
+                    before = {key: row[key] for key in ("session_date", "start_time", "end_time", "room", "teacher_id", "assistant_teacher_id")}
                     after = dict(target)
                     if before != after:
                         self.audit(actor["id"], "RESCHEDULE", "timetable_session", row["id"],
@@ -7537,15 +7577,16 @@ class CenterEduService:
                 for number, target in enumerate(desired, start=1):
                     self._assert_timetable_conflict(
                         class_id=int(current["id"]), teacher_id=target["teacher_id"],
+                        assistant_teacher_id=target["assistant_teacher_id"],
                         classroom_id=target["classroom_id"], room=target["room"],
                         session_date=target["session_date"], start_time=target["start_time"],
                         end_time=target["end_time"],
                     )
                     cursor = self.db.execute(
-                        "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,classroom_id,session_date,start_time,end_time,room,teacher_id) "
-                        "VALUES(?,?,?,?,?,?,?,?,?)",
+                        "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,classroom_id,session_date,start_time,end_time,room,teacher_id,assistant_teacher_id) "
+                        "VALUES(?,?,?,?,?,?,?,?,?,?)",
                         (current["id"], number, target["session_slot_id"], target["classroom_id"], target["session_date"],
-                         target["start_time"], target["end_time"], target["room"], target["teacher_id"]),
+                         target["start_time"], target["end_time"], target["room"], target["teacher_id"], target["assistant_teacher_id"]),
                     )
                     self.audit(actor["id"], "CREATE", "timetable_session", cursor.lastrowid,
                                {"class_id": current["id"], "after": target}, commit=False)
@@ -7681,6 +7722,18 @@ class CenterEduService:
                     in_scope = False
                 if not in_scope:
                     raise AppError(404, "TEACHER_NOT_FOUND", "Lớp hoặc giáo viên không tồn tại trong phạm vi trung tâm")
+        assistant_teacher_id = row["assistant_teacher_id"]
+        if "assistant_teacher_id" in payload:
+            if actor["role"] == "TEACHER":
+                raise AppError(403, "FORBIDDEN", "teachers cannot reassign a timetable assistant")
+            if actor["role"] == "STAFF":
+                require_staff_group(actor, "Quản lý đào tạo", "Đào tạo không ghi danh")
+            assistant_teacher_id = self._resolve_timetable_teacher_assignment(
+                payload.get("assistant_teacher_id"), "assistant_teacher_id", actor=actor,
+                allow_inactive_ids={int(row["assistant_teacher_id"])} if row["assistant_teacher_id"] is not None else (),
+            )
+        if assistant_teacher_id is not None and assistant_teacher_id == teacher_id:
+            raise AppError(400, "VALIDATION_ERROR", "Trợ giảng phải khác giáo viên chính")
         status = clean_text(payload.get("status", row["status"]), 16).upper()
         if status not in {"SCHEDULED", "COMPLETED", "CANCELLED"}:
             raise AppError(400, "VALIDATION_ERROR", "status is invalid")
@@ -7690,6 +7743,7 @@ class CenterEduService:
             self._assert_timetable_conflict(
                 class_id=int(classroom["id"]),
                 teacher_id=teacher_id,
+                assistant_teacher_id=assistant_teacher_id,
                 classroom_id=classroom_id,
                 room=room,
                 session_date=session_date,
@@ -7698,13 +7752,15 @@ class CenterEduService:
                 exclude_id=parsed_id,
             )
         try:
-            self.db.execute("UPDATE timetable_sessions SET session_slot_id=?,classroom_id=?,session_date=?,start_time=?,end_time=?,room=?,teacher_id=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (slot["id"] if slot else None, classroom_id, session_date, start_time, end_time, room, teacher_id, status, parsed_id))
+            self.db.execute("UPDATE timetable_sessions SET session_slot_id=?,classroom_id=?,session_date=?,start_time=?,end_time=?,room=?,teacher_id=?,assistant_teacher_id=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (slot["id"] if slot else None, classroom_id, session_date, start_time, end_time, room, teacher_id, assistant_teacher_id, status, parsed_id))
             self.db.commit()
         except sqlite3.IntegrityError as exc:
             raise AppError(409, "DUPLICATE_TIMETABLE", "a session already exists at this class/date/time") from exc
         audit_details = {"class_id": classroom["id"], "session_date": session_date}
         if teacher_id != row["teacher_id"]:
             audit_details["teacher_id"] = teacher_id
+        if assistant_teacher_id != row["assistant_teacher_id"]:
+            audit_details["assistant_teacher_id"] = assistant_teacher_id
         self.audit(actor["id"], "UPDATE", "timetable_session", parsed_id, audit_details)
         return row_dict(self.db.execute("SELECT * FROM timetable_sessions WHERE id=?", (parsed_id,)).fetchone()) or {}
 
@@ -7739,17 +7795,19 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "timetable id must be numeric") from exc
         row = self.db.execute(
             "SELECT t.id,t.class_id,t.session_number,t.session_slot_id,t.classroom_id,t.session_date,t.start_time,t.end_time,"
-            "COALESCE(cr.name,t.room) AS room,t.room AS room_snapshot,t.teacher_id,t.status,t.created_at,t.updated_at,"
-            "c.code AS class_code,co.name AS course_name,u.full_name AS teacher,ss.code AS session_slot_code,ss.name AS session_slot_name "
+            "COALESCE(cr.name,t.room) AS room,t.room AS room_snapshot,t.teacher_id,t.assistant_teacher_id,t.status,t.created_at,t.updated_at,"
+            "c.code AS class_code,co.name AS course_name,u.full_name AS teacher,assistant.full_name AS assistant_teacher,"
+            "ss.code AS session_slot_code,ss.name AS session_slot_name "
             "FROM timetable_sessions t JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id "
             "LEFT JOIN classrooms cr ON cr.id=t.classroom_id LEFT JOIN users u ON u.id=t.teacher_id "
+            "LEFT JOIN users assistant ON assistant.id=t.assistant_teacher_id "
             "LEFT JOIN session_slots ss ON ss.id=t.session_slot_id WHERE t.id=?",
             (parsed_id,),
         ).fetchone()
         if row is None:
             raise AppError(404, "TIMETABLE_NOT_FOUND", "timetable session not found")
         classroom = self.class_detail(row["class_id"], actor)
-        if actor["role"] == "TEACHER" and classroom["teacher_id"] != actor["id"] and row["teacher_id"] != actor["id"]:
+        if actor["role"] == "TEACHER" and classroom["teacher_id"] != actor["id"] and row["teacher_id"] != actor["id"] and row["assistant_teacher_id"] != actor["id"]:
             raise AppError(403, "FORBIDDEN", "teacher is not assigned to this session")
         if actor["role"] == "STUDENT":
             enrolled = self.db.execute(
@@ -7767,16 +7825,18 @@ class CenterEduService:
         sql = (
             "SELECT t.id,t.class_id,t.session_number,t.session_slot_id,t.classroom_id,t.session_date,t.start_time,t.end_time,"
             "COALESCE(cr.name,t.room) AS room,t.room AS room_snapshot,t.teacher_id,u.full_name AS teacher,"
+            "t.assistant_teacher_id,assistant.full_name AS assistant_teacher,"
             "ss.name AS session_slot_name,"
             "t.status,t.created_at,t.updated_at "
             "FROM timetable_sessions t LEFT JOIN classrooms cr ON cr.id=t.classroom_id "
-            "LEFT JOIN users u ON u.id=t.teacher_id LEFT JOIN session_slots ss ON ss.id=t.session_slot_id "
+            "LEFT JOIN users u ON u.id=t.teacher_id LEFT JOIN users assistant ON assistant.id=t.assistant_teacher_id "
+            "LEFT JOIN session_slots ss ON ss.id=t.session_slot_id "
             "WHERE t.class_id=?"
         )
         params: List[Any] = [classroom["id"]]
         if actor["role"] == "TEACHER" and classroom["teacher_id"] != actor["id"]:
-            sql += " AND t.teacher_id=?"
-            params.append(actor["id"])
+            sql += " AND (t.teacher_id=? OR t.assistant_teacher_id=?)"
+            params.extend((actor["id"], actor["id"]))
         sql += " ORDER BY COALESCE(t.session_number,999999),t.session_date,t.start_time,t.id"
         return rows_dict(self.db.execute(sql, params).fetchall())
 
@@ -7842,6 +7902,7 @@ class CenterEduService:
         )
         self._assert_timetable_conflict(
             class_id=int(classroom["id"]), teacher_id=original["teacher_id"],
+            assistant_teacher_id=original["assistant_teacher_id"],
             classroom_id=classroom_id, room=room,
             session_date=date, start_time=start, end_time=end, exclude_id=parsed_id,
         )
@@ -7852,10 +7913,10 @@ class CenterEduService:
                 (parsed_id,),
             )
             cur = self.db.execute(
-                "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,classroom_id,session_date,start_time,end_time,room,teacher_id) "
-                "VALUES(?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,classroom_id,session_date,start_time,end_time,room,teacher_id,assistant_teacher_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?)",
                 (original["class_id"], original["session_number"], original["session_slot_id"],
-                 classroom_id, date, start, end, room, original["teacher_id"]),
+                 classroom_id, date, start, end, room, original["teacher_id"], original["assistant_teacher_id"]),
             )
             self.audit(actor["id"], "RESCHEDULE", "timetable_session", parsed_id,
                        {"class_id": classroom["id"], "replacement_id": cur.lastrowid,
@@ -8211,7 +8272,7 @@ class CenterEduService:
         classroom_id: Any = None,
         legacy_room: str = "",
     ) -> List[Dict[str, Any]]:
-        sql = "SELECT t.id,t.class_id,t.session_number,t.teacher_id,t.session_slot_id,t.classroom_id,t.session_date,t.start_time,t.end_time,COALESCE(cr.name,t.room) AS room,t.room AS room_snapshot,t.status,c.code AS class_code,co.name AS course_name,u.full_name AS teacher,ss.code AS session_slot_code,ss.name AS session_slot_name FROM timetable_sessions t JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id LEFT JOIN classrooms cr ON cr.id=t.classroom_id LEFT JOIN users u ON u.id=t.teacher_id LEFT JOIN session_slots ss ON ss.id=t.session_slot_id"
+        sql = "SELECT t.id,t.class_id,t.session_number,t.teacher_id,t.assistant_teacher_id,t.session_slot_id,t.classroom_id,t.session_date,t.start_time,t.end_time,COALESCE(cr.name,t.room) AS room,t.room AS room_snapshot,t.status,c.code AS class_code,co.name AS course_name,u.full_name AS teacher,assistant.full_name AS assistant_teacher,ss.code AS session_slot_code,ss.name AS session_slot_name FROM timetable_sessions t JOIN classes c ON c.id=t.class_id JOIN courses co ON co.id=c.course_id LEFT JOIN classrooms cr ON cr.id=t.classroom_id LEFT JOIN users u ON u.id=t.teacher_id LEFT JOIN users assistant ON assistant.id=t.assistant_teacher_id LEFT JOIN session_slots ss ON ss.id=t.session_slot_id"
         params: List[Any] = []
         filters: List[str] = []
         if session_date:
@@ -8219,8 +8280,8 @@ class CenterEduService:
             filters.append("t.session_date=?")
             params.append(session_date)
         if teacher:
-            filters.append("LOWER(COALESCE(u.full_name,'')) LIKE LOWER(?)")
-            params.append(f"%{clean_text(teacher, 120)}%")
+            filters.append("(LOWER(COALESCE(u.full_name,'')) LIKE LOWER(?) OR LOWER(COALESCE(assistant.full_name,'')) LIKE LOWER(?))")
+            params.extend((f"%{clean_text(teacher, 120)}%", f"%{clean_text(teacher, 120)}%"))
         if course:
             filters.append("LOWER(co.name) LIKE LOWER(?)")
             params.append(f"%{clean_text(course, 160)}%")
@@ -8259,8 +8320,8 @@ class CenterEduService:
             filters.append("t.status=?")
             params.append(status)
         if user["role"] == "TEACHER":
-            filters.append("t.teacher_id=?")
-            params.append(user["id"])
+            filters.append("(t.teacher_id=? OR t.assistant_teacher_id=?)")
+            params.extend((user["id"], user["id"]))
         elif user["role"] == "STUDENT":
             filters.append("EXISTS (SELECT 1 FROM enrollments e JOIN students s ON s.id=e.student_id WHERE e.class_id=t.class_id AND e.status='ENROLLED' AND s.user_id=?)")
             params.append(user["id"])
@@ -12509,9 +12570,10 @@ class CenterEduService:
     def _teacher_can_attend_class_on_date(self, teacher_id: int, class_id: int, session_date: str) -> bool:
         row = self.db.execute(
             "SELECT c.teacher_id, EXISTS (SELECT 1 FROM timetable_sessions t "
-            "WHERE t.class_id=c.id AND t.session_date=? AND t.teacher_id=? AND t.status<>'CANCELLED') AS assigned_session "
+            "WHERE t.class_id=c.id AND t.session_date=? AND (t.teacher_id=? OR t.assistant_teacher_id=?) "
+            "AND t.status<>'CANCELLED') AS assigned_session "
             "FROM classes c WHERE c.id=?",
-            (session_date, teacher_id, class_id),
+            (session_date, teacher_id, teacher_id, class_id),
         ).fetchone()
         return bool(row and (row["teacher_id"] == teacher_id or row["assigned_session"]))
 
@@ -12571,6 +12633,7 @@ class CenterEduService:
             raise AppError(404, "CANCELLED_SESSION_NOT_FOUND", "Không có buổi học đã hủy trong ngày đã chọn")
         self._assert_timetable_conflict(
             class_id=int(classroom["id"]), teacher_id=row["teacher_id"],
+            assistant_teacher_id=row["assistant_teacher_id"],
             classroom_id=row["classroom_id"], room=row["room"],
             session_date=row["session_date"], start_time=row["start_time"], end_time=row["end_time"],
             exclude_id=int(row["id"]),
@@ -12606,6 +12669,7 @@ class CenterEduService:
             if row["status"] != "CANCELLED":
                 self._assert_timetable_conflict(
                     class_id=int(classroom["id"]), teacher_id=row["teacher_id"],
+                    assistant_teacher_id=row["assistant_teacher_id"],
                     classroom_id=row["classroom_id"], room=row["room"],
                     session_date=shifted_date, start_time=row["start_time"], end_time=row["end_time"],
                     exclude_id=int(row["id"]),
@@ -12733,6 +12797,7 @@ class CenterEduService:
         *,
         class_id: int,
         teacher_id: Optional[int],
+        assistant_teacher_id: Optional[int] = None,
         room: str,
         classroom_id: Optional[int] = None,
         session_date: str,
@@ -12742,7 +12807,7 @@ class CenterEduService:
     ) -> None:
         """Fail closed on overlapping active class, teacher, or room bookings."""
         candidates = self.db.execute(
-            "SELECT id,class_id,teacher_id,classroom_id,room FROM timetable_sessions "
+            "SELECT id,class_id,teacher_id,assistant_teacher_id,classroom_id,room FROM timetable_sessions "
             "WHERE session_date=? AND status <> 'CANCELLED' "
             "AND start_time < ? AND end_time > ?",
             (session_date, end_time, start_time),
@@ -12753,9 +12818,10 @@ class CenterEduService:
                 continue
             if int(candidate["class_id"]) == int(class_id):
                 raise AppError(409, "DUPLICATE_TIMETABLE", "Lớp học đã có buổi học trùng thời gian")
-            candidate_teacher = candidate["teacher_id"]
-            if teacher_id is not None and candidate_teacher is not None and int(candidate_teacher) == int(teacher_id):
-                raise AppError(409, "TEACHER_SCHEDULE_CONFLICT", "Giáo viên đã có buổi học trùng thời gian")
+            requested_teachers = {int(value) for value in (teacher_id, assistant_teacher_id) if value is not None}
+            candidate_teachers = {int(value) for value in (candidate["teacher_id"], candidate["assistant_teacher_id"]) if value is not None}
+            if requested_teachers.intersection(candidate_teachers):
+                raise AppError(409, "TEACHER_SCHEDULE_CONFLICT", "Giáo viên hoặc trợ giảng đã có buổi học trùng thời gian")
             candidate_classroom_id = candidate["classroom_id"]
             same_room = False
             if classroom_id is not None and candidate_classroom_id is not None:
@@ -12781,6 +12847,17 @@ class CenterEduService:
         fallback_room = "" if "classroom_id" in payload else classroom["room"]
         room_id, room = self._resolve_classroom_assignment(payload.get("classroom_id"), payload.get("room", fallback_room))
         teacher_id = classroom["teacher_id"]
+        assistant_teacher_id = None
+        if payload.get("assistant_teacher_id") not in (None, ""):
+            if actor["role"] == "TEACHER":
+                raise AppError(403, "FORBIDDEN", "teachers cannot assign a timetable assistant")
+            if actor["role"] == "STAFF":
+                require_staff_group(actor, "Quản lý đào tạo", "Đào tạo không ghi danh")
+            assistant_teacher_id = self._resolve_timetable_teacher_assignment(
+                payload.get("assistant_teacher_id"), "assistant_teacher_id", actor=actor,
+            )
+        if assistant_teacher_id is not None and assistant_teacher_id == teacher_id:
+            raise AppError(400, "VALIDATION_ERROR", "Trợ giảng phải khác giáo viên chính")
         next_number = int(self.db.execute(
             "SELECT COALESCE(MAX(session_number),0)+1 FROM timetable_sessions WHERE class_id=?",
             (classroom["id"],),
@@ -12805,13 +12882,14 @@ class CenterEduService:
                 raise AppError(409, "SESSION_NUMBER_UNAVAILABLE", "lesson number is not available for replacement")
         self._assert_timetable_conflict(
             class_id=int(classroom["id"]), teacher_id=teacher_id,
+            assistant_teacher_id=assistant_teacher_id,
             classroom_id=room_id, room=room,
             session_date=session_date, start_time=start_time, end_time=end_time,
         )
         try:
             cur = self.db.execute(
-                "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,classroom_id,session_date,start_time,end_time,room,teacher_id) VALUES(?,?,?,?,?,?,?,?,?)",
-                (classroom["id"], next_number, slot["id"] if slot else None, room_id, session_date, start_time, end_time, room, teacher_id),
+                "INSERT INTO timetable_sessions(class_id,session_number,session_slot_id,classroom_id,session_date,start_time,end_time,room,teacher_id,assistant_teacher_id) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (classroom["id"], next_number, slot["id"] if slot else None, room_id, session_date, start_time, end_time, room, teacher_id, assistant_teacher_id),
             )
             self._sync_class_end_date(int(classroom["id"]))
             self.db.commit()

@@ -79,26 +79,27 @@ class ClassWeeklySlotsTests(unittest.TestCase):
 
     def test_two_weekly_slots_keep_distinct_teachers_and_scope_teacher_reads(self):
         teachers = self.service.db.execute(
-            "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 2"
+            "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 3"
         ).fetchall()
-        if len(teachers) < 2:
+        while len(teachers) < 3:
             self.service.db.execute(
                 "INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)",
-                ("qa_weekly_slot_teacher", "qa-weekly-slot-teacher@example.test", "QA weekly-slot teacher",
+                (f"qa_weekly_slot_teacher_{len(teachers)}", f"qa-weekly-slot-teacher-{len(teachers)}@example.test", "QA weekly-slot teacher",
                  password_hash("disposable-test-only"), "TEACHER"),
             )
             self.service.db.commit()
             teachers = self.service.db.execute(
-                "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 2"
+                "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 3"
             ).fetchall()
-        self.assertEqual(len(teachers), 2)
-        primary, per_session = teachers
+        self.assertEqual(len(teachers), 3)
+        primary, per_session, assistant = teachers
         student_id = self.service.db.execute(
             "SELECT id FROM students WHERE status='ACTIVE' ORDER BY id LIMIT 1"
         ).fetchone()[0]
         start = (vietnam_today() + dt.timedelta(days=21)).isoformat()
         slots = two_slots()
         slots[0]["teacher_id"] = primary["id"]
+        slots[0]["assistant_teacher_id"] = assistant["id"]
         slots[1]["teacher_id"] = per_session["id"]
         created = self.service.create_class_workflow(self.admin, {
             "course_id": self.course_id, "code": "QA-PER-SESSION-TEACHERS", "name": "QA per-session teachers",
@@ -110,6 +111,10 @@ class ClassWeeklySlotsTests(unittest.TestCase):
         self.assertEqual({row["teacher_id"] for row in sessions if row["session_date"]},
                          {primary["id"], per_session["id"]})
         self.assertTrue(all(row["teacher"] for row in sessions))
+        self.assertTrue(all(row["assistant_teacher_id"] == assistant["id"] and row["assistant_teacher"]
+                            for row in sessions if dt.date.fromisoformat(row["session_date"]).isoweekday() == 1))
+        self.assertTrue(all(row["assistant_teacher_id"] is None
+                            for row in sessions if dt.date.fromisoformat(row["session_date"]).isoweekday() == 3))
 
         updated_slots = [dict(slots[0], teacher_id=per_session["id"]), dict(slots[1], teacher_id=primary["id"])]
         updated = self.service.update_class_schedule(self.admin, class_id, {
@@ -138,6 +143,114 @@ class ClassWeeklySlotsTests(unittest.TestCase):
         with self.assertRaises(AppError) as denied:
             self.service.timetable_detail(per_session, other_session["id"])
         self.assertEqual(denied.exception.status, 403)
+
+        assistant_rows = self.service.class_sessions(assistant, class_id)
+        self.assertTrue(assistant_rows)
+        self.assertTrue(all(row["assistant_teacher_id"] == assistant["id"] for row in assistant_rows))
+        self.assertEqual({row["id"] for row in self.service.timetable(assistant)},
+                         {row["id"] for row in assistant_rows})
+        assigned_assistant_session = assistant_rows[0]
+        self.assertEqual(self.service.timetable_detail(assistant, assigned_assistant_session["id"])["assistant_teacher_id"], assistant["id"])
+        assistant_roster = self.service.class_students(assistant, class_id, session_date=assigned_assistant_session["session_date"])
+        self.assertEqual([row["student_id"] for row in assistant_roster["rows"]], [student_id])
+        unassigned_session = next(row for row in updated["sessions"] if row["session_date"] and
+                                  dt.date.fromisoformat(row["session_date"]).isoweekday() == 3)
+        with self.assertRaises(AppError) as assistant_denied:
+            self.service.timetable_detail(assistant, unassigned_session["id"])
+        self.assertEqual(assistant_denied.exception.status, 403)
+
+        self.service.close()
+        self.service = CenterEduService(self.path)
+        persisted_assistant = self.service.user_by_login(assistant["username"])
+        reloaded = self.service.class_sessions(persisted_assistant, class_id)
+        self.assertTrue(reloaded)
+        self.assertTrue(all(row["assistant_teacher_id"] == persisted_assistant["id"] for row in reloaded))
+
+    def test_assistant_validation_conflict_and_reschedule_preserve_assignment(self):
+        teachers = self.service.db.execute(
+            "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 2"
+        ).fetchall()
+        while len(teachers) < 2:
+            index = len(teachers)
+            self.service.db.execute(
+                "INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)",
+                (f"qa_assistant_teacher_{index}", f"qa-assistant-teacher-{index}@example.test", "QA assistant teacher",
+                 password_hash("disposable-test-only"), "TEACHER"),
+            )
+            self.service.db.commit()
+            teachers = self.service.db.execute(
+                "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 2"
+            ).fetchall()
+        primary, assistant = teachers
+        start = (vietnam_today() + dt.timedelta(days=28)).isoformat()
+        invalid_slots = two_slots()
+        invalid_slots[0].update(teacher_id=primary["id"], assistant_teacher_id=primary["id"])
+        with self.assertRaises(AppError) as same_teacher:
+            self.create(code="QA-SAME-ASSISTANT", start=start, slots=invalid_slots)
+        self.assertEqual(same_teacher.exception.status, 400)
+        self.assertEqual(self.service.db.execute("SELECT COUNT(*) FROM classes WHERE code='QA-SAME-ASSISTANT'").fetchone()[0], 0)
+
+        slots = two_slots()
+        slots[0].update(teacher_id=primary["id"], assistant_teacher_id=assistant["id"])
+        created = self.create(code="QA-ASSISTANT-RESCHEDULE", start=start, slots=slots)
+        assigned = next(row for row in created["sessions"] if row["assistant_teacher_id"] == assistant["id"])
+
+        conflicting_class = self.service.add_class(self.admin, {
+            "course_id": self.course_id, "code": "QA-ASSISTANT-CONFLICT", "name": "Assistant conflict",
+            "start_date": start, "sessions_count": 1, "teacher_id": assistant["id"],
+        })
+        conflict_session = {
+            "class_id": conflicting_class["id"], "session_date": assigned["session_date"],
+            "start_time": assigned["start_time"], "end_time": assigned["end_time"],
+            "room": "QA-DIFFERENT-ROOM",
+        }
+        with self.assertRaises(AppError) as conflict:
+            self.service.add_timetable(self.admin, conflict_session)
+        self.assertEqual(conflict.exception.code, "TEACHER_SCHEDULE_CONFLICT")
+
+        move_conflict = self.service.add_timetable(self.admin, {
+            **conflict_session,
+            "session_date": (dt.date.fromisoformat(assigned["session_date"]) + dt.timedelta(days=1)).isoformat(),
+        })
+        with self.assertRaises(AppError) as shift_conflict:
+            self.service.change_class_start_date(self.admin, {
+                "class_url": "QA-ASSISTANT-RESCHEDULE", "new_start_date": (dt.date.fromisoformat(start) + dt.timedelta(days=1)).isoformat(),
+            })
+        self.assertEqual(shift_conflict.exception.code, "TEACHER_SCHEDULE_CONFLICT")
+        self.assertEqual(self.service.class_detail(created["class"]["id"], self.admin)["start_date"], start)
+        self.service.cancel_timetable(self.admin, move_conflict["id"])
+        shifted_start = (dt.date.fromisoformat(start) + dt.timedelta(days=1)).isoformat()
+        self.service.change_class_start_date(self.admin, {
+            "class_url": "QA-ASSISTANT-RESCHEDULE", "new_start_date": shifted_start,
+        })
+        shifted_assigned = next(row for row in self.service.class_sessions(self.admin, created["class"]["id"])
+                                if row["status"] == "SCHEDULED" and row["assistant_teacher_id"] == assistant["id"])
+        self.assertEqual(shifted_assigned["session_date"], (dt.date.fromisoformat(assigned["session_date"]) + dt.timedelta(days=1)).isoformat())
+
+        replacement_date = (dt.date.fromisoformat(shifted_assigned["session_date"]) + dt.timedelta(days=100)).isoformat()
+        moved = self.service.reschedule_timetable(self.admin, shifted_assigned["id"], {"session_date": replacement_date})
+        self.assertEqual(moved["cancelled"]["status"], "CANCELLED")
+        self.assertEqual(moved["replacement"]["assistant_teacher_id"], assistant["id"])
+        assistant_rows = self.service.class_sessions(assistant, created["class"]["id"])
+        self.assertIn(moved["replacement"]["id"], {row["id"] for row in assistant_rows})
+
+        cancelled_for_restore = next(row for row in assistant_rows if row["status"] == "SCHEDULED")
+        self.service.cancel_timetable(self.admin, cancelled_for_restore["id"])
+        restored = self.service.restore_cancelled_session(self.admin, {
+            "class_url": "QA-ASSISTANT-RESCHEDULE", "cancelled_session_date": cancelled_for_restore["session_date"],
+        })
+        self.assertEqual(restored["assistant_teacher_id"], assistant["id"])
+
+        unassigned_lesson = next(row for row in created["sessions"] if row["assistant_teacher_id"] is None)
+        reassigned = self.service.update_timetable(self.admin, unassigned_lesson["id"], {
+            "assistant_teacher_id": assistant["id"],
+        })
+        self.assertEqual(reassigned["assistant_teacher_id"], assistant["id"])
+        with self.assertRaises(AppError) as teacher_reassign:
+            self.service.update_timetable(assistant, unassigned_lesson["id"], {
+                "assistant_teacher_id": primary["id"],
+            })
+        self.assertEqual(teacher_reassign.exception.status, 403)
 
     def test_configured_session_slots_drive_class_time_and_persist(self):
         monday = self.service.add_session_slot(self.admin, {
@@ -347,6 +460,13 @@ class ClassWeeklySlotsTests(unittest.TestCase):
                 "class_updates": {"teacher_id": teacher_in_other_branch},
             })
         self.assertIn(teacher_scope.exception.status, (403, 404))
+        with self.assertRaises(AppError) as assistant_scope:
+            self.service.update_class_schedule(manager, own_class["id"], {
+                "effective_from": start, "weekly_slots": [
+                    {**two_slots(2, 4)[0], "assistant_teacher_id": teacher_in_other_branch}, two_slots(2, 4)[1],
+                ], "version": own_class["version"],
+            })
+        self.assertIn(assistant_scope.exception.status, (403, 404))
 
 
 if __name__ == "__main__":

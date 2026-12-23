@@ -269,6 +269,7 @@ class TrainingTimetableLaneTests(unittest.TestCase):
                 })
                 service.db.execute("DROP INDEX timetable_sessions_classroom_id_idx")
                 service.db.execute("ALTER TABLE timetable_sessions DROP COLUMN classroom_id")
+                service.db.execute("ALTER TABLE timetable_sessions DROP COLUMN assistant_teacher_id")
                 service.db.commit()
             finally:
                 service.close()
@@ -276,6 +277,7 @@ class TrainingTimetableLaneTests(unittest.TestCase):
             try:
                 columns = {row[1] for row in reopened.db.execute("PRAGMA table_info(timetable_sessions)")}
                 self.assertIn("classroom_id", columns)
+                self.assertIn("assistant_teacher_id", columns)
                 row = reopened.db.execute("SELECT id,classroom_id,room FROM timetable_sessions WHERE id=?", (legacy["id"],)).fetchone()
                 self.assertEqual(dict(row), {"id": legacy["id"], "classroom_id": None, "room": "Phòng legacy"})
                 self.assertEqual(reopened.db.execute("PRAGMA integrity_check").fetchone()[0], "ok")
