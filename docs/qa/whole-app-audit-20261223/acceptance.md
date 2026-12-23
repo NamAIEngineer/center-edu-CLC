@@ -28,5 +28,5 @@
 
 - Published class-filter interaction is live and independently checked; see `docs/qa/class-list-pagination-20261223/report.md`.
 - Current local CRM save-feedback slice passed its focused disposable Playwright and syntax/diff checks. Report and synthetic screenshots: `docs/qa/crm-customer-views-loading-20261223/report.md`.
-- CRM loading slice still needs `main` publication, release-owner deployment, and an independent live check. Exact CRM demo parity remains unknown.
+- CRM loading slice `62da990ea5761c5694c998b2ee8e66d06dd69d9a` is on `main` and deployed. Independent public health and exact asset hashes pass; authenticated live pending-state UI and exact CRM demo parity remain unknown because the browser host was unavailable. See `docs/qa/crm-customer-views-loading-20261223/report.md`.
 - Whole-app acceptance is **not complete**. Continue the original admissions → student/class → training → finance/report and all-role/print/teacher/parent/responsive/motion audit after the live check; preserve data boundaries and the single VPS release owner.

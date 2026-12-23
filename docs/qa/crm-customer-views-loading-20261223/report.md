@@ -25,6 +25,10 @@ Both screenshots show only synthetic disposable test data. The test database and
 
 ## Limits
 
-This is local browser evidence in the Center EDU shell, not proof of EasyUp production behavior or exact demo visual parity. No demo or production records were written. CRM bulk upload/transfer/delete, other CRM modals, and whole-app loading/motion coverage remain separate checks.
+The runtime commit `62da990ea5761c5694c998b2ee8e66d06dd69d9a` is on `main` and was deployed by the sole release agent. The agent reported an integrity-checked online backup at `/var/lib/center-edu-backups/pre-62da990ea5761c5694c998b2ee8e66d06dd69d9a-20261223.sqlite3`, a present rollback target, active service, and passing internal/public health. No business write or DB restore occurred.
 
-Status: Local PASS; `main` publication, release-agent deployment and independent live check pending.
+**Independent live evidence:** `GET https://easyupenglish.edu.vn/api/health` returned HTTP 200 and `ok: true`. Cache-busted public GETs returned HTTP 200 with `/app.css` SHA-256 `e1a7796871817c144a2f114f1193d0aa6712ca3e7ddffb8c682b482551e96828` and `/modules/crm_customer_views.js` SHA-256 `b5af737b759b751f4839c066dc34e795734f1e0d32abc2dc76901a3aa081f2da`, matching the release candidate. `GET /crm/customer/raw` returned HTTP 200 for the app shell. The native browser host was unavailable during this check, so authenticated live pending-state visuals/actions are **UNKNOWN**; no production CRUD was attempted.
+
+No demo or production records were written. CRM bulk upload/transfer/delete, other CRM modals, exact demo parity, and whole-app loading/motion coverage remain separate checks.
+
+Status: Deployed; independent health and asset hashes PASS; authenticated live pending-state UI UNKNOWN because browser host was unavailable; whole-app acceptance remains open.
