@@ -21,9 +21,10 @@ The demo's exact multi-select status semantics and broader populated-row/role pa
 
 ## Release and live verification
 
-- Commit `30eb9a7d08142f4db1f2d997bfe584d68e847be8` is on `origin/main` and the release agent confirmed the exact SHA active in production.
-- Public `/api/health` returned HTTP 200 with `ok: true`; `/modules/training_routes.js` SHA-256 `515e62870b38e58fdcf63dcf847c1930420c27d28ddaac2c0ed99db4b8c7beaf` matches this checkout.
-- No production class or other business record was created or changed. Demo filter semantics and broader class/role parity remain open.
+- Commit `d27bf72577279de0da74b01987927a53759ac7a4` is on `origin/main`; the sole release agent confirmed it deployed from prior `43378ddfa8792eb7a14f6d2e15d5f57815838556` with an integrity-checked online backup and rollback target.
+- Independent public `/api/health` returned HTTP 200 with `ok: true`; served `/modules/training_routes.js` SHA-256 `46e2803b31c84c0ee8779b1dc6414260c6240d772e885dff396ae1b498c18696` matches the candidate.
+- Independent live UI check: selecting `Chưa học` closed the status menu, returned focus to the trigger and showed 3 matching class rows. Selecting `Tất cả` restored the initial filter state. No business data was changed; live class/teacher rows and screenshots were not retained.
+- Demo multi-status union/intersection semantics and broader populated-row/role parity remain UNKNOWN.
 
 ## Authenticated demo filter check — 2026-12-23 (read-only)
 
