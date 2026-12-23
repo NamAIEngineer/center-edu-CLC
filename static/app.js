@@ -1745,11 +1745,16 @@ async function appManagement(el){
     return `<button type="button" class="ghost app-invoice" data-id="${row.id}">Tạo hóa đơn</button>`;
   };
   const removeAction=row=>row.invoice_id||row.fee_tracking_status==='LEGACY'?'':`<button type="button" class="ghost app-delete" data-id="${row.id}" aria-label="Xóa đăng ký của ${esc(row.full_name)}">Xóa</button>`;
+  const feeStatusLabel=row=>{
+    if(row.fee_tracking_status==='LEGACY')return 'Cần đối soát phí cũ';
+    if(row.fee_tracking_status==='UNLINKED'&&Number(row.fee_amount||0)<=0)return 'Không thu phí';
+    return {PENDING:'Chờ thu phí',PARTIAL:'Thu một phần',PAID:'Đã thu'}[row.fee_status]||row.fee_status;
+  };
   const cols=[
     {label:'Học viên',render:row=>`<strong>${esc(row.full_name)}</strong><small class="table-subline">${esc(row.student_code)} · ${esc(row.phone||'Chưa có SĐT')}</small>${row.parent1_name||row.parent1_phone?`<small class="table-subline">PH: ${esc([row.parent1_name,row.parent1_phone].filter(Boolean).join(' · '))}</small>`:''}`},
     {label:'Thời hạn đăng ký',render:row=>`${esc(formatDisplayDate(row.start_date))} → ${esc(formatDisplayDate(row.end_date))}`},
     {label:'Tình trạng app',render:row=>esc(row.status==='ACTIVE'?'Hoạt động':'Chưa kích hoạt')},
-    {label:'Thu phí',render:row=>esc(row.fee_tracking_status==='LEGACY'?'Cần đối soát phí cũ':({PENDING:'Chờ thu phí',PARTIAL:'Thu một phần',PAID:'Đã thu'}[row.fee_status]||row.fee_status))},
+    {label:'Thu phí',render:row=>esc(feeStatusLabel(row))},
     {label:'Hóa đơn & phí',render:row=>`${row.invoice_code?`<strong>${esc(row.invoice_code)}</strong><small class="table-subline">Còn ${Number(row.fee_remaining||0).toLocaleString('vi-VN')} VND</small>`:row.fee_tracking_status==='LEGACY'?'<strong>Cần đối soát hóa đơn cũ</strong>':'<span>Chưa tạo hóa đơn</span>'}<small class="table-subline">Phí ${Number(row.fee_amount||0).toLocaleString('vi-VN')} VND${row.fee_due_date?` · Hạn ${esc(formatDisplayDate(row.fee_due_date))}`:''}</small>`},
     {label:'Thao tác',render:row=>`<div class="app-row-actions"><button type="button" class="ghost app-edit" data-id="${row.id}" aria-label="Sửa đăng ký của ${esc(row.full_name)}">Sửa</button>${invoiceAction(row)}<button type="button" class="ghost app-toggle" data-id="${row.id}" data-status="${row.status==='ACTIVE'?'INACTIVE':'ACTIVE'}">${row.status==='ACTIVE'?'Khóa app':'Mở app'}</button>${removeAction(row)}</div>`}
   ];

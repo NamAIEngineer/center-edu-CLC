@@ -228,6 +228,9 @@ try {
   await secondCreate.waitFor({ state: 'detached' });
   const secondRow = page.locator('#screen table tbody tr').filter({ hasText: 'Học viên đăng ký app chưa hóa đơn' });
   await secondRow.waitFor();
+  await secondRow.getByText('Không thu phí', { exact: true }).waitFor();
+  assert.equal(await secondRow.getByRole('button', { name: 'Tạo hóa đơn' }).isDisabled(), true, 'a zero-fee registration must not create an invoice');
+  await save(page, '21-zero-fee-no-invoice.png');
   await secondRow.getByRole('button', { name: 'Xóa đăng ký của Học viên đăng ký app chưa hóa đơn' }).click();
   const deleteDialog = page.getByRole('dialog', { name: 'Xóa đăng ký app' });
   await deleteDialog.waitFor();

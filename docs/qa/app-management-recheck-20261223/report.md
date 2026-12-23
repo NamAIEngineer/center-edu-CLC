@@ -51,4 +51,13 @@ This confirms the local implementation of the requested registration period, act
 - **INFERENCE:** The EasyUp app-management workflow is an added customer requirement; the inspected demo does not expose the same route through the tested admin navigation. This is not evidence of exact demo feature parity.
 - **UNKNOWN:** An alternate app-management route or role-specific screen was not found. Production create/payment/lock persistence remains untested. `APP-001` stays `IN_PROGRESS`.
 
+## Zero-fee registration label correction — 2026-12-23
+
+- **FACT:** The existing synthetic production QA registration with a zero fee, no linked invoice and no payment showed `Chờ thu phí`, while the same row showed `Chưa tạo hóa đơn`, `Phí 0 VND`, and a disabled invoice action. No invoice or payment was created for this record.
+- **CAUSE:** The table label mapped `fee_status=PENDING` without considering the unlinked registration's zero amount. The backend's invoice/payment state remains unchanged; this is a presentation correction so the UI does not imply a debt where no fee is configured.
+- **FIX:** An unlinked registration with `fee_amount <= 0` now renders `Không thu phí`. Positive unlinked fees and invoice-backed `PENDING`/`PARTIAL`/`PAID` states retain their existing labels.
+- **PROOF:** Added browser assertions for the zero-fee label and disabled invoice action. The label assertion failed before the UI change; both assertions then passed in `tests/browser/app-management-invoice-workflow.mjs` on a disposable SQLite database, including invoice creation, partial/full payment sync, lock/unlock, deletion of the separate unlinked fixture, Sale permission guard, load retry and 390 px layout (0 px document overflow). `node --check` for both touched JavaScript files and `git diff --check` passed.
+- **SCREENSHOT:** [Zero-fee registration shown without a pending-charge label](screenshots/current-recheck/21-zero-fee-no-invoice.png). The PNG is present locally and ignored by Git under the repository's screenshot rule.
+- **RELEASE:** Runtime commit and production verification are pending. After deployment, verify the existing synthetic zero-fee row through the live UI, then delete only that unlinked QA registration. Do not delete its student, which is used by other QA evidence. `APP-001` remains `IN_PROGRESS` until the demo route/role parity and broader workflow checks are resolved.
+
 Status: IN_PROGRESS
