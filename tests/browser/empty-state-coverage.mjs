@@ -130,6 +130,20 @@ try {
       assert.equal(guideLabel, 'Xem cách bắt đầu', 'customer-facing empty state should offer a clear getting-started guide');
       mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
       await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-guide.png'), fullPage: true });
+      await page.locator('#screen .empty-data-trigger').first().click();
+      const guide = page.locator('.empty-data-guide');
+      await guide.waitFor();
+      assert.match(await guide.innerText(), /Cách bắt đầu/);
+      assert.match(await guide.innerText(), /Tạo khóa học/);
+      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-guide-modal.png'), fullPage: true });
+      await guide.locator('[data-empty-source]').first().click();
+      await page.waitForFunction(() => location.pathname === '/training/course/create' && !!document.querySelector('#screen input[name="name"]'));
+      assert.equal(await page.locator('#screen h1, #screen h2').first().innerText(), 'Tạo khóa học', 'guided first action must reach the real course form');
+      assert.equal(await page.locator('#screen button').filter({ hasText: 'Lưu và tiếp tục' }).count(), 1, 'guided first action must expose the save action');
+      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-create-form.png'), fullPage: true });
+      await page.evaluate(target => navigate(target), route);
+      await page.waitForFunction(() => !/Đang tải dữ liệu…/.test(document.querySelector('#screen')?.innerText || ''));
+      await page.waitForFunction(() => document.querySelectorAll('.modal-backdrop').length === 0);
       emptyGuideScreenshotRoute = route;
     }
     if (!state.cta && state.createActionIndex < 0) { missing.push({ route, visibleButtons: state.visibleButtons }); continue; }
