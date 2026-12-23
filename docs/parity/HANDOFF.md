@@ -405,3 +405,9 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - The teacher flow saved assigned-session attendance/homework/departure and verified the unassigned-date denial; the parent flow preserved linked-child scope across reload and exercised its four sections. Selected 390 px synthetic screenshots are stored in `docs/qa/role-motion-recheck-20261223/`.
 - Read-only later samples of the supplied Drive video at 40:26, 60:43, 1:06:40 and 1:10:00 showed management screens (course detail, class schedule/lesson content, daily evaluation and staff permissions). They do not establish teacher/parent portal behavior; no further demo sign-in attempt was made.
 - `TCH-001`, `PRT-001`, and `MOTION-001` remain `IN_PROGRESS`. Authenticated demo role parity, route-by-route pending states, and whole-app motion acceptance are still open.
+
+## App-management recheck — 2026-12-23
+
+- `tests/browser/app-management-invoice-workflow.mjs` passed again on a disposable local SQLite DB: registration, activation, app-fee invoice, partial/full payment sync, lock/unlock, unlinked delete, Sale action guard, error retry and action-specific pending labels. The 390 px page had 0 px document overflow.
+- Five selected synthetic screenshots were visually reviewed and preserved in `docs/qa/app-management-recheck-20261223/`.
+- No demo, workspace or production DB was used. `APP-001` remains `IN_PROGRESS` because exact demo app-management parity is still UNKNOWN; no runtime change or deploy was made.
