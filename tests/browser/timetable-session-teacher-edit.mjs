@@ -70,7 +70,10 @@ try {
     const teacherC = (await api('/api/teachers', { method: 'POST', body: {
       full_name: `QA Teacher C ${suffix}`, username: `qa_tt_c_${suffix}`, email: `qa_tt_c_${suffix}@example.test`, password: 'Disposable_QA_1123#', branch_id: branch.id,
     } })).data;
-    const course = (await api('/api/courses', { method: 'POST', body: { code: `QA-TT-COURSE-${suffix}`, name: `QA timetable course ${suffix}` } })).data;
+    const course = (await api('/api/courses', { method: 'POST', body: {
+      code: `QA-TT-COURSE-${suffix}`, name: `QA timetable course ${suffix}`,
+      daily_evaluation: 'QA timetable daily evaluation',
+    } })).data;
     const klass = (await api('/api/classes', { method: 'POST', body: { course_id: course.id, code: `QA-TT-CLASS-${suffix}`, status: 'OPEN', teacher_id: teacherA.id, branch_id: branch.id } })).data;
     const session = (await api('/api/timetable', { method: 'POST', body: {
       class_id: klass.id, session_date: sessionDate, start_time: '18:00', end_time: '19:00', room: `QA room ${suffix}`,

@@ -100,6 +100,45 @@ class ClassWeeklyScheduleFeedbackTests(unittest.TestCase):
             finally:
                 service.close()
 
+    def test_class_create_requires_daily_evaluation_or_course_default(self):
+        with tempfile.TemporaryDirectory(prefix="class-daily-evaluation-required-") as root:
+            service = CenterEduService(Path(root) / "center.sqlite3")
+            try:
+                admin = service.db.execute("SELECT * FROM users WHERE username='admin'").fetchone()
+                course = service.add_course(admin, {
+                    "code": "QA-NO-DAILY-EVALUATION", "name": "QA no evaluation", "sessions_count": 3,
+                })
+                before = service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0]
+                with self.assertRaises(AppError) as missing:
+                    service.create_class_workflow(admin, {
+                        "course_id": course["id"], "code": "QA-CLASS-NO-EVALUATION", "sessions": [],
+                    })
+                self.assertEqual(missing.exception.code, "VALIDATION_ERROR")
+                self.assertIn("bài đánh giá hàng ngày", missing.exception.message)
+                self.assertEqual(service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0], before)
+
+                configured = service.add_course(admin, {
+                    "code": "QA-COURSE-DEFAULT-EVALUATION", "name": "QA evaluation default",
+                    "sessions_count": 3, "daily_evaluation": "Đánh giá chuẩn QA",
+                })
+                before_configured_class = service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0]
+                with self.assertRaises(AppError) as blank_selection:
+                    service.create_class_workflow(admin, {
+                        "course_id": configured["id"], "code": "QA-CLASS-EXPLICITLY-BLANK",
+                        "daily_evaluation": "", "sessions": [],
+                    })
+                self.assertEqual(blank_selection.exception.code, "VALIDATION_ERROR")
+                self.assertEqual(
+                    service.db.execute("SELECT COUNT(*) FROM classes").fetchone()[0],
+                    before_configured_class,
+                )
+                saved = service.create_class_workflow(admin, {
+                    "course_id": configured["id"], "code": "QA-CLASS-DEFAULT-EVALUATION", "sessions": [],
+                })
+                self.assertEqual(saved["class"]["daily_evaluation"], "Đánh giá chuẩn QA")
+            finally:
+                service.close()
+
     def test_browser_payload_preview_matches_server(self):
         module = Path(__file__).parents[1] / "static/modules/training_routes.js"
         script = f"""import {{weeklyScheduleDates,classWorkflowPayload}} from {json.dumps(module.as_uri())};
@@ -126,7 +165,10 @@ if(automaticCode.name!=='Lớp B'||automaticCode.code!=='LỚP B') process.exit(
                                            production_initial_branch_name="QA Branch")
                 try:
                     admin = service.db.execute("SELECT * FROM users WHERE username='admin'").fetchone()
-                    course = service.add_course(admin, {"code": "QA-COURSE", "name": "QA Course", "sessions_count": 3})
+                    course = service.add_course(admin, {
+                        "code": "QA-COURSE", "name": "QA Course", "sessions_count": 3,
+                        "daily_evaluation": "QA daily evaluation",
+                    })
                     created = service.create_class_workflow(admin, {
                         "course_id": course["id"], "code": "QA-CLASS", "name": "QA Class",
                         "start_date": "2026-12-01", "weekly_days": [2, 4],

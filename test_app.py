@@ -1131,7 +1131,8 @@ class CenterEduApiTests(unittest.TestCase):
         status, created_course = admin.request(
             "POST",
             "/api/courses",
-            {"code": "PRIVATE-DETAIL", "name": "Private detail course"},
+            {"code": "PRIVATE-DETAIL", "name": "Private detail course",
+             "daily_evaluation": "Private detail evaluation"},
         )
         self.assertEqual(status, 201)
         private_course_id = created_course["data"]["id"]

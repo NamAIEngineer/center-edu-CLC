@@ -1750,12 +1750,12 @@ def seed(db: sqlite3.Connection) -> None:
         (student_user_id, "HV-0001", "Demo Student", "student@center.edu.vn", "0900000000", "Demo Sales"),
     )
     db.execute(
-        "INSERT INTO courses(code,name,level,description) VALUES(?,?,?,?)",
-        ("ENG-FND", "English Foundation", "Foundation", "Core English foundation course."),
+        "INSERT INTO courses(code,name,level,description,daily_evaluation) VALUES(?,?,?,?,?)",
+        ("ENG-FND", "English Foundation", "Foundation", "Core English foundation course.", "Foundation Daily Evaluation"),
     )
     db.execute(
-        "INSERT INTO courses(code,name,level,description) VALUES(?,?,?,?)",
-        ("IELTS-65", "IELTS Target 6.5", "Intermediate", "Structured IELTS preparation."),
+        "INSERT INTO courses(code,name,level,description,daily_evaluation) VALUES(?,?,?,?,?)",
+        ("IELTS-65", "IELTS Target 6.5", "Intermediate", "Structured IELTS preparation.", "IELTS Daily Evaluation"),
     )
     course_id = db.execute("SELECT id FROM courses WHERE code='ENG-FND'").fetchone()[0]
     db.execute(
@@ -7614,7 +7614,10 @@ class CenterEduService:
             course_id = int(payload.get("course_id"))
         except (TypeError, ValueError) as exc:
             raise AppError(400, "VALIDATION_ERROR", "course_id is required") from exc
-        if self.db.execute("SELECT 1 FROM courses WHERE id=? AND active=1", (course_id,)).fetchone() is None:
+        course = self.db.execute(
+            "SELECT id,daily_evaluation FROM courses WHERE id=? AND active=1", (course_id,)
+        ).fetchone()
+        if course is None:
             raise AppError(404, "COURSE_NOT_FOUND", "course not found")
         code = clean_text(payload.get("code"), 32).upper()
         if not code:
@@ -7635,7 +7638,11 @@ class CenterEduService:
         max_students_per_session = self._integer(payload.get("max_students_per_session"), "max_students_per_session", minimum=0)
         primary_manager = clean_text(payload.get("primary_manager", ""), 120)
         secondary_manager = clean_text(payload.get("secondary_manager", ""), 120)
-        daily_evaluation = clean_text(payload.get("daily_evaluation", ""), 160)
+        daily_evaluation = clean_text(
+            payload.get("daily_evaluation", course["daily_evaluation"]), 160
+        )
+        if not daily_evaluation:
+            raise AppError(400, "VALIDATION_ERROR", "Hãy chọn bài đánh giá hàng ngày")
         notes = clean_text(payload.get("notes", ""), 1000)
         vn_teacher_sessions = self._integer(payload.get("vn_teacher_sessions"), "vn_teacher_sessions", minimum=0)
         foreign_teacher_sessions = self._integer(payload.get("foreign_teacher_sessions"), "foreign_teacher_sessions", minimum=0)

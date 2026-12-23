@@ -146,7 +146,7 @@ CLASS_CREATE_FIELDS: Tuple[Dict[str, Any], ...] = (
     _field("max_student_per_session", "Số học viên tối đa mỗi buổi", kind="number"),
     _field("cm_ids[]", "CM chính", kind="select-multiple"),
     _field("cm_second_ids[]", "CM phụ", kind="select-multiple"),
-    _field("daily_evaluation_id", "Bài đánh giá hàng ngày"),
+    _field("daily_evaluation_id", "Bài đánh giá hàng ngày", required=True),
     _field("note", "Ghi chú"),
     _field("room", "Phòng học"),
     _field("teacher_id", "Giáo viên", kind="number"),

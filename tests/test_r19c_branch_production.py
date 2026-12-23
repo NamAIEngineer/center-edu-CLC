@@ -65,7 +65,10 @@ class R19cProductionBranchTests(unittest.TestCase):
         self.assertEqual(manager.request_raw("GET", f"/api/export/teachers?branch_id={branch_b['id']}")[0], 403)
 
     def _course(self):
-        status, payload = self.admin.request("POST", "/api/courses", {"code": "TEST-R19C-COURSE", "name": "TEST R19C course"})
+        status, payload = self.admin.request("POST", "/api/courses", {
+            "code": "TEST-R19C-COURSE", "name": "TEST R19C course",
+            "daily_evaluation": "TEST R19C daily evaluation",
+        })
         self.assertEqual(status, 201, payload)
         return payload["data"]["id"]
 

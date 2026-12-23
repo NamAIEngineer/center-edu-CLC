@@ -102,7 +102,7 @@ class FinanceContractBalanceTests(unittest.TestCase):
         self.assertIsNotNone(branch)
         course = service.add_course(actor, {
             "code": f"{prefix}-COURSE", "name": f"{prefix} Course", "sessions_count": 4,
-            "fee_method": "Theo khóa",
+            "fee_method": "Theo khóa", "daily_evaluation": "QA daily evaluation",
         })
         student = service.add_student(actor, {
             "student_code": f"{prefix}-STUDENT", "full_name": f"{prefix} Student",

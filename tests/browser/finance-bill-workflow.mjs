@@ -72,7 +72,8 @@ try {
     } })).data;
     const course = (await api('/api/courses', { method: 'POST', body: {
       code: `BILL-COURSE-${suffix}`, name: 'AUDIT Invoice Course', level: 'A1', sessions_count: 8,
-      hours: 12, fee_method: 'Theo khóa', fee: 500000, unit: 'Khóa', branch_id: document.querySelector('#branch-manager-scope select').value,
+      hours: 12, fee_method: 'Theo khóa', fee: 500000, unit: 'Khóa', daily_evaluation: 'Đánh giá QA',
+      branch_id: document.querySelector('#branch-manager-scope select').value,
     } })).data;
     const classroom = (await api('/api/classes', { method: 'POST', body: {
       course_id: course.id, code: `BILL-CLASS-${suffix}`, name: 'AUDIT Invoice Class', status: 'OPEN', branch_id: document.querySelector('#branch-manager-scope select').value,

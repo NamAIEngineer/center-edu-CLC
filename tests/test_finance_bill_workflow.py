@@ -194,12 +194,14 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         course_status, course_response = self.admin.request("POST", "/api/courses", {
             "code": "INV-CLASS-COURSE", "name": "Invoice Class Course", "level": "A1",
             "sessions_count": 8, "hours": 12, "fee_method": "Theo khóa", "fee": 500000, "unit": "Khóa",
+            "daily_evaluation": "Đánh giá QA",
         })
         self.assertEqual(course_status, 201, course_response)
         course_id = course_response["data"]["id"]
         second_course_status, second_course_response = self.admin.request("POST", "/api/courses", {
             "code": "INV-CLASS-OTHER", "name": "Other Invoice Class Course", "level": "A1",
             "sessions_count": 8, "hours": 12, "fee_method": "Theo khóa", "fee": 500000, "unit": "Khóa",
+            "daily_evaluation": "Đánh giá QA khác",
         })
         self.assertEqual(second_course_status, 201, second_course_response)
         other_course_id = second_course_response["data"]["id"]
@@ -270,7 +272,8 @@ class FinanceBillWorkflowTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the invoice browser flow")
     def test_browser_invoice_class_create_view_and_reload(self) -> None:
         script = Path(__file__).parent / "browser" / "finance-bill-workflow.mjs"
-        artifact_dir = Path(__file__).parent.parent / "docs" / "qa" / "finance-bill-class-link-20261210" / "screenshots"
+        artifact_dir = (Path(__file__).parent.parent / "docs" / "qa" / "whole-app-audit-20261224" / "screenshots"
+                        / "finance-invoice-workflow-20261224")
         artifact_dir.mkdir(parents=True, exist_ok=True)
         screenshot = Path(os.environ.get("CENTER_EDU_TEST_SCREENSHOT", artifact_dir / "invoice-create-with-class.png"))
         env = os.environ.copy()

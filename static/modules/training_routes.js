@@ -77,7 +77,7 @@ export const CLASS_CREATE_FIELDS = Object.freeze([
   { name: 'max_student_per_session', label: 'Số học viên tối đa mỗi buổi', type: 'number' },
   { name: 'primary_manager', label: 'CM chính', type: 'text' },
   { name: 'secondary_manager', label: 'CM phụ', type: 'text' },
-  { name: 'daily_evaluation', label: 'Đánh giá hằng ngày', type: 'select' },
+  { name: 'daily_evaluation', label: 'Đánh giá hằng ngày', type: 'select', required: true },
   { name: 'cm_ids[]', label: 'CM chính', type: 'select-multiple', observedOnly: true },
   { name: 'cm_second_ids[]', label: 'CM phụ', type: 'select-multiple', observedOnly: true },
   { name: 'note', label: 'Ghi chú', type: 'textarea' },
@@ -1318,7 +1318,7 @@ async function renderClassCreate(target, { api } = {}) {
   classPanel.append(classCreateRadioGroup('Hình thức học phí', 'type_cost', paymentOptions, '0', true));
   const evaluationOptions = [...new Set(courses.map((course) => String(course.daily_evaluation || '').trim()).filter(Boolean))]
     .map((value) => ({ value, label: value }));
-  const evaluationSelect = classCreateSelect('Đánh giá hằng ngày', 'daily_evaluation', [{ value: '', label: 'Chọn bài đánh giá' }, ...evaluationOptions]);
+  const evaluationSelect = classCreateSelect('Đánh giá hằng ngày', 'daily_evaluation', [{ value: '', label: 'Chọn bài đánh giá' }, ...evaluationOptions], false, true);
   classPanel.append(evaluationSelect);
   appendNumberFields(['max_student']);
   classPanel.append(classCreateInput('Ghi chú', 'note', 'textarea'));
@@ -1469,6 +1469,7 @@ async function renderClassCreate(target, { api } = {}) {
         if (!String(formData.number_of_session || '').trim() || Number(formData.number_of_session) < 1) throw new Error('Hãy nhập số buổi học hợp lệ');
         if (!String(formData.open_at || '').trim()) throw new Error('Hãy chọn ngày bắt đầu');
         if (!String(formData.type_cost || '').trim()) throw new Error('Hãy chọn hình thức học phí');
+        if (!String(formData.daily_evaluation || '').trim()) throw new Error('Hãy chọn bài đánh giá hàng ngày');
         const classInput = { ...formData, branch_id: selectedBranchId() || undefined };
         delete classInput.weekly_slots;
         delete classInput.weekly_days;

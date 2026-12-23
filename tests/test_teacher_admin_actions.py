@@ -131,7 +131,10 @@ class TeacherAdminActionsTests(unittest.TestCase):
             "full_name": "Teacher Lock", "username": "teacher_lock", "email": "teacher-lock@example.test",
             "password": "teacher-lock-password", "branch_id": branch["id"],
         })[1]["data"]
-        course = self.admin.request("POST", "/api/courses", {"code": "TEACH-LOCK-COURSE", "name": "Lock Course"})[1]["data"]
+        course = self.admin.request("POST", "/api/courses", {
+            "code": "TEACH-LOCK-COURSE", "name": "Lock Course",
+            "daily_evaluation": "Teacher lock evaluation",
+        })[1]["data"]
         klass = self.admin.request("POST", "/api/classes", {
             "course_id": course["id"], "code": "TEACH-LOCK-CLASS", "teacher_id": teacher["id"],
             "status": "OPEN", "branch_id": branch["id"],

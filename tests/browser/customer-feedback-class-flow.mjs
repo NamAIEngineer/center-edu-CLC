@@ -291,6 +291,7 @@ try {
   assert.ok(demoFieldRows.noteBounds.noteLeft > demoFieldRows.noteBounds.capacityLeft, 'notes should stay in the right column beside capacity');
   assert.ok(demoFieldRows.noteBounds.noteWidth < demoFieldRows.noteBounds.panelWidth * 0.65, 'notes should not expand across both desktop columns');
   assert.equal(await form.locator('[name=daily_evaluation]').evaluate(node => node.tagName), 'SELECT');
+  assert.equal(await form.locator('[name=daily_evaluation]').evaluate(node => node.required), true, 'daily evaluation is required on the demo class form');
   assert.equal(await form.locator('[name=daily_evaluation]').inputValue(), 'Đánh giá chuẩn');
   assert.equal(await form.locator('[name=type_cost][value="0"]').isChecked(), true);
   assert.equal(await form.locator('[name=open_at]').getAttribute('type'), 'date', 'date inputs should keep the browser calendar picker');
@@ -339,6 +340,13 @@ try {
   assert.ok(desktopRadio.captionRight < desktopRadio.optionsLeft, `desktop fee-method label should sit beside its options: ${JSON.stringify(desktopRadio)}`);
   await capture('class-info-viewport.png', false);
   await capture('class-info.png');
+  await form.locator('[name=daily_evaluation]').selectOption('');
+  await form.locator('.training-wizard-actions button[type=submit]').click();
+  await form.getByRole('alert').getByText('Hãy chọn bài đánh giá hàng ngày').waitFor();
+  assert.equal((await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data)).some(row => row.code === classCode), false, 'a class without daily evaluation must not be persisted');
+  await capture('class-daily-evaluation-required.png');
+  await form.locator('[name=daily_evaluation]').selectOption('Đánh giá chuẩn');
+  assert.equal(await form.getByRole('alert').isHidden(), true, 'choosing a daily evaluation should clear validation feedback');
   let rejectDuplicateOnce = true;
   await page.route('**/api/classes', async route => {
     if (route.request().method() === 'POST' && new URL(route.request().url()).pathname === '/api/classes' && rejectDuplicateOnce) {
