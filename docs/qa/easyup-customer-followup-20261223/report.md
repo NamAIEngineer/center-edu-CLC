@@ -35,3 +35,10 @@
 - Invoice print brand fields have an existing live A4 proof in `docs/qa/finance-bill-print-only-20261223/report.md`; demo-only fields for parent/contact, VAT, amount in words and signatures are still unmatched to supported local data.
 - Local parent portal CRUD, linked-child scope, four sections, reload/logout and mobile proof is in `docs/qa/parent-portal-20261222/report.md`. Local teacher session scope, attendance, evaluations, homework, materials and mobile proof is in `docs/qa/teacher-role-browser-20261222/report.md`. No successful authenticated demo teacher/parent role session is established.
 - Continue the original whole-app matrix: CRM and admissions, class create/edit/roster, training routes, contracts/invoices/debt/reports, all roles/permissions, app management, responsive behavior, all CRUD loading/error/popup states, and purposeful motion. No overall parity or completion claim is made here.
+
+## Current-checkout permission and login recheck — 2026-12-23
+
+- Re-ran `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-login-permissions-check-20261223 node tests/browser/customer-feedback-login-permissions.mjs` against the current checkout: **PASS** for responsive login-heading sizing and multi-group staff create, edit, save and reload. The local browser used a disposable SQLite database.
+- Re-ran `python3 -m unittest tests.test_staff_permission_groups -v`: **10/10 PASS**, including validated group assignment, authorization boundaries, manager restrictions, audit/concurrency checks and waitlist mutation scope.
+- Preserved three fresh screenshots in `local-recheck/`: mobile login, multi-group staff form, and staff list after permission edit. The local tenant was unconfigured, so its login screenshot correctly shows the generic `Center EDU` fallback. The previously recorded EasyUp production logo/name evidence remains the separate seven-viewport live capture above; this local screenshot does not claim to reproduce that tenant brand.
+- This recheck did not write to demo, workspace or production databases. Exact demo permission UI and full cross-branch semantics remain unknown.

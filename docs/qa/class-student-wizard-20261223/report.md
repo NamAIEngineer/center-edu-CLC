@@ -36,3 +36,10 @@ Runtime candidate đã được commit, đẩy `main` và triển khai sau khi t
 - Ảnh production: [`wizard roster sau reload`](screenshots/production/01-wizard-roster-after-reload.png), [`roster thường sau Hoàn tất`](screenshots/production/02-finished-ordinary-roster.png), [`danh sách lớp sau lưu`](screenshots/production/03-class-list-after-save.png).
 - Fixture lớp và enrollment là dữ liệu QA có nhãn rõ ràng, được giữ lại theo chỉ thị; không sửa/xóa dữ liệu người dùng thật. Không thực hiện SQL hoặc ghi trực tiếp DB. Hệ thống không có thao tác xóa lớp được hỗ trợ trong quy trình này.
 - Kết quả chứng minh journey save → 2 buổi/tuần → ghi danh → reload → hoàn tất trên production. Chưa chứng minh parity toàn bộ role, cột roster, tìm kiếm và các nghiệp vụ tài chính/đào tạo khác; các mục đó vẫn mở.
+
+## Current-checkout class workflow recheck — 2026-12-23
+
+- Re-ran `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-class-flow-recheck-20261223 node tests/browser/customer-feedback-class-flow.mjs` on the current checkout: **PASS** for create, two weekly sessions, roster entry, enrollment, reload, weekly schedule edit, syllabus, and reschedule/cancel/replace history. Browser console was clean.
+- Re-ran `python3 -m unittest tests.test_training_supervision tests.test_enrollment -v`: **21/21 PASS** on disposable test databases.
+- Four current screenshots are preserved under `screenshots/current-recheck/`: the two-slot weekly schedule on mobile, student wizard on mobile, class schedule edit on mobile, and roster after enrollment.
+- No production/demo records were touched in this recheck. The production fixture and role/reference limitations above remain unchanged; exact demo roster fields and full role parity remain open.

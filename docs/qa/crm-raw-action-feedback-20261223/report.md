@@ -29,12 +29,12 @@
 
 Screenshots contain synthetic disposable local data. The temporary database and sidecars are removed in the browser test's `finally` block. No workspace, demo or production DB was opened or written.
 
-## Limits
+## Limits and release evidence
 
-This extends the previous deployed CRM create/edit/care-history slice. Commit `98f42bc73f33f3bd5a97c7bd8bf36bb27d354329` is on `main` and was deployed by the sole release agent. The agent reported an integrity-checked backup at `/var/lib/center-edu-backups/pre-98f42bc73f33f3bd5a97c7bd8bf36bb27d354329-20261223.sqlite3`, a present rollback target, active service and passing internal/public health. No production CRUD or DB restore occurred.
+The tested commit `981b64712b8a3327289b448c753694b41341201c` is on `main` and was deployed by the sole release agent. The agent reports an integrity-checked backup at `/var/lib/center-edu-backups/pre-981b64712b8a3327289b448c753694b41341201c-20261223.sqlite3`, a present rollback target, active service, passing internal/public health and no database restore or business writes.
 
-**Independent live evidence:** `GET https://easyupenglish.edu.vn/api/health` returned HTTP 200 and `ok: true`. Cache-busted public GETs returned HTTP 200 with `/app.css` SHA-256 `e1a7796871817c144a2f114f1193d0aa6712ca3e7ddffb8c682b482551e96828` and `/modules/crm_customer_views.js` SHA-256 `a4bb14412f06ad4d2bb4950daf7d4f249c38edc2740791887f0f60cc4308f7bc`, matching the candidate. Native browser access was unavailable, so authenticated live pending-state UI and exact demo parity remain **UNKNOWN**.
+**Independent live evidence:** `GET https://easyupenglish.edu.vn/api/health` returned HTTP 200 and `ok: true`. Cache-busted public GETs returned HTTP 200; `/app.js`, `/modules/action_feedback.js`, `/modules/crm_customer_views.js`, `/modules/crm_potential_actions.js`, and `/modules/crm_routes.js` each match the local candidate SHA-256. Native browser access was unavailable, so authenticated live pending-state UI and exact demo parity remain **UNKNOWN**.
 
-Other CRM forms/routes and whole-app CRUD loading/motion coverage remain open. No production CRUD was attempted. Native browser access is still unavailable, so authenticated live pending behavior and exact demo parity remain **UNKNOWN**.
+Other CRM forms/routes and whole-app CRUD loading/motion coverage remain open. No production CRUD was attempted.
 
-Status: LOCAL_PASS; not yet published or deployed; authenticated live pending UI and exact demo parity UNKNOWN; whole-app acceptance remains open.
+Status: DEPLOYED_ASSET_PASS; authenticated live pending UI and exact demo parity UNKNOWN; whole-app acceptance remains open.
