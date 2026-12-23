@@ -1,6 +1,6 @@
 # Giáo án Excel — demo parity and local verification
 
-Status: DEMO_WORKFLOW_PASS / LOCAL_PASS / WHOLE_APP_OPEN
+Status: DEMO_WORKFLOW_PASS / LOCAL_PASS / LIVE_ASSET_PASS / WHOLE_APP_OPEN
 
 ## Scope
 
@@ -27,11 +27,17 @@ This slice fixes the Training → Course → Curriculum → Lesson Plans → Upl
 - `python3 -m unittest discover -s tests -p 'test_course_lecture_import.py' -v` — **7/7 PASS** on a disposable SQLite database. Covers official template parsing, preview without writes, import, duplicate conflict rejection, reload persistence, invalid extension, unauthenticated rejection, teacher write denial, browser upload/preview/save/reload, formula rejection, malformed shared-string index, external and traversal relationship targets, unsafe ZIP member paths, archive-entry and unpacked-size caps, duplicate lesson numbers, and the 1000-lesson boundary.
 - Chromium screenshots were visually reviewed at desktop and 390 px: [empty](screenshots/lesson-import-empty.png), [preview](screenshots/lesson-import-preview.png), [saved after reload](screenshots/lesson-import-saved.png), and [mobile preview/conflict](screenshots/lesson-import-preview-mobile.png).
 - The browser proof asserts that the downloadable template returns HTTP 200, preview cell text matches the demo row, the row persists after reload, and each upload control stays within the mobile viewport. An initial run caught the wrong static URL; a later run caught grid min-content overflow. Both were fixed before the passing run.
-- Independent review pass 01 was bounded PASS; pass 02 found the negative shared-string index edge case, where Python would otherwise accept `-1` as the final shared string. The parser now rejects negative and out-of-range indexes explicitly, and the regression test covers both. After the fix, the complete import suite (including browser flow) passed **7/7**. Pass 03 independently confirmed the negative-index test fails without the guard and all six API-focused tests pass. The review's limits are recorded in `plans/reports/verify-2026-12-24-course-lecture-import-03.md`; it does not claim exhaustive hostile-file fuzzing or rerun the browser.
+- Independent review pass 01 was bounded PASS; pass 02 found the negative shared-string index edge case, where Python would otherwise accept `-1` as the final shared string. The parser now rejects negative and out-of-range indexes explicitly, and the regression test covers both. After the fix, the complete import suite (including browser flow) passed **7/7**. Pass 03 independently confirmed the negative-index test fails without the guard and all six API-focused tests pass. The review was bounded; it does not claim exhaustive hostile-file fuzzing or rerun the browser.
+
+## Live release recheck — 2026-12-24
+
+- **FACT — release-owner receipt:** exact commit `78aae383eb57afab35437dcbcff7e13d78a06c0f` is deployed at `/srv/center-edu/releases/78aae383eb57afab35437dcbcff7e13d78a06c0f`; prior release was `d8b62b14c2992f6d04aa3ad3c4415973cde1fa70`. The release owner reports the active DB path was preserved, online SQLite backup passed integrity (`0600`), the rollback target was confirmed, atomic switch/readiness/service and internal health passed, and no production business rows were written.
+- **FACT — independent public HTTP recheck:** `/api/health` returned HTTP 200 with `ok=true`. Cache-busted GETs returned HTTP 200 for `/app.js` (SHA-256 `5fdbee824b7d03a1e3fed39f614bc4e20fa887b43158526dbdc2ba4aabb3d1f4`), `/app.css` (`8db0bcf67863bb2ac3e910f4b7e2476a0e01cf84de622acce41f52fb1797304c`), `/modules/training_routes.js` (`ce8cb311fa82735dde3dfa3aed52598a4f851c2cd42ba3dcb7d674d72e6f430b`), and the template XLSX (`5b1a4c5a6b59029673e2ef9dae4be9bbf963098cf6fc9cbcf539c109820ed4ae`, 9290 bytes, XLSX MIME). All match the deployed candidate.
+- **LIMIT:** This live check covers health and served assets. No authenticated production import or production course write was performed. Demo CRUD and local browser persistence evidence above remain the end-to-end workflow proof.
 
 ## Remaining
 
-- This change is local and not yet published or deployed. Main/VPS release proof is not claimed here.
-- Existing local class wizard, training role coverage and broader CRM/finance/reporting/print/teacher/parent/responsive scope still require the remaining whole-app audit.
+- The workbook-import slice is on `main` and live assets match its deployed SHA. The subsequent `4b257f1` main commit changes only CRM test fixtures; it has no runtime assets and requires no production deploy.
+- Existing class wizard, training role coverage, CRM, finance, reporting, branding/print, teacher/parent, responsive and motion work still require the remaining whole-app audit. This report does not claim app-wide parity.
 
-Status: DEMO_WORKFLOW_PASS / LOCAL_PASS / WHOLE_APP_OPEN
+Status: DEMO_WORKFLOW_PASS / LOCAL_PASS / LIVE_ASSET_PASS / WHOLE_APP_OPEN

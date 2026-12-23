@@ -1,0 +1,39 @@
+# EasyUp whole-app audit checkpoint — 2026-12-24
+
+**Status: ACTIVE.** This checkpoint preserves the full EasyUp scope: admissions/CRM → students/classes → training → contracts/invoices/debt/reports; all menus and permission groups; center branding and printed forms; teacher and parent access; responsive UI, loading/error feedback, popups and motion. It does not declare whole-app parity.
+
+## Confirmed in this continuation
+
+- **FACT:** The lesson-plan workbook import slice is published as `78aae383eb57afab35437dcbcff7e13d78a06c0f` and deployed by the named VPS release owner. The owner reports exact release pointer, active service, preserved DB path, integrity-checked `0600` backup, rollback target and internal/public health pass. No production business rows were written.
+- **FACT:** Independent public GETs confirmed `/api/health` HTTP 200 and exact hashes for `/app.js`, `/app.css`, `/modules/training_routes.js` and `/templates/easyup-lesson-plan-template.xlsx`. This is asset/health proof, not authenticated live import proof.
+- **FACT:** The reference demo import workflow used one owned synthetic course, saved and reloaded the workbook lesson, then deleted that exact course. A pre-existing demo course was not changed. Demo and local screenshots are under [`course-lecture-import-20261224`](../course-lecture-import-20261224/).
+- **FACT:** The import suite passed **7/7**, the related course lesson-plan suite passed **10/10**, and the full suite passed **472/472** on isolated temporary SQLite: root 110, `tests/` 334, `modules/tests/` 28. Full-suite details are in [`full-suite-current-20261224`](../full-suite-current-20261224/report.md).
+- **FACT:** Full-suite triage found five old CRM tests assigning free-text Sale names without Sale accounts. Their fixtures now create Sale staff with the proper permission group and branch; the strict runtime ownership validation stays in place. Test-only commit `4b257f11296d6fd0ef8648cac93794adeaa222ff` is on `main`; production remains at runtime `78aae383` and does not need a redeploy for this test-only commit.
+- **FACT:** ORCA handoff for runtime commit `78aae383` was received and handled by the single VPS release terminal; the follow-up test-only main commit was sent as a status update.
+- **FACT:** The current client has shared request feedback around same-origin `/api/` calls, with a spinning/progress bar and success/error state. Components using the local action helper keep their own button/modal loading state and suppress the global panel. The full suite includes targeted slow-action and failure-feedback browser tests; this is evidence for implemented paths, not proof that every screen was visually exercised.
+
+## Earlier scoped evidence (not re-run in this continuation)
+
+- `docs/qa/customer-feedback-login-permissions-20261222/report.md` records CUST1 login-heading and CUST2/CUST3 staff permission create/edit/reload checks, with earlier production title-size evidence. Exact demo permission UI parity remains unknown.
+- `docs/qa/finance-bill-print-only-20261223/report.md` records local A4 invoice print and earlier live brand/print proof. VAT, amount in words, signature areas and some demo-only contact fields remain unresolved where a supported source/rule is absent.
+- `docs/qa/teacher-role-browser-20261222/report.md` and `docs/qa/parent-portal-20261222/report.md` record local teacher and linked-child parent workflows. They do not prove exact demo parity; messaging, absence-request and support workflows are not established locally.
+- `docs/qa/center-settings-crud-20261223/report.md` records local classroom/holiday CRUD and prior live read-only UI evidence; other settings and demo classroom CRUD parity remain open.
+
+## Open work
+
+- **UNKNOWN:** Authenticated teacher and parent behavior on the demo. Prior documented teacher/parent sign-ins returned the same generic login error. This continuation did not repeat those rejected credentials. The supplied Drive preview was reachable, but a seek attempt returned “Đã xảy ra lỗi không mong muốn”; no teacher/parent screen was observed in that attempt.
+- **OPEN:** Authenticated live production import UI/save/reload. It was deliberately not exercised against production business records; demo synthetic workflow and local disposable-browser flow provide the write/reload proof so far.
+- **OPEN:** Remaining menu and role action matrix. Historical route/read-only/responsive smokes do not establish every CRUD, permission, empty/loading/error/popup path or exact demo visual parity.
+- **OPEN:** A14 multi-teacher/assistant schedule parity and live save/reload; App Management exact demo entry/parity; finance debt/reconciliation/report coverage; complete teacher/parent role parity; whole-app responsive and motion coverage.
+- **OPEN:** Keep every confirmed bug in the evidence ledger with FACT/INFERENCE/ASSUMPTION/UNKNOWN labels, fix only verified root causes, and deploy tested runtime slices through the named release owner.
+
+## Next checkpoint action
+
+Continue the authenticated teacher/parent comparison only when a valid demo role session or observable reference workflow is available. In parallel, proceed through the remaining actionable local role, finance/report and screen-interaction gaps using isolated data. Keep the whole-app goal active until those rows have direct evidence and any release is independently checked.
+
+## Scope/coordination sources
+
+- `docs/qa/whole-app-audit-20261223/acceptance.md`
+- `/Users/nam/Documents/ChatGPT/AI Agentic OS 2/edu-new-customer-audit/handoff.md`
+- `/Users/nam/Documents/ChatGPT/AI Agentic OS 2/edu-customer-followup-20261222/handoff.md`
+- `/Users/nam/Documents/ChatGPT/AI Agentic OS 2/edu-customer-followup-20261222/release-owner-brief.md`
