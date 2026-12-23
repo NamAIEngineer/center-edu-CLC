@@ -416,8 +416,9 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 
 - The prospect row had a visible `Thao tác ▾` control beneath the customer name and a duplicate `⋯` control in a trailing column. Removed the duplicate so each editable row has one clearly labeled trigger; the existing role-filtered menu is unchanged.
 - Local Playwright on a fresh disposable SQLite DB passed the full CRM post-save workflow. It now asserts one visible action trigger for both Admin and Sale, and continues to verify reload persistence, CRM actions, contract/student/guardian conversion, invoice, Sale financial denial and desktop/mobile menu bounds. JS syntax checks passed; no browser/console errors.
-- Visually reviewed screenshot: `docs/qa/crm-action-discovery-20261223/screenshots/01-admin-post-save-actions.png`. Full evidence: `docs/qa/crm-action-discovery-20261223/report.md`.
-- **Limits:** this is a local UX improvement, not proof of demo parity or the cause of an individual user's missing menu. Production/demo data was not written. Runtime change is awaiting exact-SHA publication/release and independent live asset check; whole-app goal remains active.
+- Commit `43378ddfa8792eb7a14f6d2e15d5f57815838556` is on `origin/main` and deployed exactly after `b517ca168c66375a3d8ab23534b2c2bb6698f366`. The release agent confirmed online backup integrity, mode `0600`, active service and internal/public health; independent GET health was `200`, and served `/app.js` SHA matched the candidate.
+- After reload of the authenticated production CRM tab, the existing synthetic QA row had one `Thao tác ▾` trigger and its existing 11-item Admin menu opened. No production record was written. Screenshots: `docs/qa/crm-action-discovery-20261223/screenshots/01-admin-post-save-actions.png` and `02-live-after-deploy.png`; full report is in the same folder.
+- **Limits:** production check covers one Admin QA row; local tests cover Admin and Sale. Exact demo parity and the cause of an individual user's earlier missing menu remain unproven. The overall goal remains active.
 
 ## Invoice print and finance recheck — 2026-12-23
 
