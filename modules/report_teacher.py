@@ -165,7 +165,11 @@ def teacher_hours_rows(
     to_date = filters["to_date"]
     name_query = _date_filter(filters, "nhap_ten_giao_vien", "teacher_query", "teacher", "q")
 
-    session_conditions = ["t.teacher_id=u.id"]
+    session_conditions = [
+        "(t.teacher_id=u.id OR t.assistant_teacher_id=u.id OR EXISTS ("
+        "SELECT 1 FROM timetable_session_teachers assigned "
+        "WHERE assigned.session_id=t.id AND assigned.teacher_id=u.id))"
+    ]
     params: list[Any] = []
     if from_date:
         session_conditions.append("t.session_date>=?")
@@ -179,14 +183,16 @@ def teacher_hours_rows(
                u.full_name AS teacher_name,
                t.id AS session_id,
                t.session_date,
-               t.start_time,
-               t.end_time,
+               COALESCE(ta.start_time,t.start_time) AS start_time,
+               COALESCE(ta.end_time,t.end_time) AS end_time,
+               COALESCE(ta.assignment_type,CASE WHEN t.assistant_teacher_id=u.id THEN 'ASSISTANT' ELSE 'PRIMARY' END) AS assignment_type,
                t.status AS session_status,
                c.id AS class_id,
                c.teacher_id AS primary_teacher_id,
                COUNT(DISTINCT CASE WHEN e.status='ENROLLED' AND a.status IN ('PRESENT','LATE') THEN e.student_id END) AS attended_students
         FROM users u
         LEFT JOIN timetable_sessions t ON {' AND '.join(session_conditions)}
+        LEFT JOIN timetable_session_teachers ta ON ta.session_id=t.id AND ta.teacher_id=u.id
         LEFT JOIN classes c ON c.id=t.class_id
         LEFT JOIN enrollments e ON e.class_id=c.id
         LEFT JOIN attendance a ON a.class_id=e.class_id
@@ -213,19 +219,19 @@ def teacher_hours_rows(
             raise ValueError("teacher_id phải là số") from exc
         sql += " AND u.id=?"
         params.append(teacher_id)
-    sql += " GROUP BY u.id,t.id ORDER BY u.full_name,t.session_date,t.start_time"
+    sql += " GROUP BY u.id,t.id,ta.id ORDER BY u.full_name,t.session_date,start_time"
 
     try:
         source_rows = db.execute(sql, params).fetchall()
     except sqlite3.OperationalError as exc:
-        if any(f"no such table: {table}" in str(exc).lower() for table in ("users", "timetable_sessions", "classes", "enrollments", "attendance")):
+        if any(f"no such table: {table}" in str(exc).lower() for table in ("users", "timetable_sessions", "timetable_session_teachers", "classes", "enrollments", "attendance")):
             return []
         raise
 
     grouped: dict[int, dict[str, Any]] = {}
     for row in source_rows:
         item = dict(row) if isinstance(row, Mapping) else dict(zip(
-            ("teacher_id", "teacher_name", "session_id", "session_date", "start_time", "end_time", "session_status", "class_id", "primary_teacher_id", "attended_students"),
+            ("teacher_id", "teacher_name", "session_id", "session_date", "start_time", "end_time", "assignment_type", "session_status", "class_id", "primary_teacher_id", "attended_students"),
             row,
         ))
         teacher_key = int(item["teacher_id"])
@@ -246,11 +252,10 @@ def teacher_hours_rows(
             continue
         duration = _hours(item["start_time"], item["end_time"])
         bucket["tong_so_gio_day"] += duration
-        # Current schema has one primary teacher relation.  Assistant and
-        # replacement shifts remain explicit zero until their source tables
-        # exist; no English/UNKNOWN enum is exposed to the report.
-        if item["primary_teacher_id"] == teacher_key:
+        if item.get("assignment_type") == "PRIMARY":
             bucket["day_chinh"] += duration
+        elif item.get("assignment_type") == "ASSISTANT":
+            bucket["tro_giang"] += duration
         if item["attended_students"]:
             bucket["tong_so_gio_day_hoc_vien_ang_hoc_a_iem_danh"] += duration
         for report_date, report_key, _label in date_specs:
@@ -338,8 +343,14 @@ def teacher_rest_learning_rows(
             actor_id = int(filters.get("_actor_id"))
         except (TypeError, ValueError):
             return []
-        where.append("c.teacher_id=?")
-        args.append(actor_id)
+        where.append(
+            "(c.teacher_id=? OR EXISTS (SELECT 1 FROM timetable_sessions scoped_t "
+            "WHERE scoped_t.class_id=c.id AND scoped_t.session_date=a.session_date "
+            "AND scoped_t.status<>'CANCELLED' AND (scoped_t.teacher_id=? OR "
+            "scoped_t.assistant_teacher_id=? OR EXISTS (SELECT 1 FROM timetable_session_teachers assigned "
+            "WHERE assigned.session_id=scoped_t.id AND assigned.teacher_id=?))))"
+        )
+        args.extend((actor_id, actor_id, actor_id, actor_id))
     sql = """
         SELECT s.full_name AS student_name,COALESCE(NULLIF(s.parent1_name,''),p.full_name,'') AS parent_name,c.code AS class_code,
                c.end_date,a.session_date,a.status,a.note,t.start_time,t.end_time,
@@ -356,7 +367,7 @@ def teacher_rest_learning_rows(
     try:
         source = db.execute(sql, args).fetchall()
     except sqlite3.OperationalError as exc:
-        if any(f"no such table: {table}" in str(exc).lower() for table in ("attendance", "students", "enrollments", "classes", "timetable_sessions")):
+        if any(f"no such table: {table}" in str(exc).lower() for table in ("attendance", "students", "enrollments", "classes", "timetable_sessions", "timetable_session_teachers")):
             return []
         raise
     rows=[]

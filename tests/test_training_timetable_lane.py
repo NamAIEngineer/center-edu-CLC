@@ -185,6 +185,134 @@ class TrainingTimetableLaneTests(unittest.TestCase):
             finally:
                 service.close()
 
+    def test_multiple_teacher_intervals_persist_scope_reads_and_reschedule(self):
+        with tempfile.TemporaryDirectory(prefix="timetable-multi-teacher-") as root:
+            path = Path(root) / "center.sqlite3"
+            service = CenterEduService(path)
+            try:
+                admin = service.db.execute("SELECT * FROM users WHERE username='admin'").fetchone()
+                course_id = service.db.execute("SELECT id FROM courses ORDER BY id LIMIT 1").fetchone()[0]
+
+                def add_teacher(username):
+                    cursor = service.db.execute(
+                        "INSERT INTO users(username,email,full_name,password_hash,role,active) VALUES(?,?,?,?, 'TEACHER',1)",
+                        (username, f"{username}@example.test", username, "unused-test-hash"),
+                    )
+                    return service.db.execute("SELECT * FROM users WHERE id=?", (cursor.lastrowid,)).fetchone()
+
+                teacher_one = add_teacher("qa_multi_teacher_one")
+                teacher_two = add_teacher("qa_multi_teacher_two")
+                assistant = add_teacher("qa_multi_teacher_assistant")
+                unassigned = add_teacher("qa_multi_teacher_unassigned")
+                classroom = service.create_class_workflow(admin, {
+                    "course_id": course_id, "code": "TT-MULTI-TEACHER", "name": "Lớp nhiều giáo viên",
+                    "teacher_id": teacher_one["id"], "sessions": [],
+                })["class"]
+                session = service.add_timetable(admin, {
+                    "class_id": classroom["id"], "session_date": "2027-01-05",
+                    "start_time": "18:00", "end_time": "20:00", "room": "Multi room A",
+                    "teacher_assignments": [
+                        {"teacher_id": teacher_one["id"], "assignment_type": "PRIMARY", "start_time": "18:00", "end_time": "19:00", "note": "Dạy phần mở đầu"},
+                        {"teacher_id": teacher_two["id"], "assignment_type": "PRIMARY", "start_time": "19:00", "end_time": "20:00", "note": "Dạy phần luyện tập"},
+                        {"teacher_id": assistant["id"], "assignment_type": "ASSISTANT", "start_time": "18:30", "end_time": "19:30", "note": "Hỗ trợ lớp"},
+                    ],
+                    "note": "Ghi chú chung của buổi",
+                })
+                self.assertEqual(len(session["teacher_assignments"]), 3)
+                self.assertEqual(session["teacher_assignments"][1]["note"], "Dạy phần luyện tập")
+                self.assertEqual(session["note"], "Ghi chú chung của buổi")
+
+                student_cursor = service.db.execute(
+                    "INSERT INTO students(student_code,full_name,email,status) VALUES('TT-MULTI-STU','Học viên QA','multi-student@example.test','ACTIVE')"
+                )
+                student_id = int(student_cursor.lastrowid)
+                service.db.execute(
+                    "INSERT INTO enrollments(class_id,student_id,status,start_date) VALUES(?,?,'ENROLLED','2027-01-05')",
+                    (classroom["id"], student_id),
+                )
+                service.db.execute(
+                    "INSERT INTO attendance(class_id,student_id,session_date,status,marked_by) VALUES(?,?,?,'PRESENT',?)",
+                    (classroom["id"], student_id, "2027-01-05", admin["id"]),
+                )
+                test_id = service.db.execute(
+                    "INSERT INTO tests(class_id,name,test_date,max_score,status) VALUES(?,?,?,10,'OPEN')",
+                    (classroom["id"], "Kiểm tra QA", "2027-01-05"),
+                ).lastrowid
+                service.db.execute(
+                    "INSERT INTO evaluations(class_id,student_id,session_date,status,score,marked_by) VALUES(?,?,?,'PUBLISHED',9,?)",
+                    (classroom["id"], student_id, "2027-01-05", admin["id"]),
+                )
+                service.db.execute(
+                    "INSERT INTO homework(class_id,title,due_date,status,created_by) VALUES(?,?,?,'OPEN',?)",
+                    (classroom["id"], "Bài tập QA", "2027-01-06", admin["id"]),
+                )
+                service.db.commit()
+
+                teacher_two_rows = service.timetable(teacher_two)
+                self.assertEqual([row["id"] for row in teacher_two_rows], [session["id"]])
+                self.assertEqual(service.timetable_detail(teacher_two, session["id"])["teacher_assignments"], session["teacher_assignments"])
+                self.assertEqual(len(service.class_sessions(teacher_two, classroom["id"])), 1)
+                self.assertEqual([row["id"] for row in service.classes(teacher_two)], [classroom["id"]])
+                self.assertEqual([row["id"] for row in service.students(teacher_two)], [student_id])
+                self.assertEqual(len(service.attendance(teacher_two, class_id=classroom["id"])), 1)
+                self.assertEqual(len(service.tests(teacher_two)), 1)
+                self.assertEqual(service.test_results(teacher_two, test_id)["test"]["id"], test_id)
+                self.assertEqual(len(service.evaluations(teacher_two)), 1)
+                self.assertEqual(len(service.homework(teacher_two)), 1)
+                self.assertEqual(len(service.homework_sessions(teacher_two, classroom["id"])), 1)
+                self.assertEqual(len(service.report_attendance(teacher_two)), 1)
+                with self.assertRaises(AppError) as unassigned_class:
+                    service.class_detail(classroom["id"], unassigned)
+                self.assertEqual(unassigned_class.exception.status, 403)
+                with self.assertRaises(AppError) as unassigned_session:
+                    service.timetable_detail(unassigned, session["id"])
+                self.assertEqual(unassigned_session.exception.status, 403)
+
+                other_class = service.create_class_workflow(admin, {
+                    "course_id": course_id, "code": "TT-MULTI-OTHER", "name": "Lớp khác", "sessions": [],
+                })["class"]
+                nonoverlap = service.add_timetable(admin, {
+                    "class_id": other_class["id"], "session_date": "2027-01-05",
+                    "start_time": "18:00", "end_time": "21:00", "room": "Multi room B",
+                    "teacher_assignments": [{"teacher_id": teacher_two["id"], "start_time": "20:00", "end_time": "21:00"}],
+                })
+                self.assertEqual(nonoverlap["teacher_assignments"][0]["start_time"], "20:00")
+                with self.assertRaises(AppError) as interval_conflict:
+                    service.add_timetable(admin, {
+                        "class_id": service.create_class_workflow(admin, {
+                            "course_id": course_id, "code": "TT-MULTI-CONFLICT", "sessions": [],
+                        })["class"]["id"],
+                        "session_date": "2027-01-05", "start_time": "18:00", "end_time": "21:00", "room": "Multi room C",
+                        "teacher_assignments": [{"teacher_id": teacher_two["id"], "start_time": "19:30", "end_time": "20:30"}],
+                    })
+                self.assertEqual(interval_conflict.exception.code, "TEACHER_SCHEDULE_CONFLICT")
+
+                changed_assignments = [
+                    {"teacher_id": teacher_one["id"], "assignment_type": "PRIMARY", "start_time": "18:00", "end_time": "19:00", "note": "Đã cập nhật"},
+                    {"teacher_id": teacher_two["id"], "assignment_type": "PRIMARY", "start_time": "19:00", "end_time": "20:00", "note": "Đã cập nhật"},
+                    {"teacher_id": assistant["id"], "assignment_type": "ASSISTANT", "start_time": "18:30", "end_time": "19:30", "note": "Đã cập nhật"},
+                ]
+                changed = service.update_timetable(admin, session["id"], {"teacher_assignments": changed_assignments})
+                self.assertEqual([item["note"] for item in changed["teacher_assignments"]], ["Đã cập nhật"] * 3)
+                moved = service.reschedule_timetable(admin, session["id"], {"session_date": "2027-01-07"})
+                self.assertEqual(moved["replacement"]["teacher_assignments"], changed["teacher_assignments"])
+                self.assertEqual(moved["cancelled"]["teacher_assignments"], changed["teacher_assignments"])
+            finally:
+                service.close()
+
+            reopened = CenterEduService(path)
+            try:
+                stored = reopened.timetable_detail(
+                    reopened.db.execute("SELECT * FROM users WHERE username='admin'").fetchone(), moved["replacement"]["id"],
+                )
+                self.assertEqual(
+                    [{key: item[key] for key in ("teacher_id", "assignment_type", "start_time", "end_time", "note")}
+                     for item in stored["teacher_assignments"]],
+                    changed_assignments,
+                )
+            finally:
+                reopened.close()
+
     def test_validation_and_atomicity(self):
         with tempfile.TemporaryDirectory(prefix="timetable-invalid-") as root:
             service = CenterEduService(Path(root) / "center.sqlite3")

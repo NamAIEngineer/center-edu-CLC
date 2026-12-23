@@ -810,6 +810,21 @@ textarea {
 .training-weekly-slots { display: grid; gap: 14px; }
 .training-weekly-slot { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px 14px; align-items: end; border: 1px solid #dfe5ef; border-radius: 9px; padding: 14px; background: #f8faff; }
 .training-weekly-slot h3 { grid-column: 1 / -1; margin: 0; font-size: 16px; }
+.training-weekly-teacher-assignments { grid-column: 1 / -1; display: grid; gap: 10px; padding-top: 4px; }
+.training-weekly-teacher-assignments h4 { margin: 0; color: #31415e; font-size: 14px; }
+.training-weekly-teacher-assignment-list { display: grid; gap: 10px; }
+.training-weekly-teacher-assignment { display: grid; grid-template-columns: 1.1fr 1.5fr 1fr 1fr 1.5fr auto; gap: 8px; align-items: end; padding: 10px; border: 1px solid #e0e6ef; border-radius: 8px; background: #fff; }
+.training-weekly-teacher-assignment .training-wizard-field { font-size: 12px; }
+.training-weekly-teacher-assignment .training-wizard-field input,.training-weekly-teacher-assignment .training-wizard-field select { min-height: 38px; padding: 6px 8px; }
+.training-weekly-assignment-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.training-weekly-assignment-actions button:disabled,.training-weekly-teacher-assignment button:disabled { opacity: .55; cursor: not-allowed; }
+.timetable-teacher-assignments { grid-column: 1 / -1; display: grid; gap: 10px; min-width: 0; }
+.timetable-teacher-assignments h3 { margin: 0; font-size: 15px; }
+.timetable-teacher-assignment-list { display: grid; gap: 10px; }
+.timetable-teacher-assignment { display: grid; grid-template-columns: 1.1fr 1.5fr 1fr 1fr 1.5fr auto; gap: 8px; align-items: end; padding: 10px; border: 1px solid #e0e6ef; border-radius: 8px; background: #f8faff; }
+.timetable-teacher-assignment label { display: flex; flex-direction: column; gap: 5px; min-width: 0; color: #31415e; font-size: 12px; font-weight: 600; }
+.timetable-teacher-assignment input,.timetable-teacher-assignment select { min-width: 0; width: 100%; min-height: 38px; box-sizing: border-box; }
+.timetable-teacher-assignment button:disabled { opacity: .55; cursor: not-allowed; }
 .training-wizard-students { max-height: 320px; overflow: auto; display: grid; gap: 8px; }
 .training-wizard-students label { display: flex; gap: 9px; align-items: center; padding: 8px 10px; border: 1px solid #e0e6ee; border-radius: 7px; }
 .training-wizard-students input[type="checkbox"] { flex: 0 0 18px; width: 18px !important; height: 18px; margin: 0; }
@@ -854,6 +869,12 @@ textarea {
   .training-class-create-wizard { padding: 0; }
   .training-class-create-steps .training-class-wizard-step { gap: 6px; padding: 0 2px; font-size: 12px; }
   .training-wizard-panel,.training-class-edit-form,.training-weekly-slot { grid-template-columns: 1fr; }
+  .training-weekly-teacher-assignment { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .training-weekly-teacher-assignment .training-wizard-field:nth-child(5) { grid-column: 1 / -1; }
+  .training-weekly-teacher-assignment > button { grid-column: 1 / -1; justify-self: end; min-height: 38px; }
+  .timetable-teacher-assignment { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .timetable-teacher-assignment label:nth-child(5) { grid-column: 1 / -1; }
+  .timetable-teacher-assignment > button { grid-column: 1 / -1; justify-self: end; min-height: 38px; }
   .training-class-info-panel .training-wizard-field { grid-template-columns: 1fr; gap: 5px; }
   .training-class-info-panel .training-wizard-field > span:first-child { text-align: left; }
   .training-class-info-panel .training-wizard-radio-group legend { position: static; width: auto; margin-bottom: 5px; text-align: left; transform: none; }

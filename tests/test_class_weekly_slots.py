@@ -166,6 +166,58 @@ class ClassWeeklySlotsTests(unittest.TestCase):
         self.assertTrue(reloaded)
         self.assertTrue(all(row["assistant_teacher_id"] == persisted_assistant["id"] for row in reloaded))
 
+    def test_weekly_recurrence_persists_multiple_teacher_intervals_notes_and_edits(self):
+        teachers = self.service.db.execute(
+            "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 3"
+        ).fetchall()
+        while len(teachers) < 3:
+            index = len(teachers)
+            self.service.db.execute(
+                "INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)",
+                (f"qa_recurring_teacher_{index}", f"qa-recurring-teacher-{index}@example.test",
+                 f"QA recurring teacher {index}", password_hash("disposable-test-only"), "TEACHER"),
+            )
+            self.service.db.commit()
+            teachers = self.service.db.execute(
+                "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 3"
+            ).fetchall()
+        primary, second_primary, assistant = teachers
+        start = (vietnam_today() + dt.timedelta(days=21)).isoformat()
+        slots = two_slots()
+        slots[0]["teacher_assignments"] = [
+            {"teacher_id": primary["id"], "assignment_type": "PRIMARY", "start_time": "18:00", "end_time": "18:45", "note": "Mở đầu"},
+            {"teacher_id": second_primary["id"], "assignment_type": "PRIMARY", "start_time": "18:45", "end_time": "19:30", "note": "Luyện tập"},
+            {"teacher_id": assistant["id"], "assignment_type": "ASSISTANT", "start_time": "18:15", "end_time": "19:15", "note": "Hỗ trợ lớp"},
+        ]
+        slots[1]["teacher_assignments"] = [
+            {"teacher_id": second_primary["id"], "assignment_type": "PRIMARY", "start_time": "19:00", "end_time": "20:30", "note": "Giáo viên chính"},
+        ]
+        created = self.create(code="QA-WEEKLY-MULTI-ASSIGNMENT", start=start, slots=slots)
+        monday = next(row for row in created["sessions"] if dt.date.fromisoformat(row["session_date"]).isoweekday() == 1)
+        self.assertEqual(
+            [(row["teacher_id"], row["assignment_type"], row["start_time"], row["end_time"], row["note"])
+             for row in monday["teacher_assignments"]],
+            [(primary["id"], "PRIMARY", "18:00", "18:45", "Mở đầu"),
+             (second_primary["id"], "PRIMARY", "18:45", "19:30", "Luyện tập"),
+             (assistant["id"], "ASSISTANT", "18:15", "19:15", "Hỗ trợ lớp")],
+        )
+
+        edited_slots = [dict(slot) for slot in slots]
+        edited_slots[0]["teacher_assignments"] = [dict(assignment, note=f"Đã sửa: {assignment['note']}")
+                                                   for assignment in slots[0]["teacher_assignments"]]
+        updated = self.service.update_class_schedule(self.admin, created["class"]["id"], {
+            "version": created["class"]["version"], "effective_from": start, "weekly_slots": edited_slots,
+            "class_updates": {"name": "QA-WEEKLY-MULTI-ASSIGNMENT", "code": "QA-WEEKLY-MULTI-ASSIGNMENT",
+                              "course_id": self.course_id, "sessions_count": 8},
+        })
+        updated_monday = next(row for row in updated["sessions"] if dt.date.fromisoformat(row["session_date"]).isoweekday() == 1)
+        self.assertEqual([row["note"] for row in updated_monday["teacher_assignments"]],
+                         ["Đã sửa: Mở đầu", "Đã sửa: Luyện tập", "Đã sửa: Hỗ trợ lớp"])
+        listed = next(row for row in self.service.classes(self.admin) if row["id"] == created["class"]["id"])
+        self.assertEqual(set(listed["teacher_names"].split(",")), {primary["full_name"], second_primary["full_name"]})
+        self.assertEqual([row["id"] for row in self.service.classes(self.admin, teacher=second_primary["full_name"])],
+                         [created["class"]["id"]])
+
     def test_assistant_validation_conflict_and_reschedule_preserve_assignment(self):
         teachers = self.service.db.execute(
             "SELECT * FROM users WHERE role='TEACHER' AND active=1 ORDER BY id LIMIT 2"
@@ -242,7 +294,13 @@ class ClassWeeklySlotsTests(unittest.TestCase):
         self.assertEqual(restored["assistant_teacher_id"], assistant["id"])
 
         unassigned_lesson = next(row for row in created["sessions"] if row["assistant_teacher_id"] is None)
+        with self.assertRaises(AppError) as assistant_without_primary:
+            self.service.update_timetable(self.admin, unassigned_lesson["id"], {
+                "assistant_teacher_id": assistant["id"],
+            })
+        self.assertEqual(assistant_without_primary.exception.status, 400)
         reassigned = self.service.update_timetable(self.admin, unassigned_lesson["id"], {
+            "teacher_id": primary["id"],
             "assistant_teacher_id": assistant["id"],
         })
         self.assertEqual(reassigned["assistant_teacher_id"], assistant["id"])

@@ -364,8 +364,7 @@ try {
   const slots = form.locator('[data-weekly-slot]');
   assert.equal(await slots.count(), 2);
   assert.equal(await form.locator('[name=weekly_teacher_id]').count(), 2);
-  assert.equal(await form.locator('[name=weekly_assistant_teacher_id]').count(), 2, 'each weekly lesson should expose an optional assistant');
-  assert.deepEqual(await form.locator('[name=weekly_assistant_teacher_id]').evaluateAll(nodes => nodes.map(node => node.required)), [false, false], 'a blank optional assistant must not block saving the schedule');
+  assert.equal(await form.locator('[data-weekly-teacher-assignment]').count(), 2, 'each weekly lesson should start with one primary teacher assignment');
   assert.deepEqual(await form.locator('[name=weekly_teacher_id]').evaluateAll(nodes => nodes.map(node => node.value)), [String(setup.teacherA.id), String(setup.teacherA.id)], 'class-level teacher should seed both weekly lesson assignments');
   for (const slot of await slots.all()) {
     const duplicateRoomLabels = await slot.locator('[name=weekly_room] option').allTextContents();
@@ -377,14 +376,28 @@ try {
   await slots.nth(1).locator('[name=weekly_session_slot]').selectOption(`slot:1:${setup.sessionSlotA.id}`);
   await slots.nth(1).locator('[name=weekly_room]').selectOption(String(setup.roomB.id));
   await slots.nth(1).locator('[name=weekly_teacher_id]').selectOption(String(setup.teacherB.id));
-  await slots.nth(0).locator('[name=weekly_assistant_teacher_id]').selectOption(String(setup.teacherC.id));
+  await slots.nth(0).getByRole('button', { name: '+ Thêm giáo viên' }).click();
+  const slot0TeacherAssignments = slots.nth(0).locator('[data-weekly-teacher-assignment]');
+  await slot0TeacherAssignments.nth(0).locator('[name=weekly_assignment_start_time]').fill('18:30');
+  await slot0TeacherAssignments.nth(0).locator('[name=weekly_assignment_end_time]').fill('19:15');
+  await slot0TeacherAssignments.nth(1).locator('[name=weekly_teacher_id]').selectOption(String(setup.teacherB.id));
+  await slot0TeacherAssignments.nth(1).locator('[name=weekly_assignment_start_time]').fill('19:15');
+  await slot0TeacherAssignments.nth(1).locator('[name=weekly_assignment_end_time]').fill('20:00');
+  await slot0TeacherAssignments.nth(1).locator('[name=weekly_assignment_note]').fill('Luyện tập');
+  await slots.nth(0).getByRole('button', { name: '+ Thêm trợ giảng' }).click();
+  const slot0AssistantAssignment = slots.nth(0).locator('[data-weekly-teacher-assignment]').nth(2);
+  await slot0AssistantAssignment.locator('[name=weekly_assignment_type]').selectOption('ASSISTANT');
+  await slot0AssistantAssignment.locator('[name=weekly_teacher_id]').selectOption(String(setup.teacherC.id));
+  await slot0AssistantAssignment.locator('[name=weekly_assignment_start_time]').fill('18:45');
+  await slot0AssistantAssignment.locator('[name=weekly_assignment_end_time]').fill('19:45');
+  await slot0AssistantAssignment.locator('[name=weekly_assignment_note]').fill('Hỗ trợ lớp');
   await form.locator('.training-wizard-actions button[type=submit]').click();
   await form.getByRole('alert').getByText(/hai thứ khác nhau/i).waitFor();
   await slots.nth(1).locator('[name=weekly_session_slot]').selectOption(`slot:3:${setup.sessionSlotB.id}`);
   assert.equal(await form.getByRole('alert').isHidden(), true, 'correcting the duplicate weekday should clear stale feedback');
   await slots.nth(1).locator('[name=weekly_teacher_id]').selectOption('');
   await form.locator('.training-wizard-actions button[type=submit]').click();
-  await form.getByRole('alert').getByText(/hãy chọn giáo viên/i).waitFor();
+  await form.getByRole('alert').getByText(/chọn giáo viên/i).waitFor();
   await slots.nth(1).locator('[name=weekly_teacher_id]').selectOption(String(setup.teacherB.id));
   assert.equal(await form.getByRole('alert').isHidden(), true, 'selecting a teacher should clear the missing-teacher feedback');
   await slots.nth(1).locator('[name=weekly_end_time]').dispatchEvent('change');
@@ -394,7 +407,7 @@ try {
     await capture('class-schedule.png');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(250);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'the two-day schedule with optional assistants should fit mobile');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'the two-day schedule with multiple teacher intervals should fit mobile');
     await capture('class-schedule-mobile.png');
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
@@ -423,6 +436,11 @@ try {
   const savedWeeklySessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, savedClassAfterStepOne.id);
   assert.ok(savedWeeklySessions.some(item => item.assistant_teacher_id === setup.teacherC.id && item.assistant_teacher === setup.teacherC.full_name), 'created weekly lessons must persist assistant identity and display name');
   assert.ok(savedWeeklySessions.some(item => item.assistant_teacher_id == null), 'assistant remains optional on a different weekly lesson');
+  const multipleTeacherSession = savedWeeklySessions.find(item => item.teacher_assignments?.length === 3);
+  assert.ok(multipleTeacherSession, 'the weekly lesson must retain two primary teachers and an assistant');
+  assert.deepEqual(multipleTeacherSession.teacher_assignments.map(item => [item.assignment_type, item.start_time, item.end_time, item.note]), [
+    ['PRIMARY', '18:30', '19:15', ''], ['PRIMARY', '19:15', '20:00', 'Luyện tập'], ['ASSISTANT', '18:45', '19:45', 'Hỗ trợ lớp'],
+  ]);
   await capture('class-schedule-assistant-saved.png');
   await page.getByRole('button', { name: 'Hoàn tất' }).waitFor();
   await page.locator('#enroll-student').waitFor();
@@ -438,6 +456,7 @@ try {
   const classes = await page.evaluate(async () => (await CenterEdu.api('/api/classes')).data);
   const classroom = classes.find(row => row.code === classCode);
   assert.ok(classroom, 'saved class is missing');
+  assert.ok(classroom.teacher_names.includes(setup.teacherA.full_name) && classroom.teacher_names.includes(setup.teacherB.full_name), 'class list should display every primary teacher assigned to recurring sessions');
   assert.equal(classroom.name, 'Lớp phản hồi');
   assert.equal(Number(classroom.hours), 8, 'the manually entered hours should persist with the saved class');
   assert.equal(classroom.primary_manager, 'CM kiểm thử chính');
@@ -617,19 +636,28 @@ try {
     course_id: courseId, code: 'FEEDBACK-FUTURE', name: 'Feedback Future', start_date: '2099-01-01',
     teacher_id: teacherA,
     weekly_slots: [
-      { weekday: 1, start_time: '18:00', end_time: '19:30', classroom_id: roomA, teacher_id: teacherA, assistant_teacher_id: teacherC },
+      { weekday: 1, start_time: '18:00', end_time: '19:30', classroom_id: roomA, teacher_assignments: [
+        { teacher_id: teacherA, assignment_type: 'PRIMARY', start_time: '18:00', end_time: '18:45', note: 'Nền tảng' },
+        { teacher_id: teacherB, assignment_type: 'PRIMARY', start_time: '18:45', end_time: '19:30', note: 'Luyện tập' },
+        { teacher_id: teacherC, assignment_type: 'ASSISTANT', start_time: '18:15', end_time: '19:15', note: 'Hỗ trợ lớp' },
+      ] },
       { weekday: 3, start_time: '17:00', end_time: '18:30', classroom_id: roomB, teacher_id: teacherB },
     ], sessions: [], student_ids: [],
   } })).data.class, { courseId: setup.course.id, roomA: setup.roomA.id, roomB: setup.roomB.id, teacherA: setup.teacherA.id, teacherB: setup.teacherB.id, teacherC: setup.teacherC.id });
   await page.goto(`${base}/training/class?study_status=all&edit=${futureClass.id}`);
   const futureEdit = page.locator('.training-class-edit-form');
   await futureEdit.waitFor();
-  assert.deepEqual(await futureEdit.locator('[name=weekly_assistant_teacher_id]').evaluateAll(nodes => nodes.map(node => node.value)), [String(setup.teacherC.id), ''], 'class edit should reload each lesson assistant assignment');
+  const futureSlots = futureEdit.locator('[data-weekly-slot]');
+  assert.equal(await futureSlots.nth(0).locator('[data-weekly-teacher-assignment]').count(), 3, 'class edit should reload both primary teachers and the assistant');
+  assert.deepEqual(await futureSlots.nth(0).locator('[name=weekly_assignment_note]').evaluateAll(nodes => nodes.map(node => node.value)), ['Nền tảng', 'Luyện tập', 'Hỗ trợ lớp']);
+  assert.equal(await futureSlots.nth(0).locator('[data-weekly-teacher-assignment]').nth(2).locator('[name=weekly_assignment_type]').inputValue(), 'ASSISTANT');
+  assert.equal(await futureSlots.nth(0).locator('[data-weekly-teacher-assignment]').nth(2).locator('[name=weekly_teacher_id]').inputValue(), String(setup.teacherC.id));
+  assert.equal(await futureSlots.nth(1).locator('[data-weekly-teacher-assignment]').count(), 1, 'class edit should leave the other lesson assistant optional');
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await capture('class-edit.png');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(250);
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'class edit with optional assistants should fit mobile');
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'class edit with teacher assignments should fit mobile');
     await capture('class-edit-mobile.png');
     await page.setViewportSize({ width: 1440, height: 1000 });
   }
@@ -637,11 +665,17 @@ try {
   await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_session_slot]').selectOption(`slot:4:${setup.sessionSlotD.id}`);
   await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_room]').selectOption(String(setup.roomB.id));
   await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_room]').selectOption(String(setup.roomA.id));
-  await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_assistant_teacher_id]').selectOption(String(setup.teacherC.id));
+  await futureSlots.nth(1).getByRole('button', { name: '+ Thêm trợ giảng' }).click();
+  await futureSlots.nth(1).locator('[data-weekly-teacher-assignment]').nth(1).locator('[name=weekly_teacher_id]').selectOption(String(setup.teacherC.id));
   await futureEdit.locator('[name=effective_from]').fill('2099-01-01');
   await futureEdit.getByRole('button', { name: 'Lưu' }).click();
   await futureEdit.waitFor({ state: 'detached' });
   const futureSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, futureClass.id);
+  const editedMultiTeacherSession = futureSessions.find(item => item.status === 'SCHEDULED' && item.teacher_assignments?.length === 3);
+  assert.ok(editedMultiTeacherSession, 'class schedule edit should preserve all three teacher assignments');
+  assert.deepEqual(editedMultiTeacherSession.teacher_assignments.map(item => [item.assignment_type, item.start_time, item.end_time, item.note]), [
+    ['PRIMARY', '18:00', '18:45', 'Nền tảng'], ['PRIMARY', '18:45', '19:30', 'Luyện tập'], ['ASSISTANT', '18:15', '19:15', 'Hỗ trợ lớp'],
+  ]);
   assert.deepEqual(futureSessions.filter(item => item.status === 'SCHEDULED').map(item => new Date(`${item.session_date}T00:00:00Z`).getUTCDay()), [4, 2, 4]);
   assert.equal(futureSessions.find(item => item.start_time === '16:00')?.classroom_id, setup.roomA.id);
   assert.equal(futureSessions.find(item => item.start_time === '16:00')?.room, setup.roomA.name);

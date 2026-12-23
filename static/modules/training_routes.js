@@ -456,8 +456,46 @@ export function classWorkflowPayload(input = {}) {
         if (!Number.isInteger(assistant_teacher_id) || assistant_teacher_id < 1) throw new Error(`Buổi ${index + 1}: trợ giảng không hợp lệ`);
         if (teacher_id && assistant_teacher_id === teacher_id) throw new Error(`Buổi ${index + 1}: trợ giảng phải khác giáo viên chính`);
       }
+      let teacher_assignments;
+      if (Object.prototype.hasOwnProperty.call(slot || {}, 'teacher_assignments')) {
+        if (!Array.isArray(slot.teacher_assignments) || !slot.teacher_assignments.length || slot.teacher_assignments.length > 20) {
+          throw new Error(`Buổi ${index + 1}: hãy chọn ít nhất một giáo viên (tối đa 20 phân công)`);
+        }
+        const positions = { PRIMARY: 0, ASSISTANT: 0 };
+        const intervalsByTeacher = new Map();
+        teacher_assignments = slot.teacher_assignments.map((assignment, assignmentIndex) => {
+          if (!assignment || typeof assignment !== 'object') throw new Error(`Buổi ${index + 1}: phân công ${assignmentIndex + 1} không hợp lệ`);
+          const assignmentType = String(assignment.assignment_type || 'PRIMARY').trim().toUpperCase();
+          if (!Object.hasOwn(positions, assignmentType)) throw new Error(`Buổi ${index + 1}: vai trò giáo viên không hợp lệ`);
+          const teacherId = Number(assignment.teacher_id);
+          if (!Number.isInteger(teacherId) || teacherId < 1) throw new Error(`Buổi ${index + 1}: hãy chọn giáo viên cho từng phân công`);
+          const assignmentStart = String(assignment.start_time || start).trim();
+          const assignmentEnd = String(assignment.end_time || end).trim();
+          if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(assignmentStart)
+            || !/^([01]\d|2[0-3]):[0-5]\d$/.test(assignmentEnd) || assignmentEnd <= assignmentStart
+            || assignmentStart < start || assignmentEnd > end) {
+            throw new Error(`Buổi ${index + 1}: giờ phân công phải nằm trong giờ học và kết thúc sau giờ bắt đầu`);
+          }
+          const note = String(assignment.note || '').trim();
+          if (note.length > 1000) throw new Error(`Buổi ${index + 1}: ghi chú phân công không được quá 1000 ký tự`);
+          const intervals = intervalsByTeacher.get(teacherId) || [];
+          if (intervals.some(([otherStart, otherEnd]) => assignmentStart < otherEnd && assignmentEnd > otherStart)) {
+            throw new Error(`Buổi ${index + 1}: cùng một giáo viên không thể dạy hai phần trùng giờ`);
+          }
+          intervals.push([assignmentStart, assignmentEnd]);
+          intervalsByTeacher.set(teacherId, intervals);
+          positions[assignmentType] += 1;
+          return { teacher_id: teacherId, assignment_type: assignmentType,
+            start_time: assignmentStart, end_time: assignmentEnd, note };
+        });
+        const firstPrimary = teacher_assignments.find((assignment) => assignment.assignment_type === 'PRIMARY');
+        if (!firstPrimary) throw new Error(`Buổi ${index + 1}: cần có ít nhất một giáo viên dạy chính`);
+        teacher_id = firstPrimary.teacher_id;
+        assistant_teacher_id = teacher_assignments.find((assignment) => assignment.assignment_type === 'ASSISTANT')?.teacher_id || '';
+      }
       return { weekday: day, start_time: start, end_time: end, classroom_id, room,
         ...(teacher_id ? { teacher_id } : {}), ...(assistant_teacher_id ? { assistant_teacher_id } : {}),
+        ...(teacher_assignments ? { teacher_assignments } : {}),
         ...(session_slot_id ? { session_slot_id } : {}) };
     });
     return payload;
@@ -666,8 +704,13 @@ function classCreateFormData(form) {
         end_time: choice?.dataset.endTime || row.querySelector('[name="weekly_end_time"]')?.value || '',
         classroom_id: row.querySelector('[name="weekly_room"]')?.value || '',
         room: row.querySelector('[name="weekly_room_label"]')?.value || '',
-        teacher_id: row.querySelector('[name="weekly_teacher_id"]')?.value || '',
-        assistant_teacher_id: row.querySelector('[name="weekly_assistant_teacher_id"]')?.value || '',
+        teacher_assignments: [...row.querySelectorAll('[data-weekly-teacher-assignment]')].map((assignment) => ({
+          assignment_type: assignment.dataset.assignmentType || 'PRIMARY',
+          teacher_id: assignment.querySelector('[name="weekly_teacher_id"]')?.value || '',
+          start_time: assignment.querySelector('[name="weekly_assignment_start_time"]')?.value || '',
+          end_time: assignment.querySelector('[name="weekly_assignment_end_time"]')?.value || '',
+          note: assignment.querySelector('[name="weekly_assignment_note"]')?.value || '',
+        })),
       };
       if (choice?.dataset.sessionSlotId) slot.session_slot_id = choice.dataset.sessionSlotId;
       return slot;
@@ -967,20 +1010,130 @@ function classWeeklySlotRow(number, values = {}, roomInventory = [], teacherInve
     { value: '', label: 'Chọn giáo viên' },
     ...teacherInventory.map((teacher) => ({ value: teacher.id, label: teacher.full_name })),
   ];
-  if (values.teacher_id && !teacherOptions.some((option) => String(option.value) === String(values.teacher_id))) {
-    teacherOptions.push({ value: values.teacher_id, label: values.teacher || `Giáo viên #${values.teacher_id}` });
+  const assignmentsPanel = document.createElement('section');
+  assignmentsPanel.className = 'training-weekly-teacher-assignments';
+  assignmentsPanel.setAttribute('aria-label', `Giáo viên buổi ${number}`);
+  const assignmentsHeading = document.createElement('h4');
+  assignmentsHeading.textContent = 'Giáo viên theo khung giờ';
+  const assignmentList = document.createElement('div');
+  assignmentList.className = 'training-weekly-teacher-assignment-list';
+  const assignmentActions = document.createElement('div');
+  assignmentActions.className = 'training-weekly-assignment-actions';
+  const createAssignmentButton = (label, assignmentType) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ghost small-action';
+    button.textContent = label;
+    button.addEventListener('click', () => addAssignment({ assignment_type: assignmentType }));
+    return button;
+  };
+  const addTeacherButton = createAssignmentButton('+ Thêm giáo viên', 'PRIMARY');
+  const addAssistantButton = createAssignmentButton('+ Thêm trợ giảng', 'ASSISTANT');
+  assignmentActions.append(addTeacherButton, addAssistantButton);
+  const getSessionInterval = () => {
+    const selected = row.querySelector('[name="weekly_session_slot"]')?.selectedOptions?.[0];
+    return {
+      start_time: selected?.dataset.startTime || row.querySelector('[name="weekly_start_time"]')?.value || '',
+      end_time: selected?.dataset.endTime || row.querySelector('[name="weekly_end_time"]')?.value || '',
+    };
+  };
+  const syncAssignmentRows = () => {
+    const assignmentRows = [...assignmentList.querySelectorAll('[data-weekly-teacher-assignment]')];
+    const primaryCount = assignmentRows.filter((assignment) => assignment.dataset.assignmentType === 'PRIMARY').length;
+    assignmentRows.forEach((assignment) => {
+      const isPrimary = assignment.dataset.assignmentType === 'PRIMARY';
+      const remove = assignment.querySelector('[data-remove-weekly-assignment]');
+      remove.disabled = assignmentRows.length === 1 || (isPrimary && primaryCount < 2);
+    });
+    addTeacherButton.disabled = assignmentRows.length >= 20;
+    addAssistantButton.disabled = assignmentRows.length >= 20;
+  };
+  function addAssignment(assignment = {}) {
+    const interval = getSessionInterval();
+    const assignmentRow = document.createElement('div');
+    assignmentRow.className = 'training-weekly-teacher-assignment';
+    assignmentRow.dataset.weeklyTeacherAssignment = '';
+    const initialType = String(assignment.assignment_type || 'PRIMARY').toUpperCase() === 'ASSISTANT' ? 'ASSISTANT' : 'PRIMARY';
+    assignmentRow.dataset.assignmentType = initialType;
+    const typeField = classCreateSelect('Vai trò', 'weekly_assignment_type', [
+      { value: 'PRIMARY', label: 'Giáo viên chính' }, { value: 'ASSISTANT', label: 'Trợ giảng' },
+    ]);
+    const typeSelect = typeField.querySelector('select');
+    typeSelect.value = initialType;
+    typeSelect.setAttribute('aria-label', `Vai trò giáo viên buổi ${number}`);
+    const teacherField = classCreateSelect('Giáo viên', 'weekly_teacher_id', teacherOptions, false);
+    const teacherSelect = teacherField.querySelector('select');
+    teacherSelect.value = assignment.teacher_id ? String(assignment.teacher_id) : '';
+    teacherSelect.setAttribute('aria-label', `Giáo viên buổi ${number}`);
+    if (assignment.teacher_id && ![...teacherSelect.options].some((option) => option.value === String(assignment.teacher_id))) {
+      teacherSelect.append(new Option(assignment.teacher || `Giáo viên #${assignment.teacher_id}`, String(assignment.teacher_id)));
+      teacherSelect.value = String(assignment.teacher_id);
+    }
+    const startField = classCreateInput('Giờ bắt đầu', 'weekly_assignment_start_time', 'time', assignment.start_time || interval.start_time, false);
+    const endField = classCreateInput('Giờ kết thúc', 'weekly_assignment_end_time', 'time', assignment.end_time || interval.end_time, false);
+    const startInput = startField.querySelector('input');
+    const endInput = endField.querySelector('input');
+    const followsSession = (!assignment.start_time || assignment.start_time === interval.start_time)
+      && (!assignment.end_time || assignment.end_time === interval.end_time);
+    assignmentRow.dataset.followsSessionTime = String(followsSession);
+    [startInput, endInput].forEach((input) => input.addEventListener('input', () => {
+      assignmentRow.dataset.followsSessionTime = 'false';
+    }));
+    const noteField = classCreateInput('Ghi chú phân công', 'weekly_assignment_note', 'text', assignment.note || '', false);
+    const noteInput = noteField.querySelector('input');
+    noteInput.maxLength = 1000;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'ghost small-action';
+    remove.dataset.removeWeeklyAssignment = '';
+    remove.textContent = 'Xóa phân công';
+    remove.setAttribute('aria-label', `Xóa phân công giáo viên buổi ${number}`);
+    remove.addEventListener('click', () => {
+      if (remove.disabled) return;
+      assignmentRow.remove();
+      syncAssignmentRows();
+    });
+    typeSelect.addEventListener('change', () => {
+      assignmentRow.dataset.assignmentType = typeSelect.value;
+      syncAssignmentRows();
+      const currentRows = [...assignmentList.querySelectorAll('[data-weekly-teacher-assignment]')];
+      if (!currentRows.some((item) => item.dataset.assignmentType === 'PRIMARY')) addAssignment({ assignment_type: 'PRIMARY' });
+    });
+    teacherSelect.addEventListener('change', () => {
+      assignmentRow.dataset.userAssigned = 'true';
+      assignmentRow.dataset.followsClassTeacher = 'false';
+    });
+    assignmentRow.append(typeField, teacherField, startField, endField, noteField, remove);
+    assignmentList.append(assignmentRow);
+    syncAssignmentRows();
+    return assignmentRow;
   }
-  const teacherField = classCreateSelect('Giáo viên', 'weekly_teacher_id', teacherOptions, false, true);
-  teacherField.querySelector('select').value = values.teacher_id ? String(values.teacher_id) : '';
-  row.append(teacherField);
-  const assistantOptions = [{ value: '', label: 'Không chọn trợ giảng' },
-    ...teacherInventory.map((teacher) => ({ value: teacher.id, label: teacher.full_name }))];
-  if (values.assistant_teacher_id && !assistantOptions.some((option) => String(option.value) === String(values.assistant_teacher_id))) {
-    assistantOptions.push({ value: values.assistant_teacher_id, label: values.assistant_teacher || `Giáo viên #${values.assistant_teacher_id}` });
+  let initialAssignments = Array.isArray(values.teacher_assignments) ? values.teacher_assignments.map((assignment) => ({ ...assignment })) : [];
+  if (!initialAssignments.length) {
+    initialAssignments = [{ teacher_id: values.teacher_id, teacher: values.teacher, assignment_type: 'PRIMARY' }];
+    if (values.assistant_teacher_id) initialAssignments.push({ teacher_id: values.assistant_teacher_id,
+      teacher: values.assistant_teacher, assignment_type: 'ASSISTANT' });
   }
-  const assistantField = classCreateSelect('Trợ giảng', 'weekly_assistant_teacher_id', assistantOptions);
-  assistantField.querySelector('select').value = values.assistant_teacher_id ? String(values.assistant_teacher_id) : '';
-  row.append(assistantField);
+  if (!initialAssignments.some((assignment) => String(assignment.assignment_type || 'PRIMARY').toUpperCase() === 'PRIMARY')) {
+    initialAssignments.unshift({ assignment_type: 'PRIMARY' });
+  }
+  initialAssignments.forEach((assignment) => addAssignment(assignment));
+  assignmentsPanel.append(assignmentsHeading, assignmentList, assignmentActions);
+  row.append(assignmentsPanel);
+  const syncAssignmentTimesToSession = () => {
+    const interval = getSessionInterval();
+    assignmentList.querySelectorAll('[data-weekly-teacher-assignment][data-follows-session-time="true"]').forEach((assignment) => {
+      const start = assignment.querySelector('[name="weekly_assignment_start_time"]');
+      const end = assignment.querySelector('[name="weekly_assignment_end_time"]');
+      if (start) start.value = interval.start_time;
+      if (end) end.value = interval.end_time;
+    });
+  };
+  row.querySelector('[name="weekly_session_slot"]')?.addEventListener('change', syncAssignmentTimesToSession);
+  row.querySelectorAll('[name="weekly_start_time"], [name="weekly_end_time"]').forEach((input) => {
+    input.addEventListener('input', syncAssignmentTimesToSession);
+    input.addEventListener('change', syncAssignmentTimesToSession);
+  });
   return row;
 }
 
@@ -1186,13 +1339,20 @@ async function renderClassCreate(target, { api } = {}) {
   slots.className = 'training-weekly-slots';
   slots.append(classWeeklySlotRow(1, {}, rooms, teachers, sessionSlots), classWeeklySlotRow(2, {}, rooms, teachers, sessionSlots));
   const classTeacherSelect = teacherField.querySelector('select');
-  const weeklyTeacherSelects = [...slots.querySelectorAll('[name="weekly_teacher_id"]')];
-  weeklyTeacherSelects.forEach((select) => {
-    select.addEventListener('change', () => { select.dataset.userAssigned = 'true'; });
+  slots.querySelectorAll('[data-weekly-slot]').forEach((weeklySlot) => {
+    const firstPrimary = [...weeklySlot.querySelectorAll('[data-weekly-teacher-assignment]')]
+      .find((assignment) => assignment.dataset.assignmentType === 'PRIMARY');
+    const select = firstPrimary?.querySelector('[name="weekly_teacher_id"]');
+    if (select) {
+      select.value = classTeacherSelect.value;
+      firstPrimary.dataset.followsClassTeacher = 'true';
+      select.addEventListener('change', () => { firstPrimary.dataset.userAssigned = 'true'; });
+    }
   });
   classTeacherSelect.addEventListener('change', () => {
-    weeklyTeacherSelects.forEach((select) => {
-      if (select.dataset.userAssigned !== 'true') select.value = classTeacherSelect.value;
+    slots.querySelectorAll('[data-weekly-teacher-assignment][data-follows-class-teacher="true"]').forEach((assignment) => {
+      const select = assignment.querySelector('[name="weekly_teacher_id"]');
+      if (select && assignment.dataset.userAssigned !== 'true') select.value = classTeacherSelect.value;
     });
   });
   schedulePanel.append(slots);
@@ -1443,7 +1603,8 @@ export function classListProjection(row = {}) {
   // column when the API shape is otherwise valid.
   const studentCount = row.student_count ?? row.enrolled_count ?? row.active_student_count ?? '';
   const courseName = String(row.course_name ?? row.course ?? '').trim();
-  const teacher = String(row.teacher ?? row.teacher_name ?? '').trim();
+  const teacherNames = String(row.teacher_names ?? '').split(',').map((name) => name.trim()).filter(Boolean);
+  const teacher = [...new Set(teacherNames)].join(' · ') || String(row.teacher ?? row.teacher_name ?? '').trim();
   return {
     name: String(row.name ?? '').trim() || String(row.code ?? ''),
     code: String(row.code ?? ''),
@@ -4646,15 +4807,22 @@ function classLifecycleControls(detail, api, refresh) {
         classroom_id: sample?.classroom_id, room: sample?.room || detail.room,
         teacher_id: sample?.teacher_id, teacher: sample?.teacher,
         assistant_teacher_id: sample?.assistant_teacher_id, assistant_teacher: sample?.assistant_teacher,
+        teacher_assignments: sample?.teacher_assignments,
       }, roomInventory, teacherInventory, sessionSlotInventory);
-      const slotTeacherSelect = slot.querySelector('[name="weekly_teacher_id"]');
-      slotTeacherSelect.dataset.followsClassTeacher = String(sample?.teacher_id ?? '') === String(detail.teacher_id ?? '') ? 'true' : 'false';
-      slotTeacherSelect.addEventListener('change', () => { slotTeacherSelect.dataset.userAssigned = 'true'; });
+      const firstPrimary = [...slot.querySelectorAll('[data-weekly-teacher-assignment]')]
+        .find((assignment) => assignment.dataset.assignmentType === 'PRIMARY');
+      if (firstPrimary) {
+        firstPrimary.dataset.followsClassTeacher = String(sample?.teacher_id ?? '') === String(detail.teacher_id ?? '') ? 'true' : 'false';
+        firstPrimary.querySelector('[name="weekly_teacher_id"]')?.addEventListener('change', () => {
+          firstPrimary.dataset.userAssigned = 'true';
+        });
+      }
       slots.append(slot);
     }
     teacherSelect.addEventListener('change', () => {
-      slots.querySelectorAll('[name="weekly_teacher_id"]').forEach((slotTeacherSelect) => {
-        if (slotTeacherSelect.dataset.followsClassTeacher === 'true' && slotTeacherSelect.dataset.userAssigned !== 'true') {
+      slots.querySelectorAll('[data-weekly-teacher-assignment][data-follows-class-teacher="true"]').forEach((assignment) => {
+        const slotTeacherSelect = assignment.querySelector('[name="weekly_teacher_id"]');
+        if (slotTeacherSelect && assignment.dataset.userAssigned !== 'true') {
           slotTeacherSelect.value = teacherSelect.value;
         }
       });
@@ -4685,9 +4853,16 @@ function classLifecycleControls(detail, api, refresh) {
         const label = String(fields.name_or_code || '').trim();
         if (!label || label.length > 32) throw new Error('Tên / mã lớp phải có từ 1 đến 32 ký tự');
         const weeklySlots = [...slots.querySelectorAll('[data-weekly-slot]')].map((row, index) => {
-          const teacherId = row.querySelector('[name="weekly_teacher_id"]')?.value || '';
-          if (!teacherId) throw new Error(`Buổi ${index + 1}: hãy chọn giáo viên`);
           const choice = row.querySelector('[name="weekly_session_slot"]')?.selectedOptions?.[0];
+          const teacherAssignments = [...row.querySelectorAll('[data-weekly-teacher-assignment]')].map((assignment) => ({
+            assignment_type: assignment.dataset.assignmentType || 'PRIMARY',
+            teacher_id: assignment.querySelector('[name="weekly_teacher_id"]')?.value || '',
+            start_time: assignment.querySelector('[name="weekly_assignment_start_time"]')?.value || '',
+            end_time: assignment.querySelector('[name="weekly_assignment_end_time"]')?.value || '',
+            note: assignment.querySelector('[name="weekly_assignment_note"]')?.value || '',
+          }));
+          const firstPrimary = teacherAssignments.find((assignment) => assignment.assignment_type === 'PRIMARY');
+          if (!firstPrimary?.teacher_id) throw new Error(`Buổi ${index + 1}: hãy chọn giáo viên chính`);
           return {
             weekday: Number(row.querySelector('[name="weekly_day"]')?.value),
             start_time: row.querySelector('[name="weekly_start_time"]')?.value || '',
@@ -4695,8 +4870,9 @@ function classLifecycleControls(detail, api, refresh) {
             session_slot_id: choice?.dataset.sessionSlotId ? Number(choice.dataset.sessionSlotId) : '',
             classroom_id: row.querySelector('[name="weekly_room"]')?.value || '',
             room: row.querySelector('[name="weekly_room_label"]')?.value || '',
-            teacher_id: Number(teacherId),
-            assistant_teacher_id: row.querySelector('[name="weekly_assistant_teacher_id"]')?.value || '',
+            teacher_id: Number(firstPrimary.teacher_id),
+            teacher_assignments: teacherAssignments.map((assignment) => ({ ...assignment,
+              teacher_id: assignment.teacher_id ? Number(assignment.teacher_id) : '' })),
           };
         });
         const changedName = label !== (detail.name || detail.code || '');

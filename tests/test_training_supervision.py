@@ -269,6 +269,9 @@ class TrainingSupervisionTests(unittest.TestCase):
             "Tạo lớp học",
             "training/class/student/list",
             "weekly_slots",
+            "teacher_assignments",
+            "training-weekly-teacher-assignment",
+            "+ Thêm giáo viên",
             "Lớp học",
             "Lịch học",
             "Học viên",
@@ -280,6 +283,37 @@ class TrainingSupervisionTests(unittest.TestCase):
     def test_frontend_javascript_syntax(self) -> None:
         source_path = Path(__file__).parents[1] / "static" / "modules" / "training_routes.js"
         result = subprocess.run(["node", "--check", str(source_path)], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_weekly_slot_teacher_assignments_keep_intervals_and_notes(self) -> None:
+        source_path = Path(__file__).parents[1] / "static" / "modules" / "training_routes.js"
+        script = textwrap.dedent(
+            f"""
+            import {{ classWorkflowPayload }} from {json.dumps(source_path.as_uri())};
+            const slot = {{ weekday: 1, start_time: '18:00', end_time: '20:00', teacher_assignments: [
+              {{ teacher_id: 21, assignment_type: 'PRIMARY', start_time: '18:00', end_time: '19:00', note: 'Mở đầu' }},
+              {{ teacher_id: 22, assignment_type: 'PRIMARY', start_time: '19:00', end_time: '20:00', note: 'Luyện tập' }},
+              {{ teacher_id: 23, assignment_type: 'ASSISTANT', start_time: '18:30', end_time: '19:30', note: 'Hỗ trợ' }},
+            ] }};
+            const body = classWorkflowPayload({{
+              course_id: 1, name: 'Lớp nhiều giáo viên', code: 'MULTI-TEACHER',
+              open_at: '2026-12-01', weekly_slots: [slot, {{ ...slot, weekday: 3 }}],
+            }});
+            const saved = body.weekly_slots[0].teacher_assignments;
+            if (saved.length !== 3 || saved[1].teacher_id !== 22 || saved[1].note !== 'Luyện tập') process.exit(1);
+            let overlapRejected = false;
+            try {{
+              classWorkflowPayload({{ course_id: 1, name: 'Lớp lỗi', code: 'BAD-OVERLAP', open_at: '2026-12-01', weekly_slots: [
+                {{ ...slot, teacher_assignments: [
+                  {{ teacher_id: 21, start_time: '18:00', end_time: '19:15' }},
+                  {{ teacher_id: 21, start_time: '19:00', end_time: '20:00' }},
+                ] }}, {{ ...slot, weekday: 3 }},
+              ] }});
+            }} catch (error) {{ overlapRejected = /trùng giờ/.test(String(error.message)); }}
+            if (!overlapRejected) process.exit(2);
+            """
+        )
+        result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_frontend_rejects_success_when_name_is_dropped(self) -> None:
@@ -323,6 +357,8 @@ class TrainingSupervisionTests(unittest.TestCase):
             if (projection.name !== 'Tên lớp đã lưu' || projection.code !== 'CLASS-09') process.exit(2);
             if (projection.period !== 'Từ 04/11/2026 đến 02/02/2027' || projection.teacher !== 'Giáo viên A') process.exit(3);
             if (projection.manager !== '' || projection.sessionProgress !== '3/12') process.exit(4);
+            const multiTeacher = classListProjection({{ teacher: 'Giáo viên lớp', teacher_names: 'Giáo viên A,Giáo viên B,Giáo viên A' }});
+            if (multiTeacher.teacher !== 'Giáo viên A · Giáo viên B') process.exit(8);
             const query = new URLSearchParams(classListQuery({{ q: 'Lớp A & B', status: 'IN_PROGRESS', course_id: 2, start_from: '2026-11-01' }}));
             if (query.get('q') !== 'Lớp A & B' || query.get('status') !== 'IN_PROGRESS') process.exit(5);
             if (query.get('course_id') !== '2' || query.get('start_from') !== '2026-11-01') process.exit(6);

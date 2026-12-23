@@ -201,8 +201,14 @@ def test_report_rows(db: Any, filters: Mapping[str, Any] | None = None) -> list[
 
     teacher_id = _optional_int(filters.get("teacher_id"), "teacher_id")
     if teacher_id is not None:
-        where.append("c.teacher_id=?")
-        params.append(teacher_id)
+        where.append(
+            "(c.teacher_id=? OR EXISTS (SELECT 1 FROM timetable_sessions assigned "
+            "WHERE assigned.class_id=c.id AND assigned.status<>'CANCELLED' AND "
+            "(assigned.teacher_id=? OR assigned.assistant_teacher_id=? OR EXISTS ("
+            "SELECT 1 FROM timetable_session_teachers added_teacher "
+            "WHERE added_teacher.session_id=assigned.id AND added_teacher.teacher_id=?))))"
+        )
+        params.extend((teacher_id, teacher_id, teacher_id, teacher_id))
 
     status = filters.get("status")
     if status and not _ignore_choice(status):
@@ -377,7 +383,14 @@ def _actor_scope(
     except (TypeError, ValueError):
         return "0=1", []
     if role == "TEACHER":
-        return f"{class_alias}.teacher_id=?", [actor_id]
+        return (
+            f"({class_alias}.teacher_id=? OR EXISTS (SELECT 1 FROM timetable_sessions assigned "
+            f"WHERE assigned.class_id={class_alias}.id AND assigned.status<>'CANCELLED' AND "
+            "(assigned.teacher_id=? OR assigned.assistant_teacher_id=? OR EXISTS ("
+            "SELECT 1 FROM timetable_session_teachers added_teacher "
+            "WHERE added_teacher.session_id=assigned.id AND added_teacher.teacher_id=?))))",
+            [actor_id, actor_id, actor_id, actor_id],
+        )
     if student_alias:
         return f"{student_alias}.user_id=?", [actor_id]
     return (
