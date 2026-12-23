@@ -66,7 +66,9 @@ try {
   await page.locator('#branch-manager-scope select').selectOption(String(branchId));
   const studentId = await page.evaluate(async suffix => {
     const student = (await api('/api/students', { method: 'POST', body: {
-      student_code: `BILL-HV-${suffix}`, full_name: 'AUDIT Invoice Student', email: `bill-${suffix}@example.test`, branch_id: document.querySelector('#branch-manager-scope select').value,
+      student_code: `BILL-HV-${suffix}`, full_name: 'AUDIT Invoice Student', email: `bill-${suffix}@example.test`,
+      phone: '0912345678', parent1_name: 'AUDIT Invoice Guardian', parent1_phone: '0987654321',
+      parent1_email: 'invoice-guardian@example.test', branch_id: document.querySelector('#branch-manager-scope select').value,
     } })).data;
     const course = (await api('/api/courses', { method: 'POST', body: {
       code: `BILL-COURSE-${suffix}`, name: 'AUDIT Invoice Course', level: 'A1', sessions_count: 8,
@@ -124,6 +126,9 @@ try {
   assert.ok(printedInvoice.text.includes('175 Ngọc chi, Vĩnh Thanh, Hà Nội'));
   assert.ok(printedInvoice.text.includes('Hotline: 0867678896'));
   assert.ok(printedInvoice.text.includes('Web: https://www.easyupenglish.edu.vn'));
+  assert.ok(printedInvoice.text.includes('Điện thoại: 0912345678'));
+  assert.ok(printedInvoice.text.includes('Email: bill-'));
+  assert.ok(printedInvoice.text.includes('Phụ huynh: AUDIT Invoice Guardian · 0987654321 · invoice-guardian@example.test'));
   assert.ok(printedInvoice.text.includes('HÓA ĐƠN THU TIỀN'));
   assert.ok(printedInvoice.text.includes(`Mã hợp đồng: CONTRACT-UI-${suffix}`));
   assert.ok(printedInvoice.text.includes('Lịch hẹn đóng tiền'));

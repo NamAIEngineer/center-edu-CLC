@@ -9046,7 +9046,57 @@ class CenterEduService:
         bill["payments"] = rows_dict(self.db.execute(
             "SELECT method,amount FROM finance_bill_payments WHERE bill_id=? ORDER BY id", (bill["id"],)
         ).fetchall())
+        bill["customer_contact"] = self._finance_bill_customer_contact(actor, bill)
         return bill
+
+    def _finance_bill_customer_contact(self, actor: sqlite3.Row, bill: Mapping[str, Any]) -> Dict[str, Any]:
+        """Project only the linked customer's contact fields for the invoice print view."""
+        contact: Dict[str, Any] = {"phone": "", "email": "", "parents": []}
+        customer_type = str(bill.get("customer_type") or "").upper()
+        try:
+            customer_id = int(bill.get("customer_id"))
+        except (TypeError, ValueError):
+            return contact
+        if customer_id < 1:
+            return contact
+
+        if customer_type == "STUDENT":
+            row = self.db.execute(
+                "SELECT phone,email,parent1_name,parent1_phone,parent1_email,"
+                "parent2_name,parent2_phone,parent2_email FROM students WHERE id=?", (customer_id,)
+            ).fetchone()
+            if row is None:
+                return contact
+            self.require_entity_scope(actor, "student", customer_id)
+            contact["phone"] = row["phone"] or ""
+            contact["email"] = row["email"] or ""
+            parent_fields = (
+                ("parent1_name", "parent1_phone", "parent1_email"),
+                ("parent2_name", "parent2_phone", "parent2_email"),
+            )
+        elif customer_type == "LEAD":
+            row = self.db.execute(
+                "SELECT phone,email,parent_name,parent_phone,parent_email FROM potential_customers "
+                "WHERE id=? AND deleted_at IS NULL", (customer_id,)
+            ).fetchone()
+            if row is None:
+                return contact
+            self.require_entity_scope(actor, "potential_customer", customer_id)
+            contact["phone"] = row["phone"] or ""
+            contact["email"] = row["email"] or ""
+            parent_fields = (("parent_name", "parent_phone", "parent_email"),)
+        else:
+            return contact
+
+        for name_field, phone_field, email_field in parent_fields:
+            parent = {
+                "name": row[name_field] or "",
+                "phone": row[phone_field] or "",
+                "email": row[email_field] or "",
+            }
+            if any(parent.values()):
+                contact["parents"].append(parent)
+        return contact
 
     def finance_bill_classes(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF")

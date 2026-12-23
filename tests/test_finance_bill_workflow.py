@@ -34,7 +34,11 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         self.branch_id = branch[1]["data"]["id"]
         student = self.admin.request("POST", "/api/students", {
             "student_code": "INV-STUDENT-1", "full_name": "Invoice Student",
-            "email": "invoice-student@example.test", "branch_id": self.branch_id,
+            "email": "invoice-student@example.test", "phone": "0912345678",
+            "parent1_name": "Invoice Guardian One", "parent1_phone": "0987654321",
+            "parent1_email": "guardian-one@example.test", "parent2_name": "Invoice Guardian Two",
+            "parent2_phone": "0900000002", "parent2_email": "guardian-two@example.test",
+            "branch_id": self.branch_id,
         })
         self.assertEqual(student[0], 201, student)
         self.student_id = student[1]["data"]["id"]
@@ -64,6 +68,13 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         bill = response["data"]
         self.assertEqual((bill["customer_name"], bill["total_amount"], bill["payment_amount"], bill["payment_method"]),
                          ("Invoice Student", 950000, 500000, "MIXED"))
+        self.assertEqual(bill["customer_contact"], {
+            "phone": "0912345678", "email": "invoice-student@example.test",
+            "parents": [
+                {"name": "Invoice Guardian One", "phone": "0987654321", "email": "guardian-one@example.test"},
+                {"name": "Invoice Guardian Two", "phone": "0900000002", "email": "guardian-two@example.test"},
+            ],
+        })
         self.assertEqual(len(bill["lines"]), 2)
         self.assertEqual(len(bill["payments"]), 2)
         self.assertEqual(len(bill["due_dates"]), 1)
@@ -85,6 +96,38 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         self.assertEqual(response["data"]["payments"][0]["method"], "vnpay")
         self.assertEqual(self.admin.request("POST", f"/api/finance/bills/{bill_id}", update)[0], 409)
         self.assertEqual(self.server.service.db.execute("SELECT COUNT(*) FROM finance_bill_lines WHERE bill_id=?", (bill_id,)).fetchone()[0], 1)
+
+    def test_sale_can_read_invoice_contacts_but_cannot_change_invoice(self) -> None:
+        status, response = self.admin.request("POST", "/api/finance/bills", self.payload())
+        self.assertEqual(status, 201, response)
+        bill_id = response["data"]["id"]
+        status, staff = self.admin.request("POST", "/api/staff", {
+            "fullname": "Invoice Sale QA", "username": "invoice_sale_qa",
+            "email": "invoice-sale-qa@example.test", "password": "InvoiceSalePassword123",
+            "branch_id": self.branch_id, "roles": ["Nhân viên sale"],
+        })
+        self.assertEqual(status, 201, staff)
+        sale = ApiClient(self.server)
+        self.assertEqual(sale.request("POST", "/api/auth/login", {
+            "login": "invoice_sale_qa", "password": "InvoiceSalePassword123",
+        })[0], 200)
+        status, detail = sale.request("GET", f"/api/finance/bills/{bill_id}")
+        self.assertEqual(status, 200, detail)
+        self.assertEqual(detail["data"]["customer_contact"]["phone"], "0912345678")
+        self.assertEqual(detail["data"]["customer_contact"]["parents"][0]["name"], "Invoice Guardian One")
+        self.assertEqual(sale.request("POST", f"/api/finance/bills/{bill_id}", {"note": "blocked"})[0], 403)
+
+        status, staff = self.admin.request("POST", "/api/staff", {
+            "fullname": "Invoice Training QA", "username": "invoice_training_qa",
+            "email": "invoice-training-qa@example.test", "password": "InvoiceTrainingPassword123",
+            "branch_id": self.branch_id, "roles": ["Quản lý đào tạo"],
+        })
+        self.assertEqual(status, 201, staff)
+        training = ApiClient(self.server)
+        self.assertEqual(training.request("POST", "/api/auth/login", {
+            "login": "invoice_training_qa", "password": "InvoiceTrainingPassword123",
+        })[0], 200)
+        self.assertEqual(training.request("GET", f"/api/finance/bills/{bill_id}")[0], 403)
 
     def test_course_and_inventory_sources_persist_through_invoice_edit(self) -> None:
         course_status, course_response = self.admin.request("POST", "/api/courses", {
@@ -270,7 +313,9 @@ class FinanceBillWorkflowTests(unittest.TestCase):
 
     def test_lead_is_resolved_and_client_totals_are_ignored(self) -> None:
         status, response = self.admin.request("POST", "/api/potential-customers", {
-            "customer_code": "INV-LEAD-1", "full_name": "Invoice Lead", "branch_id": self.branch_id,
+            "customer_code": "INV-LEAD-1", "full_name": "Invoice Lead", "phone": "0911111111",
+            "email": "lead@example.test", "parent_name": "Lead Guardian", "parent_phone": "0922222222",
+            "parent_email": "lead-guardian@example.test", "branch_id": self.branch_id,
         })
         self.assertEqual(status, 201, response)
         payload = self.payload()
@@ -282,6 +327,10 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         bill = response["data"]
         self.assertEqual((bill["customer_name"], bill["total_amount"], bill["payment_amount"], bill["payment_method"]),
                          ("Invoice Lead", 950000, 500000, "MIXED"))
+        self.assertEqual(bill["customer_contact"], {
+            "phone": "0911111111", "email": "lead@example.test",
+            "parents": [{"name": "Lead Guardian", "phone": "0922222222", "email": "lead-guardian@example.test"}],
+        })
 
     def test_legacy_bill_remains_readable(self) -> None:
         status, response = self.admin.request("POST", "/api/finance/bills", {
@@ -292,6 +341,7 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         self.assertEqual(detail[0], 200, detail)
         self.assertEqual(detail[1]["data"]["payment_amount"], 123000)
         self.assertEqual(detail[1]["data"]["lines"], [])
+        self.assertEqual(detail[1]["data"]["customer_contact"], {"phone": "", "email": "", "parents": []})
 
     def test_older_database_migrates_without_losing_bill(self) -> None:
         path = Path(self.tmp.name) / "older.sqlite3"
