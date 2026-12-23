@@ -29,3 +29,11 @@
 - Holiday role permissions and cross-role behavior are not covered by this slice.
 - The demo browser snapshot was used only to read row-action labels; no demo data write was made.
 - Do not mark overall acceptance complete from this result.
+
+## Production read-only recheck — 2026-12-23
+
+- **FACT:** On the authenticated EasyUp production admin session, `/center/holiday/index` loaded with the EasyUp brand and branch selector. The table returned an empty state with the `Thêm mới` action; the initial loading state resolved without a visible fetch error. No production record was created or changed.
+- **FACT:** Opening `Thêm mới` showed native date and date-time controls for the start/end and notification schedule fields. The form was canceled without saving. DOM automation could not separately click the picker icon because the browser reported that the input covered it, so the opened calendar popup itself is **NOT VERIFIED**.
+- **FACT:** The empty-state page screenshot is [`16-live-production-holiday-empty.png`](screenshots/16-live-production-holiday-empty.png). It contains no record rows. Local disposable CRUD screenshots 01–15 remain the interaction/persistence evidence.
+- **LIMIT:** This production check did not exercise holiday save/edit/delete, because there were no owned QA rows on the page and production records must not be used as test fixtures. Classroom production CRUD, other settings screens and demo classroom parity remain unverified.
+- **STATUS:** Settings release was already reported deployed at `b517ca168c66375a3d8ab23534b2c2bb6698f366`; this live UI check adds read-only route/form evidence only. `SET-001` and whole-app acceptance stay **IN_PROGRESS**.
