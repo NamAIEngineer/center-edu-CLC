@@ -51,6 +51,13 @@ This confirms the local implementation of the requested registration period, act
 - **INFERENCE:** The EasyUp app-management workflow is an added customer requirement; the inspected demo does not expose the same route through the tested admin navigation. This is not evidence of exact demo feature parity.
 - **UNKNOWN:** An alternate app-management route or role-specific screen was not found. Production create/payment/lock persistence remains untested. `APP-001` stays `IN_PROGRESS`.
 
+## Current checkout rerun — 2026-12-24
+
+- **FACT:** `python3 -m unittest tests.test_app_management -v` passed **6/6** on temporary SQLite. The browser flow `tests/browser/app-management-invoice-workflow.mjs` also passed on a separate disposable database.
+- **FACT:** The browser test exercised registration create/reload, activation, a linked app-fee invoice, partial and full payment synchronization, read-only fee fields after invoice linkage, lock/unlock loading states, deletion of an unlinked registration only, Sale role visibility/write guard, a simulated API failure with retry, and a **390 px** layout with **0 px** document overflow. It reported no browser console/page/HTTP errors.
+- **FACT:** New screenshots are local under `/private/tmp/easyup-app-management-20261224/`. I visually reviewed empty state, saved registration, 390 px mobile, Sale actions and load-failure/retry. No production, demo or workspace database was used; the browser runner removes its temporary database on exit.
+- **LIMIT:** This rechecks the local customer-requested feature, not demo parity. The prior authenticated demo check returned 404 for `/center/app-management` and found no matching navigation item. Production create/payment/lock persistence and alternate demo routes/roles remain unknown. `APP-001` remains `IN_PROGRESS`.
+
 ## Zero-fee registration label correction — 2026-12-23
 
 - **FACT:** The existing synthetic production QA registration with a zero fee, no linked invoice and no payment showed `Chờ thu phí`, while the same row showed `Chưa tạo hóa đơn`, `Phí 0 VND`, and a disabled invoice action. No invoice or payment was created for this record.
