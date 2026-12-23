@@ -142,7 +142,8 @@ try {
     await relatedRoutes.getByRole('button', { name: label }).click();
     await page.waitForURL(`**/training/course/${section}/${fixture.courseId}`);
     await page.locator('.course-drilldown').waitFor();
-    assert.equal(await page.locator('.course-drilldown h1').innerText(), 'Thông tin khóa học');
+    await page.waitForFunction(() => document.querySelector('.course-drilldown h1')?.textContent === 'QA pagination course');
+    assert.equal(await page.locator('.course-drilldown h1').innerText(), 'QA pagination course');
     await page.goBack();
     await page.waitForURL('**/training/class');
     await page.locator('.training-class-detail').waitFor();
@@ -222,9 +223,13 @@ try {
   const statusDialog = page.getByRole('dialog', { name: 'Trạng thái học' });
   await statusDialog.waitFor();
   await statusDialog.locator('label').filter({ hasText: 'Chưa học' }).locator('input').check();
+  await statusDialog.waitFor({ state: 'hidden' });
+  assert.equal(await statusTrigger.getAttribute('aria-expanded'), 'false', 'the demo closes the status menu after a selection');
+  assert.equal(await statusTrigger.evaluate(element => document.activeElement === element), true, 'focus returns to the status trigger after a selection');
+  await statusTrigger.click();
   await statusDialog.waitFor({ state: 'visible' });
   await statusDialog.locator('label').filter({ hasText: 'Đang học' }).locator('input').uncheck();
-  await statusDialog.waitFor({ state: 'visible' });
+  await statusDialog.waitFor({ state: 'hidden' });
   await page.waitForFunction(id => {
     const rows = [...document.querySelectorAll('#screen tbody tr[data-class-id]')];
     return rows.length === 1 && rows[0].dataset.classId === String(id);

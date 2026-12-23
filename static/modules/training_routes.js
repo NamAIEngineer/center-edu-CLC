@@ -4060,6 +4060,8 @@ function appendClassSelect(strip, key, label, options, value = '', { multiple = 
         }
         update();
         select.dispatchEvent(new Event('change', { bubbles: true }));
+        close();
+        trigger.focus();
       });
       const text = document.createElement('span'); text.textContent = option.label; item.append(checkbox, text); menu.append(item);
     });
