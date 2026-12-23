@@ -31,3 +31,10 @@ These checks cover report rendering, the described filters, export headers and r
 - **FACT:** The production route was checked by DOM only because it contained 3 student rows; no screenshot with those personal records was retained. No demo or production data was changed.
 - **INFERENCE:** The historical localhost screenshot shows a real failed request state at that time, but this live recheck cannot identify why that earlier local API request failed. The local browser regression continues to verify localized failure feedback and successful retry.
 - **LIMIT:** This check compares headers and load/error state only; filter semantics, report formulas, export values and role behavior remain open. `REP-001` stays **IN_PROGRESS**.
+
+## Current production recheck — 2026-12-23
+
+- **FACT:** A fresh authenticated, read-only Playwright pass opened the report route again. It rendered all 12 headers; the page contained no visible `Failed to fetch` text, no report error banner, no browser page error, and no API response with status 400 or higher.
+- **FACT:** The check read only the route, visible column headers and error indicators. It did not collect student rows, and it submitted no writes.
+- **FACT:** The saved screenshot contains only the report heading: [live-register-report-heading-20261223.png](screenshots/live-register-report-heading-20261223.png).
+- **LIMIT:** This does not verify report formulas, export values or other role visibility. `REP-001` stays **IN_PROGRESS**.
