@@ -433,3 +433,9 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - Opened the EasyUp production `/crm/discount` create form read-only. It displays Vietnamese field labels and the expected empty state; no raw schema keys from the customer screenshot appear. The generated code was not submitted; the form was canceled and no production record changed.
 - Public `app.js` SHA-256 `e2c16738d6ec469137677a0038e079d5193450c395857c1aa2cbe5812e99da6a` matches the local file. Screenshot: `docs/qa/crm-discount-production-base-20261207/screenshots/14-easyup-live-create-form-20261223.png`.
 - The reported raw-label defect is verified fixed in the served UI. Local disposable create/edit/validation/mobile evidence is in the existing CRM discount form report. Live CRUD and full role/demo parity remain open under `CRM-006`.
+
+## Register-learning report live check — 2026-12-23
+
+- On EasyUp production, `/report/training/register_learning` resolved and rendered 3 rows; the loading indicator was hidden and no `Failed to fetch` text was visible. The 12 table headings matched the demo route exactly. Student row data was not inspected or captured.
+- On the authenticated demo admin session, the same route rendered those 12 headings and 0 rows under the current filter; no fetch-failure text was visible. The empty demo screenshot is `docs/qa/report-workflows-20261223/screenshots/report-register-learning-demo-readonly-20261223.png`.
+- This does not explain the historical localhost failure. Local simulated failure/retry remains covered by Playwright; report formulas, full filter/role parity and exports remain open in `REP-001`.

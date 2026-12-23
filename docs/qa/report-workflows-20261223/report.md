@@ -23,3 +23,11 @@ Four local Playwright checks passed. The report-retry flow used its own disposab
 ## Limits
 
 These checks cover report rendering, the described filters, export headers and retry behavior. They do not establish exact demo formulas, every report's CRUD/role behavior or financial reconciliation. `REP-001` remains open for formula and demo parity.
+
+## Live EasyUp and demo route recheck — 2026-12-23
+
+- **FACT:** Authenticated EasyUp `/report/training/register_learning` completed loading and rendered 3 data rows. Its 12 visible column headings match the demo headings, including student, school, registered sessions, class/course, status and dates. Request feedback was hidden after completion; the visible report did not contain `Failed to fetch`. Only counts and headings were read; student row values were not collected.
+- **FACT:** The existing authenticated demo admin session opened the same route and rendered the same 12 headings. Its current filter selection returned 0 rows and the page showed no `Failed to fetch` text. Screenshot: [`report-register-learning-demo-readonly-20261223.png`](screenshots/report-register-learning-demo-readonly-20261223.png). The screenshot contains no report rows.
+- **FACT:** The production route was checked by DOM only because it contained 3 student rows; no screenshot with those personal records was retained. No demo or production data was changed.
+- **INFERENCE:** The historical localhost screenshot shows a real failed request state at that time, but this live recheck cannot identify why that earlier local API request failed. The local browser regression continues to verify localized failure feedback and successful retry.
+- **LIMIT:** This check compares headers and load/error state only; filter semantics, report formulas, export values and role behavior remain open. `REP-001` stays **IN_PROGRESS**.
