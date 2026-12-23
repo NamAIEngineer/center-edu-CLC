@@ -412,6 +412,7 @@ function observePotentialProjection() {
   const normalize = () => {
     const route = String(window.location.pathname || '').split('?')[0];
     if (route !== '/crm/potential/index' && route !== '/sale/potential/index') return;
+    if (document.querySelector('#screen .access-denied')) return;
     document.title = 'Khách hàng tiềm năng';
     const tabs = document.querySelector('#screen .ref-tabs');
     // The reference owns the three content tabs and the full 13-column table.

@@ -32,3 +32,11 @@ Narrowed teacher navigation to the home/training, training-report, teacher-repor
 ## Remaining limits
 
 Teacher and parent demo authentication still returns a generic login failure in the previously recorded attempts. Exact demo role menus and teacher lesson/assessment/homework features that require a successful demo session remain unknown. This local fix only aligns the EasyUp teacher menu with the existing API policy.
+
+## Current-checkout denied-route breadcrumb fix — 2026-12-23
+
+- The fresh teacher screenshot showed the denied CRM route still displaying `Khách hàng tiềm năng / Khách hàng thô / Lịch sử chăm sóc` in the breadcrumb. A regression assertion failed before the fix with that exact stale trail.
+- Root cause: the CRM potential-page observer reapplied its page title whenever the URL was a CRM/Sale route, including after the permission renderer had replaced the page with an access-denied screen.
+- The route renderer now gives unreadable routes a generic document title and breadcrumb. The CRM observer stops when `.access-denied` is present, so delayed observer callbacks cannot restore the restricted route label.
+- After the fix, `attendance-session-teacher-workflow.mjs` passed: assigned-session attendance, homework and departure persisted, unassigned date stayed denied, the breadcrumb/title assertions passed, and the 390 px roster remained usable. `crm-customer-views-loading.mjs` also passed its full create/retry/edit/delete and loading-feedback workflow; `python3 -m unittest tests.test_staff_permission_groups -v` passed **10/10**. JavaScript syntax checks and `git diff --check` passed.
+- Visually reviewed [the corrected denied-route screen](screenshots/current-recheck/01-teacher-denied-route-generic-breadcrumb.png). This is local synthetic-role evidence only; exact teacher/parent demo behavior remains **UNKNOWN**. No demo or production data was touched.

@@ -126,6 +126,10 @@ try {
   await screenshot('00-teacher-navigation-permissions.png');
   await teacher.evaluate(() => navigate('/crm/potential/index'));
   await teacher.locator('.access-denied').getByRole('heading', { name: 'Bạn không có quyền truy cập màn hình này' }).waitFor();
+  const deniedBreadcrumb = await teacher.locator('#breadcrumb').innerText();
+  assert.match(deniedBreadcrumb, /Trang chủ\s*-\s*Truy cập bị từ chối/, 'denied routes should have a generic breadcrumb');
+  assert.doesNotMatch(deniedBreadcrumb, /Khách hàng tiềm năng|Khách hàng thô|Lịch sử chăm sóc/, 'denied routes must not retain CRM navigation labels');
+  assert.match(await teacher.title(), /Truy cập bị từ chối/, 'denied routes should use a generic document title');
   await screenshot('00b-teacher-crm-route-denied.png');
   await teacher.evaluate(() => navigate('/training/attendance'));
   const rosterCard = teacher.locator('.attendance-roster-card');
