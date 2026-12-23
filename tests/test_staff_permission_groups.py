@@ -401,6 +401,18 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertTrue(route_allowed("STAFF", "/training/attendance/departure", ("Đào tạo không ghi danh",)))
         self.assertFalse(route_allowed("STUDENT", "/training/attendance/departure"))
 
+    def test_teacher_navigation_does_not_offer_crm_or_sale_routes_denied_by_api(self) -> None:
+        for route in (
+            "/training/class", "/training/attendance", "/report/teacher/index",
+        ):
+            with self.subTest(route=route):
+                self.assertTrue(route_allowed("TEACHER", route))
+        for route in (
+            "/crm/potential/index", "/crm/customer_test", "/sale/potential/index", "/sale/bill/index",
+        ):
+            with self.subTest(route=route):
+                self.assertFalse(route_allowed("TEACHER", route))
+
 
 if __name__ == "__main__":
     unittest.main()

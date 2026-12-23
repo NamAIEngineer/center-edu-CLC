@@ -116,6 +116,17 @@ try {
     await teacher.screenshot({ path: join(captureDir, name), fullPage: true });
   };
   await login(teacher, 'a10_session');
+  const teacherNavigation = await teacher.locator('#reference-nav').innerText();
+  assert.doesNotMatch(teacherNavigation, /CRM|Sale/, 'teacher navigation must not offer CRM/Sale routes rejected by their APIs');
+  const deniedBusinessRoutes = await teacher.evaluate(async routes => Promise.all(routes.map(async route => {
+    const response = await fetch(`/api/screen-specs?route=${encodeURIComponent(route)}`);
+    return response.status;
+  })), ['/crm/potential/index', '/sale/potential/index']);
+  assert.deepEqual(deniedBusinessRoutes, [403, 403], 'the hidden CRM/Sale routes remain denied at the API boundary');
+  await screenshot('00-teacher-navigation-permissions.png');
+  await teacher.evaluate(() => navigate('/crm/potential/index'));
+  await teacher.locator('.access-denied').getByRole('heading', { name: 'Bạn không có quyền truy cập màn hình này' }).waitFor();
+  await screenshot('00b-teacher-crm-route-denied.png');
   await teacher.evaluate(() => navigate('/training/attendance'));
   const rosterCard = teacher.locator('.attendance-roster-card');
   await rosterCard.waitFor({ state: 'visible' });
@@ -273,13 +284,17 @@ try {
   assert.equal(await mobileAfterReload.locator('input[data-roster-index="0"]').inputValue(), 'A10 mobile attendance edit');
   await mobileScreenshot('09-mobile-attendance-reloaded.png');
 
-  const expectedForbidden = failedApiResponses.filter(({ status, url }) => {
+  const expectedDeniedRequests = failedApiResponses.map(({ status, url }) => {
     const responseUrl = new URL(url);
-    return status === 403 && responseUrl.pathname === `/api/classes/${classroom.id}/students`
-      && responseUrl.searchParams.get('session_date') === outsideDate;
-  });
-  assert.ok(expectedForbidden.length > 0, 'the selected out-of-assignment date must be rejected by the API');
-  assert.deepEqual(failedApiResponses, expectedForbidden, 'only the intentionally forbidden roster request may fail');
+    const route = responseUrl.searchParams.get('route');
+    const sessionDate = responseUrl.searchParams.get('session_date');
+    return `${status} ${responseUrl.pathname}${route ? `?route=${route}` : sessionDate ? `?session_date=${sessionDate}` : ''}`;
+  }).sort();
+  assert.deepEqual(expectedDeniedRequests, [
+    `403 /api/classes/${classroom.id}/students?session_date=${outsideDate}`,
+    '403 /api/screen-specs?route=/crm/potential/index',
+    '403 /api/screen-specs?route=/sale/potential/index',
+  ].sort(), 'only the intentionally denied teacher business routes and out-of-assignment roster request may fail');
   assert.deepEqual(errors, [], 'unexpected browser errors');
   console.log('PASS A10 assigned-session attendance, homework and departure persist; teacher access stays scoped; the 390px roster displays and saves every labeled field after reload');
 } finally {

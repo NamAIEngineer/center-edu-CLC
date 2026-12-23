@@ -31,9 +31,9 @@ class RolePolicy:
     denied_routes: tuple[str, ...] = ()
 
 
-_READ_COMMON = (
+_TEACHER_READ_ROUTES = (
     "/", "/dashboard/training", "/change_profile",
-    "/training/*", "/crm/*", "/sale/*", "/report/training/*", "/report/teacher/*",
+    "/training/*", "/report/training/*", "/report/teacher/*",
 )
 
 _STAFF_COMMON = ("/", "/change_profile")
@@ -57,7 +57,7 @@ _ENROLLMENT_ROUTES = ("/training/pending_enrollment/*", "/training/class_enroll_
 
 _POLICIES = {
     "ADMIN": RolePolicy(("*",), ("read", "create", "update", "delete", "import", "export")),
-    "TEACHER": RolePolicy(_READ_COMMON, ("read",), _TRAINING_FINANCIAL_REPORTS),
+    "TEACHER": RolePolicy(_TEACHER_READ_ROUTES, ("read",), _TRAINING_FINANCIAL_REPORTS),
     "STUDENT": RolePolicy(
         ("/", "/dashboard/training", "/change_profile", "/training/*", "/report/training/attendance"),
         ("read",), ("/training/attendance/departure",),
