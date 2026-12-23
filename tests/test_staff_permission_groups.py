@@ -231,6 +231,78 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "customer_name": "Denied enrollment",
         })[0], 403)
 
+    def test_multiple_groups_enable_each_workflow_and_revocation_updates_live_session(self) -> None:
+        groups = ["Quản lý khách hàng tiềm năng", "Quản lý đào tạo", "Quản lý tài chính"]
+        status, created = self.admin.request("POST", "/api/staff", {
+            "fullname": "Multi Group QA", "username": "multi_group_qa",
+            "email": "multi-group-qa@example.test", "password": "MultiGroupPassword123",
+            "branch_id": self.branch_id, "roles": groups,
+        })
+        self.assertEqual(status, 201, created)
+
+        staff = ApiClient(self.server)
+        status, logged_in = staff.request("POST", "/api/auth/login", {
+            "login": "multi_group_qa", "password": "MultiGroupPassword123",
+        })
+        self.assertEqual(status, 200, logged_in)
+        status, identity = staff.request("GET", "/api/auth/me")
+        self.assertEqual(status, 200, identity)
+        self.assertEqual(identity["user"]["permission_groups"], groups)
+
+        for route in ("/crm/potential/index", "/training/class", "/finance/spend/index"):
+            with self.subTest(allowed_route=route):
+                self.assertEqual(staff.request("GET", f"/api/screen-specs?route={route}")[0], 200)
+        self.assertEqual(staff.request("GET", "/api/screen-specs?route=/center/staff")[0], 403)
+
+        lead_status, lead = staff.request("POST", "/api/potential-customers", {
+            "full_name": "Multi Group QA Lead", "branch_id": self.branch_id,
+        })
+        self.assertEqual(lead_status, 201, lead)
+        course_id = self.admin.request("GET", "/api/courses")[1]["data"][0]["id"]
+        class_status, classroom = staff.request("POST", "/api/classes", {
+            "course_id": course_id, "code": "MULTI-GROUP-CLASS", "name": "Multi Group QA Class",
+            "status": "OPEN", "branch_id": self.branch_id,
+        })
+        self.assertEqual(class_status, 201, classroom)
+        spend_status, spend = staff.request("POST", "/api/finance/spends", {
+            "code": "MULTI-GROUP-SPEND", "spend_date": "2026-12-24",
+            "center_id": "test", "center_name": "Temporary permission QA",
+            "content": "Disposable permission proof", "category": "Vận hành",
+            "amount_vnd": 1, "payment_method": "cash",
+        })
+        self.assertEqual(spend_status, 201, spend)
+        self.assertEqual(staff.request("POST", "/api/staff", {})[0], 403)
+
+        status, finance_only = self.admin.request("POST", f"/api/staff/{created['data']['id']}", {
+            "version": created["data"]["version"], "roles": ["Quản lý tài chính"],
+        })
+        self.assertEqual(status, 200, finance_only)
+        status, refreshed_identity = staff.request("GET", "/api/auth/me")
+        self.assertEqual(status, 200, refreshed_identity)
+        self.assertEqual(refreshed_identity["user"]["permission_groups"], ["Quản lý tài chính"])
+        self.assertEqual(staff.request("GET", "/api/screen-specs?route=/crm/potential/index")[0], 403)
+        self.assertEqual(staff.request("GET", "/api/screen-specs?route=/training/class")[0], 403)
+        self.assertEqual(staff.request("GET", "/api/screen-specs?route=/finance/spend/index")[0], 200)
+        self.assertEqual(staff.request("POST", "/api/potential-customers", {
+            "full_name": "Revoked CRM QA Lead", "branch_id": self.branch_id,
+        })[0], 403)
+        self.assertEqual(staff.request("POST", "/api/classes", {})[0], 403)
+        self.assertEqual(staff.request("GET", "/api/finance/spends")[0], 200)
+
+        status, profile_updated = self.admin.request("POST", f"/api/staff/{created['data']['id']}", {
+            "version": finance_only["data"]["version"], "phone": "0900000001",
+        })
+        self.assertEqual(status, 200, profile_updated)
+        self.assertEqual(profile_updated["data"]["roles"], ["Quản lý tài chính"], "profile-only edits must preserve permissions")
+
+        status, no_groups = self.admin.request("POST", f"/api/staff/{created['data']['id']}", {
+            "version": profile_updated["data"]["version"], "roles": [],
+        })
+        self.assertEqual(status, 200, no_groups)
+        self.assertEqual(staff.request("GET", "/api/auth/me")[1]["user"]["permission_groups"], [])
+        self.assertEqual(staff.request("GET", "/api/screen-specs?route=/finance/spend/index")[0], 403)
+        self.assertEqual(staff.request("GET", "/api/finance/spends")[0], 403)
+
 
     def test_crm_and_followup_reads_require_the_matching_staff_group(self) -> None:
         group_sets = {

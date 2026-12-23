@@ -128,7 +128,9 @@ try {
   assert.equal(await roleInputs.count(), 7, 'admin should be able to grant each of the seven permission groups');
   await page.getByLabel('Quản lý trung tâm').check();
   await page.getByLabel('Quản lý tài chính').check();
-  assert.equal(await dialog.locator('[name=roles]:checked').count(), 2, 'checkbox selection must allow multiple groups without modifier keys');
+  await page.getByLabel('Quản lý khách hàng tiềm năng').check();
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 3, 'three permission groups must stay selected through ordinary independent clicks');
+  await screenshot(page, '02-admin-create-three-groups-selected.png');
 
   const suffix = String(Date.now());
   const managerUsername = `QA-MANAGER-${suffix}`;
@@ -139,7 +141,7 @@ try {
   await dialog.locator('[name=code]').fill(`QA-MANAGER-${suffix}`);
   await dialog.locator('form button.primary').click();
   await dialog.waitFor({ state: 'detached' });
-  const expectedRoles = ['Quản lý tài chính', 'Quản lý trung tâm'];
+  const expectedRoles = ['Quản lý khách hàng tiềm năng', 'Quản lý tài chính', 'Quản lý trung tâm'];
   const manager = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
   assert.ok(manager?.id, 'admin should save a staff account with multiple permission groups');
   assert.deepEqual([...manager.roles].sort(), [...expectedRoles].sort(), 'both administrator-selected groups should be stored by the API');
@@ -154,6 +156,7 @@ try {
   assert.deepEqual(await editDialog.locator('[name=roles]:checked').evaluateAll(items => items.map(item => item.value).sort()), [...expectedRoles].sort(), 'existing permission groups should be loaded as selected');
   await screenshot(page, '03-admin-edit-existing-staff-permissions.png');
   await editDialog.getByLabel('Quản lý tài chính').uncheck();
+  await editDialog.getByLabel('Quản lý khách hàng tiềm năng').uncheck();
   await editDialog.locator('form button.primary').click();
   await editDialog.waitFor({ state: 'detached' });
   let managerAfterEdit = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
