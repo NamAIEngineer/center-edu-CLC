@@ -85,7 +85,7 @@ try {
   assert.equal(selectedBranchId, String(branch.id), 'the header branch selection should be available for CRM writes');
   const course = await page.evaluate(async branchId => (await window.CenterEdu.api('/api/courses', { method: 'POST', body: {
     branch_id: Number(branchId), code: 'POSTSAVE-COURSE-1', name: 'Khóa học thử sau lưu', level: 'KIDS',
-    sessions_count: 24, fee_method: 'Theo buổi', fee: 350000, unit: 'Buổi',
+    sessions_count: 24, fee_method: 'Theo buổi', fee: 350000, unit: 'Buổi', daily_evaluation: 'Đánh giá CRM QA',
   } })).data, selectedBranchId);
   assert.ok(course.id, 'a training course is required before creating a contract');
   const classroom = await page.evaluate(async ({ branchId, courseId }) => (await window.CenterEdu.api('/api/classes', { method: 'POST', body: {
