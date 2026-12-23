@@ -40,9 +40,19 @@ Status: PARTIAL — demo wizard creation, schedule-step entry and learner-step d
 - [`06-add-schedule-modal.png`](screenshots/demo/06-add-schedule-modal.png) — schedule modal fields and required markers.
 - [`07-student-step-empty.png`](screenshots/demo/07-student-step-empty.png) — empty step 3 roster and action.
 - [`08-qa-cleanup-empty.png`](screenshots/demo/08-qa-cleanup-empty.png) — exact QA-code filter after deletion.
+- [`09-class-schedule-empty-continuation.png`](screenshots/demo/09-class-schedule-empty-continuation.png) — current demo step 2 after save, with the empty schedule table.
+- [`10-student-roster-step3.png`](screenshots/demo/10-student-roster-step3.png) — current demo step 3, showing the empty roster and its columns.
+- [`11-qa-cleanup-search-empty.png`](screenshots/demo/11-qa-cleanup-search-empty.png) — current exact-code search after cleanup.
 
 ## Next work
 
 - Continue the whole-app acceptance ledger: exact demo roster and learner transitions, CRM and post-save actions, staff multi-permission enforcement, fee/contract/invoice/report workflows, teacher/parent roles, print brand, responsive and motion. The goal remains active.
+
+## Current demo create/roster continuation — 2026-12-23
+
+- **FACT:** Using the authenticated demo admin session, created one synthetic class from test course `AUDIT-1208-REF-24`. The UI confirmed class creation and navigated to the schedule step with 24 sessions; the schedule table was empty. Required schedule fields were `Ca học`, `Phòng học`, and `Giáo viên`; `Trợ giảng` was optional. The picker showed configured time slots grouped by weekday. No schedule entry was saved because this isolated profile had no QA-only teacher available.
+- **FACT:** `Tiếp tục` advanced from the empty schedule step to `Ghi danh học viên`. The empty roster displayed `No.`, `Học viên`, `Phụ huynh`, `Bắt đầu`, `Số buổi`, and `Hành động`. No learner was selected or enrolled. `Xong` returned to the class list.
+- **FACT:** The exact QA class showed 0 enrolled students and `Chưa có lịch học`. The delete confirmation named this exact class and warned that all class information would be removed. Deleted it through the UI; a follow-up exact-code search showed 0 matching rows and `Không có dữ liệu`.
+- **LIMIT:** This current pass reconfirms create → step 2 → step 3 → cleanup, but still does not verify a saved demo schedule because the teacher picker had no QA-only teacher. The local roster currently has no parent column; adding parent data would need role-specific exposure review because the same API serves teachers/students. Exact parent-field parity and teacher/assistant schedule persistence remain open.
 
 Status: PARTIAL
