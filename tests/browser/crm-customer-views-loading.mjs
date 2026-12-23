@@ -68,6 +68,7 @@ try {
   const createDialog = page.locator('.crm-customer-modal');
   await createDialog.waitFor();
   await createDialog.locator('[name=full_name]').fill('QA CRM raw loading');
+  await createDialog.locator('[name=sale_owner]').fill('QA Sale');
   let releaseRawCreate;
   let rawCreateIntercepted;
   const rawCreateInterceptedPromise = new Promise(resolve => { rawCreateIntercepted = resolve; });
@@ -135,6 +136,134 @@ try {
   await page.unroute('**/api/generated/screens/*');
   rawRow = page.locator('#screen tbody tr').filter({ hasText: 'QA CRM raw loading updated' });
   await rawRow.waitFor();
+
+  await page.getByRole('button', { name: 'Chuyển khách hàng', exact: true }).click();
+  const transferDialog = page.getByRole('dialog', { name: 'Chuyển khách hàng' });
+  await transferDialog.waitFor();
+  await transferDialog.locator('[data-transfer-destination]').selectOption('sale');
+  await transferDialog.locator('[data-transfer-source]').selectOption(String(await rawRow.getAttribute('data-id')));
+  await transferDialog.locator('[data-transfer-add]').click();
+  await transferDialog.locator('[name=sale_owner]').selectOption({ label: 'QA Sale' });
+  let releaseTransfer;
+  let transferIntercepted;
+  const transferInterceptedPromise = new Promise(resolve => { transferIntercepted = resolve; });
+  let transferRequests = 0;
+  await page.route('**/api/generated/screens/*', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    transferRequests += 1;
+    transferIntercepted();
+    await new Promise(resolve => { releaseTransfer = resolve; });
+    await route.continue();
+  });
+  await transferDialog.locator('[data-transfer-save]').click();
+  const transferSave = transferDialog.locator('[data-transfer-save]');
+  await transferInterceptedPromise;
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.crm-customer-modal [data-transfer-save]');
+    return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
+  });
+  assert.match(await transferSave.innerText(), /Đang chuyển/);
+  assert.equal(await transferDialog.locator('form').getAttribute('aria-busy'), 'true');
+  await captureLoading(page, '03-raw-customer-transferring.png');
+  await transferDialog.locator('form').evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  assert.equal(transferRequests, 1, 'repeated submit does not duplicate a raw-customer transfer');
+  releaseTransfer();
+  await transferDialog.waitFor({ state: 'detached' });
+  await page.unroute('**/api/generated/screens/*');
+  rawRow = page.locator('#screen tbody tr').filter({ hasText: 'QA CRM raw loading updated' });
+  await rawRow.getByText('QA Sale', { exact: true }).waitFor();
+
+  await rawRow.locator('[data-select-row]').check();
+  let releaseBulkDelete;
+  let bulkDeleteIntercepted;
+  const bulkDeleteInterceptedPromise = new Promise(resolve => { bulkDeleteIntercepted = resolve; });
+  let bulkDeleteRequests = 0;
+  await page.route('**/api/generated/screens/*', async route => {
+    if (route.request().method() !== 'DELETE') return route.continue();
+    bulkDeleteRequests += 1;
+    bulkDeleteIntercepted();
+    await new Promise(resolve => { releaseBulkDelete = resolve; });
+    await route.continue();
+  });
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('[data-delete-selected]').click();
+  const bulkDelete = page.locator('[data-delete-selected]');
+  await bulkDeleteInterceptedPromise;
+  await page.waitForFunction(() => {
+    const button = document.querySelector('[data-delete-selected]');
+    return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
+  });
+  assert.match(await bulkDelete.innerText(), /Đang xóa/);
+  assert.equal(await page.locator('.crm-customer-view').getAttribute('aria-busy'), 'true');
+  await captureLoading(page, '04-raw-customers-bulk-deleting.png');
+  await bulkDelete.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  assert.equal(bulkDeleteRequests, 1, 'repeated click does not duplicate a bulk delete');
+  releaseBulkDelete();
+  await rawRow.waitFor({ state: 'detached' });
+  await page.unroute('**/api/generated/screens/*');
+
+  let releaseImport;
+  let importIntercepted;
+  const importInterceptedPromise = new Promise(resolve => { importIntercepted = resolve; });
+  let importRequests = 0;
+  await page.route('**/api/generated/screens', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    importRequests += 1;
+    importIntercepted();
+    await new Promise(resolve => { releaseImport = resolve; });
+    await route.continue();
+  });
+  await page.locator('[data-file]').setInputFiles({
+    name: 'qa-crm-import.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Họ và tên,Nhân viên sale\nQA CRM imported raw,QA Sale\n'),
+  });
+  await importInterceptedPromise;
+  const importButton = page.locator('[data-upload]');
+  await page.waitForFunction(() => {
+    const button = document.querySelector('[data-upload]');
+    return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
+  });
+  assert.match(await importButton.innerText(), /Đang nhập/);
+  assert.equal(await page.locator('.crm-customer-view').getAttribute('aria-busy'), 'true');
+  await captureLoading(page, '05-raw-customer-importing.png');
+  await page.locator('[data-file]').setInputFiles({
+    name: 'qa-crm-import-duplicate.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('Họ và tên,Nhân viên sale\nQA CRM duplicate attempt,QA Sale\n'),
+  });
+  assert.equal(importRequests, 1, 'disabled file input and import guard prevent an overlapping upload');
+  releaseImport();
+  const importedRow = page.locator('#screen tbody tr').filter({ hasText: 'QA CRM imported raw' });
+  await importedRow.waitFor();
+  await page.unroute('**/api/generated/screens');
+
+  let releaseSingleDelete;
+  let singleDeleteIntercepted;
+  const singleDeleteInterceptedPromise = new Promise(resolve => { singleDeleteIntercepted = resolve; });
+  let singleDeleteRequests = 0;
+  await page.route('**/api/generated/screens/*', async route => {
+    if (route.request().method() !== 'DELETE') return route.continue();
+    singleDeleteRequests += 1;
+    singleDeleteIntercepted();
+    await new Promise(resolve => { releaseSingleDelete = resolve; });
+    await route.continue();
+  });
+  page.once('dialog', dialog => dialog.accept());
+  await importedRow.locator('[data-delete]').click();
+  const singleDelete = importedRow.locator('[data-delete]');
+  await singleDeleteInterceptedPromise;
+  await page.waitForFunction(() => {
+    const button = document.querySelector('[data-delete]');
+    return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
+  });
+  assert.match(await singleDelete.innerText(), /Đang xóa/);
+  await captureLoading(page, '06-raw-customer-deleting.png');
+  await singleDelete.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  assert.equal(singleDeleteRequests, 1, 'repeated click does not duplicate an individual delete');
+  releaseSingleDelete();
+  await importedRow.waitFor({ state: 'detached' });
+  await page.unroute('**/api/generated/screens/*');
 
   await page.getByRole('tab', { name: 'Lịch sử chăm sóc' }).click();
   await page.getByRole('button', { name: 'Tạo lịch sử chăm sóc', exact: true }).waitFor();
@@ -204,7 +333,7 @@ try {
   assert.ok(mobileLayout.dialog.left >= 0 && mobileLayout.dialog.right <= 390, `history modal exceeds the mobile viewport: ${JSON.stringify(mobileLayout)}`);
   await failedDialog.locator('[data-close]').click();
   assert.deepEqual(pageErrors, []);
-  console.log('PASS CRM raw create/edit and care history: submit spinners, aria-busy, duplicate prevention, error recovery, reload, zero page errors');
+  console.log('PASS CRM raw create/edit/transfer/delete/import and care history: visible pending state, duplicate prevention, error recovery, persistence, reduced motion, mobile, zero page errors');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');
