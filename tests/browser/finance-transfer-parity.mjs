@@ -43,6 +43,10 @@ try {
   const capture = async (targetPage, name) => {
     if (!captureDir) return;
     mkdirSync(captureDir, { recursive: true });
+    await targetPage.evaluate(() => new Promise(resolve => {
+      window.scrollTo(0, 0);
+      requestAnimationFrame(() => requestAnimationFrame(resolve));
+    }));
     await targetPage.screenshot({ path: join(captureDir, name), fullPage: true });
   };
 
