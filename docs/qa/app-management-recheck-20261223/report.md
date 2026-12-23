@@ -17,11 +17,13 @@ The script used a temporary database and random local test credentials. Its clea
 
 ## Screenshots
 
-- [Creating the separate app-fee invoice](screenshots/07-create-invoice-saving.png)
-- [Partial payment state](screenshots/10-partially-paid.png)
-- [Fully paid state](screenshots/11-fully-paid.png)
-- [390 px app-management list](screenshots/15-mobile-paid-registration.png)
-- [Load error and retry feedback](screenshots/17-load-error-retry.png)
+- Creating the separate app-fee invoice: `screenshots/current-recheck/07-create-invoice-saving.png`
+- Partial payment state: `screenshots/current-recheck/10-partially-paid.png`
+- Fully paid state: `screenshots/current-recheck/11-fully-paid.png`
+- 390 px app-management list: `screenshots/current-recheck/15-mobile-paid-registration.png`
+- Load error and retry feedback: `screenshots/current-recheck/17-load-error-retry.png`
+
+The PNG evidence is available in this checkout and is ignored by Git under `.gitignore:31`.
 
 ## Scope boundary
 
@@ -40,3 +42,13 @@ This confirms the local implementation of the requested registration period, act
 - **FACT:** The run used a disposable local SQLite database and removed it at exit. The browser reported 0 px document overflow at 390 px. No demo, workspace or production database was written.
 - **FACT:** Fresh screenshots of registration-saving, partial-payment, mobile-list and retry states are in [`current-recheck/`](current-recheck/). They were visually reviewed; the mobile table stays inside the viewport and shows a horizontal-scroll hint for its remaining columns.
 - **LIMIT:** The exact demo app-management screen and production CRUD/payment behavior remain unverified. `APP-001` stays `IN_PROGRESS`.
+
+## Current controller verification — 2026-12-23
+
+- **FACT:** Re-ran `tests/browser/app-management-invoice-workflow.mjs` on current checkout `44c7f7a4b27c3ae23ffc26010c527e00a8b2dd2e`: **PASS** for registration, activation, linked app-fee invoice, partial/full payment synchronization, lock/unlock, deletion of an unlinked registration, Sale finance guard, error retry and pending feedback. At 390 px, document overflow was **0 px**. The test's `finally` block closes Chromium, stops the disposable server and recursively removes its temporary SQLite directory.
+- **FACT:** Visually reviewed the fresh mobile list, partial-payment state and error/retry screenshot. The mobile table remains bounded and explains horizontal scrolling; the fee row distinguishes partial collection and outstanding amount; the failed request gives a clear retry action.
+- **FACT:** In the demo tab that rendered the class list, direct navigation to `/center/app-management` returned **HTTP 404**. A read-only navigation-link scan found no `app-management`, “Quản lý app” or “Ứng dụng” entry. The demo 404 page visibly renders the literal `<br>` in its error text. Local-only screenshot: `screenshots/current-recheck/19-demo-app-management-route-404.png`.
+- **INFERENCE:** The EasyUp app-management workflow is an added customer requirement; the inspected demo does not expose the same route through the tested admin navigation. This is not evidence of exact demo feature parity.
+- **UNKNOWN:** An alternate app-management route or role-specific screen was not found. Production create/payment/lock persistence remains untested. `APP-001` stays `IN_PROGRESS`.
+
+Status: IN_PROGRESS
