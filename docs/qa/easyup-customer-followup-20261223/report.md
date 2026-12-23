@@ -22,13 +22,13 @@
 - Live UI evidence: [create form with two groups selected](../customer-feedback-login-permissions-20261223/live/live-staff-create-multigroup-before-save.png), [created account row](../customer-feedback-login-permissions-20261223/live/live-staff-created-two-groups.png), and [edited group after reload](../customer-feedback-login-permissions-20261223/live/live-staff-edited-permission-after-reload.png). The local test also has [permission edit](../customer-feedback-login-permissions-20261222/screenshots/03-admin-edit-existing-staff-permissions.png) and [account-menu screenshots](../easyup-account-menu-reset-20261223/screenshots/06-account-menu-open-before-logout.png).
 - Demo permission UI parity, invalid-group behavior in production, low-privilege administrator limits, branch mapping and optimistic-conflict behavior remain open. The local 9/9 API tests cover those server-side cases.
 
-## Logout overlay regression found and fixed locally
+## Logout overlay regression found, fixed and deployed
 
 - During the live role walkthrough, the account menu remained open across logout and the next login. Its `#logout` control covered the staff row's Edit button, and the browser correctly blocked the click.
 - Root cause: `resetSessionState()` cleared session data and other popovers but left the open `<details class="avatar-menu">` state behind.
 - Regression proof: the browser test failed before the fix (`the account menu should close after logout and stay closed for the next user`, actual `true`). The reset function now closes open avatar menus. The complete multi-permission browser flow passed after the fix and captured before/after screenshots.
 - Local screenshots: [menu before logout](../easyup-account-menu-reset-20261223/screenshots/06-account-menu-open-before-logout.png) and [menu closed after the next login](../easyup-account-menu-reset-20261223/screenshots/07-account-menu-closed-after-login.png).
-- The runtime change is currently in the local audit checkout and must be published and deployed through the existing release agent before it can be called live-fixed.
+- **Release correction:** the logout reset fix is included in the released `30eb9a7d08142f4db1f2d997bfe584d68e847be8` production build. The release agent confirms the exact SHA and live health; an independent cache-busted GET confirms the public `/app.js` SHA-256 `e2c16738d6ec469137677a0038e079d5193450c395857c1aa2cbe5812e99da6a`, matching this checkout. The earlier local-only status above is superseded.
 
 ## Related work still open
 

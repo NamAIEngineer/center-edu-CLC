@@ -30,4 +30,4 @@ The local isolated browser run preserved nine screenshots. Selected evidence:
 
 The test used a fresh disposable local SQLite database and random test passwords; the test removed its database and sidecars. No demo or production records were written. The exact demo bulk-transfer behavior was not rechecked because the browser host is unavailable. This closes a local mobile-action gap only; `CRM-001` and the whole-app parity goal remain open.
 
-Runtime deployment is pending the tested main commit and independent live check.
+**Release and live check:** the tested changes are included in `30eb9a7d08142f4db1f2d997bfe584d68e847be8`, confirmed by the release agent. Public `/api/health` returned HTTP 200 with `ok: true`; the public `/modules/crm_potential_actions.js` SHA-256 `eef5b90bd70216398756d65a38770ef2c2b4e050dab3e4d7758a2909f0c4a472` matches this checkout. No production business data was changed for this verification. Demo transfer parity remains open.

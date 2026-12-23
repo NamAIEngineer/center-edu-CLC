@@ -17,3 +17,9 @@ Screenshots show only the generic error with blank credential fields:
 - The remember-account checkbox was unchecked. The tabs were closed after the check, and the new isolated parent browser profile was deleted.
 - No additional credential attempts were made. Teacher and parent demo screen, role permission and workflow parity remain **UNKNOWN**.
 - Existing local synthetic teacher and parent workflow evidence remains in `docs/qa/teacher-role-browser-20261222/report.md` and `docs/qa/parent-portal-20261222/report.md`; it does not establish demo parity.
+
+## Supplied reference video — read-only later samples
+
+- The Drive preview played without downloading the 71-minute file. Later samples at 40:26, 60:43, 1:06:40 and 1:10:00 showed CenterOnline management pages for course detail, class schedule/lesson content, daily evaluation and staff/permission lists.
+- These samples do not show a teacher or parent signed-in portal. The visible `CO Teacher` browser tab in the recorded desktop is not evidence of its contents. No account sign-in, demo record access or demo write was performed during video inspection.
+- Exact demo teacher/parent navigation and workflows remain **UNKNOWN**; the video samples do not resolve the earlier failed sign-ins.

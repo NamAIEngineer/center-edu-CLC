@@ -18,3 +18,9 @@ The class list now replaces only its table during filter refreshes. The current 
 - [Multiple status filter stays open and shows the planned class](screenshots/class-list-multi-status-filter.png)
 
 The demo's exact multi-select status semantics and broader populated-row/role parity remain unverified. No demo or production data was written.
+
+## Release and live verification
+
+- Commit `30eb9a7d08142f4db1f2d997bfe584d68e847be8` is on `origin/main` and the release agent confirmed the exact SHA active in production.
+- Public `/api/health` returned HTTP 200 with `ok: true`; `/modules/training_routes.js` SHA-256 `515e62870b38e58fdcf63dcf847c1930420c27d28ddaac2c0ed99db4b8c7beaf` matches this checkout.
+- No production class or other business record was created or changed. Demo filter semantics and broader class/role parity remain open.

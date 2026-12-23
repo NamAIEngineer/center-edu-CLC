@@ -388,3 +388,20 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - `tests/browser/class-list-pagination.mjs` passes the prior class-list checks and a regression sequence that adds `Chưa học`, removes `Đang học`, keeps the menu open, and shows only the synthetic planned class. The disposable database is removed in `finally`; no demo or production records were changed. `node --check` passes for the renderer and test. Full Python suite after the change: **455/455 PASS**.
 - Screenshot and full evidence are in `docs/qa/class-list-pagination-20261223/report.md`. Exact demo status-filter semantics remain open under `TRN-001`.
 - The CRM mobile footer fix and this class-filter fix are awaiting the final full test run and release to the VPS agent.
+
+## Correction — class filter and CRM transfer release — 2026-12-23
+
+- The pending status above is superseded. The tested commit `30eb9a7d08142f4db1f2d997bfe584d68e847be8` is on `origin/main` and the sole VPS agent confirms the exact commit deployed after `5b5bbb3178dbeac655212bc07a573c2422fdeb45`.
+- The agent reports a mode-0600 online SQLite backup integrity PASS, active service, successful internal/public health checks, and no production business-record writes or database restore.
+- Independent public GETs on this continuation returned `/api/health` HTTP 200 with `ok: true`. Served SHA-256 values match this checkout for `/app.js` (`e2c16738d6ec469137677a0038e079d5193450c395857c1aa2cbe5812e99da6a`), `/app.css` (`38f42f4e9ca133538b1b402f6a0b844d2719a40e0d17df4ff8c586e441ef891c`), `/modules/training_routes.js` (`515e62870b38e58fdcf63dcf847c1930420c27d28ddaac2c0ed99db4b8c7beaf`), and `/modules/crm_potential_actions.js` (`eef5b90bd70216398756d65a38770ef2c2b4e050dab3e4d7758a2909f0c4a472`).
+- The class-list filter and CRM mobile action fixes are deployed. Their isolated Playwright evidence and the **455/455** Python suite result are recorded in `docs/qa/class-list-pagination-20261223/` and `docs/qa/crm-bulk-transfer-ux-20261223/`.
+- The thread goal remains active. `TRN-001` and `CRM-001` stay `IN_PROGRESS` for exact demo semantics/parity and broader role/route behavior; no overall completion claim is made.
+- The latest ORCA check for run `run_08ba98fd0331` / terminal `term_f18a724b-1e89-407a-8288-34058875344e` returned `No messages`. Next work continues the open teacher/parent reference role evidence and remaining app/role matrix items without mutating customer/demo data.
+
+## Local teacher/parent and motion recheck — 2026-12-23
+
+- Re-ran `tests/browser/customer-feedback-login-permissions.mjs`, `tests/browser/attendance-session-teacher-workflow.mjs`, and `tests/browser/parent-portal.mjs`; all three passed. Each used a separate temporary SQLite DB and its cleanup path. No workspace, demo or production DB was used.
+- The reduced-motion test verified the parent, homework, evaluation, button and class-wizard indicators stop repeating, transitions/animated scrolling are disabled, and default spinner animation remains present. This is computed-style coverage; it does not claim that each pending state was mounted in the test.
+- The teacher flow saved assigned-session attendance/homework/departure and verified the unassigned-date denial; the parent flow preserved linked-child scope across reload and exercised its four sections. Selected 390 px synthetic screenshots are stored in `docs/qa/role-motion-recheck-20261223/`.
+- Read-only later samples of the supplied Drive video at 40:26, 60:43, 1:06:40 and 1:10:00 showed management screens (course detail, class schedule/lesson content, daily evaluation and staff permissions). They do not establish teacher/parent portal behavior; no further demo sign-in attempt was made.
+- `TCH-001`, `PRT-001`, and `MOTION-001` remain `IN_PROGRESS`. Authenticated demo role parity, route-by-route pending states, and whole-app motion acceptance are still open.
