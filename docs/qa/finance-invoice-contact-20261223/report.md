@@ -26,8 +26,17 @@
 - The observed demo template also contains VAT, amount-in-words and signature areas. Their source fields, accounting rules and signature policy are not established; this change does not invent them.
 - Full contract/payment reconciliation, finance role behavior, report formulas and exact demo parity remain open under `FIN-001`.
 
+## Current checkout invoice print recheck — 2026-12-23
+
+- **FACT:** Re-ran `python3 -m unittest tests.test_finance_bill_workflow -v` on the current source: **9/9 PASS**, including the disposable browser flow. For the print run, the current public EasyUp PNG from `/api/brand` was used only as a local fixture; all four screenshot targets and the generated PDF were redirected to `/private/tmp/easyup-finance-bill-proof-20261223/`.
+- **FACT:** Visually reviewed the print screenshot. It shows the current public EasyUp logo and exact configured name, address, hotline and website, plus the synthetic QA invoice's linked customer/parent contact, class line, due schedule, split payments, total, collected amount and balance. The screenshot is 1280×561; the generated PDF is one page (confirmed by `file`). No content is clipped in the reviewed output.
+- **FACT:** The current one-page PDF is [`invoice-print.pdf`](screenshots/current-recheck/invoice-print.pdf). The corresponding PNGs remain local QA artifacts because `.gitignore:31` excludes PNG files; the print screenshot is at `/private/tmp/easyup-finance-bill-proof-20261223/invoice-print.png`.
+- **FACT:** The browser test asserts that print-only issues no non-GET bill request and that the invoice detail is unchanged before/after. Data was confined to the unit test's temporary SQLite database.
+- **FACT:** On the live public EasyUp app, a read-only click of the print control for the previously owned QA invoice left a print section in DOM with the expected heading, a loaded logo and three contact rows. ORCA blocked the native print dialog (`blockedPrint`); the computer-use browser host was unavailable. This remains `LIVE_API/DOM_PASS`, not `LIVE_PRINT_PASS`, and no invoice state was changed.
+- **LIMIT:** The original logo attachment was not available for binary comparison; the captured print uses the current public `/api/brand` logo. Exact demo formatting, VAT, amount-in-words, signatures, reconciliation and report parity remain open.
+
 ## Weakest link
 
-The live API projection passes, but the live browser print view and exact demo contact template remain unverified.
+The local EasyUp print is visually verified, but the live browser print view and exact demo contact template remain unverified.
 
 Status: IN_PROGRESS
