@@ -7564,6 +7564,35 @@ class CenterEduService:
             payload.get("room", row["room"]),
             allow_inactive_ids={int(row["classroom_id"])} if row["classroom_id"] is not None else (),
         )
+        teacher_id = row["teacher_id"]
+        if "teacher_id" in payload:
+            if actor["role"] == "TEACHER":
+                raise AppError(403, "FORBIDDEN", "teachers cannot reassign a timetable teacher")
+            if actor["role"] == "STAFF":
+                require_staff_group(actor, "Quản lý đào tạo", "Đào tạo không ghi danh")
+            raw_teacher_id = payload.get("teacher_id")
+            if raw_teacher_id in (None, ""):
+                teacher_id = None
+            else:
+                teacher_id = self._integer(raw_teacher_id, "teacher_id", minimum=1)
+                teacher = self.db.execute(
+                    "SELECT id,active FROM users WHERE id=? AND role='TEACHER'", (teacher_id,)
+                ).fetchone()
+                if teacher is None or (not teacher["active"] and teacher_id != row["teacher_id"]):
+                    raise AppError(404, "TEACHER_NOT_FOUND", "Giáo viên không tồn tại hoặc đã ngừng hoạt động")
+            # Admin/staff may work across branches inside their tenant, but a
+            # submitted ID must never cross the tenant boundary. Reuse the
+            # branch store's legacy-unmapped-row behavior for both entities.
+            scope_actor = self.branch_actor(actor)
+            for entity, entity_id in (("class", int(classroom["id"])), ("teacher", teacher_id)):
+                if entity_id is None:
+                    continue
+                try:
+                    in_scope = self.branch_store.scope_entity(scope_actor, entity, int(entity_id))
+                except ScopeDenied:
+                    in_scope = False
+                if not in_scope:
+                    raise AppError(404, "TEACHER_NOT_FOUND", "Lớp hoặc giáo viên không tồn tại trong phạm vi trung tâm")
         status = clean_text(payload.get("status", row["status"]), 16).upper()
         if status not in {"SCHEDULED", "COMPLETED", "CANCELLED"}:
             raise AppError(400, "VALIDATION_ERROR", "status is invalid")
@@ -7572,7 +7601,7 @@ class CenterEduService:
         if status != "CANCELLED":
             self._assert_timetable_conflict(
                 class_id=int(classroom["id"]),
-                teacher_id=row["teacher_id"],
+                teacher_id=teacher_id,
                 classroom_id=classroom_id,
                 room=room,
                 session_date=session_date,
@@ -7581,11 +7610,14 @@ class CenterEduService:
                 exclude_id=parsed_id,
             )
         try:
-            self.db.execute("UPDATE timetable_sessions SET session_slot_id=?,classroom_id=?,session_date=?,start_time=?,end_time=?,room=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (slot["id"] if slot else None, classroom_id, session_date, start_time, end_time, room, status, parsed_id))
+            self.db.execute("UPDATE timetable_sessions SET session_slot_id=?,classroom_id=?,session_date=?,start_time=?,end_time=?,room=?,teacher_id=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?", (slot["id"] if slot else None, classroom_id, session_date, start_time, end_time, room, teacher_id, status, parsed_id))
             self.db.commit()
         except sqlite3.IntegrityError as exc:
             raise AppError(409, "DUPLICATE_TIMETABLE", "a session already exists at this class/date/time") from exc
-        self.audit(actor["id"], "UPDATE", "timetable_session", parsed_id, {"class_id": classroom["id"], "session_date": session_date})
+        audit_details = {"class_id": classroom["id"], "session_date": session_date}
+        if teacher_id != row["teacher_id"]:
+            audit_details["teacher_id"] = teacher_id
+        self.audit(actor["id"], "UPDATE", "timetable_session", parsed_id, audit_details)
         return row_dict(self.db.execute("SELECT * FROM timetable_sessions WHERE id=?", (parsed_id,)).fetchone()) or {}
 
     def timetable_students(self, actor: sqlite3.Row, session_id: Any) -> List[Dict[str, Any]]:

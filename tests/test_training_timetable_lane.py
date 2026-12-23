@@ -93,6 +93,98 @@ class TrainingTimetableLaneTests(unittest.TestCase):
             finally:
                 reopened.close()
 
+    def test_timetable_teacher_reassignment_checks_permission_target_and_conflict(self):
+        with tempfile.TemporaryDirectory(prefix="timetable-teacher-edit-") as root:
+            service = CenterEduService(Path(root) / "center.sqlite3")
+            try:
+                admin = service.db.execute("SELECT * FROM users WHERE username='admin'").fetchone()
+                course_id = service.db.execute("SELECT id FROM courses ORDER BY id LIMIT 1").fetchone()[0]
+
+                def add_user(username, role, permissions=()):
+                    cursor = service.db.execute(
+                        "INSERT INTO users(username,email,full_name,password_hash,role,permissions_json,active) VALUES(?,?,?,?,?,?,1)",
+                        (username, f"{username}@example.test", username, "unused-test-hash", role,
+                         json.dumps(list(permissions), ensure_ascii=False)),
+                    )
+                    service.db.commit()
+                    return service.db.execute("SELECT * FROM users WHERE id=?", (cursor.lastrowid,)).fetchone()
+
+                teacher_a = add_user("qa_timetable_teacher_a", "TEACHER")
+                teacher_b = add_user("qa_timetable_teacher_b", "TEACHER")
+                teacher_c = add_user("qa_timetable_teacher_c", "TEACHER")
+                teacher_foreign = add_user("qa_timetable_teacher_foreign", "TEACHER")
+                trainer = add_user("qa_timetable_trainer", "STAFF", ("Quản lý đào tạo",))
+                sale = add_user("qa_timetable_sale", "STAFF", ("Nhân viên sale",))
+                service.db.execute("INSERT OR IGNORE INTO bm_tenants(id,name,status) VALUES(2,'QA foreign tenant','active')")
+                foreign_branch = service.db.execute(
+                    "INSERT INTO bm_branches(tenant_id,code,name,status) VALUES(2,'QA-FOREIGN','QA foreign branch','active')"
+                ).lastrowid
+                service.db.execute(
+                    "INSERT INTO bm_entity_scopes(entity,entity_id,tenant_id,branch_id) VALUES('teacher',?,?,?)",
+                    (teacher_foreign["id"], 2, foreign_branch),
+                )
+                service.db.commit()
+                occupied_class = service.create_class_workflow(admin, {
+                    "course_id": course_id, "code": "TT-TEACHER-OCCUPIED", "teacher_id": teacher_a["id"],
+                })["class"]
+                target_class = service.create_class_workflow(admin, {
+                    "course_id": course_id, "code": "TT-TEACHER-TARGET",
+                })["class"]
+                owned_class = service.create_class_workflow(admin, {
+                    "course_id": course_id, "code": "TT-TEACHER-OWNED", "teacher_id": teacher_c["id"],
+                })["class"]
+                occupied = service.add_timetable(admin, {
+                    "class_id": occupied_class["id"], "session_date": "2027-01-05",
+                    "start_time": "18:00", "end_time": "19:00", "room": "Teacher conflict room",
+                })
+                target = service.add_timetable(admin, {
+                    "class_id": target_class["id"], "session_date": "2027-01-05",
+                    "start_time": "18:00", "end_time": "19:00", "room": "Target room",
+                })
+                owned = service.add_timetable(admin, {
+                    "class_id": owned_class["id"], "session_date": "2027-01-06",
+                    "start_time": "18:00", "end_time": "19:00", "room": "Owned room",
+                })
+
+                with self.assertRaises(AppError) as conflict:
+                    service.update_timetable(admin, target["id"], {"teacher_id": teacher_a["id"]})
+                self.assertEqual(conflict.exception.code, "TEACHER_SCHEDULE_CONFLICT")
+                self.assertIsNone(service.db.execute(
+                    "SELECT teacher_id FROM timetable_sessions WHERE id=?", (target["id"],)
+                ).fetchone()["teacher_id"])
+
+                assigned = service.update_timetable(trainer, target["id"], {"teacher_id": teacher_b["id"]})
+                self.assertEqual(assigned["teacher_id"], teacher_b["id"])
+                unchanged = service.update_timetable(trainer, target["id"], {"room": "Target room 2"})
+                self.assertEqual(unchanged["teacher_id"], teacher_b["id"])
+                cleared = service.update_timetable(trainer, target["id"], {"teacher_id": ""})
+                self.assertIsNone(cleared["teacher_id"])
+
+                with self.assertRaises(AppError) as unprivileged_staff:
+                    service.update_timetable(sale, target["id"], {"teacher_id": teacher_b["id"]})
+                self.assertEqual(unprivileged_staff.exception.status, 403)
+                with self.assertRaises(AppError) as teacher_reassignment:
+                    service.update_timetable(teacher_c, owned["id"], {"teacher_id": teacher_b["id"]})
+                self.assertEqual(teacher_reassignment.exception.status, 403)
+
+                assigned_again = service.update_timetable(admin, target["id"], {"teacher_id": teacher_b["id"]})
+                self.assertEqual(assigned_again["teacher_id"], teacher_b["id"])
+                service.db.execute("UPDATE users SET active=0 WHERE id=?", (teacher_b["id"],))
+                service.db.commit()
+                retained_inactive = service.update_timetable(admin, target["id"], {"teacher_id": teacher_b["id"]})
+                self.assertEqual(retained_inactive["teacher_id"], teacher_b["id"], "an unchanged inactive historical teacher remains editable")
+                with self.assertRaises(AppError) as inactive_new_teacher:
+                    service.update_timetable(admin, owned["id"], {"teacher_id": teacher_b["id"]})
+                self.assertEqual(inactive_new_teacher.exception.code, "TEACHER_NOT_FOUND")
+                with self.assertRaises(AppError) as invalid_teacher:
+                    service.update_timetable(admin, owned["id"], {"teacher_id": 999999})
+                self.assertEqual(invalid_teacher.exception.code, "TEACHER_NOT_FOUND")
+                with self.assertRaises(AppError) as foreign_tenant:
+                    service.update_timetable(admin, owned["id"], {"teacher_id": teacher_foreign["id"]})
+                self.assertEqual(foreign_tenant.exception.code, "TEACHER_NOT_FOUND")
+            finally:
+                service.close()
+
     def test_validation_and_atomicity(self):
         with tempfile.TemporaryDirectory(prefix="timetable-invalid-") as root:
             service = CenterEduService(Path(root) / "center.sqlite3")
