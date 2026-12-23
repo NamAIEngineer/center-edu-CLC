@@ -33,3 +33,10 @@ This confirms the local implementation of the requested registration period, act
 - Opened `Thêm đăng ký` and checked the blank form only. It exposes student, start/expiry dates, app status, linked app-fee invoice, fee amount, fee due date, and note. Status defaults to `Chưa kích hoạt`; the invoice field says `Chưa tạo hóa đơn`; the date controls show native calendar affordances.
 - Screenshot: [EasyUp production blank app-registration form](screenshots/18-live-app-management-create-form.png). No student was selected and `Lưu` was not submitted. The modal was canceled; no production record was created or changed.
 - This verifies that the feature and labels are present in the deployed production UI. It does not verify production create/payment/lock persistence or exact demo parity; there is no authenticated demo app-management screen in the current evidence. `APP-001` stays `IN_PROGRESS`.
+
+## Current checkout rerun — 2026-12-23
+
+- **FACT:** Re-ran `tests/browser/app-management-invoice-workflow.mjs` at checkout commit `69feafa` (runtime unchanged from deployed `f1becc3`). It passed registration creation, activation, separate app-fee invoice creation, partial/full payment synchronization, lock/unlock, unlinked-registration deletion, Sale action permissions, load-error retry, and pending feedback.
+- **FACT:** The run used a disposable local SQLite database and removed it at exit. The browser reported 0 px document overflow at 390 px. No demo, workspace or production database was written.
+- **FACT:** Fresh screenshots of registration-saving, partial-payment, mobile-list and retry states are in [`current-recheck/`](current-recheck/). They were visually reviewed; the mobile table stays inside the viewport and shows a horizontal-scroll hint for its remaining columns.
+- **LIMIT:** The exact demo app-management screen and production CRUD/payment behavior remain unverified. `APP-001` stays `IN_PROGRESS`.
