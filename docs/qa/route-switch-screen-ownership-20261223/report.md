@@ -25,6 +25,13 @@
 
 The screenshots use only local synthetic state. No demo or production form was submitted.
 
+## Live EasyUp verification after release — 2026-12-23
+
+- **FACT:** Release `0161e22e57f28ac64c93c69e638478ad43d466fa` is reported active by the release owner. Independent public `GET /api/health` returned HTTP 200 with `ok:true`; cache-busted `/app.js` returned HTTP 200 and SHA-256 `7b306b0ecb507a598d88512bec69cc08922546fe1165d39098964908f63e8b79`, matching the local candidate.
+- **FACT:** In the authenticated EasyUp QA browser profile, navigated `/training/pending_enrollment/index` → `/crm/potential/index`, waited 2.2 seconds beyond the delayed callback, then checked only route/action/filter counts. `#add-potential` remained visible, CRM filter count was 1, stale Training filter count was 0, and `document.documentElement.scrollWidth` equaled the 1346 px viewport width.
+- **FACT:** Clicked the visible CRM create action, opened the blank `Tạo khách hàng tiềm năng` form, captured [the live create form](screenshots/live-crm-prospect-create-modal-20261223.png), then canceled. The form was not submitted; no prospect was created or edited. The screenshot contains only the owned synthetic QA row behind the modal.
+- **LIMIT:** Live interaction was checked at the current 1346 px viewport. The 390 px live rendering and exact demo parity for all CRM fields/actions remain open; local 390 px proof is above. This closes the reproduced Training → CRM action-disappearance failure on the deployed EasyUp build, not whole-app acceptance.
+
 ## Limits
 
 This closes the reproduced Training-to-CRM route-switch failure and covers one responsive route pair. It does not prove all route transitions, all CRUD screens, exact demo parity, teacher/parent authenticated demo behavior or whole-app acceptance.
