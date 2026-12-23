@@ -18,6 +18,12 @@ Narrowed teacher navigation to the home/training, training-report, teacher-repor
 - `node --check tests/browser/attendance-session-teacher-workflow.mjs` and `git diff --check` — **PASS**.
 - The isolated test database is removed by the browser workflow's `finally` cleanup. No demo, workspace, or production database was written.
 
+## Production release check
+
+- ORCA release receipt `msg_c9954f0195a7` reports exact deployment of `5b5bbb3178dbeac655212bc07a573c2422fdeb45` after `d47c28bd609c4b7b451c45608e00c425c5428917`. The agent reports a mode-0600 SQLite backup with integrity PASS, service active, internal/public health PASS, and no DB restore or business-data write.
+- Independent public `GET https://easyupenglish.edu.vn/api/health` returned **HTTP 200** with `{"ok":true,"service":"center-edu-rebuild","database":"sqlite"}`.
+- The health endpoint does not expose the running source SHA. Exact active-SHA verification is therefore based on the release agent's receipt; no authenticated teacher account was changed for this check.
+
 ## Screenshots
 
 - [`00-teacher-navigation-permissions.png`](screenshots/00-teacher-navigation-permissions.png) — teacher home with allowed navigation; CRM and Sale are absent.
