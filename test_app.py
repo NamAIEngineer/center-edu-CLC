@@ -80,6 +80,19 @@ class CenterEduApiTests(unittest.TestCase):
         self.server.service.close()
         self.tmp.cleanup()
 
+    def create_sale_owner(self, admin, full_name):
+        username = "test_" + "_".join(full_name.casefold().split())
+        status, payload = admin.request("POST", "/api/staff", {
+            "fullname": full_name,
+            "username": username,
+            "email": f"{username}@example.test",
+            "password": TEST_PASSWORD,
+            "branch_id": 1,
+            "roles": ["Nhân viên sale"],
+        })
+        self.assertEqual(status, 201, payload)
+        return payload["data"]
+
     def test_health_and_public_shell(self):
         client = ApiClient(self.server)
         status, health = client.request("GET", "/api/health")
@@ -1824,6 +1837,8 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(admin.request("POST", "/api/auth/login", {
             "login": "admin", "password": TEST_PASSWORD,
         })[0], 200)
+        self.create_sale_owner(admin, "Sale A")
+        self.create_sale_owner(admin, "Sale B")
         status, created = admin.request("POST", "/api/potential-customers", {
             "full_name": "Synthetic Prospect",
             "phone": "0900000001",
@@ -1970,6 +1985,7 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(admin.request("POST", "/api/auth/login", {
             "login": "admin", "password": TEST_PASSWORD,
         })[0], 200)
+        self.create_sale_owner(admin, "Sale A")
         status, created = admin.request("POST", "/api/potential-customers", {
             "full_name": "Nguyễn Khách Hàng", "date_of_birth": "1995-03-21",
             "branch": "Cơ sở Quận 1", "tag": "⭐", "care_course": "IELTS Foundation",
@@ -2006,6 +2022,8 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(admin.request("POST", "/api/auth/login", {
             "login": "admin", "password": TEST_PASSWORD,
         })[0], 200)
+        self.create_sale_owner(admin, "Sale A")
+        self.create_sale_owner(admin, "Sale B")
         baseline_status, baseline = admin.request("GET", "/api/potential-customers?scope=sale")
         self.assertEqual(baseline_status, 200, baseline)
         baseline_successful = baseline["summary"]["successful"]
@@ -2067,6 +2085,7 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(admin.request("POST", "/api/auth/login", {
             "login": "admin", "password": TEST_PASSWORD,
         })[0], 200)
+        self.create_sale_owner(admin, "Sale C")
         status, created = admin.request("POST", "/api/potential-customers", {
             "full_name": "Appointment Prospect", "sale_owner": "Sale C", "source": "Referral",
         })
@@ -2108,6 +2127,7 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(admin.request("POST", "/api/auth/login", {
             "login": "admin", "password": TEST_PASSWORD,
         })[0], 200)
+        self.create_sale_owner(admin, "Sale B")
         created_status, created = admin.request("POST", "/api/potential-customers", {
             "full_name": "Sale Appointment Learner", "sale_owner": "Sale B", "status": "NEW",
         })
