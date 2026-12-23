@@ -81,7 +81,10 @@ try {
     }
     const branch = (await CenterEdu.api('/api/branch-manager/branches')).data[0];
     const student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
-      student_code: 'FEEDBACK-STUDENT', full_name: 'Học viên kiểm thử', email: 'class-feedback@example.test', branch_id: branch.id,
+      student_code: 'FEEDBACK-STUDENT', full_name: 'Học viên kiểm thử', parent1_name: 'Phụ huynh kiểm thử', email: 'class-feedback@example.test', branch_id: branch.id,
+    } })).data;
+    const studentAfterFilter = (await CenterEdu.api('/api/students', { method: 'POST', body: {
+      student_code: 'FEEDBACK-STUDENT-2', full_name: 'Học viên sau lọc', email: 'class-feedback-2@example.test', branch_id: branch.id,
     } })).data;
     const teacherA = (await CenterEdu.api('/api/teachers', { method: 'POST', body: {
       full_name: 'Giáo viên kiểm thử A', username: 'feedback_teacher_a', email: 'feedback-teacher-a@example.test', password: 'feedback-class-disposable-test',
@@ -101,7 +104,7 @@ try {
     const sessionSlotD = (await CenterEdu.api('/api/session-slots', { method: 'POST', body: {
       code: 'QA-CLASS-THURSDAY', name: 'Lịch Thứ Năm', start_time: '16:00', end_time: '17:30', day_of_weeks: [4],
     } })).data;
-    return { course: created, alternateCourse, student, roomA, roomB, branch, teacherA, teacherB, sessionSlotA, sessionSlotB, sessionSlotC, sessionSlotD };
+    return { course: created, alternateCourse, student, studentAfterFilter, roomA, roomB, branch, teacherA, teacherB, sessionSlotA, sessionSlotB, sessionSlotC, sessionSlotD };
   });
   await page.evaluate(() => navigate('/training/class?study_status=all'));
   const addClass = page.getByRole('button', { name: 'Thêm mới', exact: true });
@@ -442,6 +445,8 @@ try {
   await capture('class-detail-branch.png');
   await page.goto(`${base}/training/class/student/list/${classroom.id}?wizard=class-create`);
   await page.locator('#enroll-student').waitFor();
+  assert.deepEqual(await page.locator('.class-student-roster thead th').allTextContents(), ['No.', 'Học viên', 'Phụ huynh', 'Bắt đầu', 'Số buổi', 'Hành động']);
+  assert.equal(await page.locator('.enrollment-tabs').count(), 0, 'the class-create wizard should match the demo roster without the normal status tabs');
   await page.locator('#enroll-student').click();
   const enrollment = page.locator('.modal-backdrop').filter({ hasText: 'Ghi danh học viên' });
   await enrollment.locator('[name=student_id]').selectOption(String(setup.student.id));
@@ -472,6 +477,7 @@ try {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   releaseEnrollment();
   await page.locator('.class-student-roster [data-student-row]').filter({ hasText: 'Học viên kiểm thử' }).waitFor();
+  assert.equal(await page.locator('.class-student-roster [data-student-row] td').nth(2).innerText(), 'Phụ huynh kiểm thử');
   await page.unroute(`**/api/classes/${classroom.id}/enrollments`);
   roster = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/students`)).data, classroom.id);
   assert.ok(roster.rows.some(item => item.student_id === setup.student.id));
@@ -489,6 +495,17 @@ try {
   await page.getByText('Không tìm thấy học viên.', { exact: true }).waitFor();
   await studentSearch.fill('');
   await capture('class-roster-after-enroll.png');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileWizardRoster = await page.evaluate(() => {
+    const table = document.querySelector('.class-student-roster');
+    return { documentWidth: document.documentElement.scrollWidth, viewportWidth: innerWidth, clientWidth: table.clientWidth, contentWidth: table.scrollWidth, overflowX: getComputedStyle(table).overflowX };
+  });
+  assert.equal(mobileWizardRoster.documentWidth, 390, `wizard page must not overflow on mobile: ${JSON.stringify(mobileWizardRoster)}`);
+  assert.ok(mobileWizardRoster.contentWidth > mobileWizardRoster.clientWidth, `the roster must remain horizontally scrollable on mobile: ${JSON.stringify(mobileWizardRoster)}`);
+  assert.match(mobileWizardRoster.overflowX, /auto|scroll/);
+  assert.equal(await page.locator('.class-student-roster-scroll-hint').isVisible(), true, 'mobile roster should explain horizontal scrolling');
+  await capture('class-roster-mobile-after-enroll.png');
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.getByRole('button', { name: 'Hoàn tất' }).click();
   await page.waitForURL(new RegExp(`/training/class/student/list/${classroom.id}$`));
   assert.equal(await page.locator('.training-class-create-steps').count(), 0, 'finishing the wizard should leave the student roster as its normal screen');
@@ -506,6 +523,38 @@ try {
   await page.getByText('Thứ 2, Thứ 4').first().waitFor();
   await page.locator('.request-feedback').waitFor({ state: 'hidden' });
   await capture('class-roster-after-save.png');
+  await page.locator('[data-enroll-status="DROPPED"]').click();
+  await page.getByText('Chưa có học viên.', { exact: true }).waitFor();
+  assert.equal(await page.locator('.class-student-roster [data-student-row]').count(), 0, 'the old status filter should show no enrolled students');
+  await page.locator('#enroll-student').click();
+  const normalEnrollment = page.locator('.modal-backdrop').filter({ hasText: 'Ghi danh học viên' });
+  await normalEnrollment.locator('[name=student_id]').selectOption(String(setup.studentAfterFilter.id));
+  await normalEnrollment.locator('[name=start_date]').fill('2026-12-02');
+  await normalEnrollment.locator('[name=sessions_count]').fill('2');
+  await normalEnrollment.locator('[name=schedule]').fill('1,3');
+  let failRosterRefresh = true;
+  await page.route(`**/api/classes/${classroom.id}/students*`, async route => {
+    if (route.request().method() === 'GET' && failRosterRefresh) {
+      failRosterRefresh = false;
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { message: 'Tạm lỗi tải danh sách QA' } }) });
+      return;
+    }
+    await route.continue();
+  });
+  await normalEnrollment.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await page.locator('#class-student-refresh-error').waitFor();
+  assert.match(await page.locator('#class-student-refresh-error').innerText(), /Đã ghi danh thành công, nhưng danh sách chưa tải được/);
+  await capture('class-roster-refresh-error.png');
+  await page.locator('#class-student-retry').click();
+  await page.locator('.class-student-roster [data-student-row]').filter({ hasText: 'Học viên sau lọc' }).waitFor();
+  assert.equal(await page.locator('.class-student-roster [data-student-row]').count(), 2, 'successful enrollment should switch to the full roster even after saving from another status tab');
+  assert.equal(await page.locator('[data-enroll-status=""]').getAttribute('class').then(value => value.includes('active')), true);
+  assert.equal(await page.locator('[data-enroll-status="ENROLLED"]').innerText(), 'Đang học (2)');
+  await page.unroute(`**/api/classes/${classroom.id}/students*`);
+  await page.reload();
+  await page.waitForFunction(() => document.querySelectorAll('.class-student-roster [data-student-row]').length === 2);
+  assert.equal(await page.locator('.class-student-roster [data-student-row]').count(), 2, 'both enrollments should remain after reload');
+  await capture('class-roster-after-filtered-enrollment-reload.png');
   await page.goto(`${base}/training/class?study_status=all`);
   const restoredRow = page.locator('#screen tr').filter({ hasText: /Lớp phản hồi/i }).first();
   await restoredRow.waitFor();

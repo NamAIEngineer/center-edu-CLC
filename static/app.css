@@ -815,6 +815,7 @@ textarea {
 .training-wizard-students input[type="checkbox"] { flex: 0 0 18px; width: 18px !important; height: 18px; margin: 0; }
 .class-student-roster table { min-width: 880px; table-layout: auto; }
 .class-student-roster th:first-child,.class-student-roster td:first-child { min-width: 130px; }
+.class-student-roster-scroll-hint { display: none; }
 .training-wizard-actions { display: flex; justify-content: flex-end; margin-top: 22px; }
 .training-wizard-actions button,.training-class-edit-form button { min-height: 40px; }
 .class-student-wizard-search { display: block; width: min(320px, 100%); margin: 0 0 14px; }
@@ -823,6 +824,7 @@ textarea {
 .class-student-wizard-search input { width: 100%; min-height: 40px; box-sizing: border-box; border: 1px solid #cfd8e6; border-radius: 7px; padding: 8px 12px; color: #18243b; font: inherit; }
 .class-student-wizard-search input:focus-visible { outline: 2px solid #5d55e9; outline-offset: 1px; }
 .class-student-wizard-footer { justify-content: space-between; gap: 12px; }
+@media(max-width:640px){.class-student-create-flow .class-student-roster-scroll-hint{display:block;margin:0;padding:8px 12px;color:var(--muted);font-size:12px}}
 .training-wizard-actions .is-loading::after,.training-class-edit-form .is-loading::after { content: ''; display: inline-block; width: 13px; height: 13px; margin-left: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: training-save-spin .65s linear infinite; }
 @keyframes training-save-spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .training-wizard-actions .is-loading::after,.training-class-edit-form .is-loading::after { animation: none; } }

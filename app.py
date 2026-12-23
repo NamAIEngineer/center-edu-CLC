@@ -6850,9 +6850,13 @@ class CenterEduService:
         if requested:
             where += " AND e.status=?"
             params.append(requested)
+        can_view_class_guardian_name = actor["role"] in {"ADMIN", "BRANCH_MANAGER"} or (
+            actor["role"] == "STAFF" and route_allowed("STAFF", "/training/class", staff_permission_groups(actor))
+        )
+        parent_name_field = ",s.parent1_name AS parent_name" if can_view_class_guardian_name else ""
         rows = rows_dict(self.db.execute(
             "SELECT e.id,e.class_id,e.student_id,e.status,e.start_date,e.sessions_count,e.schedule,e.note,e.enrolled_at,e.updated_at, "
-            "s.student_code,s.full_name,s.email,s.phone,s.username,s.status AS student_status "
+            "s.student_code,s.full_name,s.email,s.phone,s.username,s.status AS student_status" + parent_name_field + " "
             "FROM enrollments e JOIN students s ON s.id=e.student_id WHERE " + where +
             " ORDER BY s.full_name,s.id", params
         ).fetchall())
