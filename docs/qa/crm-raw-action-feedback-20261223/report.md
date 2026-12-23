@@ -25,6 +25,10 @@ Screenshots contain synthetic disposable local data. The temporary database and 
 
 ## Limits
 
-This extends the previous deployed CRM create/edit/care-history slice. The new transfer/delete/import runtime delta is still local and has not been published or deployed. Native browser access was unavailable, so exact CRM demo parity and EasyUp live pending UI remain UNKNOWN. Other CRM forms/routes and whole-app CRUD loading/motion coverage remain open.
+This extends the previous deployed CRM create/edit/care-history slice. Commit `98f42bc73f33f3bd5a97c7bd8bf36bb27d354329` is on `main` and was deployed by the sole release agent. The agent reported an integrity-checked backup at `/var/lib/center-edu-backups/pre-98f42bc73f33f3bd5a97c7bd8bf36bb27d354329-20261223.sqlite3`, a present rollback target, active service and passing internal/public health. No production CRUD or DB restore occurred.
 
-Status: Local PASS; new runtime changes not yet on `main`; release and live verification pending.
+**Independent live evidence:** `GET https://easyupenglish.edu.vn/api/health` returned HTTP 200 and `ok: true`. Cache-busted public GETs returned HTTP 200 with `/app.css` SHA-256 `e1a7796871817c144a2f114f1193d0aa6712ca3e7ddffb8c682b482551e96828` and `/modules/crm_customer_views.js` SHA-256 `a4bb14412f06ad4d2bb4950daf7d4f249c38edc2740791887f0f60cc4308f7bc`, matching the candidate. Native browser access was unavailable, so authenticated live pending-state UI and exact demo parity remain **UNKNOWN**.
+
+Other CRM forms/routes and whole-app CRUD loading/motion coverage remain open.
+
+Status: Deployed; independent health and asset hashes PASS; authenticated live pending UI and exact demo parity UNKNOWN; whole-app acceptance remains open.
