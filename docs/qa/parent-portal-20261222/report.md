@@ -39,3 +39,10 @@ The portal has four sections: overview, schedule, learning results, and class no
 The demo's supplied parent credential was previously rejected, so exact role navigation, styling, and data parity remain unknown. The parent messaging, absence request, and support-request workflows remain unimplemented.
 
 Commit `c13295c` is pushed to `origin/main`. Post-push read-only production checks returned HTTP 200 from `/api/health`, HTTP 404 for `/modules/parent_portal.js`, and a different `/app.js` hash, so this commit is not deployed to the VPS. No production database was opened or changed. Deployment remains pending an authenticated VPS channel.
+
+## Production asset verification correction — 2026-12-23
+
+- A later read-only check after release `981b64712b8a3327289b448c753694b41341201c` found `GET https://easyupenglish.edu.vn/modules/parent_portal.js` returned **HTTP 200**, 15,893 bytes, SHA-256 `9be4e63ba7f1d8eefceaca89f32b273783a528fda8769b2afdd08995e469ef48`. This matches the current repository and the file in deployed commit `981b647`.
+- The live `/app.js` SHA-256 `3f4c50a021aa52584a153ebef8ad00c4923c7d6fc348950b9c1f82a92cb9e154` matches that same commit, which contains the parent portal loader. This supersedes the earlier post-push HTTP 404 as a current asset-status claim.
+- This verifies public asset delivery only. It does not establish a successful authenticated production parent login or exact demo parity. The supplied demo parent login previously returned a generic error and was not retried. No production account or data was changed.
+- Later role-navigation release `f1becc34cd611fe8ac7cf6c146432b52dc1ba8c0` is now deployed. Its live `/app.js` SHA matches that release, while the unchanged parent module remains HTTP 200 with the exact repository hash above. This confirms the parent loader and portal asset are present together in the current static release; production parent sign-in and portal screens remain unverified.

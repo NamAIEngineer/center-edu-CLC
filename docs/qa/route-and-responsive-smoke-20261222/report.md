@@ -52,3 +52,11 @@ A read-only DOM check used the already-authenticated demo browser session and re
 - `/callcenter/extension` remains a reference-side HTTP 500 from the earlier route inventory; its local route still renders. That is an unresolved reference error, not evidence that the two applications match there.
 
 The paired DOM observation is structural only. It does not exercise export, filters or CRUD, and no screenshot of populated demo rows was retained because the authenticated list can contain personal data.
+
+## Current-checkout route and responsive recheck — 2026-12-23
+
+- A fresh local app booted with a new SQLite database under `/private/tmp`; `empty-state-coverage.mjs` opened all **137/137** navigation routes. It found **106** empty screens, each with a working first action or guide; there were **0** page errors. The test opened first actions and dismissed them without submitting or saving.
+- `undetermined-route-audit.mjs` checked **24 routes × 2 viewports (1440 px and 390 px)**: **48/48** observations returned HTTP 200, with **0** browser/API errors and **0** horizontal-overflow observations. The JSON result was `/tmp/center-edu-undetermined-route-audit.json`.
+- At both sizes, the screen document title was empty on `/finance/transfer/index` and `/callcenter/get-statistic`; the prior paired read-only demo check also found no semantic heading on those routes. No heading was added from this local observation alone.
+- Visually reviewed and preserved current mobile screenshots: [Finance dashboard](screenshots/current-recheck/01-finance-dashboard-390.png), [contract transfer](screenshots/current-recheck/02-contract-transfer-390.png), and [daily evaluation](screenshots/current-recheck/03-daily-evaluation-390.png). These use a fresh local empty database, not live business data.
+- The local server was stopped and its SQLite DB plus `-wal`/`-shm` sidecars were removed. Demo and production remained read-only. This route-entry pass does not submit a CRUD form on every route or establish exact parity across all demo screens/roles.
