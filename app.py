@@ -38,6 +38,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, urlparse
 from modules.html_sanitizer import sanitize_rich_text
+from modules.course_lecture_import import LessonWorkbookError, parse_lesson_workbook
 
 TRAINING_NATURAL_NAMES = (
     "Nguyễn Minh Anh", "Trần Hoàng Nam", "Lê Khánh Linh", "Phạm Gia Huy",
@@ -6159,6 +6160,93 @@ class CenterEduService:
                 plan["attachment_name"] = attachments[0]["file_name"]
                 plan["attachment_type"] = attachments[0]["mime_type"]
         return plans
+
+    def _course_lecture_import_preview(self, actor: sqlite3.Row, course_id: Any, payload: Any) -> Dict[str, Any]:
+        self._require_course_lecture_route(actor)
+        require_role(actor, "ADMIN", "STAFF")
+        if not isinstance(payload, dict):
+            raise AppError(400, "VALIDATION_ERROR", "Dữ liệu nhập giáo án không hợp lệ")
+        course = self.course(course_id, actor)
+        try:
+            filename, rows = parse_lesson_workbook(payload.get("filename"), payload.get("content_base64"))
+        except LessonWorkbookError as exc:
+            raise AppError(exc.status, exc.code, str(exc)) from exc
+        sessions_count = int(course.get("sessions_count") or 0)
+        for row in rows:
+            number = int(row["session_number"])
+            if sessions_count and number > sessions_count:
+                raise AppError(
+                    400, "VALIDATION_ERROR",
+                    f"STT bài học {number} vượt quá số buổi của khóa học ({sessions_count}).",
+                )
+            self._course_lecture_rich_text(row.get("content", ""), "content")
+            self._course_lecture_rich_text(row.get("homework", ""), "homework")
+            self._course_lecture_text(row.get("equipment", ""), "equipment")
+        numbers = {int(row["session_number"]) for row in rows}
+        existing = self.db.execute(
+            "SELECT session_number FROM course_lecture_plans WHERE course_id=?", (course["id"],),
+        ).fetchall()
+        conflicts = sorted(numbers.intersection(int(row["session_number"]) for row in existing))
+        return {
+            "course_id": int(course["id"]),
+            "course_name": str(course["name"]),
+            "filename": filename,
+            "sessions_count": sessions_count,
+            "rows": rows,
+            "conflicts": conflicts,
+            "can_import": not conflicts,
+        }
+
+    def preview_course_lecture_plan_import(self, actor: sqlite3.Row, course_id: Any, payload: Any) -> Dict[str, Any]:
+        """Read-only validation and preview for the observed lesson-plan workbook flow."""
+        return self._course_lecture_import_preview(actor, course_id, payload)
+
+    def import_course_lecture_plans(self, actor: sqlite3.Row, course_id: Any, payload: Any) -> Dict[str, Any]:
+        """Import validated lesson rows atomically without replacing existing plans."""
+        self._require_course_lecture_route(actor)
+        require_role(actor, "ADMIN", "STAFF")
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            preview = self._course_lecture_import_preview(actor, course_id, payload)
+            if preview["conflicts"]:
+                numbers = ", ".join(str(number) for number in preview["conflicts"])
+                raise AppError(
+                    409, "LECTURE_PLAN_IMPORT_CONFLICT",
+                    f"Đã có giáo án cho buổi {numbers}. Hãy tải lại danh sách và gỡ các dòng bị trùng trước khi nhập.",
+                )
+            course_id_value = int(preview["course_id"])
+            for row in preview["rows"]:
+                number = int(row["session_number"])
+                title = clean_text(row["title"], 160)
+                content = self._course_lecture_rich_text(row.get("content", ""), "content")
+                homework = self._course_lecture_rich_text(row.get("homework", ""), "homework")
+                equipment = self._course_lecture_text(row.get("equipment", ""), "equipment")
+                self.db.execute(
+                    "INSERT INTO course_syllabus_sessions(course_id,session_number,title,content) VALUES(?,?,?,?) "
+                    "ON CONFLICT(course_id,session_number) DO NOTHING",
+                    (course_id_value, number, title, ""),
+                )
+                self.db.execute(
+                    "INSERT INTO course_lecture_plans(course_id,session_number,title,content,homework,equipment,created_by,updated_by) "
+                    "VALUES(?,?,?,?,?,?,?,?)",
+                    (course_id_value, number, title, content, homework, equipment, actor["id"], actor["id"]),
+                )
+            self.audit(actor["id"], "IMPORT", "course_lecture_plan", course_id_value, {
+                "filename": preview["filename"],
+                "session_numbers": [int(row["session_number"]) for row in preview["rows"]],
+                "count": len(preview["rows"]),
+            }, commit=False)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        plans = self.course_lecture_plans(actor, course_id_value)
+        imported_numbers = {int(row["session_number"]) for row in preview["rows"]}
+        return {
+            "course_id": course_id_value,
+            "imported": len(imported_numbers),
+            "rows": [plan for plan in plans if int(plan["session_number"]) in imported_numbers],
+        }
 
     def course_lecture_file(
         self, actor: sqlite3.Row, course_id: Any, lecture_id: Any, attachment_id: Any = None,
@@ -13458,7 +13546,7 @@ class RequestHandler(BaseHTTPRequestHandler):
             if length < 0:
                 raise AppError(400, "INVALID_CONTENT_LENGTH", "Content-Length must not be negative")
             request_path = urlparse(self.path).path.rstrip("/")
-            bounded_course_lecture = re.fullmatch(r"/api/courses/[^/]+/lectures(?:/\d+)?", request_path)
+            bounded_course_lecture = re.fullmatch(r"/api/courses/[^/]+/lectures(?:/\d+|/import(?:/preview)?)?", request_path)
             bounded_course_file = bounded_course_lecture or re.fullmatch(r"/api/courses/[^/]+/syllabus/document", request_path)
             bounded_homework_file = request_path == "/api/homework/submit"
             limit = 8_000_000 if bounded_course_lecture else 7_100_000 if bounded_course_file or bounded_homework_file else 1_000_000
@@ -14686,6 +14774,10 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.save_course_syllabus_session(user, path.split("/")[3], payload)})
             elif re.fullmatch(r"/api/courses/[^/]+/syllabus/document", path):
                 self.send_json(200, {"ok": True, "data": self.service.save_course_syllabus_document(user, path.split("/")[3], payload)})
+            elif re.fullmatch(r"/api/courses/[^/]+/lectures/import/preview", path):
+                self.send_json(200, {"ok": True, "data": self.service.preview_course_lecture_plan_import(user, path.split("/")[3], payload)})
+            elif re.fullmatch(r"/api/courses/[^/]+/lectures/import", path):
+                self.send_json(201, {"ok": True, "data": self.service.import_course_lecture_plans(user, path.split("/")[3], payload)})
             elif re.fullmatch(r"/api/courses/[^/]+/lectures", path):
                 self.send_json(201, {"ok": True, "data": self.service.save_course_lecture_plan(user, path.split("/")[3], payload)})
             elif re.fullmatch(r"/api/courses/[^/]+/lectures/\d+", path):
