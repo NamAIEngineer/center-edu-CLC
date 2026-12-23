@@ -21,6 +21,7 @@
 ## Demo route parity recheck
 
 - **FACT:** read-only navigation to `https://demo.center.edu.vn/center/app-management` returned the demo's 404 page: `OOPS! Trang bạn truy cập không tồn tại. Vui lòng kiểm tra lại đường dẫn`. Screenshot: [demo App Management 404](screenshots/live-demo-app-management-404-20261224.png). No data action was attempted. The local App Management lifecycle is covered by disposable-database browser/API tests in [`app-management-recheck-20261223`](../app-management-recheck-20261223/report.md); there is no demo route here to compare against.
+- **FACT — production UI:** authenticated production `/center/app-management` loaded under the existing QA branch scope and showed `0 mục` with the empty-state table. Screenshot: [production App Management in QA scope](screenshots/live-production-app-management-empty-qa-branch-20261224.png). No registration was added or edited; production CRUD remains untested to preserve live data.
 
 ## Isolated local invoice proof with current EasyUp logo
 
