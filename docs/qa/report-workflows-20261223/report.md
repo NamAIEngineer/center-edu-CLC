@@ -38,3 +38,10 @@ These checks cover report rendering, the described filters, export headers and r
 - **FACT:** The check read only the route, visible column headers and error indicators. It did not collect student rows, and it submitted no writes.
 - **FACT:** The saved screenshot contains only the report heading: [live-register-report-heading-20261223.png](screenshots/live-register-report-heading-20261223.png).
 - **LIMIT:** This does not verify report formulas, export values or other role visibility. `REP-001` stays **IN_PROGRESS**.
+
+## Finance report semantic recheck — 2026-12-24
+
+- On current `main` source (`cfd2e94` runtime; later `5c77ab1` was documentation only), `python3 -m unittest modules.tests.test_finance_report_semantic modules.tests.test_finance_report_route_gap -v` passed **13/13** against isolated in-memory SQLite fixtures.
+- The fixtures confirm the debt report gets attended sessions only from `PRESENT`/`LATE`, non-contract enrollment sessions from enrollment/class sources, initial sessions from the student profile, and leaves fields unknown when source tables/values are absent. Empty finance sources do not fall back to unrelated invoice rows.
+- The same test set verifies the student finance report resolves the latest persisted invoice by contract code, summary totals use filtered contracts and stable student IDs, and Vietnamese status filters do not write display labels back to stored enums.
+- These are local projection invariants, not proof of the demo's accounting formulas, payment confirmation synchronization, filter semantics or role visibility. The existing 36-column UI/CSV and responsive screenshots remain historical local evidence; `REP-001` remains **IN_PROGRESS**.
