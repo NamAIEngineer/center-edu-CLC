@@ -43,3 +43,9 @@ Runtime candidate đã được commit, đẩy `main` và triển khai sau khi t
 - Re-ran `python3 -m unittest tests.test_training_supervision tests.test_enrollment -v`: **21/21 PASS** on disposable test databases.
 - Four current screenshots are preserved under `screenshots/current-recheck/`: the two-slot weekly schedule on mobile, student wizard on mobile, class schedule edit on mobile, and roster after enrollment.
 - No production/demo records were touched in this recheck. The production fixture and role/reference limitations above remain unchanged; exact demo roster fields and full role parity remain open.
+
+## Fresh demo class-list metadata check — 2026-12-23
+
+- **FACT:** A read-only authenticated demo view of `/training/class` rendered these 10 headers in order: `No.`, `Lớp học`, `Khóa học`, `Học viên (Đang học)`, `Thời gian`, `Lịch học`, `CM`, `Giáo viên`, `Đã học/Số buổi`, `Hành động`.
+- **FACT:** The route had 0 browser page errors and 0 API responses with status 400 or higher. Only column labels were collected; no class, teacher or student row values were read or retained.
+- **LIMIT:** The create form and exact student-roster fields were not reopened in this pass. Existing `class-students-step-20261209.png` remains the roster reference; full demo/role parity remains open.
