@@ -418,3 +418,11 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - The current invoice print shows EasyUp branding, invoice/contract, student, course/class, due schedule, payment methods, total, paid and debt. No production invoice/payment/brand setting was changed.
 - The bill stores `customer_type`/`customer_id`; linked student/lead records do have contact and guardian fields, but the bill-detail API does not project them to print. The exact source/policy for parent contact remains open because this would put personal contact details into an external-facing invoice. VAT, amount-in-words and signatures remain unmodeled and do not get guessed.
 - `FIN-001` remains `IN_PROGRESS`; no runtime change or deploy was made in this finance recheck.
+
+## Center settings CRUD recheck — 2026-12-23
+
+- Local Playwright `tests/browser/center-settings-crud.mjs` passed on a disposable SQLite DB: classroom create/update/reload/delete and holiday create/update/reload/delete through UI; 390 px document overflow was 0 px on both screens. Static holiday contract and HTTP CRUD persistence tests passed. Screenshots 01–15 and the evidence boundary are in `docs/qa/center-settings-crud-20261223/`.
+- Read-only demo inspection at `/center/holiday/index` confirmed `Sửa` and `Xóa` on each visible row. No demo rows were modified. The local holiday config had omitted delete although its versioned handler was already present; the config now enables `edit-delete`.
+- The shared W6 form renderer now respects date fields and maps ISO / legacy `dd/mm/yyyy` values to native date inputs on edit. The browser test checks both date controls and the persisted ISO values after editing.
+- `SET-001` stays `IN_PROGRESS`: classroom demo parity, other center settings, role coverage and complete workflow parity remain open. The screenshots in this slice use the default local Center EDU shell; EasyUp brand/print evidence remains in its separate report.
+- This is a runtime change. Controller must publish the tested exact SHA to `main`, send the release owner the SHA through ORCA, and independently check the live deployed SHA/health/served asset after the owner finishes. Release owner is the only VPS operator. Workspace, demo and production databases were not modified; local test DB was disposable.

@@ -7,12 +7,13 @@
 - **A3:** Find concrete workflow breaks or parity gaps in contracts, invoices, payment/debt and reports, using current repository evidence and existing test artifacts.
 - **A4:** Find concrete role, teacher/parent, responsive, popup/error/loading and motion gaps that can be tested without external writes.
 - **A5:** Keep the one VPS deployment agent as the only deployment operator. Code/test and publish `main` stay with the controller; workers are read-only scouts.
+- **A6:** Verify the classroom and holiday settings flows through create, edit, reload and delete; compare visible holiday row actions with the demo; check date-picker behavior and 390 px mobile layout.
 
 ## Constraints
 
-- **C1:** Do not touch workspace, demo or production databases. Do not run CRUD against demo/production from these audit tasks.
-- **C2:** Workers may read repository/code/tests and existing QA evidence only. They may write only their individually named report file.
-- **C3:** No credential access, login attempts, source edits, commits, pushes, deploys, deletions, schema changes, external messages, or worker spawning.
+- **C1:** Use a disposable local database for CRUD. Preserve all workspace, demo and production business data; demo may be read-only unless the user explicitly authorizes synthetic QA records and cleanup.
+- **C2:** No parallel code workers. The controller owns code/tests/docs/main; the existing release agent owns VPS operations only.
+- **C3:** The user has authorized publishing tested slices to `main`, sending exact-SHA handoffs to the existing release agent, and that agent deploying and reporting live checks. Do not expose credentials, mutate production business data, or contact anyone else.
 - **C4:** Label findings FACT, INFERENCE, ASSUMPTION or UNKNOWN. Distinguish demo parity from local test evidence.
 - **C5:** Root agent remains the only code editor and independent verifier for any later fix.
 
@@ -21,3 +22,4 @@
 - **V1:** Controller verifies each report exists, has all required fields and a terminal `Status:` line; verifies the pinned source files and commit are unchanged by workers.
 - **V2:** Controller independently checks any cited highest-priority finding against source/test artifacts before changing code.
 - **V3:** Any future runtime fix gets the smallest sufficient local proof, then an independent review, `main` publication, exact-SHA handoff to the VPS agent, and live verification.
+- **V4:** Settings slice evidence includes static/unit tests, disposable-browser CRUD and reload, 390 px checks and screenshots; the release agent must verify pre-release backup/rollback, deployed SHA, health and served asset hash before this slice is called live.

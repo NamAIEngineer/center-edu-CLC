@@ -437,9 +437,14 @@ function fieldHtml(field, value = '') {
     return `<label>${esc(label)}<select name="${esc(name)}"${attrs}>${options}</select></label>`;
   }
   if (type === 'textarea') return `<label class="wide">${esc(label)}<textarea name="${esc(name)}"${required}>${esc(value)}</textarea></label>`;
-  const inputType = type === 'number' ? 'number' : type === 'datetime-local' ? 'datetime-local' : type === 'password' ? 'password' : 'text';
+  const inputType = type === 'date' ? 'date' : type === 'number' ? 'number' : type === 'datetime-local' ? 'datetime-local' : type === 'password' ? 'password' : 'text';
   const placeholder = field.placeholder ? ` placeholder="${esc(field.placeholder)}"` : (type === 'date' ? ' placeholder="dd/mm/yyyy"' : '');
-  return `<label>${esc(label)}<input name="${esc(name)}" type="${inputType}" value="${esc(formatValue(value) === '—' ? '' : formatValue(value))}"${required}${placeholder}></label>`;
+  const rawDate = String(value ?? '').trim();
+  const displayDate = rawDate.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);
+  const inputValue = type === 'date'
+    ? (/^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : (displayDate ? `${displayDate[3]}-${displayDate[2]}-${displayDate[1]}` : ''))
+    : (formatValue(value) === '—' ? '' : formatValue(value));
+  return `<label>${esc(label)}<input name="${esc(name)}" type="${inputType}" value="${esc(inputValue)}"${required}${placeholder}></label>`;
 }
 
 function dailyCriteria(record) {
