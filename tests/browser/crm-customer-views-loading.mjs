@@ -332,8 +332,123 @@ try {
   assert.ok(mobileLayout.overflow <= 1, `history modal overflows at 390 px: ${JSON.stringify(mobileLayout)}`);
   assert.ok(mobileLayout.dialog.left >= 0 && mobileLayout.dialog.right <= 390, `history modal exceeds the mobile viewport: ${JSON.stringify(mobileLayout)}`);
   await failedDialog.locator('[data-close]').click();
+
+  await page.evaluate(() => navigate('/crm/pending_enrollment/index'));
+  await page.locator('#screen .w3-add').click();
+  const w3CreateDialog = page.locator('.modal-backdrop').last();
+  await w3CreateDialog.waitFor();
+  const w3CreateField = w3CreateDialog.locator('form input:not([type="submit"])').first();
+  const w3FieldName = await w3CreateField.getAttribute('name');
+  await w3CreateField.fill('QA W3 pending state');
+  await w3CreateDialog.locator('[name=center_name]').fill('QA branch');
+  await w3CreateDialog.locator('[name=created_by]').fill('QA admin');
+  await w3CreateDialog.locator('[name=status]').selectOption({ index: 1 });
+  let w3CreateRequests = 0;
+  let releaseW3Create;
+  let w3CreateIntercepted;
+  const w3CreateInterceptedPromise = new Promise(resolve => { w3CreateIntercepted = resolve; });
+  await page.route('**/api/generated/screens', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    w3CreateRequests += 1;
+    if (w3CreateRequests === 1) {
+      return route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'QA simulated W3 save failure' } }) });
+    }
+    w3CreateIntercepted();
+    await new Promise(resolve => { releaseW3Create = resolve; });
+    await route.continue();
+  });
+  await w3CreateDialog.locator('[type=submit]').click();
+  await w3CreateDialog.getByRole('alert').filter({ hasText: 'QA simulated W3 save failure' }).waitFor();
+  const w3CreateSave = w3CreateDialog.locator('[type=submit]');
+  assert.equal(await w3CreateSave.isEnabled(), true, 'W3 create re-enables after a failed request');
+  assert.equal(await w3CreateSave.getAttribute('aria-busy'), null);
+  assert.equal(await w3CreateField.isEnabled(), true);
+  assert.equal(await w3CreateDialog.locator('form').getAttribute('data-local-request-feedback'), null, 'failed request restores the local-feedback marker');
+  await w3CreateSave.click();
+  await w3CreateInterceptedPromise;
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.modal-backdrop [type="submit"]');
+    return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
+  });
+  assert.match(await w3CreateSave.innerText(), /Đang lưu/);
+  assert.equal(await w3CreateDialog.locator('.w3-close').isDisabled(), true, 'W3 create disables cancel while the request is pending');
+  assert.equal(await w3CreateDialog.locator('form').getAttribute('data-local-request-feedback'), 'true');
+  assert.equal(await page.locator('#request-feedback').isVisible(), false, 'global request feedback stays out of the way when a local modal owns the pending state');
+  await captureLoading(page, '07-w3-record-creating.png');
+  await w3CreateDialog.locator('form').evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  assert.equal(w3CreateRequests, 2, 'a repeated W3 create submit is ignored');
+  releaseW3Create();
+  await w3CreateDialog.waitFor({ state: 'detached' });
+  await page.unroute('**/api/generated/screens');
+  const w3Record = await page.evaluate(async ({field, value}) => (await window.CenterEdu.api('/api/generated/screens?route=%2Fcrm%2Fpending_enrollment%2Findex')).data.records.find(record => record.data[field] === value), {field: w3FieldName, value: 'QA W3 pending state'});
+  assert.ok(w3Record?.id, 'W3 create persists the submitted record');
+
+  await page.locator(`.w3-edit[data-id="${w3Record.id}"]`).click();
+  const w3EditDialog = page.getByRole('dialog', { name: 'Sửa thông tin' });
+  await w3EditDialog.waitFor();
+  await w3EditDialog.locator(`[name="${w3FieldName}"]`).fill('QA W3 pending state updated');
+  let w3EditRequests = 0;
+  let releaseW3Edit;
+  let w3EditIntercepted;
+  const w3EditInterceptedPromise = new Promise(resolve => { w3EditIntercepted = resolve; });
+  await page.route('**/api/generated/screens/*', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    w3EditRequests += 1;
+    w3EditIntercepted();
+    await new Promise(resolve => { releaseW3Edit = resolve; });
+    await route.continue();
+  });
+  await w3EditDialog.locator('[type=submit]').click();
+  const w3EditSave = w3EditDialog.locator('[type=submit]');
+  await w3EditInterceptedPromise;
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.modal-backdrop [type="submit"]');
+    return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
+  });
+  assert.match(await w3EditSave.innerText(), /Đang lưu/);
+  await w3EditDialog.locator('form').evaluate(form => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  assert.equal(w3EditRequests, 1, 'a repeated W3 edit submit is ignored');
+  await captureLoading(page, '08-w3-record-editing.png');
+  releaseW3Edit();
+  await w3EditDialog.waitFor({ state: 'detached' });
+  await page.unroute('**/api/generated/screens/*');
+  let w3RecordData = await page.evaluate(async id => (await window.CenterEdu.api('/api/generated/screens?route=%2Fcrm%2Fpending_enrollment%2Findex')).data.records.find(record => String(record.id) === String(id)), w3Record.id);
+  assert.equal(w3RecordData.data[w3FieldName], 'QA W3 pending state updated', 'W3 edit persists the updated record');
+
+  await page.locator(`.w3-delete[data-id="${w3Record.id}"]`).click();
+  const w3DeleteDialog = page.getByRole('dialog', { name: 'Xóa bản ghi?' });
+  await w3DeleteDialog.waitFor();
+  let w3DeleteRequests = 0;
+  let releaseW3Delete;
+  let w3DeleteIntercepted;
+  const w3DeleteInterceptedPromise = new Promise(resolve => { w3DeleteIntercepted = resolve; });
+  await page.route('**/api/generated/screens/*', async route => {
+    if (route.request().method() !== 'DELETE') return route.continue();
+    w3DeleteRequests += 1;
+    w3DeleteIntercepted();
+    await new Promise(resolve => { releaseW3Delete = resolve; });
+    await route.continue();
+  });
+  const w3DeleteConfirm = w3DeleteDialog.locator('[data-delete-confirm]');
+  await w3DeleteConfirm.click();
+  await w3DeleteInterceptedPromise;
+  await page.waitForFunction(() => {
+    const button = document.querySelector('.crm-delete-modal [data-delete-confirm]');
+    return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
+  });
+  assert.match(await w3DeleteConfirm.innerText(), /Đang xóa/);
+  assert.equal(await w3DeleteDialog.locator('[data-delete-cancel]').isDisabled(), true, 'W3 delete disables cancel while the request is pending');
+  assert.equal(await page.locator('#request-feedback').isVisible(), false, 'global request feedback does not cover the pending delete dialog');
+  await captureLoading(page, '09-w3-record-deleting.png');
+  await w3DeleteConfirm.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  assert.equal(w3DeleteRequests, 1, 'a repeated W3 delete click is ignored');
+  releaseW3Delete();
+  await w3DeleteDialog.waitFor({ state: 'detached' });
+  await page.unroute('**/api/generated/screens/*');
+  w3RecordData = await page.evaluate(async () => (await window.CenterEdu.api('/api/generated/screens?route=%2Fcrm%2Fpending_enrollment%2Findex')).data.records);
+  assert.equal(w3RecordData.some(record => String(record.id) === String(w3Record.id)), false, 'W3 delete hides the owned test record');
   assert.deepEqual(pageErrors, []);
-  console.log('PASS CRM raw create/edit/transfer/delete/import and care history: visible pending state, duplicate prevention, error recovery, persistence, reduced motion, mobile, zero page errors');
+  console.log('PASS CRM raw and generic W3 CRUD: pending states, duplicate prevention, error recovery, persistence, reduced motion, mobile, zero page errors');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

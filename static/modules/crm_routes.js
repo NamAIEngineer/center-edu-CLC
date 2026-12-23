@@ -2,6 +2,7 @@
  * records are supplied by the host's SQLite-backed route store. */
 import { renderCrmTarget } from './crm_target.js';
 import { potentialPeriodMatch } from './crm_potential_period.js';
+import { setActionPending } from './action_feedback.js';
 export const CRM_ROUTE_AUTHORITY = Object.freeze({
   '/sale/contract': Object.freeze({
     owner: 'modules.finance_contract',
@@ -696,30 +697,42 @@ function w3FieldHtml(field, value = '') {
   return `<label>${htmlEscape(label)}<input name="${htmlEscape(name)}" type="${inputType}" value="${htmlEscape(value)}"${required}></label>`;
 }
 
-function w3RecordModal({root, api, state, route, spec, record, refresh}) {
+function w3RecordModal({api, route, spec, record, refresh}) {
   const fields = Array.isArray(spec.form?.fields) ? spec.form.fields : [];
   if (!fields.length) return;
   const data = record?.data || {};
+  const title = record ? 'Sửa thông tin' : 'Tạo mới';
   const wrap = document.createElement('div');
   wrap.className = 'modal-backdrop';
-  wrap.innerHTML = `<div class="modal modal-wide"><h2>${record ? 'Sửa thông tin' : 'Tạo mới'}</h2><form><div class="form-grid">${fields.map((field) => w3FieldHtml(field, data[field.name])).join('')}</div><div class="form-actions"><button type="button" class="ghost w3-close">Hủy</button><button class="primary">Lưu</button></div><p class="error w3-error"></p></form></div>`;
+  wrap.innerHTML = `<div class="modal modal-wide" role="dialog" aria-modal="true" aria-label="${htmlEscape(title)}"><h2>${htmlEscape(title)}</h2><form><div class="form-grid">${fields.map((field) => w3FieldHtml(field, data[field.name])).join('')}</div><div class="form-actions"><button type="button" class="ghost w3-close">Hủy</button><button class="primary" type="submit">Lưu</button></div><p class="error w3-error" role="alert"></p></form></div>`;
   document.body.append(wrap);
   wrap.querySelector('.w3-close').onclick = () => wrap.remove();
-  wrap.querySelector('form').onsubmit = async (event) => {
+  const formElement = wrap.querySelector('form');
+  const submit = formElement.querySelector('[type="submit"]');
+  const errorMessage = wrap.querySelector('.w3-error');
+  let saving = false;
+  formElement.onsubmit = async (event) => {
     event.preventDefault();
+    if (saving) return;
     const form = new FormData(event.currentTarget);
     const dataOut = {};
     fields.forEach((field) => {
       if (form.has(field.name)) dataOut[field.name] = form.get(field.name);
     });
+    saving = true;
+    errorMessage.textContent = '';
+    const restore = setActionPending(formElement, submit, 'Đang lưu…');
     try {
       const endpoint = record ? `/api/generated/screens/${encodeURIComponent(record.id)}` : '/api/generated/screens';
-      const body = record ? {route, data: dataOut} : {route, data: dataOut};
+      const body = {route, data: dataOut};
       await api(endpoint, {method: 'POST', body});
       wrap.remove();
       await refresh();
     } catch (error) {
-      wrap.querySelector('.w3-error').textContent = error.message;
+      if (wrap.isConnected) errorMessage.textContent = error.message;
+    } finally {
+      restore();
+      saving = false;
     }
   };
 }
@@ -885,7 +898,8 @@ async function renderW3Route(screen, context) {
     const confirm = modal.querySelector('[data-delete-confirm]');
     const focusable = () => [...modal.querySelectorAll('button,[href],input,select,textarea,[tabindex]:not([tabindex="-1"])')].filter((node) => !node.disabled);
     let closed = false;
-    const close = () => { if (closed) return; closed = true; modal.remove(); opener.focus(); };
+    let deleting = false;
+    const close = () => { if (closed || deleting) return; closed = true; modal.remove(); opener.focus(); };
     const onKeydown = (event) => {
       if (event.key === 'Escape') { event.preventDefault(); close(); return; }
       if (event.key !== 'Tab') return;
@@ -899,14 +913,27 @@ async function renderW3Route(screen, context) {
     cancel.addEventListener('click', close);
     cancel.focus();
     confirm.addEventListener('click', async () => {
-      confirm.disabled = true;
+      if (deleting) return;
+      deleting = true;
+      const restore = setActionPending(modal.querySelector('.crm-delete-dialog'), confirm, 'Đang xóa…');
+      const errorMessage = modal.querySelector('.modal-error');
       const record = records.find((item) => String(item.id) === String(button.dataset.id));
       const query = new URLSearchParams({
         route,
         ...(record?.data?.updated_at ? {updated_at: record.data.updated_at} : {}),
       });
-      try { await api(`/api/generated/screens/${encodeURIComponent(button.dataset.id)}?${query}`, {method:'DELETE'}); close(); await refresh(); }
-      catch (error) { confirm.disabled = false; modal.querySelector('.modal-error').textContent = error?.message || 'Không thể xóa bản ghi.'; confirm.focus(); }
+      try {
+        await api(`/api/generated/screens/${encodeURIComponent(button.dataset.id)}?${query}`, {method:'DELETE'});
+        deleting = false;
+        close();
+        await refresh();
+      } catch (error) {
+        errorMessage.textContent = error?.message || 'Không thể xóa bản ghi.';
+      } finally {
+        restore();
+        deleting = false;
+        if (!closed) confirm.focus();
+      }
     });
   }));
   if (usesDomainFilters) {

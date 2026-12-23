@@ -129,19 +129,28 @@ function installRequestFeedback() {
   const label = panel.querySelector('.request-feedback-label');
   let pending = 0, showTimer = 0, hideTimer = 0, mutationOutcome = null;
   const caption = method => method === 'DELETE' ? 'Đang xóa dữ liệu' : method === 'GET' ? 'Đang tải dữ liệu' : ['PUT','PATCH'].includes(method) ? 'Đang cập nhật dữ liệu' : 'Đang lưu dữ liệu';
+  const hasLocalFeedback = () => Boolean(document.querySelector('[data-local-request-feedback="true"]'));
   window.fetch = async (input, init) => {
     const rawUrl = typeof input === 'string' ? input : input?.url;
     let url;
     try { url = new URL(rawUrl, window.location.href); } catch { return nativeFetch(input, init); }
     if (url.origin !== window.location.origin || !url.pathname.startsWith('/api/')) return nativeFetch(input, init);
     const method = String(init?.method || input?.method || 'GET').toUpperCase();
+    // A component using the shared local-feedback helper already owns this
+    // request's pending state. Keep the global panel out of the way so it
+    // cannot cover modal fields or duplicate the focused button's spinner.
+    if (hasLocalFeedback()) {
+      clearTimeout(showTimer);
+      panel.hidden = true;
+      return nativeFetch(input, init);
+    }
     if (!pending) mutationOutcome = null;
     pending++;
     clearTimeout(hideTimer);
     label.textContent = caption(method);
     panel.dataset.state = 'loading';
     clearTimeout(showTimer);
-    showTimer = setTimeout(() => { if (pending) panel.hidden = false; }, method === 'GET' ? 140 : 60);
+    showTimer = setTimeout(() => { if (pending && !hasLocalFeedback()) panel.hidden = false; }, method === 'GET' ? 140 : 60);
     let success = false;
     try {
       const response = await nativeFetch(input, init);
@@ -156,7 +165,9 @@ function installRequestFeedback() {
       pending = Math.max(0, pending - 1);
       if (!pending) {
         clearTimeout(showTimer);
-        if (mutationOutcome) {
+        if (hasLocalFeedback()) {
+          panel.hidden = true;
+        } else if (mutationOutcome) {
           panel.hidden = false;
           panel.dataset.state = mutationOutcome.success ? 'done' : 'error';
           label.textContent = mutationOutcome.success ? (mutationOutcome.method === 'DELETE' ? 'Đã xóa dữ liệu' : ['PUT','PATCH'].includes(mutationOutcome.method) ? 'Đã cập nhật dữ liệu' : 'Đã lưu thay đổi') : 'Không thể hoàn tất thao tác';

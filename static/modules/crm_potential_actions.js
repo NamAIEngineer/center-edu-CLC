@@ -1,4 +1,6 @@
 /* Persisted bulk reassignment for the CRM and Sale potential-customer screens. */
+import { setActionPending } from './action_feedback.js';
+
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 
 function transferErrorMessage(error) {
@@ -73,8 +75,10 @@ async function transferModal(centerEdu) {
   });
   const close = () => wrap.remove();
   wrap.querySelector('.close-modal').addEventListener('click', close);
+  let saving = false;
   form.addEventListener('submit', async event => {
     event.preventDefault();
+    if (saving) return;
     const values = new FormData(form);
     const owner = String(values.get('sale_owner') || '').trim();
     const ids = [...selected.options].map(option => Number(option.value));
@@ -82,12 +86,9 @@ async function transferModal(centerEdu) {
     const payload = { ids, sale_owner: owner };
     const branchId = String(values.get('branch_id') || '').trim();
     if (branchId) payload.branch_id = Number(branchId);
-    const originalSave = save.innerHTML;
+    saving = true;
     error.textContent = '';
-    wrap.querySelectorAll('button,input,select').forEach(node => { node.disabled = true; });
-    save.classList.add('is-loading');
-    save.setAttribute('aria-busy', 'true');
-    save.innerHTML = '<span class="button-spinner" aria-hidden="true"></span>Đang chuyển…';
+    const restore = setActionPending(form, save, 'Đang chuyển…');
     try {
       const result = await centerEdu.api('/api/potential-customers/bulk-transfer', { method: 'POST', body: payload });
       close();
@@ -95,12 +96,11 @@ async function transferModal(centerEdu) {
       window.history.replaceState({}, '', location.pathname + location.search);
       window.dispatchEvent(new PopStateEvent('popstate'));
     } catch (failure) {
-      wrap.querySelectorAll('button,input,select').forEach(node => { node.disabled = false; });
-      save.classList.remove('is-loading');
-      save.removeAttribute('aria-busy');
-      save.innerHTML = originalSave;
       updateCount();
       error.textContent = transferErrorMessage(failure);
+    } finally {
+      restore();
+      saving = false;
     }
   });
   wrap.querySelector('[data-transfer-search]').focus();
@@ -109,22 +109,18 @@ async function transferModal(centerEdu) {
 export function register(centerEdu = globalThis.CenterEdu) {
   if (!centerEdu || document.documentElement.dataset.crmPotentialActionsBound) return;
   document.documentElement.dataset.crmPotentialActionsBound = 'true';
+  let openingTransfer = false;
   document.addEventListener('click', async event => {
     if (!['/crm/potential/index', '/sale/potential/index'].includes(location.pathname)) return;
     const button = event.target.closest('.transfer-potential');
     if (!button) return;
+    if (openingTransfer) return;
     event.preventDefault();
-    const stopLoading = (() => {
-      if (button.disabled) return () => {};
-      const original = button.innerHTML;
-      button.disabled = true;
-      button.setAttribute('aria-busy', 'true');
-      button.innerHTML = '<span class="button-spinner" aria-hidden="true"></span>Đang tải…';
-      return () => { button.disabled = false; button.removeAttribute('aria-busy'); button.innerHTML = original; };
-    })();
+    openingTransfer = true;
+    const stopLoading = setActionPending(button, button, 'Đang tải…');
     try { await transferModal(centerEdu); }
     catch (failure) { centerEdu.toast?.(transferErrorMessage(failure)); }
-    finally { stopLoading(); }
+    finally { stopLoading(); openingTransfer = false; }
   });
   const style = document.createElement('style');
   style.textContent = '.potential-transfer-modal{display:flex;flex-direction:column;width:min(1050px,94vw);max-height:min(90vh,900px);overflow:hidden}.potential-transfer-modal form{display:flex;flex:1 1 auto;flex-direction:column;min-height:0}.potential-transfer-fields{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}.potential-transfer-footer{flex:0 0 auto;padding-top:12px;margin-top:12px;border-top:1px solid #e8ebf2;background:#fff}.potential-transfer-footer .form-actions{margin-top:0}.potential-transfer-footer .modal-error:empty{display:none}.potential-transfer-lists{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:20px;margin-bottom:24px}.potential-transfer-lists select{width:100%;min-width:0;border:1px solid #ebedf2;border-radius:3px;padding:6px;background:white;color:#575962}.potential-transfer-lists input{height:35px;border-radius:4px}.potential-transfer-list-actions{display:flex;flex-direction:column;justify-content:center;gap:10px}.potential-transfer-lists label{min-width:0;font-weight:400}.potential-transfer-modal .form-grid select,.potential-transfer-modal .form-grid input{height:38px;border-radius:4px}.potential-transfer-modal .form-grid label{font-weight:400}@media(max-width:650px){.potential-transfer-modal{width:min(94vw,520px);padding:18px;max-height:92vh}.potential-transfer-lists{grid-template-columns:minmax(0,1fr);gap:10px}.potential-transfer-list-actions{flex-direction:row}.potential-transfer-lists select{height:140px}.potential-transfer-modal .form-actions{flex-wrap:wrap}}@media(prefers-reduced-motion:reduce){.potential-transfer-modal .button-spinner{animation:none}}';
