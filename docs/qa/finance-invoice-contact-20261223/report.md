@@ -2,7 +2,7 @@
 
 ## Result
 
-**LOCAL_PASS for this slice.** Finance/demo parity remains **IN_PROGRESS**.
+**LOCAL_PASS + LIVE_API_PASS for this slice.** Finance/demo parity remains **IN_PROGRESS**.
 
 ## Change
 
@@ -17,15 +17,17 @@
 - `node --check static/app.js`, `node --check tests/browser/finance-bill-workflow.mjs`, and `git diff --check` — PASS.
 - The browser workflow used the current public EasyUp logo PNG as a local fixture and synthetic contact data only. The screenshot was visually reviewed at [`/private/tmp/center-edu-invoice-contact-final-20261223-print.png`](/private/tmp/center-edu-invoice-contact-final-20261223-print.png); repository rule `.gitignore:31` excludes QA PNG files. Chromium exported a one-page PDF: [invoice print PDF](screenshots/invoice-print-contact.pdf).
 - The fixture database and random local records were created by the test's `TemporaryDirectory` and removed at teardown. No demo or production business record or setting was written.
+- The release owner receipt confirms exact commit `2135d440bf0325479b12c655c3bb273aee587fb0` deployed after `0161e22e57f28ac64c93c69e638478ad43d466fa`, with integrity-checked online backup, rollback target, active service, internal/public health and served `/app.js` hash. See `/Users/nam/Documents/ChatGPT/AI Agentic OS 2/edu-customer-followup-20261222/release-receipt.md`.
+- Controller independently verified public `/api/health` HTTP 200 and `/app.js` SHA-256 `02baef76869ed32d3d0c447570b9bd3c9c8c773a0775ff250f6800946205ecee`. A read-only authenticated request found exactly one previously owned QA invoice `HD-MXGD6CF3`; invoice detail returned `customer_contact` with phone/email and one parent contact present. Values were not printed or retained; the QA session logged out HTTP 200. No business data was written.
 
 ## Remaining gaps
 
-- **UNKNOWN:** The new contact block has not been rechecked against an authenticated demo invoice or deployed EasyUp. This is local evidence only.
+- **UNKNOWN:** The production API projection is verified, but the live browser print view was not captured. Exact demo contact formatting remains unverified.
 - The observed demo template also contains VAT, amount-in-words and signature areas. Their source fields, accounting rules and signature policy are not established; this change does not invent them.
 - Full contract/payment reconciliation, finance role behavior, report formulas and exact demo parity remain open under `FIN-001`.
 
 ## Weakest link
 
-The contact rendering is verified with synthetic local records; it has not yet been independently checked in the live demo or production.
+The live API projection passes, but the live browser print view and exact demo contact template remain unverified.
 
 Status: IN_PROGRESS
