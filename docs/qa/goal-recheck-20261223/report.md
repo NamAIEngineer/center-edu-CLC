@@ -29,3 +29,11 @@
 - Read-only inspection of an existing demo invoice confirmed visible parent, amount-in-words and signature content; VAT and phone/contact labels were not visible in that print view. Local invoice evidence and supported fields remain documented in `docs/qa/finance-bill-print-only-20261223/`; do not invent unmodeled invoice fields.
 - A fresh live EasyUp screenshot attempt via Orca timed out twice at `Page.captureScreenshot`; the live DOM measurement and existing dated live screenshots are available, but no new live PNG was captured in this pass.
 - The prior screenshots and current source hashes establish the two customer fixes are already present in the deployed assets. No new runtime commit or deploy was needed for this recheck.
+
+## Fresh continuation check — 2026-12-23
+
+- `git fetch origin main` completed; current `HEAD` and `origin/main` are both `573e8fbb61fb6704de9c2c8c8798f17b0f5fbb2d`.
+- README command `python3 test_all.py` passed **455/455** (110 root, 317 `tests/`, 28 `modules/tests/`). The runner used a temporary `CENTER_EDU_DB` guard path and removed it. Ten tracked screenshot fixtures that the suite rewrote were restored to their pre-run contents; no workspace/demo/production database was opened or changed.
+- ORCA check for the active release run returned `No messages`.
+- Public EasyUp `/api/health` returned HTTP 200 and `ok: true`. Public GETs of `/app.js`, `/app.css`, `/modules/training_routes.js`, and `/modules/crm_potential_actions.js` returned HTTP 200; all four SHA-256 values matched this checkout. The exact values and limits are recorded in `docs/parity/HANDOFF.md` under the continuation checkpoint.
+- No runtime source changed and no deploy was performed. These checks do not close teacher/parent demo authentication, all-route CRUD/role parity, finance/report formulas, remaining settings or full motion acceptance. The goal remains active.
