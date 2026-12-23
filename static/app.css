@@ -588,7 +588,8 @@ textarea {
 .empty-data-steps button:hover{background:#e8f4ff}
 #screen>.empty:not(.card),.report-route-status:not(.error){display:flex;align-items:center;gap:10px;min-height:62px;color:#52708d}
 #screen>.empty:not(.card):before,.report-route-status:not(.error):before{content:"";width:18px;height:18px;flex:none;border:2px solid #c8e6f8;border-top-color:#2389cf;border-radius:50%;animation:request-spin .7s linear infinite}
-.report-route-status.error{padding:14px 18px;color:#a03232}.report-route-status.error button{margin-top:10px}
+#screen:has(.report-route-status.error){min-height:0}
+.report-route-status.error{max-width:680px;margin:0;padding:14px 18px;border:1px solid #f0d3d3;border-radius:8px;background:#fff8f8;color:#a03232;line-height:1.45}.report-route-status.error button{margin-top:10px}
 @keyframes request-arrive{from{opacity:0;transform:translateY(-8px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
 @keyframes request-sweep{to{background-position:200% 0}}
 @keyframes request-spin{to{transform:rotate(360deg)}}

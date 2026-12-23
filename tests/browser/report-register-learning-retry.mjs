@@ -98,11 +98,21 @@ try {
   assert.match(errorText, /Không kết nối được máy chủ\. Kiểm tra ứng dụng đang chạy rồi thử lại\./i);
   assert.doesNotMatch(errorText, /Failed to fetch/i);
   assert.equal(await reportError.getByRole('button', { name: 'Thử lại' }).count(), 1);
+  assert.equal(await page.locator('#screen').evaluate(node => getComputedStyle(node).minHeight), '0px', 'the report panel should shrink to its error content');
   assert.ok(failedReportRequests > 0, 'the browser network failure must be injected for this test');
   await page.waitForFunction(() => document.querySelector('#request-feedback')?.hidden === true, null, { timeout: 3000 });
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-network-error.png'), fullPage: true });
+  }
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => document.querySelector('#sidebar')?.getBoundingClientRect().right <= 1);
+  assert.equal(await page.locator('#sidebar-toggle').getAttribute('aria-expanded'), 'false', 'the mobile sidebar should settle closed before capture');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the report error must not create page-level horizontal overflow on mobile');
+  await reportError.getByRole('button', { name: 'Thử lại' }).waitFor({ state: 'visible' });
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-network-error-mobile-390.png'), fullPage: true });
   }
 
   failReportRequests = false;
