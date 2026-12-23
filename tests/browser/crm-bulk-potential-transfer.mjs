@@ -60,24 +60,32 @@ try {
     const request = async (path, options) => (await window.CenterEdu.api(path, options)).data;
     const source = await request('/api/branch-manager/branches', { method: 'POST', body: { code: 'BULK-SRC', name: 'Chi nhánh nguồn QA' } });
     const target = await request('/api/branch-manager/branches', { method: 'POST', body: { code: 'BULK-DST', name: 'Chi nhánh đích QA' } });
+    const sale = await request('/api/staff', { method: 'POST', body: {
+      fullname: 'Sale Bulk QA', username: 'sale_bulk_qa', email: 'sale-bulk-qa@example.test',
+      password: salePassword, branch_id: source.id, roles: ['Nhân viên sale'],
+    } });
+    const targetSale = await request('/api/staff', { method: 'POST', body: {
+      fullname: 'Sale đích QA', username: 'sale_bulk_target_qa', email: 'sale-bulk-target-qa@example.test',
+      password: salePassword, branch_id: source.id, roles: ['Nhân viên sale'],
+    } });
+    const afterSale = await request('/api/staff', { method: 'POST', body: {
+      fullname: 'Sale QA sau Staff', username: 'sale_bulk_after_qa', email: 'sale-bulk-after-qa@example.test',
+      password: salePassword, branch_id: source.id, roles: ['Nhân viên sale'],
+    } });
     const leads = [];
     for (const name of ['Khách chuyển QA A', 'Khách chuyển QA B']) {
       leads.push(await request('/api/potential-customers', { method: 'POST', body: {
-        full_name: name, phone: '0000000000', sale_owner: 'Sale nguồn QA', branch_id: source.id,
+        full_name: name, phone: '0000000000', sale_owner_user_id: sale.id, branch_id: source.id,
       } }));
     }
     for (const lead of leads) await request(`/api/potential-customers/${lead.id}/followups`, { method: 'POST', body: {
       action_type: 'CALL', note: 'Lịch sử chăm sóc cần giữ lại', outcome: 'Đã liên hệ',
     } });
-    const sale = await request('/api/staff', { method: 'POST', body: {
-      fullname: 'Sale Bulk QA', username: 'sale_bulk_qa', email: 'sale-bulk-qa@example.test',
-      password: salePassword, branch_id: source.id, roles: ['Nhân viên sale'],
-    } });
     const manager = await request('/api/staff', { method: 'POST', body: {
       fullname: 'CRM Manager Bulk QA', username: 'crm_bulk_manager_qa', email: 'crm-bulk-manager-qa@example.test',
       password: salePassword, branch_id: source.id, roles: ['Quản lý khách hàng tiềm năng'],
     } });
-    return { source, target, leads, sale, manager };
+    return { source, target, leads, sale, targetSale, afterSale, manager };
   }, salePassword);
   assert.equal(fixture.leads.length, 2);
 
@@ -106,7 +114,7 @@ try {
   const source = dialog.locator('[data-transfer-source]');
   await source.selectOption(fixture.leads.map(lead => String(lead.id)));
   await dialog.getByRole('button', { name: 'Thêm ›' }).click();
-  await dialog.locator('[name=sale_owner]').fill('Sale đích QA');
+  await dialog.locator('[name=sale_owner_user_id]').selectOption(String(fixture.targetSale.id));
   await dialog.locator('[name=branch_id]').selectOption(String(fixture.target.id));
   assert.equal(await dialog.locator('[data-transfer-selected] option').count(), 2);
   await capture(adminPage, 'crm-bulk-transfer-form-desktop.png');
@@ -124,8 +132,8 @@ try {
   assert.ok(mobileFit.footer.top >= mobileFit.dialog.top && mobileFit.footer.bottom <= mobileFit.dialog.bottom, JSON.stringify(mobileFit));
   assert.ok(mobileFit.footer.bottom <= 844, JSON.stringify(mobileFit));
   assert.ok(mobileFit.fields.scrollHeight > mobileFit.fields.clientHeight, `long form fields must scroll separately from the footer: ${JSON.stringify(mobileFit)}`);
-  await dialog.locator('[name=sale_owner]').scrollIntoViewIfNeeded();
-  assert.equal(await dialog.locator('[name=sale_owner]').isVisible(), true);
+  await dialog.locator('[name=sale_owner_user_id]').scrollIntoViewIfNeeded();
+  assert.equal(await dialog.locator('[name=sale_owner_user_id]').isVisible(), true);
   const saveBounds = await dialog.locator('[data-transfer-save]').boundingBox();
   assert.ok(saveBounds && saveBounds.y >= 0 && saveBounds.y + saveBounds.height <= 844, `save action remains visible after field scroll: ${JSON.stringify(saveBounds)}`);
   await capture(adminPage, 'crm-bulk-transfer-form-mobile.png');
@@ -154,6 +162,7 @@ try {
   assert.equal(persisted.rows.length, 2);
   for (const row of persisted.rows) {
     assert.equal(row.sale_owner, 'Sale đích QA');
+    assert.equal(row.sale_owner_user_id, fixture.targetSale.id);
     assert.equal(row.branch_id, fixture.target.id);
   }
   for (const detail of persisted.details) assert.equal(detail.followups.length, 1);
@@ -180,12 +189,13 @@ try {
   await managerDialog.waitFor();
   await managerDialog.locator('[data-transfer-source]').selectOption(String(fixture.leads[0].id));
   await managerDialog.getByRole('button', { name: 'Thêm ›' }).click();
-  await managerDialog.locator('[name=sale_owner]').fill('Sale QA sau Staff');
+  await managerDialog.locator('[name=sale_owner_user_id]').selectOption(String(fixture.afterSale.id));
   await managerDialog.locator('[name=branch_id]').selectOption(String(fixture.source.id));
   await managerDialog.getByRole('button', { name: 'Lưu' }).click();
   await managerDialog.waitFor({ state: 'detached' });
   const staffReassignment = await managerPage.evaluate(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data, fixture.leads[0].id);
   assert.equal(staffReassignment.sale_owner, 'Sale QA sau Staff');
+  assert.equal(staffReassignment.sale_owner_user_id, fixture.afterSale.id);
   assert.equal(staffReassignment.branch_id, fixture.source.id);
   assert.equal(staffReassignment.followups.length, 1);
   await capture(managerPage, 'crm-bulk-transfer-staff-after-save.png');
@@ -209,32 +219,22 @@ try {
   assert.equal(new URL(saleOnlyDownload.url()).searchParams.get('scope'), 'sale');
   const saleRow = salePage.locator('#screen table tbody tr').filter({ hasText: fixture.leads[0].full_name });
   await saleRow.locator('.potential-action-inline').click();
-  await salePage.getByRole('menuitem', { name: 'Sửa hồ sơ', exact: true }).click();
-  const editDialog = salePage.locator('.modal-backdrop').filter({ has: salePage.getByRole('heading', { name: 'Sửa khách hàng tiềm năng' }) });
-  await editDialog.waitFor();
-  assert.equal(await editDialog.locator('label').filter({ hasText: 'Nhân viên sale' }).locator('input:not([type=hidden])').isDisabled(), true);
-  assert.equal(await editDialog.locator('label').filter({ hasText: 'Chi nhánh' }).locator('select').isDisabled(), true);
-  await editDialog.locator('[name=note]').fill('Sale cập nhật ghi chú CRM QA');
-  await capture(salePage, 'crm-bulk-transfer-sale-edit-assignments-locked.png');
-  await editDialog.getByRole('button', { name: 'Lưu' }).click();
-  await editDialog.waitFor({ state: 'detached' });
-  const saleEdit = await salePage.evaluate(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data, fixture.leads[0].id);
-  assert.equal(saleEdit.note, 'Sale cập nhật ghi chú CRM QA');
-  assert.equal(saleEdit.sale_owner, 'Sale QA sau Staff');
-  assert.equal(saleEdit.branch_id, fixture.source.id);
+  assert.equal(await salePage.getByRole('menuitem', { name: 'Sửa hồ sơ', exact: true }).count(), 0);
+  await capture(salePage, 'crm-bulk-transfer-sale-not-owner-actions.png');
   const saleDenied = await salePage.evaluate(async id => {
     const results = [];
     for (const request of [
-      () => window.CenterEdu.api('/api/potential-customers/bulk-transfer', { method: 'POST', body: { ids: [id], sale_owner: 'Unauthorized', branch_id: 1 } }),
+      () => window.CenterEdu.api('/api/potential-customers/bulk-transfer', { method: 'POST', body: { ids: [id], sale_owner_user_id: 999999, branch_id: 1 } }),
       () => window.CenterEdu.api(`/api/potential-customers/${id}`, { method: 'POST', body: { sale_owner: 'Unauthorized' } }),
+      () => window.CenterEdu.api(`/api/potential-customers/${id}/followups`, { method: 'POST', body: { action_type: 'NOTE', note: 'Old owner denied' } }),
     ]) {
       try { await request(); results.push(0); } catch (error) { results.push(error.status || 0); }
     }
     return results;
   }, fixture.leads[0].id);
-  assert.deepEqual(saleDenied, [403, 403]);
+  assert.deepEqual(saleDenied, [403, 403, 403]);
   assert.deepEqual(errors, []);
-  console.log('PASS CRM/Sale prospect UI: Admin transfer on both routes, Sale-scope CSV for Admin and Sale, Sale transfer UI/API denial, mobile fit, loading, reload and retained care history');
+  console.log('PASS CRM/Sale prospect UI: ID-based transfer on both routes, Sale-scope CSV, old-owner care denial, mobile fit, loading, reload and retained care history');
   await saleContext.close();
 } finally {
   await browser?.close();

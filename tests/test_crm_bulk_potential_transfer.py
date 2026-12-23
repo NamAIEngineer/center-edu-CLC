@@ -22,6 +22,13 @@ class CrmBulkPotentialTransferTests(unittest.TestCase):
         self.assertEqual(status, 200, payload)
         self.source_branch = self._branch("CRM-TRANSFER-SOURCE", "CRM Transfer Source")
         self.target_branch = self._branch("CRM-TRANSFER-TARGET", "CRM Transfer Target")
+        status, target = self.admin.request("POST", "/api/staff", {
+            "fullname": "Sale Target", "username": "crm_transfer_target",
+            "email": "crm_transfer_target@example.test", "password": "CrmTransferQA123",
+            "branch_id": self.source_branch, "roles": ["Nhân viên sale"],
+        })
+        self.assertEqual(status, 201, target)
+        self.target_owner_id = int(target["data"]["id"])
 
     def tearDown(self) -> None:
         self.server.shutdown()
@@ -36,7 +43,7 @@ class CrmBulkPotentialTransferTests(unittest.TestCase):
         self.assertEqual(status, 201, payload)
         return int(payload["data"]["id"])
 
-    def _prospect(self, name: str, owner: str = "Sale Source") -> dict:
+    def _prospect(self, name: str, owner: str = "") -> dict:
         status, payload = self.admin.request("POST", "/api/potential-customers", {
             "full_name": name,
             "phone": "0900000000",
@@ -73,7 +80,7 @@ class CrmBulkPotentialTransferTests(unittest.TestCase):
     def _transfer(self, client: ApiClient, ids: list[int], **overrides):
         body = {
             "ids": ids,
-            "sale_owner": "Sale Target",
+            "sale_owner_user_id": self.target_owner_id,
             "branch_id": self.target_branch,
             **overrides,
         }
@@ -112,15 +119,16 @@ class CrmBulkPotentialTransferTests(unittest.TestCase):
         manager = self._staff("crm_transfer_manager", ["Quản lý khách hàng tiềm năng"])
         sale = self._staff("crm_transfer_sale", ["Nhân viên sale"])
 
-        status, payload = self._transfer(manager, [prospect["id"]], sale_owner="Managed Sale")
+        status, payload = self._transfer(manager, [prospect["id"]])
         self.assertEqual(status, 200, payload)
         after_manager = self._read([prospect["id"]])[prospect["id"]]
-        self.assertEqual(after_manager["sale_owner"], "Managed Sale")
+        self.assertEqual(after_manager["sale_owner"], "Sale Target")
+        self.assertEqual(after_manager["sale_owner_user_id"], self.target_owner_id)
         self.assertEqual(after_manager["branch_id"], self.target_branch)
         self.assertEqual(self._detail(prospect["id"])["followups"][0]["id"], care_id)
 
         before_sale_attempt = (after_manager["sale_owner"], after_manager["branch_id"])
-        status, denied = self._transfer(sale, [prospect["id"]], sale_owner="Unauthorized Sale")
+        status, denied = self._transfer(sale, [prospect["id"]])
         self.assertEqual(status, 403, denied)
         self.assertEqual(sale.request("POST", f"/api/potential-customers/{prospect['id']}", {
             "sale_owner": "Unauthorized Individual Sale",
@@ -147,7 +155,7 @@ class CrmBulkPotentialTransferTests(unittest.TestCase):
                 status, _ = self._transfer(self.admin, ids)
                 self.assertEqual(status, expected_status)
         unchanged = self._read([prospect["id"]])[prospect["id"]]
-        self.assertEqual(unchanged["sale_owner"], "Sale Source")
+        self.assertEqual(unchanged["sale_owner"], "")
         self.assertEqual(unchanged["branch_id"], self.source_branch)
 
 

@@ -67,7 +67,7 @@ try {
 
   const created = await page.evaluate(async ({ leadName, todayIso, branchId }) => {
     const lead = (await window.CenterEdu.api('/api/potential-customers', { method: 'POST', body: {
-      full_name: leadName, customer_code: 'QA-CRM-APPT-20261222', phone: '0900000022', sale_owner: 'Sale QA', status: 'CONTACTED', branch_id: Number(branchId),
+      full_name: leadName, customer_code: 'QA-CRM-APPT-20261222', phone: '0900000022', status: 'CONTACTED', branch_id: Number(branchId),
     } })).data;
     const followup = (await window.CenterEdu.api(`/api/potential-customers/${lead.id}/followups`, { method: 'POST', body: {
       action_type: 'APPOINTMENT', outcome: 'Đã xử lý', note: 'QA appointment persisted note', next_follow_up_at: `${todayIso} 14:30`,

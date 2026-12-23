@@ -1102,6 +1102,7 @@ CREATE TABLE IF NOT EXISTS potential_customers (
     source TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','CONTACTED','QUALIFIED','CONVERTED','LOST')),
     sale_owner TEXT NOT NULL DEFAULT '',
+    sale_owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
     sale_assistant TEXT NOT NULL DEFAULT '',
     interest TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
@@ -1507,6 +1508,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "care_progress": "TEXT NOT NULL DEFAULT ''",
             "deleted_at": "TEXT",
             "branch_id": "INTEGER",
+            "sale_owner_user_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
             "version": "INTEGER NOT NULL DEFAULT 1",
         },
         "parents": {
@@ -11763,7 +11765,12 @@ class CenterEduService:
         if filters:
             sql += " WHERE " + " AND ".join(filters)
         sql += " ORDER BY id DESC"
-        return rows_dict(self.db.execute(sql, params).fetchall())
+        rows = rows_dict(self.db.execute(sql, params).fetchall())
+        legacy_owner_lookup = self._legacy_sale_owner_lookup(self._crm_tenant_id(actor))
+        for row in rows:
+            if row.get("sale_owner_user_id") in (None, "") and row.get("sale_owner"):
+                row["sale_owner_user_id"] = self._legacy_sale_owner_user_id(row["sale_owner"], legacy_owner_lookup)
+        return rows
 
     def potential_customer_summary(self, actor: sqlite3.Row, scope: str = "") -> Dict[str, Any]:
         """Return visible-prospect status counts and local successful-care events.
@@ -11820,6 +11827,115 @@ class CenterEduService:
         self.require_entity_scope(actor, "potential_customer", parsed_id)
         return row
 
+    @staticmethod
+    def _crm_owner_token(value: Any) -> str:
+        return " ".join(str(value or "").strip().split()).casefold()
+
+    def _crm_tenant_id(self, actor: sqlite3.Row) -> Optional[int]:
+        branch_actor = self.branch_actor(actor)
+        return int(branch_actor.tenant_id) if branch_actor is not None else None
+
+    def _active_sale_owner_users(self, tenant_id: Optional[int] = None) -> List[sqlite3.Row]:
+        query = (
+            "SELECT id,username,full_name,role,permissions_json FROM users "
+            "WHERE role='STAFF' AND active=1"
+        )
+        params: tuple[Any, ...] = ()
+        if tenant_id is not None:
+            query += " AND EXISTS (SELECT 1 FROM bm_entity_scopes scope " \
+                     "WHERE scope.entity='staff' AND scope.entity_id=users.id AND scope.tenant_id=?)"
+            params = (int(tenant_id),)
+        rows = self.db.execute(query + " ORDER BY full_name,id", params).fetchall()
+        return [row for row in rows if "Nhân viên sale" in staff_permission_groups(row)]
+
+    def crm_sale_owner_options(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
+        require_role(actor, "ADMIN", "STAFF")
+        if actor["role"] == "STAFF":
+            require_staff_group(actor, "Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")
+        return [{"id": int(row["id"]), "full_name": str(row["full_name"] or ""), "username": str(row["username"] or "")}
+                for row in self._active_sale_owner_users(self._crm_tenant_id(actor))]
+
+    def _legacy_sale_owner_lookup(self, tenant_id: Optional[int] = None) -> Dict[str, Optional[int]]:
+        candidates: Dict[str, set[int]] = {}
+        for row in self._active_sale_owner_users(tenant_id):
+            for label in (row["full_name"], row["username"]):
+                token = self._crm_owner_token(label)
+                if token:
+                    candidates.setdefault(token, set()).add(int(row["id"]))
+        return {token: next(iter(ids)) if len(ids) == 1 else None for token, ids in candidates.items()}
+
+    def _legacy_sale_owner_user_id(
+        self, owner_label: Any, lookup: Optional[Mapping[str, Optional[int]]] = None, *, tenant_id: Optional[int] = None,
+    ) -> Optional[int]:
+        """Resolve historical display names only when Unicode matching is unique."""
+        owner = self._crm_owner_token(owner_label)
+        if not owner:
+            return None
+        return (lookup if lookup is not None else self._legacy_sale_owner_lookup(tenant_id)).get(owner)
+
+    def _sale_owner_user(self, value: Any, actor: Optional[sqlite3.Row] = None) -> Optional[sqlite3.Row]:
+        if value in (None, ""):
+            return None
+        try:
+            owner_id = int(value)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "sale_owner_user_id must identify an active staff account") from exc
+        tenant_id = self._crm_tenant_id(actor) if actor is not None else None
+        row = next((item for item in self._active_sale_owner_users(tenant_id) if int(item["id"]) == owner_id), None)
+        if row is None:
+            raise AppError(400, "VALIDATION_ERROR", "Tài khoản phụ trách phải là nhân viên sale đang hoạt động")
+        return row
+
+    def _require_potential_customer_owner(self, actor: sqlite3.Row, customer: Mapping[str, Any]) -> None:
+        """Keep writes to assigned CRM prospects with their current owner.
+
+        Reassignment is a separate CRM-manager operation. A manager does not
+        gain care rights over another Sale's assigned prospect. Other staff
+        may continue working an unassigned record, while an assigned record
+        is writable only by its resolved Sale owner.
+        Reads deliberately remain governed by the existing route and branch
+        scope; this helper protects writes only.
+        """
+        if actor["role"] != "STAFF":
+            return
+        stored_owner_id = customer["sale_owner_user_id"] if "sale_owner_user_id" in customer.keys() else None
+        tenant_id = self._crm_tenant_id(actor)
+        owner_id = int(stored_owner_id) if stored_owner_id not in (None, "") else self._legacy_sale_owner_user_id(customer["sale_owner"], tenant_id=tenant_id)
+        if stored_owner_id in (None, "") and not self._crm_owner_token(customer["sale_owner"]):
+            return
+        if owner_id is None or owner_id != int(actor["id"]):
+            raise AppError(403, "PROSPECT_NOT_ASSIGNED", "Chỉ nhân viên sale đang phụ trách mới được chăm sóc khách hàng này")
+
+    def _potential_customer_owner_for_create(self, actor: sqlite3.Row, payload: Mapping[str, Any]) -> Tuple[str, Optional[int]]:
+        owner_user = self._sale_owner_user(payload.get("sale_owner_user_id"), actor)
+        owner = clean_text(payload.get("sale_owner"), 120)
+        if owner_user is not None:
+            if owner and self._crm_owner_token(owner) not in {
+                self._crm_owner_token(owner_user["full_name"]),
+                self._crm_owner_token(owner_user["username"]),
+            }:
+                raise AppError(400, "VALIDATION_ERROR", "Tên và tài khoản nhân viên phụ trách không khớp")
+            owner = clean_text(owner_user["full_name"], 120)
+        elif owner:
+            resolved = self._legacy_sale_owner_user_id(owner, tenant_id=self._crm_tenant_id(actor))
+            if resolved is not None:
+                owner_user = self._sale_owner_user(resolved, actor)
+                owner = clean_text(owner_user["full_name"], 120)
+            else:
+                raise AppError(400, "VALIDATION_ERROR", "Hãy chọn nhân viên sale từ danh sách để lưu đúng tài khoản phụ trách")
+        groups = staff_permission_groups(actor) if actor["role"] == "STAFF" else ()
+        is_sale_only_for_assignment = actor["role"] == "STAFF" and "Nhân viên sale" in groups and "Quản lý khách hàng tiềm năng" not in groups
+        if is_sale_only_for_assignment:
+            if owner_user is not None and int(owner_user["id"]) != int(actor["id"]):
+                raise AppError(403, "PROSPECT_NOT_ASSIGNED", "Nhân viên sale chỉ được tạo hồ sơ do mình phụ trách")
+            if owner and owner_user is None and self._crm_owner_token(owner) not in {
+                self._crm_owner_token(actor["full_name"]), self._crm_owner_token(actor["username"])
+            }:
+                raise AppError(403, "PROSPECT_NOT_ASSIGNED", "Nhân viên sale chỉ được tạo hồ sơ do mình phụ trách")
+            owner_user = self._sale_owner_user(actor["id"], actor)
+            owner = clean_text(actor["full_name"], 120) or clean_text(actor["username"], 120)
+        return owner, int(owner_user["id"]) if owner_user is not None else None
+
     def potential_customer_detail(self, actor: sqlite3.Row, customer_id: Any) -> Dict[str, Any]:
         row = self._potential_customer(actor, customer_id)
         followups = self.db.execute(
@@ -11828,6 +11944,10 @@ class CenterEduService:
             (row["id"],),
         ).fetchall()
         result = row_dict(row) or {}
+        if result.get("sale_owner_user_id") in (None, "") and result.get("sale_owner"):
+            result["sale_owner_user_id"] = self._legacy_sale_owner_user_id(
+                result["sale_owner"], tenant_id=self._crm_tenant_id(actor),
+            )
         result["followups"] = rows_dict(followups)
         return result
 
@@ -11849,6 +11969,7 @@ class CenterEduService:
         date_of_birth = self._optional_date(payload.get("date_of_birth"), "date_of_birth")
         test_appointment = self._optional_date(payload.get("test_appointment"), "test_appointment")
         test_score = self._number(payload.get("test_score"), "test_score", minimum=0, maximum=10)
+        sale_owner, sale_owner_user_id = self._potential_customer_owner_for_create(actor, payload)
         # CRM writes follow the selected branch contract. Never invent a
         # branch or silently fall back to the first branch in production.
         branch_id = self.resolve_branch_id(actor, payload.get("branch_id"))
@@ -11860,11 +11981,11 @@ class CenterEduService:
         branch_label = clean_text(payload.get("branch"), 120) or (str(branch_row["name"]) if branch_row else "")
         try:
             cur = self.db.execute(
-                "INSERT INTO potential_customers(customer_code,full_name,phone,email,parent_name,parent_phone,parent_email,source,status,sale_owner,sale_assistant,interest,note,date_of_birth,branch,tag,care_course,interested_course,test_appointment,test_score,trial_status,care_progress,last_contact_at,next_follow_up_at,branch_id) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                "INSERT INTO potential_customers(customer_code,full_name,phone,email,parent_name,parent_phone,parent_email,source,status,sale_owner,sale_owner_user_id,sale_assistant,interest,note,date_of_birth,branch,tag,care_course,interested_course,test_appointment,test_score,trial_status,care_progress,last_contact_at,next_follow_up_at,branch_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (code, full_name, clean_text(payload.get("phone", ""), 40), clean_text(payload.get("email", ""), 254).lower(),
                  clean_text(payload.get("parent_name", ""), 120), clean_text(payload.get("parent_phone", ""), 40), clean_text(payload.get("parent_email", ""), 254).lower(),
-                 clean_text(payload.get("source", ""), 120), status, clean_text(payload.get("sale_owner", ""), 120),
+                 clean_text(payload.get("source", ""), 120), status, sale_owner, sale_owner_user_id,
                  clean_text(payload.get("sale_assistant", ""), 120), clean_text(payload.get("interest", ""), 240),
                  clean_text(payload.get("note", ""), 1000), date_of_birth,
                  branch_label, clean_text(payload.get("tag", ""), 120),
@@ -11884,8 +12005,21 @@ class CenterEduService:
 
     def update_potential_customer(self, actor: sqlite3.Row, customer_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         current = self._potential_customer(actor, customer_id)
+        self._require_potential_customer_owner(actor, current)
+        current_owner_id = current["sale_owner_user_id"]
+        if current_owner_id in (None, ""):
+            current_owner_id = self._legacy_sale_owner_user_id(current["sale_owner"], tenant_id=self._crm_tenant_id(actor))
+        requested_owner = clean_text(payload.get("sale_owner", current["sale_owner"]), 120)
+        requested_owner_id = current_owner_id
+        if "sale_owner_user_id" in payload:
+            requested_owner_row = self._sale_owner_user(payload.get("sale_owner_user_id"), actor)
+            requested_owner_id = int(requested_owner_row["id"]) if requested_owner_row is not None else None
+        if (
+            self._crm_owner_token(requested_owner) != self._crm_owner_token(current["sale_owner"])
+            or requested_owner_id != (int(current_owner_id) if current_owner_id not in (None, "") else None)
+        ):
+            raise AppError(403, "FORBIDDEN", "Đổi nhân viên phụ trách bằng thao tác Chuyển khách hàng")
         if actor["role"] == "STAFF" and "Quản lý khách hàng tiềm năng" not in staff_permission_groups(actor):
-            requested_owner = clean_text(payload.get("sale_owner", current["sale_owner"]), 120)
             requested_branch_label = clean_text(payload.get("branch", current["branch"]), 120)
             raw_branch_id = payload.get("branch_id", current["branch_id"])
             try:
@@ -11893,8 +12027,7 @@ class CenterEduService:
             except (TypeError, ValueError):
                 requested_branch_id = None
             if (
-                requested_owner != str(current["sale_owner"] or "")
-                or requested_branch_label != str(current["branch"] or "")
+                requested_branch_label != str(current["branch"] or "")
                 or requested_branch_id != current["branch_id"]
             ):
                 raise AppError(403, "FORBIDDEN", "only CRM managers can reassign a prospect")
@@ -11962,7 +12095,7 @@ class CenterEduService:
             require_staff_group(actor, "Quản lý khách hàng tiềm năng")
         if not isinstance(payload, dict):
             raise AppError(400, "VALIDATION_ERROR", "request body must be an object")
-        unknown = sorted(set(payload) - {"ids", "sale_owner", "branch_id"})
+        unknown = sorted(set(payload) - {"ids", "sale_owner", "sale_owner_user_id", "branch_id"})
         if unknown:
             raise AppError(400, "VALIDATION_ERROR", "unknown fields: " + ", ".join(unknown))
         raw_ids = payload.get("ids")
@@ -11975,9 +12108,20 @@ class CenterEduService:
             ids.append(int(value))
         if len(set(ids)) != len(ids):
             raise AppError(400, "VALIDATION_ERROR", "prospect ids must be unique")
+        owner_user = self._sale_owner_user(payload.get("sale_owner_user_id"), actor)
         owner = clean_text(payload.get("sale_owner"), 120)
-        if not owner:
-            raise AppError(400, "VALIDATION_ERROR", "sale_owner is required")
+        if owner_user is None and owner:
+            owner_id = self._legacy_sale_owner_user_id(owner, tenant_id=self._crm_tenant_id(actor))
+            if owner_id is not None:
+                owner_user = self._sale_owner_user(owner_id, actor)
+        if owner_user is None:
+            raise AppError(400, "VALIDATION_ERROR", "Hãy chọn nhân viên sale từ danh sách để chuyển hồ sơ")
+        if owner and self._crm_owner_token(owner) not in {
+            self._crm_owner_token(owner_user["full_name"]), self._crm_owner_token(owner_user["username"])
+        }:
+            raise AppError(400, "VALIDATION_ERROR", "Tên và tài khoản nhân viên phụ trách không khớp")
+        owner = clean_text(owner_user["full_name"], 120)
+        owner_user_id = int(owner_user["id"])
 
         requested_branch = payload.get("branch_id")
         if requested_branch not in (None, ""):
@@ -12008,7 +12152,7 @@ class CenterEduService:
 
             placeholders = ",".join("?" for _ in ids)
             current_rows = self.db.execute(
-                f"SELECT id,sale_owner,branch,branch_id FROM potential_customers "
+                f"SELECT id,sale_owner,sale_owner_user_id,branch,branch_id FROM potential_customers "
                 f"WHERE deleted_at IS NULL AND id IN ({placeholders})",
                 ids,
             ).fetchall()
@@ -12020,17 +12164,18 @@ class CenterEduService:
             branch_actor = self.branch_actor(actor) if branch_id is not None else None
             for customer_id in ids:
                 current = by_id[customer_id]
+                self.require_entity_scope(actor, "potential_customer", customer_id)
                 if branch_id is None:
                     self.db.execute(
-                        "UPDATE potential_customers SET sale_owner=?,version=version+1,updated_at=CURRENT_TIMESTAMP "
+                        "UPDATE potential_customers SET sale_owner=?,sale_owner_user_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP "
                         "WHERE id=? AND deleted_at IS NULL",
-                        (owner, customer_id),
+                        (owner, owner_user_id, customer_id),
                     )
                 else:
                     self.db.execute(
-                        "UPDATE potential_customers SET sale_owner=?,branch=?,branch_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP "
+                        "UPDATE potential_customers SET sale_owner=?,sale_owner_user_id=?,branch=?,branch_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP "
                         "WHERE id=? AND deleted_at IS NULL",
-                        (owner, branch_name, branch_id, customer_id),
+                        (owner, owner_user_id, branch_name, branch_id, customer_id),
                     )
                     if branch_actor is not None:
                         self.branch_store.map_entity(
@@ -12039,7 +12184,9 @@ class CenterEduService:
                         )
                 self.audit(actor["id"], "BULK_TRANSFER", "potential_customer", customer_id, {
                     "from_sale_owner": str(current["sale_owner"] or ""),
+                    "from_sale_owner_user_id": current["sale_owner_user_id"],
                     "to_sale_owner": owner,
+                    "to_sale_owner_user_id": owner_user_id,
                     "from_branch_id": current["branch_id"],
                     "to_branch_id": branch_id if branch_id is not None else current["branch_id"],
                 }, commit=False)
@@ -12059,6 +12206,7 @@ class CenterEduService:
             "count": len(ids),
             "ids": ids,
             "sale_owner": owner,
+            "sale_owner_user_id": owner_user_id,
             "branch_id": branch_id,
             "branch": branch_name,
             "care_history_retained": True,
@@ -12067,6 +12215,7 @@ class CenterEduService:
     def delete_potential_customer(self, actor: sqlite3.Row, customer_id: Any) -> Dict[str, Any]:
         """Soft-delete an active prospect while preserving its care history."""
         current = self._potential_customer(actor, customer_id)
+        self._require_potential_customer_owner(actor, current)
         self.db.execute(
             "UPDATE potential_customers SET deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL",
             (current["id"],),
@@ -12077,6 +12226,7 @@ class CenterEduService:
 
     def add_potential_followup(self, actor: sqlite3.Row, customer_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         current = self._potential_customer(actor, customer_id)
+        self._require_potential_customer_owner(actor, current)
         action_type = clean_text(payload.get("action_type"), 24).upper()
         if action_type not in {"CALL", "MESSAGE", "NOTE", "APPOINTMENT"}:
             raise AppError(400, "VALIDATION_ERROR", "action_type is invalid")
@@ -12638,6 +12788,8 @@ class CenterEduService:
         require_role(actor, "ADMIN", "STAFF")
         lead_id = payload.get("potential_customer_id")
         lead = self._potential_customer(actor, lead_id) if lead_id not in (None, "") else None
+        if lead is not None:
+            self._require_potential_customer_owner(actor, lead)
         full_name = clean_text(payload.get("full_name"), 120)
         trial_date = self._date(payload.get("trial_date"), "trial_date")
         if not full_name:
@@ -12674,6 +12826,8 @@ class CenterEduService:
         require_role(actor, "ADMIN", "STAFF")
         lead_id = payload.get("potential_customer_id")
         lead = self._potential_customer(actor, lead_id) if lead_id not in (None, "") else None
+        if lead is not None:
+            self._require_potential_customer_owner(actor, lead)
         customer_name = clean_text(payload.get("customer_name"), 120)
         test_date = self._date(payload.get("test_date"), "test_date")
         if not customer_name:
@@ -13100,6 +13254,7 @@ def require_staff_finance_api(user: sqlite3.Row, path: str, *, write: bool = Fal
 
 _STAFF_READ_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("/api/crm/filter-options", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/crm/sale-owners", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
     ("/api/potential-customers/bulk-transfer", ("Quản lý khách hàng tiềm năng",)),
     ("/api/potential-customers", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
     ("/api/trial-registrations", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
@@ -13829,6 +13984,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 )})
             elif path == "/api/crm/filter-options":
                 self.send_json(200, {"ok": True, "data": self.service.crm_filter_options(user)})
+            elif path == "/api/crm/sale-owners":
+                self.send_json(200, {"ok": True, "data": self.service.crm_sale_owner_options(user)})
             elif path == "/api/enrollment-confirmations":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.enrollment_confirmations(

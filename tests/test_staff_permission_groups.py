@@ -183,6 +183,18 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "route": "/center/options", "data": {"name": "forbidden"},
         })[0], 403)
         self.assertEqual(sale.request("POST", "/api/classes", {"code": "DENIED-CLASS"})[0], 403)
+        for method, path, body in (
+            ("POST", "/api/classes/import", {"rows": []}),
+            ("POST", "/api/classes/workflow", {"student_ids": [1]}),
+            ("POST", "/api/classes/1/enrollments", {"student_id": 1}),
+            ("POST", "/api/classes/1/enrollments/1", {"status": "ENROLLED"}),
+            ("POST", "/api/enrollment-confirmations", {"id": 1, "status": "APPROVED"}),
+            ("POST", "/api/students", {"full_name": "Sale denied student"}),
+            ("DELETE", "/api/students/1", {}),
+            ("DELETE", "/api/finance/contracts/1", {}),
+        ):
+            with self.subTest(method=method, path=path):
+                self.assertEqual(sale.request(method, path, body)[0], 403)
         self.assertEqual(sale.request("GET", "/api/attendance/departure")[0], 403)
         self.assertEqual(sale.request("POST", "/api/attendance/departure", {
             "class_id": 1, "timetable_id": 1, "student_id": 1, "departure_status": "RETURNED",

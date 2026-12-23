@@ -14,14 +14,13 @@ function transferErrorMessage(error) {
 async function transferModal(centerEdu) {
   const [customerPayload, staffPayload, scopePayload] = await Promise.all([
     centerEdu.api('/api/potential-customers'),
-    centerEdu.api('/api/generated/screens?route=%2Fcenter%2Fstaff').catch(() => null),
+    centerEdu.api('/api/crm/sale-owners'),
     centerEdu.api('/api/branch-manager/scope'),
   ]);
   const data = customerPayload.data || [];
-  const staff = (staffPayload?.data?.records || [])
-    .map(row => row.data?.fullname || row.data?.full_name || row.data?.name)
-    .filter(Boolean);
-  const owners = [...new Set([...staff, ...data.map(row => row.sale_owner).filter(Boolean)])].sort((a,b) => a.localeCompare(b, 'vi'));
+  const staff = Array.isArray(staffPayload.data) ? staffPayload.data : [];
+  const ownerCounts = new Map();
+  staff.forEach(row => ownerCounts.set(String(row.full_name || ''), (ownerCounts.get(String(row.full_name || '')) || 0) + 1));
   const branches = (scopePayload.data?.branches || [])
     .filter(branch => String(branch.status || 'active').toLowerCase() === 'active')
     .map(branch => ({ id: String(branch.id), name: String(branch.name || branch.code || branch.id) }));
@@ -39,7 +38,7 @@ async function transferModal(centerEdu) {
         </div>
         <div class="form-grid">
           <label>Chi nhánh<select name="branch_id"><option value="">Giữ nguyên chi nhánh</option>${branches.map(branch => `<option value="${esc(branch.id)}">${esc(branch.name)}</option>`).join('')}</select></label>
-          <label>Nhân viên sale phụ trách<input name="sale_owner" list="potential-transfer-owners" autocomplete="off" placeholder="Chọn hoặc nhập tên nhân viên" required><datalist id="potential-transfer-owners">${owners.map(name => `<option value="${esc(name)}"></option>`).join('')}</datalist></label>
+          <label>Nhân viên sale phụ trách<select name="sale_owner_user_id" required><option value="">Chọn nhân viên sale</option>${staff.map(row => { const name = String(row.full_name || row.username || `Tài khoản ${row.id}`); const label = ownerCounts.get(name) > 1 ? `${name} · tài khoản #${row.id}` : name; return `<option value="${esc(row.id)}">${esc(label)}</option>`; }).join('')}</select></label>
         </div>
       </div>
       <div class="potential-transfer-footer">
@@ -80,10 +79,10 @@ async function transferModal(centerEdu) {
     event.preventDefault();
     if (saving) return;
     const values = new FormData(form);
-    const owner = String(values.get('sale_owner') || '').trim();
+    const owner = Number(values.get('sale_owner_user_id'));
     const ids = [...selected.options].map(option => Number(option.value));
     if (!owner || !ids.length) return;
-    const payload = { ids, sale_owner: owner };
+    const payload = { ids, sale_owner_user_id: owner };
     const branchId = String(values.get('branch_id') || '').trim();
     if (branchId) payload.branch_id = Number(branchId);
     saving = true;

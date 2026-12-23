@@ -115,7 +115,6 @@ try {
   await create.locator('[name=parent_name]').fill('Phụ huynh thử sau lưu');
   await create.locator('[name=parent_phone]').fill('0900000004');
   await create.locator('[name=parent_email]').fill('parent.postsave@example.test');
-  await create.locator('[name=sale_owner]').fill('Sale Post Save QA');
   await create.locator('.form-actions .primary').click();
   await create.waitFor({ state: 'detached' });
   await page.reload({ waitUntil: 'networkidle' });
@@ -292,7 +291,7 @@ try {
   const saleCreate = salePage.locator('.modal-backdrop').filter({ hasText: 'Tạo khách hàng tiềm năng' });
   await saleCreate.locator('[name=full_name]').fill('Khách Sale tự tạo');
   await saleCreate.locator('[name=phone]').fill('0900000003');
-  await saleCreate.locator('[name=sale_owner]').fill('Sale Post Save QA');
+  assert.match(await saleCreate.locator('[name=sale_owner_user_id]').inputValue(), /^[1-9]\d*$/);
   assert.ok(await saleCreate.locator('[name=branch_id]').inputValue(), 'Sale create form should receive a valid branch default');
   await capture(salePage, '10-sale-create-customer-form.png');
   await saleCreate.locator('.form-actions .primary').click();

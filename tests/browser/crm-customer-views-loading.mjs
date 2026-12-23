@@ -58,8 +58,12 @@ try {
     const branch = (await window.CenterEdu.api('/api/branch-manager/branches', { method: 'POST', body: {
       code: `QA-CRM-LOADING-${Date.now()}`, name: 'QA CRM loading branch',
     } })).data;
+    const sale = (await window.CenterEdu.api('/api/staff', { method: 'POST', body: {
+      fullname: 'QA Sale', username: `qa_sale_${Date.now()}`, email: `qa_sale_${Date.now()}@example.test`,
+      password: 'CustomerViewsQA123', branch_id: branch.id, roles: ['Nhân viên sale'],
+    } })).data;
     return (await window.CenterEdu.api('/api/potential-customers', { method: 'POST', body: {
-      full_name: 'QA CRM loading linked customer', phone: '0000000000', sale_owner: 'QA Sale', branch_id: branch.id,
+      full_name: 'QA CRM loading linked customer', phone: '0000000000', sale_owner_user_id: sale.id, branch_id: branch.id,
     } })).data;
   });
 
