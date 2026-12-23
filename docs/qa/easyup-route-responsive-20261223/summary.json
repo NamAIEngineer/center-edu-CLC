@@ -1,0 +1,46 @@
+{
+  "date": "2026-12-23",
+  "scope": "fresh disposable local SQLite; admin route rendering and responsive shell; local CRM, teacher and parent workflows",
+  "responsive": {
+    "routes": 137,
+    "viewport_widths": [360, 390, 430, 768, 1280, 1440],
+    "checks": 822,
+    "document_or_body_overflow_px_gt_2": 0,
+    "browser_or_navigation_failures": 0,
+    "screenshots": 82,
+    "screenshot_widths": [390, 1440]
+  },
+  "api_and_loading": {
+    "routes": 137,
+    "http_api_responses_status_400_or_higher": 0,
+    "failed_api_requests": 0,
+    "page_errors": 0,
+    "feedback_loaders_still_visible_after_5_seconds": 0
+  },
+  "crm_post_save": {
+    "result": "PASS",
+    "checks": 10,
+    "screenshots_preserved": 6,
+    "database": "temporary SQLite, deleted after test"
+  },
+  "roles": {
+    "teacher": "PASS: assigned-session attendance, homework, departure, permissions, reload and mobile",
+    "parent": "PASS: linked-child portal, account CRUD/password/filter, four sections, reload/logout and mobile",
+    "teacher_screenshots_preserved": 13,
+    "parent_screenshots_preserved": 8,
+    "databases": "temporary SQLite, deleted after tests"
+  },
+  "public_production_gets": {
+    "health_http_status": 200,
+    "app_js_sha256_matches_local": true,
+    "app_css_sha256_matches_local": true
+  },
+  "demo_and_video": {
+    "demo_login_page_http_status": 200,
+    "demo_login_form": "username and password; no visible center-code field",
+    "teacher_parent_login": "not retried; earlier supplied credentials had generic login failures",
+    "drive_video": "metadata and sparse frames only; teacher/parent authenticated screens not observed"
+  },
+  "runtime_changes": 0,
+  "production_deploy_needed": false
+}
