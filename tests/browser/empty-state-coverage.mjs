@@ -185,6 +185,44 @@ try {
       await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-api-recovered.png'), fullPage: true });
     }
   }
+  const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mobilePage = await mobileContext.newPage();
+  const mobilePageErrors = [];
+  mobilePage.on('pageerror', error => mobilePageErrors.push(error.message));
+  try {
+    await mobilePage.goto(base);
+    if (await mobilePage.locator('[name=login]').count()) {
+      await mobilePage.locator('[name=login]').fill('admin');
+      await mobilePage.locator('[name=password]').fill(password);
+      await mobilePage.locator('button[type=submit]').click();
+    }
+    await mobilePage.locator('#main-view:not([hidden])').waitFor();
+    await mobilePage.evaluate(target => navigate(target), '/');
+    await mobilePage.waitForFunction(() => !/Đang tải dữ liệu…/.test(document.querySelector('#screen')?.innerText || ''));
+    await mobilePage.waitForFunction(() => !document.querySelector('#request-feedback') || document.querySelector('#request-feedback').hidden);
+    const mobileEmpty = await mobilePage.evaluate(() => ({ width: innerWidth, documentWidth: document.documentElement.scrollWidth, cta: document.querySelector('#screen .empty-data-trigger')?.innerText, sidebarCollapsed: document.querySelector('#sidebar')?.classList.contains('collapsed') }));
+    assert.equal(mobileEmpty.width, 390);
+    assert.ok(mobileEmpty.documentWidth <= mobileEmpty.width, 'empty dashboard must not overflow the mobile viewport horizontally');
+    assert.equal(mobileEmpty.sidebarCollapsed, true, 'mobile first load must start with navigation collapsed');
+    assert.equal(mobileEmpty.cta, 'Xem cách bắt đầu');
+    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) await mobilePage.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-mobile.png'), fullPage: true });
+    await mobilePage.locator('#screen .empty-data-trigger').click();
+    const mobileGuide = mobilePage.locator('.empty-data-guide');
+    await mobileGuide.waitFor();
+    const guideBounds = await mobileGuide.boundingBox();
+    assert.ok(guideBounds && guideBounds.x >= 0 && guideBounds.x + guideBounds.width <= 390 && guideBounds.y >= 0 && guideBounds.y + guideBounds.height <= 844, 'guide dialog must fit the mobile viewport');
+    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) await mobilePage.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-guide-mobile.png'), fullPage: true });
+    await mobileGuide.locator('[data-empty-source]').first().click();
+    await mobilePage.waitForFunction(() => location.pathname === '/training/course/create' && !!document.querySelector('#screen input[name="name"]'));
+    await mobilePage.waitForFunction(() => !document.querySelector('#request-feedback') || document.querySelector('#request-feedback').hidden);
+    const mobileForm = await mobilePage.evaluate(() => ({ width: innerWidth, documentWidth: document.documentElement.scrollWidth, save: [...document.querySelectorAll('#screen button')].some(button => button.innerText.includes('Lưu và tiếp tục')) }));
+    assert.ok(mobileForm.documentWidth <= mobileForm.width, 'course create form must not overflow the mobile viewport horizontally');
+    assert.equal(mobileForm.save, true, 'mobile create form must expose its save action');
+    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) await mobilePage.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-create-form-mobile.png'), fullPage: true });
+    assert.deepEqual(mobilePageErrors, [], 'mobile guided create flow must not produce browser errors');
+  } finally {
+    await mobileContext.close();
+  }
   if (missing.length) console.log(`Missing first actions: ${JSON.stringify(missing)}`);
   assert.deepEqual(missing, [], 'empty screens without an input path');
   assert.deepEqual(dead, [], 'input buttons without a response');
