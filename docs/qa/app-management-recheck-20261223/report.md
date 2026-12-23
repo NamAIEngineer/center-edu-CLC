@@ -27,7 +27,7 @@ The PNG evidence is available in this checkout and is ignored by Git under `.git
 
 ## Scope boundary
 
-This confirms the local implementation of the requested registration period, active/locked app status, linked fee invoice and collection status. Exact demo app-management layout and role parity remain **UNKNOWN**; `APP-001` remains `IN_PROGRESS`. No new production write or deployment was made in this recheck.
+This confirms the local implementation of the requested registration period, active/locked app status, linked fee invoice and collection status. Exact demo app-management layout and role parity remain **UNKNOWN**; `APP-001` remains `IN_PROGRESS`. The later zero-fee section records one synthetic, unlinked production QA registration used to verify the live display; no invoice or payment was created for it.
 
 ## Production read-only check — 2026-12-23
 
@@ -58,6 +58,14 @@ This confirms the local implementation of the requested registration period, act
 - **FIX:** An unlinked registration with `fee_amount <= 0` now renders `Không thu phí`. Positive unlinked fees and invoice-backed `PENDING`/`PARTIAL`/`PAID` states retain their existing labels.
 - **PROOF:** Added browser assertions for the zero-fee label and disabled invoice action. The label assertion failed before the UI change; both assertions then passed in `tests/browser/app-management-invoice-workflow.mjs` on a disposable SQLite database, including invoice creation, partial/full payment sync, lock/unlock, deletion of the separate unlinked fixture, Sale permission guard, load retry and 390 px layout (0 px document overflow). `node --check` for both touched JavaScript files and `git diff --check` passed.
 - **SCREENSHOT:** [Zero-fee registration shown without a pending-charge label](screenshots/current-recheck/21-zero-fee-no-invoice.png). The PNG is present locally and ignored by Git under the repository's screenshot rule.
-- **RELEASE:** Runtime commit and production verification are pending. After deployment, verify the existing synthetic zero-fee row through the live UI, then delete only that unlinked QA registration. Do not delete its student, which is used by other QA evidence. `APP-001` remains `IN_PROGRESS` until the demo route/role parity and broader workflow checks are resolved.
+- **RELEASE:** Commit `321230c` is live. The release agent reported a valid pre-deploy backup/rollback target, active service, internal/public health and exact served `app.js` SHA. Independent controller checks confirmed HTTP 200 health and exact asset SHA; after reloading the authenticated QA page, the same synthetic row displayed `Không thu phí`, `Chưa tạo hóa đơn`, `Phí 0 VND`, with invoice creation disabled. The button's disabled appearance still needs a separate fix. After that fix is deployed, verify the final UI and delete only this unlinked QA registration. Do not delete its student, which is used by other QA evidence. `APP-001` remains `IN_PROGRESS` until demo route/role parity and broader workflow checks are resolved.
+
+## Disabled invoice action appearance — 2026-12-23
+
+- **FACT:** On the live synthetic zero-fee row after `321230c`, the invoice action was disabled in DOM but visually matched enabled `.ghost` buttons: transparent background, opacity `1`, and cursor `pointer`. A live screenshot was reviewed; the button was not clicked.
+- **FIX:** The app-management invoice action now has a visible pale background and border, readable text, and `not-allowed` cursor while disabled. Native disabled behavior still prevents invocation.
+- **PROOF:** Added browser assertions for both the native disabled state and its visual treatment. The style assertion failed before the CSS change and passed after it in `tests/browser/app-management-invoice-workflow.mjs` on disposable SQLite. The complete app-management flow passed, including linked invoice/payment synchronization, lock/unlock, safe deletion of a separate unlinked fixture, Sale guard, load retry, and 390 px layout with 0 px overflow. Both JavaScript syntax checks and `git diff --check` passed.
+- **SCREENSHOT:** [Disabled zero-fee invoice action is visibly unavailable](screenshots/current-recheck/21-zero-fee-no-invoice.png). This local PNG is ignored by Git under the screenshot rule.
+- **RELEASE:** CSS/browser-test commit is pending `main` publication and VPS deployment. The existing synthetic production row is retained until the final style is confirmed live; cleanup must delete only that unlinked registration, not its student.
 
 Status: IN_PROGRESS

@@ -957,6 +957,7 @@ textarea {
 .training-assessments-screen .screen-title h1{margin:0;font-size:18px;font-weight:600}
 .app-row-actions{display:flex;flex-wrap:wrap;gap:5px;min-width:180px}
 .app-row-actions .ghost{white-space:nowrap}
+.app-row-actions .app-invoice:disabled{cursor:not-allowed;background:#f3f4f6;color:#667085;border:1px solid #d0d5dd}
 .app-management-table .table-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
 .app-management-table table{min-width:1040px}
 .app-management-table th:first-child,.app-management-table td:first-child{min-width:210px}

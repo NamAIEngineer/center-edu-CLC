@@ -229,7 +229,10 @@ try {
   const secondRow = page.locator('#screen table tbody tr').filter({ hasText: 'Học viên đăng ký app chưa hóa đơn' });
   await secondRow.waitFor();
   await secondRow.getByText('Không thu phí', { exact: true }).waitFor();
-  assert.equal(await secondRow.getByRole('button', { name: 'Tạo hóa đơn' }).isDisabled(), true, 'a zero-fee registration must not create an invoice');
+  const zeroFeeInvoiceButton = secondRow.getByRole('button', { name: 'Tạo hóa đơn' });
+  assert.equal(await zeroFeeInvoiceButton.isDisabled(), true, 'a zero-fee registration must not create an invoice');
+  const disabledInvoiceStyle = await zeroFeeInvoiceButton.evaluate(button => ({ background: getComputedStyle(button).backgroundColor, cursor: getComputedStyle(button).cursor }));
+  assert.ok(disabledInvoiceStyle.background !== 'rgba(0, 0, 0, 0)' && disabledInvoiceStyle.cursor === 'not-allowed', 'a disabled zero-fee invoice action must look unavailable');
   await save(page, '21-zero-fee-no-invoice.png');
   await secondRow.getByRole('button', { name: 'Xóa đăng ký của Học viên đăng ký app chưa hóa đơn' }).click();
   const deleteDialog = page.getByRole('dialog', { name: 'Xóa đăng ký app' });
