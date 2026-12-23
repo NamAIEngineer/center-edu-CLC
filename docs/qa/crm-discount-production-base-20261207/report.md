@@ -89,3 +89,12 @@ A read-only GET to `https://easyupenglish.edu.vn/app.js` returned HTTP 200 with 
 - **FACT:** The reviewed live form screenshot is [`14-easyup-live-create-form-20261223.png`](screenshots/14-easyup-live-create-form-20261223.png). It shows the unsaved form and an empty list with no record details.
 - **LIMIT:** Local disposable browser evidence still covers create/edit/validation/loading/persistence/mobile behavior. This live check was read-only and does not prove production create/edit CRUD. Exact role-specific CRUD and broader app parity remain open.
 - **STATUS:** The raw field-name complaint is fixed and verified in the currently served UI. The broader promotion workflow remains **IN_PROGRESS** pending live CRUD/role parity evidence.
+
+## Current-checkout regression rerun — 2026-12-23
+
+- **FACT:** The focused browser workflow passed again on a newly bootstrapped loopback server and a disposable SQLite database. It exercised the first-run create action, localized fields, invalid dates/date ordering, gift selection and editable value, disabled saving state, create, reload, edit-only `Dùng chung`, status update, pause, and the 390 px mobile layout. The Playwright script completed with status `PASS`.
+- **FACT:** This rerun found one stale assertion in `tests/browser/crm-discount-form-production-base.mjs`: it expected the placeholder `Nhập tên ưu đãi`, while the customer-facing form and live capture use `Tạo ưu đãi`. The test expectation now matches the observed UI; no runtime product file changed.
+- **FACT:** The dated local captures are under [`current-recheck-20261223/`](screenshots/current-recheck-20261223/), including desktop create, saving state, mobile create, and edit screenshots. These are local QA screenshots on the generic `Center EDU` bootstrap tenant, not production branding evidence.
+- **FACT:** The temporary server was stopped and its whole disposable directory (including the database and SQLite sidecars) was removed after screenshots were copied. No workspace, demo, or production database was used or changed.
+- **LIMIT:** Production create/edit CRUD and exact demo empty-state parity remain unverified; this rerun does not close promotion role parity or the whole-app goal.
+- **STATUS:** Local promotion browser regression is **PASS**; broader promotion acceptance remains **IN_PROGRESS**.

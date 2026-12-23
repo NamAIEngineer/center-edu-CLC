@@ -89,7 +89,7 @@ try {
   assert.match(await modal.locator('[name="start_date"]').inputValue(), /^\d{2}-\d{2}-\d{4}$/);
   assert.equal(await modal.locator('[name="code"]').evaluate(node => node.required), true);
   assert.equal(await modal.locator('[name="name"]').evaluate(node => node.required), true);
-  assert.equal(await modal.locator('[name="name"]').getAttribute('placeholder'), 'Nhập tên ưu đãi');
+  assert.equal(await modal.locator('[name="name"]').getAttribute('placeholder'), 'Tạo ưu đãi');
   assert.match(await modal.locator('[name="code"]').inputValue(), /^DI-\d{5}$/);
   assert.equal(await modal.locator('[name="discount_value"]').inputValue(), '0');
   assert.equal(await modal.locator('[name="total_price_item"]').inputValue(), '0');
