@@ -23,3 +23,10 @@
 - **V2:** Controller independently checks any cited highest-priority finding against source/test artifacts before changing code.
 - **V3:** Any future runtime fix gets the smallest sufficient local proof, then an independent review, `main` publication, exact-SHA handoff to the VPS agent, and live verification.
 - **V4:** Settings slice evidence includes static/unit tests, disposable-browser CRUD and reload, 390 px checks and screenshots; the release agent must verify pre-release backup/rollback, deployed SHA, health and served asset hash before this slice is called live.
+
+## Progress checkpoint — 2026-12-23
+
+- Published class-filter interaction is live and independently checked; see `docs/qa/class-list-pagination-20261223/report.md`.
+- Current local CRM save-feedback slice passed its focused disposable Playwright and syntax/diff checks. Report and synthetic screenshots: `docs/qa/crm-customer-views-loading-20261223/report.md`.
+- CRM loading slice still needs `main` publication, release-owner deployment, and an independent live check. Exact CRM demo parity remains unknown.
+- Whole-app acceptance is **not complete**. Continue the original admissions → student/class → training → finance/report and all-role/print/teacher/parent/responsive/motion audit after the live check; preserve data boundaries and the single VPS release owner.

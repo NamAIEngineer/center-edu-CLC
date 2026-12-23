@@ -12,12 +12,29 @@ const val = (row, key) => esc(row?.[key] ?? '');
 const dateText = value => { const text=String(value??'').trim();if(!text)return '';const iso=text.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}:\d{2}))?/);if(iso)return esc(`${iso[4]?`${iso[4]} `:''}${iso[3]}/${iso[2]}/${iso[1]}`);return esc(text); };
 const cellText = (value, key) => ['care_date','date_of_birth','appointment_date','abandoned_at'].includes(key) ? dateText(value) : esc(value ?? '');
 const api = (host, path, options) => host.api(path, options);
+function setSubmitPending(form, button, label = 'Đang lưu…') {
+  const original = button.innerHTML;
+  const controls = [...form.querySelectorAll('button, input, select, textarea')].map(control => ({ control, disabled: control.disabled }));
+  controls.forEach(({ control }) => { control.disabled = true; });
+  button.classList.add('is-loading');
+  button.setAttribute('aria-busy', 'true');
+  form.setAttribute('aria-busy', 'true');
+  button.innerHTML = `<span class="button-spinner" aria-hidden="true"></span>${label}`;
+  return () => {
+    controls.forEach(({ control, disabled }) => { control.disabled = disabled; });
+    button.classList.remove('is-loading');
+    button.removeAttribute('aria-busy');
+    form.removeAttribute('aria-busy');
+    button.innerHTML = original;
+  };
+}
 const tabs = active => `<nav class="ref-tabs crm-customer-tabs" role="tablist">${[['Khách hàng tiềm năng','/crm/potential/index'],['Khách hàng thô',RAW],['Lịch sử chăm sóc',HISTORY]].map(([label,url])=>`<button class="ref-tab ${active===url?'active':''}" role="tab" aria-selected="${active===url}" type="button" data-view-route="${url}">${label}</button>`).join('')}</nav>`;
 const shell = (active, title, inner) => `<section class="crm-customer-view"><header class="crm-customer-heading"><h1>${title}</h1></header>${tabs(active)}${inner}</section>`;
 function addStyle() {
   if (document.querySelector('#crm-customer-view-style')) return;
   const style=document.createElement('style'); style.id='crm-customer-view-style';
   style.textContent=`.crm-raw-summary{display:flex;align-items:center;gap:5px;min-height:54px;margin:0 0 14px;padding:0 24px;background:#fff;border:1px solid #edf0f6;border-radius:4px;color:#46516a;font-size:13px}.crm-raw-summary:before{content:"▥";margin-right:8px;color:#252a31;font-size:22px}.crm-raw-summary span:nth-child(1){color:#36a3f7}.crm-raw-summary span:nth-child(2){color:#f4516c}.crm-raw-summary span:nth-child(3){color:#555}.crm-customer-view{background:#fff;border:1px solid #edf0f6;border-radius:4px;padding:0 22px 20px;min-width:0}.crm-customer-heading{display:none}.crm-customer-tabs{margin:0 -1px 16px;min-height:58px;border-bottom:1px solid #edf0f6}.crm-customer-tabs .ref-tab{height:58px}.crm-customer-actions,.crm-customer-filters,.crm-history-filters{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:14px 0}.crm-customer-actions{justify-content:flex-end}.crm-customer-view button,.crm-customer-view input,.crm-customer-view select,.crm-customer-view textarea{font:inherit}.crm-customer-filters input,.crm-customer-filters select,.crm-history-filters input,.crm-history-filters select,.crm-raw-form input,.crm-raw-form textarea,.crm-history-form input,.crm-history-form select,.crm-history-form textarea{min-height:36px;border:1px solid #e1e5ef;border-radius:3px;padding:7px 10px;max-width:100%;color:#59677e;background:#fff}.crm-customer-filters input{min-width:220px}.crm-customer-actions button,.crm-customer-view .crm-action{border:0;border-radius:3px;padding:9px 13px;background:#6869dc;color:white;cursor:pointer}.crm-customer-view .crm-action.ghost{background:#f4f6fa;color:#53627c;border:1px solid #e1e5ef}.crm-customer-view .crm-action.danger{background:#d66676}.crm-customer-table-wrap{overflow:auto;border:1px solid #edf0f6}.crm-customer-table{width:100%;border-collapse:collapse;min-width:1120px;font-size:13px}.crm-history-table{min-width:2000px}.crm-customer-table th,.crm-customer-table td{border:1px solid #edf0f6;padding:10px 9px;text-align:left;vertical-align:top;white-space:normal;max-width:220px}.crm-customer-table th{background:#fafbfd;font-weight:600}.crm-row-actions{display:flex;gap:5px;white-space:nowrap}.crm-row-actions button{padding:5px 8px!important}.crm-customer-pager{display:flex;align-items:center;justify-content:flex-end;gap:8px;padding:12px 0;color:#66748a;font-size:12px}.crm-customer-pager select{padding:5px;border:1px solid #e1e5ef;border-radius:3px}.crm-customer-modal-backdrop{position:fixed;inset:0;background:#15243b66;display:grid;place-items:center;z-index:1000;padding:18px}.crm-customer-modal{width:min(680px,100%);max-height:90vh;overflow:auto;background:#fff;border-radius:5px;padding:22px;box-shadow:0 12px 50px #17284238}.crm-customer-modal h2{margin:0 0 18px}.crm-raw-form,.crm-history-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.crm-raw-form label,.crm-history-form label{display:grid;gap:5px;color:#59677e;font-size:13px}.crm-raw-form label.wide,.crm-history-form label.wide{grid-column:1/-1}.crm-form-buttons{grid-column:1/-1;display:flex;justify-content:flex-end;gap:8px;margin-top:8px}.crm-customer-error{color:#c23f51;min-height:18px}.crm-history-filters select{min-width:160px}.crm-transfer-summary{padding:12px;background:#f4f8fc;color:#168fcd;border:1px solid #e4eef8;border-radius:4px}.crm-transfer-choice{display:grid;grid-template-columns:140px minmax(0,1fr);align-items:center;gap:14px;margin:18px 0}.crm-transfer-choice select{min-height:36px;border:1px solid #e1e5ef;border-radius:3px;padding:7px;background:#fff}.crm-history-filters select{min-width:180px}@media(max-width:700px){.crm-raw-summary{padding:0 12px;flex-wrap:wrap}.crm-customer-view{padding:0 12px 14px}.crm-customer-filters input{min-width:min(220px,100%)}.crm-customer-actions{justify-content:flex-start}.crm-raw-form,.crm-history-form{grid-template-columns:minmax(0,1fr)}.crm-raw-form label.wide,.crm-history-form label.wide{grid-column:auto}.crm-customer-tabs{gap:12px;overflow:auto}.crm-customer-tabs .ref-tab{white-space:nowrap}.crm-transfer-choice{grid-template-columns:minmax(0,1fr)}}`;
+  style.textContent += '.crm-customer-modal .crm-action.is-loading:disabled{background-color:#6869dc;color:#fff;opacity:1;cursor:wait}';
   document.head.append(style);
 }
 function downloadCsv(filename, headers, rows) {
@@ -83,7 +100,34 @@ async function renderRaw(screen, host) {
     screen.innerHTML=`<section class="crm-raw-summary"><span>Mới thêm: <b>${summary.new}</b></span><span>Bị trả lại: <b>${summary.rejected}</b></span><span>Không có nhu cầu: <b>${summary.uninterested}</b></span></section>`+shell(RAW,'Khách hàng thô',`<div class="crm-customer-actions"><button type="button" class="crm-action" data-transfer>Chuyển khách hàng</button><button type="button" class="crm-action ghost" data-filter>Lọc</button><button type="button" class="crm-action ghost" data-delete-selected>Xóa</button><button type="button" class="crm-action ghost" data-upload>Upload</button><button type="button" class="crm-action ghost" data-export>Tải xuống</button><button type="button" class="crm-action" data-create>Tạo khách hàng</button><input hidden type="file" accept=".csv,text/csv" data-file></div><div class="crm-customer-filters"><input aria-label="Tìm kiếm..." placeholder="Tìm kiếm..." value="${esc(query)}"><select aria-label="Số bản ghi">${[5,10,25,50,100,200].map(n=>`<option ${n===pageSize?'selected':''}>${n}</option>`).join('')}</select></div>${table}<footer class="crm-customer-pager">Hiển thị ${filtered.length?(page-1)*pageSize+1:0} đến ${Math.min(page*pageSize,filtered.length)} của ${filtered.length} bản ghi <button class="crm-action ghost" data-page="-1" ${page<=1?'disabled':''}>‹</button><span>${page}</span><button class="crm-action ghost" data-page="1" ${page>=pages?'disabled':''}>›</button></footer>`);
     routeTabs(screen,host);screen.querySelector('.crm-customer-filters input').addEventListener('input',e=>{query=e.target.value});screen.querySelector('[data-filter]').addEventListener('click',()=>{page=1;draw()});screen.querySelector('[data-transfer]').addEventListener('click',async()=>{try{await transferRawModal(rows,host,refresh)}catch(err){alert(err.message)}});screen.querySelector('.crm-customer-filters select').addEventListener('change',e=>{pageSize=Number(e.target.value);page=1;draw()});screen.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{page+=Number(b.dataset.page);draw()}));screen.querySelector('[data-create]').addEventListener('click',()=>rawForm(null));screen.querySelector('[data-select-page]').addEventListener('change',e=>{visible.forEach(row=>e.target.checked?selectedRows.add(String(row.id)):selectedRows.delete(String(row.id)));draw()});screen.querySelectorAll('[data-select-row]').forEach(box=>box.addEventListener('change',()=>{box.checked?selectedRows.add(box.dataset.selectRow):selectedRows.delete(box.dataset.selectRow)}));screen.querySelector('[data-delete-selected]').addEventListener('click',async()=>{if(!selectedRows.size)return;if(!window.confirm(`Xóa ${selectedRows.size} khách hàng đã chọn?`))return;try{for(const id of selectedRows){const row=rows.find(item=>String(item.id)===String(id));if(row)await api(host,rawDeletePath(RAW,row),{method:'DELETE'});}selectedRows.clear();await refresh()}catch(e){alert(e.message)}});screen.querySelectorAll('[data-edit]').forEach(b=>b.addEventListener('click',()=>rawForm(rows.find(row=>String(row.id)===b.dataset.edit))));screen.querySelectorAll('[data-delete]').forEach(b=>b.addEventListener('click',async()=>{if(!window.confirm('Xóa khách hàng thô này?'))return;const row=rows.find(item=>String(item.id)===String(b.dataset.delete));if(!row)return;try{await api(host,rawDeletePath(RAW,row),{method:'DELETE'});await refresh()}catch(e){alert(e.message)}}));screen.querySelector('[data-export]').addEventListener('click',()=>downloadCsv('khach-hang-tho.csv',cols,filtered.map((row,i)=>[i+1,'',row.full_name,row.sale_owner,row.source_group,row.source,row.status,row.abandoned_at,row.performed_by,row.conversion_note,row.note,row.last_care,''])));screen.querySelector('[data-upload]').addEventListener('click',()=>screen.querySelector('[data-file]').click());screen.querySelector('[data-file]').addEventListener('change',async e=>{const file=e.target.files?.[0];if(!file)return;let completed=0;try{const text=await file.text();const dataRows=rawCsvRows(text);const hash=[...text].reduce((value,char)=>Math.imul(value^char.charCodeAt(0),16777619)>>>0,2166136261).toString(16);const current=(await api(host,`/api/generated/screens?route=${encodeURIComponent(RAW)}`)).data?.records||[];const existing=new Map(current.filter(row=>row.data?.import_key).map(row=>[row.data.import_key,row.data]));for(let index=0;index<dataRows.length;index++){const data=dataRows[index];data.import_key=`csv-${hash}-${index+1}`;if(existing.has(data.import_key)){if(rawIdentity(existing.get(data.import_key))!==rawIdentity(data))throw new Error(`Dòng ${index+1} trùng mã nhập nhưng dữ liệu khác; không ghi đè.`);continue}await api(host,'/api/generated/screens',{method:'POST',body:{route:RAW,data}});completed++}await refresh();alert(`Đã nhập ${completed} dòng${dataRows.length>completed?`; bỏ qua ${dataRows.length-completed} dòng đã nhập trước đó`:''}.`)}catch(err){await refresh();alert(`Nhập CSV dừng sau ${completed} dòng đã lưu. ${err.message} Mã nhập theo tệp giúp bỏ qua các dòng này khi chọn lại đúng tệp.`)}finally{e.target.value=''}});
   };
-  const rawForm=(row)=>{const fields=RAW_FIELDS.map(([key,label,kind])=>`<label>${esc(label)}<input name="${key}" ${kind==='date'?'type="date"':''} value="${val(row,key)}" ${key==='full_name'?'required':''}></label>`).join('');const wrap=modal(row?'Sửa khách hàng thô':'Tạo khách hàng thô',`<form class="crm-raw-form">${fields}<p class="crm-customer-error wide"></p><div class="crm-form-buttons"><button type="button" class="crm-action ghost" data-close>Hủy</button><button class="crm-action" type="submit">Lưu</button></div></form>`);wrap.querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));const button=e.currentTarget.querySelector('[type=submit]');button.disabled=true;try{const url=row?`/api/generated/screens/${row.id}`:'/api/generated/screens';await api(host,url,{method:row?'POST':'POST',body:{route:RAW,data}});wrap.remove();await refresh()}catch(err){button.disabled=false;wrap.querySelector('.crm-customer-error').textContent=err.message}})};
+  const rawForm = row => {
+    const fields = RAW_FIELDS.map(([key, label, kind]) => `<label>${esc(label)}<input name="${key}" ${kind === 'date' ? 'type="date"' : ''} value="${val(row, key)}" ${key === 'full_name' ? 'required' : ''}></label>`).join('');
+    const wrap = modal(row ? 'Sửa khách hàng thô' : 'Tạo khách hàng thô', `<form class="crm-raw-form">${fields}<p class="crm-customer-error wide" role="alert"></p><div class="crm-form-buttons"><button type="button" class="crm-action ghost" data-close>Hủy</button><button class="crm-action" type="submit">Lưu</button></div></form>`);
+    const form = wrap.querySelector('form');
+    const button = form.querySelector('[type=submit]');
+    const error = wrap.querySelector('.crm-customer-error');
+    let saving = false;
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (saving) return;
+      saving = true;
+      error.textContent = '';
+      const data = Object.fromEntries(new FormData(form));
+      const restore = setSubmitPending(form, button);
+      try {
+        const url = row ? `/api/generated/screens/${row.id}` : '/api/generated/screens';
+        await api(host, url, { method: 'POST', body: { route: RAW, data } });
+        wrap.remove();
+        await refresh();
+      } catch (reason) {
+        if (wrap.isConnected) error.textContent = reason.message;
+      } finally {
+        restore();
+        saving = false;
+      }
+    });
+    return wrap;
+  };
   screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>';await refresh();return true;
 }
 async function renderHistory(screen, host) {
@@ -95,7 +139,36 @@ async function renderHistory(screen, host) {
     screen.innerHTML=shell(HISTORY,'Lịch sử chăm sóc',`<div class="crm-customer-actions"><button class="crm-action ghost" data-export>Excel</button><button class="crm-action" data-create-history>Tạo lịch sử chăm sóc</button><button class="crm-action ghost" data-upload-history>Upload</button></div><div class="crm-history-filters"><input type="search" placeholder="Tạo lịch sử chăm sóc" value="${esc(draftQuery)}"><select aria-label="Nhân viên sale"><option value="">Tất cả</option>${names.map(n=>`<option ${n===draftSaleOwner?'selected':''}>${esc(n)}</option>`).join('')}</select><button class="crm-action ghost" data-filter>Lọc</button><select aria-label="Số bản ghi">${[10,25,50,100].map(n=>`<option ${n===pageSize?'selected':''}>${n}</option>`).join('')}</select></div>${table}<footer class="crm-customer-pager">Hiển thị ${filtered.length?(page-1)*pageSize+1:0} đến ${Math.min(page*pageSize,filtered.length)} của ${filtered.length} bản ghi <button class="crm-action ghost" data-page="-1" ${page<=1?'disabled':''}>‹</button><span>${page}</span><button class="crm-action ghost" data-page="1" ${page>=pages?'disabled':''}>›</button></footer>`);
     routeTabs(screen,host);const sels=screen.querySelectorAll('.crm-history-filters select');sels[0].addEventListener('change',e=>{draftSaleOwner=e.target.value});sels[1].addEventListener('change',e=>{pageSize=Number(e.target.value);page=1;draw()});screen.querySelector('.crm-history-filters input').addEventListener('input',e=>{draftQuery=e.target.value});screen.querySelector('[data-filter]').addEventListener('click',()=>{query=draftQuery;saleOwner=draftSaleOwner;page=1;draw()});screen.querySelectorAll('[data-page]').forEach(b=>b.addEventListener('click',()=>{page+=Number(b.dataset.page);draw()}));screen.querySelector('[data-export]').addEventListener('click',()=>downloadCsv('lich-su-cham-soc.csv',cols,filtered.map(row=>[row.care_number,...keys.slice(1).map(k=>row[k]||''),''])));screen.querySelector('[data-create-history]').addEventListener('click',()=>historyForm());screen.querySelector('[data-upload-history]').addEventListener('click',()=>{history.pushState({},'','/crm/upload_follow_up');window.dispatchEvent(new PopStateEvent('popstate'))});
   };
-  const historyForm=async()=>{try{customers=(await api(host,'/api/potential-customers')).data||[]}catch(err){alert(err.message);return}const wrap=modal('Tạo lịch sử chăm sóc',`<form class="crm-history-form"><label class="wide">Khách hàng<select name="id" required><option value="">Chọn khách hàng</option>${customers.map(c=>`<option value="${esc(c.id)}">${esc(c.full_name)} — ${esc(c.customer_code)}</option>`).join('')}</select></label><label>Hình thức<select name="action_type"><option value="CALL">Gọi</option><option value="MESSAGE">Nhắn tin</option><option value="APPOINTMENT">Gặp trực tiếp</option><option value="NOTE">Ghi chú</option></select></label><label>Kết quả<input name="outcome"></label><label class="wide">Nội dung<textarea name="note" rows="4" required></textarea></label><label class="wide">Ngày hẹn tiếp theo<input name="next_follow_up_at" type="datetime-local"></label><p class="crm-customer-error wide"></p><div class="crm-form-buttons"><button type="button" class="crm-action ghost" data-close>Hủy</button><button class="crm-action" type="submit">Lưu</button></div></form>`);wrap.querySelector('form').addEventListener('submit',async e=>{e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));const id=data.id;delete data.id;if(data.next_follow_up_at)data.next_follow_up_at=data.next_follow_up_at.replace('T',' ');try{await api(host,`/api/potential-customers/${encodeURIComponent(id)}/followups`,{method:'POST',body:data});wrap.remove();await load()}catch(err){wrap.querySelector('.crm-customer-error').textContent=err.message}})};
+const historyForm = async () => {
+  try { customers = (await api(host, '/api/potential-customers')).data || []; }
+  catch (reason) { alert(reason.message); return; }
+  const wrap = modal('Tạo lịch sử chăm sóc', `<form class="crm-history-form"><label class="wide">Khách hàng<select name="id" required><option value="">Chọn khách hàng</option>${customers.map(customer => `<option value="${esc(customer.id)}">${esc(customer.full_name)} — ${esc(customer.customer_code)}</option>`).join('')}</select></label><label>Hình thức<select name="action_type"><option value="CALL">Gọi</option><option value="MESSAGE">Nhắn tin</option><option value="APPOINTMENT">Gặp trực tiếp</option><option value="NOTE">Ghi chú</option></select></label><label>Kết quả<input name="outcome"></label><label class="wide">Nội dung<textarea name="note" rows="4" required></textarea></label><label class="wide">Ngày hẹn tiếp theo<input name="next_follow_up_at" type="datetime-local"></label><p class="crm-customer-error wide" role="alert"></p><div class="crm-form-buttons"><button type="button" class="crm-action ghost" data-close>Hủy</button><button class="crm-action" type="submit">Lưu</button></div></form>`);
+  const form = wrap.querySelector('form');
+  const button = form.querySelector('[type=submit]');
+  const error = wrap.querySelector('.crm-customer-error');
+  let saving = false;
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (saving) return;
+    saving = true;
+    error.textContent = '';
+    const data = Object.fromEntries(new FormData(form));
+    const id = data.id;
+    delete data.id;
+    if (data.next_follow_up_at) data.next_follow_up_at = data.next_follow_up_at.replace('T', ' ');
+    const restore = setSubmitPending(form, button);
+    try {
+      await api(host, `/api/potential-customers/${encodeURIComponent(id)}/followups`, { method: 'POST', body: data });
+      wrap.remove();
+      await load();
+    } catch (reason) {
+      if (wrap.isConnected) error.textContent = reason.message;
+    } finally {
+      restore();
+      saving = false;
+    }
+  });
+};
   screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>';await load();return true;
 }
 export function registerCustomerViews(host) { if(!host?.registerScreen)return false;host.registerScreen(RAW,(screen)=>renderRaw(screen,host));host.registerScreen(HISTORY,(screen)=>renderHistory(screen,host));return true; }
