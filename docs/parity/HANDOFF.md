@@ -366,3 +366,9 @@ The same full-app goal remains `active`; no replacement goal was created. Scope 
 - The first page-2 screenshot captured a sticky header midway down the full-page image because the browser had scrolled to pagination. The test helper now returns to scroll position zero before each capture; a second full run passed and the corrected 14 screenshots were visually reviewed. Selected evidence is in `docs/qa/finance-transfer-workflow-20261223/report.md`. The responsive table scrolls within the page region without document overflow.
 - The test fixture database is removed by its cleanup path. No reference-demo or production records were written. This is a local UI check and does not close finance role/demo parity, debt/revenue semantics or the missing invoice print fields recorded under `FIN-001`.
 - No runtime source changed; no VPS deployment was needed.
+
+## Report workflows recheck — 2026-12-23
+
+- Four local report browser tests passed. The learning-registration report recovered from a simulated fetch failure with localized retry guidance, kept branch/class filtering consistent, translated the entered date range to ISO request values, and preserved the values after a delayed screen update. CRM care-center/group/sale tabs and grouped headers matched the recorded reference structure. Finance debt showed 36 UI columns and matching CSV header tail. Learning-registration/student-pause stable columns (12/10) and teacher-hours date columns matched their filters.
+- New evidence and four failure/recovery/filter screenshots: `docs/qa/report-workflows-20261223/report.md`. The 390/1440 debt screenshots link to the fresh all-route captures.
+- The browser runs used local temporary SQLite databases, cleaned after each run. These results do not establish report formulas or exact live demo parity. `REP-001` stays IN_PROGRESS; no runtime source changed.
