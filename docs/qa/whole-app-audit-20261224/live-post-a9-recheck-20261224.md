@@ -18,6 +18,10 @@
 - **FACT:** read-only printing of the existing invoice `HD-MXGD6CF3` produced a one-page PDF. Its row was already marked QA-only, with zero paid and a remaining balance, and remained unchanged on reloading the list. The rendered PDF includes the live EasyUp logo and center name/address/hotline/website, invoice and contract codes, QA learner/guardian contacts, course line, total, paid amount and debt. No payment was recorded.
 - **FACT — teacher/parent demo login recheck:** in a fresh isolated browser profile, one sign-in attempt for the supplied teacher account and one for the supplied parent account both remained on `/login` and showed `Đăng nhập không thành công. Vui lòng kiểm tra lại tên đăng nhập, mật khẩu`. Neither role reached an authenticated page; no business CRUD action was issued. Cause and role UI remain **UNKNOWN**.
 
+## Demo route parity recheck
+
+- **FACT:** read-only navigation to `https://demo.center.edu.vn/center/app-management` returned the demo's 404 page: `OOPS! Trang bạn truy cập không tồn tại. Vui lòng kiểm tra lại đường dẫn`. Screenshot: [demo App Management 404](screenshots/live-demo-app-management-404-20261224.png). No data action was attempted. The local App Management lifecycle is covered by disposable-database browser/API tests in [`app-management-recheck-20261223`](../app-management-recheck-20261223/report.md); there is no demo route here to compare against.
+
 ## Isolated local invoice proof with current EasyUp logo
 
 - Public `GET https://easyupenglish.edu.vn/api/brand` returned the expected name, address, hotline and website plus a PNG logo. The PNG was used only as a test asset; the browser harness created and removed a temporary SQLite database.
