@@ -33,6 +33,7 @@ class W5FinancePaymentReportTest(unittest.TestCase):
                 ('I-02', 'C-02', 'Trần Bình', 250000, 'CONFIRMED', 'cash', '2026-11-02', 'Cơ sở 1', '2026-11-02', ''),
                 ('I-03', 'C-03', 'Lê Chi', 500000, 'PENDING', 'Ví CO', '2026-11-03', 'Cơ sở 2', '2026-11-03', ''),
                 ('I-04', 'C-04', 'Đỗ Dũng', 900000, 'CONFIRMED', '9PAY', '2026-10-31', 'Cơ sở 2', '2026-10-31', ''),
+                ('I-05', 'C-05', 'Phạm Hà', 120000, 'REJECTED', 'Ví CO', '2026-11-03', 'Cơ sở 3', '2026-11-03', ''),
             ],
         )
         self.db.commit()
@@ -42,16 +43,17 @@ class W5FinancePaymentReportTest(unittest.TestCase):
     def tearDown(self):
         self.db.close()
 
-    def test_payment_aggregate_uses_named_dates_and_vietnamese_methods(self):
+    def test_payment_aggregate_uses_confirmed_receipts_only(self):
         rows = list(self.provider.query_report(entity='report_finance_payment_index', filters={
             'from_date': '2026-11-01', 'to_date': '2026-11-03',
         }))
-        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(rows), 1)
         by_center = {row['trung_tam']: row for row in rows}
         self.assertEqual(by_center['Cơ sở 1']['chuyen_khoan'], 1000000)
         self.assertEqual(by_center['Cơ sở 1']['tien_mat'], 250000)
         self.assertEqual(by_center['Cơ sở 1']['tong_doanh_thu'], 1250000)
-        self.assertEqual(by_center['Cơ sở 2']['vi_co'], 500000)
+        self.assertNotIn('Cơ sở 2', by_center, 'pending invoice must not count as collected revenue')
+        self.assertNotIn('Cơ sở 3', by_center, 'rejected invoice must not count as collected revenue')
 
     def test_report_projection_and_csv_export_keep_reference_columns(self):
         result = self.engine.run('/report/finance/payment/index', filters={'from_date': '2026-11-01', 'to_date': '2026-11-02'})

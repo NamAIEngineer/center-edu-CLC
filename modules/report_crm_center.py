@@ -279,10 +279,20 @@ def _attach_invoice_receipts(rows: list[dict[str, Any]], db: sqlite3.Connection 
         if not CrmCenterReportAdapter._exists(db, "finance_bills"):
             return rows
         receipts: dict[str, dict[str, Any]] = {}
-        for bill in db.execute(
-            """SELECT contract_code, invoice_code, payment_amount, payment_method, invoice_date
-               FROM finance_bills WHERE COALESCE(contract_code,'')<>'' ORDER BY invoice_date, id"""
-        ).fetchall():
+        # A bill records a proposed/actual receipt amount, but it is not part
+        # of recognized collections until Finance or Director confirms it.
+        # Keep the CRM report's "Thực thu" projection on that same boundary.
+        # Older schemas without a confirmation field cannot prove collection,
+        # so they contribute no invoice receipts here.
+        confirmed_bills = []
+        if CrmCenterReportAdapter._has_column(db, "finance_bills", "confirmation_status"):
+            confirmed_bills = db.execute(
+                """SELECT contract_code, invoice_code, payment_amount, payment_method, invoice_date
+                   FROM finance_bills
+                   WHERE COALESCE(contract_code,'')<>'' AND confirmation_status='CONFIRMED'
+                   ORDER BY invoice_date, id"""
+            ).fetchall()
+        for bill in confirmed_bills:
             entry = receipts.setdefault(str(bill["contract_code"]), {"paid": 0.0, "codes": [], "methods": [], "date": None})
             entry["paid"] += float(bill["payment_amount"] or 0)
             if bill["invoice_code"]:

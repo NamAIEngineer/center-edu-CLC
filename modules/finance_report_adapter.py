@@ -275,7 +275,11 @@ class FinanceReportProvider:
 
     def _payment(self, f: Mapping[str, Any]) -> list[dict[str, Any]]:
         totals: dict[str, dict[str, Any]] = {}
-        for row in self._bills(f, presentation=False):
+        # This route is explicitly a collected-revenue report by payment
+        # method. A pending or rejected invoice may carry a proposed receipt
+        # amount, but it is not collected revenue until approval.
+        confirmed_filters = {**f, "confirmation_status": "CONFIRMED"}
+        for row in self._bills(confirmed_filters, presentation=False):
             center = str(row.get("center") or "")
             out = totals.setdefault(center, {"trung_tam": center, **{key: 0 for key in PAYMENT_METHOD_KEYS}, "tong_doanh_thu": 0})
             amount = _num(row.get("payment_amount")); out["tong_doanh_thu"] += amount

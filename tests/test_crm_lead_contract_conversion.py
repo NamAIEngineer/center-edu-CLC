@@ -109,6 +109,25 @@ class CrmLeadContractConversionTests(unittest.TestCase):
         self.assertIsNotNone(confirmation)
         self.assertEqual(confirmation["status"], "PENDING")
 
+        invoice = self.service.add_finance_bill(self.actor, {
+            "invoice_code": "QA-LEAD-CONTRACT-001-INVOICE",
+            "contract_code": contract["contract_code"],
+            "customer_name": lead["full_name"],
+            "total_amount": contract["total_amount"],
+            "payment_amount": 1000000,
+            "invoice_date": "2026-12-09",
+        })
+        confirmed_invoice = self.service.confirm_finance_bill(self.actor, invoice["id"])
+        self.assertEqual(confirmed_invoice["confirmation_status"], "CONFIRMED")
+        self.assertEqual(
+            self.service.db.execute(
+                "SELECT status FROM enrollment_confirmations WHERE contract_code=?",
+                (contract["contract_code"],),
+            ).fetchone()["status"],
+            "PENDING",
+            "invoice approval must not implicitly confirm enrollment",
+        )
+
         self.service.db.close()
         self.service = CenterEduService(self.db_path)
         self.actor = self.service.db.execute("SELECT * FROM users WHERE role='ADMIN' ORDER BY id LIMIT 1").fetchone()
