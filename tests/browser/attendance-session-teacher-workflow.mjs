@@ -80,6 +80,7 @@ try {
   } })).data;
   const course = (await api(admin, '/api/courses', { method: 'POST', body: {
     code: 'A10-SESSION-TEACHER', name: 'A10 kiểm tra điểm danh', sessions_count: 2,
+    daily_evaluation: 'A10 đánh giá điểm danh',
   } })).data;
   const branch = (await api(admin, '/api/branch-manager/branches')).data[0];
   assert.ok(branch?.id, 'production-bootstrap must create the QA branch');

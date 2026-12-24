@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,6 +10,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const root = process.cwd();
 const dir = mkdtempSync(join(tmpdir(), 'center-edu-parent-portal-'));
+const dbPath = join(dir, 'parent.sqlite3');
 const password = 'parent-portal-disposable-admin';
 const parentPassword = 'parent-portal-browser-test';
 const probe = net.createServer();
@@ -17,7 +18,7 @@ await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
 const port = probe.address().port;
 await new Promise(resolve => probe.close(resolve));
 const base = `http://127.0.0.1:${port}`;
-const server = spawn('python3', ['app.py', '--host', '127.0.0.1', '--port', String(port), '--db', join(dir, 'parent.sqlite3')], {
+const server = spawn('python3', ['app.py', '--host', '127.0.0.1', '--port', String(port), '--db', dbPath], {
   cwd: root,
   env: { ...process.env, CENTER_EDU_DEMO_PASSWORD: password },
   stdio: ['ignore', 'pipe', 'pipe'],
@@ -74,6 +75,43 @@ try {
     return { studentId: student.id, studentName: student.full_name, studentCode: student.student_code, branchId: branch.id,
       code: `PARENT-PORTAL-${suffix}`, username: `PARENT-PORTAL-${suffix}` };
   });
+
+  const learningFixture = await page.evaluate(async ({ branchId, studentId }) => {
+    const course = (await CenterEdu.api('/api/courses', { method: 'POST', body: {
+      code: `PARENT-COURSE-${Date.now()}`, name: 'Khóa học cổng phụ huynh', sessions_count: 2,
+      daily_evaluation: 'Đánh giá cổng phụ huynh',
+    } })).data;
+    const classroom = (await CenterEdu.api('/api/classes', { method: 'POST', body: {
+      course_id: course.id, code: `PARENT-CLASS-${Date.now()}`, name: 'Lớp phụ huynh kiểm thử',
+      status: 'OPEN', branch_id: branchId,
+    } })).data;
+    await CenterEdu.api(`/api/classes/${classroom.id}/enrollments`, { method: 'POST', body: { student_id: studentId } });
+    const sessionDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+    const session = (await CenterEdu.api('/api/timetable', { method: 'POST', body: {
+      class_id: classroom.id, session_date: sessionDate, start_time: '18:00', end_time: '19:30', room: 'QA Parent Room',
+    } })).data;
+    return { classId: classroom.id, sessionId: session.id, sessionDate };
+  }, { branchId: created.branchId, studentId: created.studentId });
+
+  execFileSync('python3', ['-c', `
+import sqlite3, sys
+from datetime import date, timedelta
+db = sqlite3.connect(sys.argv[1])
+student_id, class_id, session_id = map(int, sys.argv[2:5])
+admin_id = int(db.execute("SELECT id FROM users WHERE username='admin'").fetchone()[0])
+yesterday = (date.today() - timedelta(days=1)).isoformat()
+today = date.today().isoformat()
+db.execute("INSERT INTO attendance(class_id,student_id,session_date,status,marked_by) VALUES(?,?,?,?,?)", (class_id, student_id, yesterday, 'PRESENT', admin_id))
+db.execute("INSERT INTO evaluations(class_id,student_id,session_date,status,score,note,marked_by) VALUES(?,?,?,'PUBLISHED',?,?,?)", (class_id, student_id, yesterday, 8.5, 'QA parent evaluation', admin_id))
+cursor = db.execute("INSERT INTO tests(class_id,name,test_date,max_score,status) VALUES(?,?,?,?,?)", (class_id, 'QA parent test', today, 10, 'CLOSED'))
+db.execute("INSERT INTO test_results(test_id,student_id,score,note,marked_by) VALUES(?,?,?,?,?)", (cursor.lastrowid, student_id, 9, 'QA parent result', admin_id))
+db.execute("INSERT INTO homework(class_id,title,description,due_date,status,created_by) VALUES(?,?,?,?,?,?)", (class_id, 'QA parent homework', 'Read unit 1', sys.argv[5], 'OPEN', admin_id))
+db.execute("INSERT INTO homework_submissions(session_id,student_id,answer,submitted_at,score,attachment_name) VALUES(?,?,?,?,?,?)", (session_id, student_id, 'Private QA answer', today, 8, 'answer.pdf'))
+db.execute("INSERT INTO class_post_events(class_id,author_id,content,status,posted_at) VALUES(?,?,?,'PUBLISHED',?)", (class_id, admin_id, 'QA class notice for linked parent', today))
+db.execute("INSERT INTO class_post_events(class_id,author_id,content,status,posted_at) VALUES(?,?,?,'DRAFT',?)", (class_id, admin_id, 'QA draft must stay hidden', today))
+db.commit()
+db.close()
+`, dbPath, String(created.studentId), String(learningFixture.classId), String(learningFixture.sessionId), learningFixture.sessionDate], { stdio: 'ignore' });
 
   await page.evaluate(() => navigate('/center/parent/index'));
   await page.locator('.w6-people-screen').waitFor();
@@ -157,16 +195,24 @@ try {
   assert.equal(await page.locator('.topbar').isVisible(), false, 'parent should not see the staff toolbar');
   assert.equal(await page.locator('.sidebar').isVisible(), false, 'parent should not see staff navigation');
   await page.getByRole('heading', { name: `Chào ${created.studentName}` }).waitFor();
+  await page.locator('.parent-class-list').getByText('Lớp phụ huynh kiểm thử', { exact: true }).waitFor();
   await screenshot(page, '01-parent-overview-desktop.png');
 
   await page.getByRole('tab', { name: 'Lịch học' }).click();
   await page.getByRole('heading', { name: 'Các buổi học' }).waitFor();
+  await page.getByText('QA Parent Room').waitFor();
   await screenshot(page, '02-parent-schedule-desktop.png');
   await page.getByRole('tab', { name: 'Kết quả học tập' }).click();
   await page.getByRole('heading', { name: 'Điểm danh và kết quả' }).waitFor();
+  await page.getByText('QA parent evaluation').waitFor();
+  await page.getByText('QA parent test').waitFor();
+  await page.getByText('QA parent homework').waitFor();
+  await page.getByText('QA parent result').waitFor();
   await screenshot(page, '03-parent-progress-desktop.png');
   await page.getByRole('tab', { name: 'Thông báo lớp' }).click();
   await page.getByRole('heading', { name: 'Thông báo lớp' }).waitFor();
+  await page.getByText('QA class notice for linked parent').waitFor();
+  assert.equal(await page.getByText('QA draft must stay hidden').count(), 0, 'draft class notices are hidden from parents');
   await screenshot(page, '04-parent-updates-desktop.png');
 
   await page.reload({ waitUntil: 'domcontentloaded' });

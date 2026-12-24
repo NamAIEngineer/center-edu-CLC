@@ -70,6 +70,7 @@ try {
   } })).data;
   const course = (await api('/api/courses', { method: 'POST', body: {
     code: 'HOMEWORK-QA', name: 'Khóa kiểm thử bài tập', sessions_count: 4, hours: 6,
+    daily_evaluation: 'Bài đánh giá QA',
   } })).data;
   await api(`/api/courses/${course.id}/syllabus/sessions`, { method: 'POST', body: {
     session_number: 1, title: 'Present Simple', content: 'Review the lesson',
