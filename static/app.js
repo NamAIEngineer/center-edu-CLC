@@ -386,6 +386,14 @@ async function showApp() {
   }
   document.body.classList.remove('parent-app');
   await loadFrontendModules();
+  if (routePolicyPath(state.route) === '/login') {
+    const landing = navigationGroups().flatMap(([, items]) => items)[0];
+    if (landing) {
+      state.route = referenceNavPath(landing.route);
+      state.screen = landing.screen || screenForRoute(state.route);
+      window.history.replaceState({}, '', state.route);
+    }
+  }
   buildReferenceNav();
   await renderBranchManagerScope();
   await render();

@@ -175,10 +175,19 @@ try {
   await screenshot(page, '06-account-menu-open-before-logout.png');
   await page.locator('#logout').click();
   await page.locator('#login-view:not([hidden])').waitFor();
+  await page.goto(`${base}/login`, { waitUntil: 'domcontentloaded' });
+  await page.locator('#login-view:not([hidden])').waitFor();
   await page.locator('[name=login]').fill(managerUsername);
   await page.locator('[name=password]').fill(staffPassword);
   await page.locator('#login-form button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
+  await page.waitForURL(url => url.pathname !== '/login');
+  await page.waitForFunction(() => {
+    const screen = document.querySelector('#screen');
+    return screen?.children.length > 0 && !screen.querySelector('.empty')?.textContent?.includes('Đang tải dữ liệu…');
+  });
+  assert.notEqual(new URL(page.url()).pathname, '/login', 'staff login should replace the non-app /login route with a route allowed by its saved permissions');
+  assert.equal(await page.locator('.access-denied').count(), 0, 'staff login should render the allowed landing route instead of access denied');
   assert.equal(await page.locator('.avatar-menu').evaluate(menu => menu.open), false, 'the account menu should close after logout and stay closed for the next user');
   await screenshot(page, '07-account-menu-closed-after-login.png');
   await page.evaluate(() => navigate('/center/staff'));
