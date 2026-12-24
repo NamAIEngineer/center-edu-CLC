@@ -3619,7 +3619,6 @@ function financeBillFields(x={}){return [
   {name:'customer_name',label:'Khách hàng',value:x.customer_name||'',required:false},{name:'payment_amount',label:'Thanh toán',type:'number',value:x.payment_amount??'',required:false},
   {name:'sales_owner',label:'Nhân viên sale',value:x.sales_owner||'',required:false},{name:'center',label:'Trung tâm',value:x.center||'',required:false},
   {name:'branch',label:'Chi nhánh',value:x.branch||'',required:false},{name:'employee',label:'Nhân viên',value:x.employee||'',required:false},
-  {name:'confirmation_status',label:'Trạng thái xác nhận',value:x.confirmation_status||'PENDING',options:['PENDING','CONFIRMED','REJECTED'].map(v=>({value:v,label:v}))},
   {name:'payment_method',label:'Hình thức thanh toán',value:x.payment_method||'',required:false},{name:'invoice_date',label:'Ngày hóa đơn',type:'text',inputmode:'numeric',placeholder:'dd/mm/yyyy',dateInput:true,value:x.invoice_date||'',required:false},
   {name:'note',label:'Ghi chú',value:x.note||'',required:false,wide:true}
 ];}
@@ -3973,8 +3972,12 @@ function printFinanceBill(bill){
 }
 async function financeBillModal(record=null,prefill=null){
   try{
+    const permissionGroups=Array.isArray(state.user?.permission_groups)?state.user.permission_groups:[];
+    const canEditInvoice=state.user?.role==='ADMIN'||(state.user?.role==='STAFF'&&permissionGroups.includes('Quản lý tài chính'));
+    const saleDraftOnly=state.user?.role==='STAFF'&&permissionGroups.includes('Nhân viên sale')&&!permissionGroups.includes('Quản lý tài chính');
+    if(record&&!canEditInvoice){toast('Sale chỉ được lập hóa đơn chờ; cần Finance để sửa hóa đơn.');return;}
     if(record && !(record.lines||[]).length){
-      openJsonForm('Sửa hóa đơn cũ',`/api/finance/bills/${record.id}`,financeBillFields(record),()=>render(),value=>({...value,version:record.version,updated_at:record.updated_at,full_body:true}));
+      openJsonForm('Sửa hóa đơn cũ',`/api/finance/bills/${record.id}`,financeBillFields(record),()=>render(),value=>({...value,confirmation_status:record.confirmation_status,version:record.version,updated_at:record.updated_at,full_body:true}));
       return;
     }
     const base=record||prefill||{};
@@ -3982,7 +3985,7 @@ async function financeBillModal(record=null,prefill=null){
       api('/api/students').then(x=>x.data||[]),
       api('/api/potential-customers').then(x=>x.data?.items||x.data||[]),
       api('/api/finance/contract-catalog').then(x=>x.data||[]),
-      api('/api/finance/items').then(x=>x.data||[]),
+      saleDraftOnly?Promise.resolve([]):api('/api/finance/items').then(x=>x.data||[]),
       api('/api/finance/bill-classes').then(x=>x.data||[]),
     ]);
     const billClasses=classPayload;let classSelectionTouched=false;
@@ -3998,6 +4001,7 @@ async function financeBillModal(record=null,prefill=null){
     const heading=wrap.querySelector('#finance-bill-title'),header=document.createElement('div');header.className='finance-bill-header';heading.before(header);header.append(heading);const close=document.createElement('button');close.type='button';close.className='finance-bill-close';close.setAttribute('aria-label','Đóng');close.textContent='×';close.onclick=()=>wrap.remove();header.append(close);
     document.body.append(wrap);wireDateInputs(wrap);
     const form=wrap.querySelector('form'),money=value=>`${Number(value||0).toLocaleString('vi-VN')} VND`;
+    if(saleDraftOnly){const paymentSection=form.querySelector('.finance-bill-payments')?.closest('section');if(paymentSection)paymentSection.innerHTML='<h3>Ghi nhận thu tiền</h3><p class="muted">Hóa đơn sẽ ở trạng thái chờ. Finance hoặc Admin ghi nhận khoản thu; Finance, Admin hoặc Giám đốc trung tâm có thể duyệt hóa đơn.</p>';}
     const customerSelect=form.querySelector('[name=customer_id]');
     const customerList=()=>form.querySelector('[name=customer_type]:checked').value==='LEAD'?leads:students;
     const refreshCustomers=()=>{
@@ -4046,16 +4050,19 @@ async function financeBillViewModal(id){
   }catch(err){toast(err.message);}
 }
 async function financeBills(el){
-  const list=await load('/api/finance/bills','finance-bills'), canEdit=['ADMIN','STAFF'].includes(state.user.role), route=state.route;
+  const list=await load('/api/finance/bills','finance-bills'), route=state.route;
+  const permissionGroups=Array.isArray(state.user.permission_groups)?state.user.permission_groups:[];
+  const canEdit=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&permissionGroups.includes('Quản lý tài chính'));
+  const canPrepare=canEdit||(state.user.role==='STAFF'&&permissionGroups.includes('Nhân viên sale'));
+  const canApprove=canEdit||(state.user.role==='STAFF'&&permissionGroups.includes('Giám đốc trung tâm'));
   const isSaleRoute=route==='/sale/bill/index';
   const rowActions=row=>{
     if(isSaleRoute)return `<button type="button" class="small-action finance-bill-view" data-id="${row.id}" title="Xem" aria-label="Xem hóa đơn">👁</button><button type="button" class="small-action finance-bill-print" data-id="${row.id}" title="In" aria-label="In hóa đơn">🖶</button>`;
-    if(!canEdit)return '—';
-    return `${row.confirmation_status==='PENDING'?`<button type="button" class="small-action finance-bill-confirm" data-id="${row.id}">Xác nhận</button>`:''}<button type="button" class="small-action finance-bill-edit" data-id="${row.id}">Sửa</button><button type="button" class="small-action finance-bill-print" data-id="${row.id}" title="In" aria-label="In hóa đơn">🖶</button>`;
+    return `${row.confirmation_status==='PENDING'&&canApprove?`<button type="button" class="small-action finance-bill-confirm" data-id="${row.id}">Xác nhận</button>`:''}${canEdit?`<button type="button" class="small-action finance-bill-edit" data-id="${row.id}">Sửa</button>`:''}<button type="button" class="small-action finance-bill-print" data-id="${row.id}" title="In" aria-label="In hóa đơn">🖶</button>`;
   };
   const cols=[
     {label:'No.',render:row=>esc(row.id)},
-    {label:'Mã hóa đơn',render:row=>`<button class="link-button finance-bill-edit" data-id="${row.id}">${esc(row.invoice_code)}</button>`},
+    {label:'Mã hóa đơn',render:row=>`<button class="link-button ${canEdit?'finance-bill-edit':'finance-bill-view'}" data-id="${row.id}">${esc(row.invoice_code)}</button>`},
     {label:'Mã hợp đồng',key:'contract_code'},
     {label:'Lớp học',key:'class_code'},
     {label:'Đối tượng',key:'subject'},
@@ -4068,14 +4075,14 @@ async function financeBills(el){
     {label:'Ghi chú',key:'note'},
     {label:'Công cụ',render:row=>rowActions(row)}
   ];
-  const actions=canEdit?'<button class="primary" id="add-finance-bill">Tạo hóa đơn</button><button class="ghost" id="export-finance-bills">Xuất Excel</button>':'';
+  const actions=`${canPrepare?'<button class="primary" id="add-finance-bill">Tạo hóa đơn</button>':''}${canEdit?'<button class="ghost" id="export-finance-bills">Xuất Excel</button>':''}`;
   const confirmed=list.filter(x=>x.confirmation_status==='CONFIRMED'), totalPaid=confirmed.reduce((sum,x)=>sum+(Number(x.payment_amount)||0),0), totalItems=list.reduce((sum,x)=>sum+(Number(x.item_amount)||0),0);
   el.innerHTML=head('Hóa đơn','Theo dõi hóa đơn, xác nhận và thu tiền.',actions)+referenceTabs([{label:'Hóa đơn đóng tiền'},{label:'Hóa đơn đóng tiền trước'},{label:'Hóa đơn online'}])+`<div class="filter-strip"><label>Tìm kiếm<input id="finance-bill-query" placeholder="Tìm trong bảng…"></label><label>Người tạo<input id="finance-bill-creator" placeholder="Người tạo"></label><label>Từ ngày<input id="finance-bill-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="finance-bill-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Chi nhánh<input id="finance-bill-branch" placeholder="Chi nhánh"></label><label>Nhân viên<input id="finance-bill-employee" placeholder="Nhân viên"></label><label>Xác nhận<select id="finance-bill-status-filter"><option value="">Trạng thái xác nhận</option>${['PENDING','CONFIRMED','REJECTED'].map(v=>`<option>${v}</option>`).join('')}</select></label><button class="ghost" id="finance-bill-filter-clear" type="button">Xóa lọc</button></div><div class="finance-summary"><div><b>Số hóa đơn:</b> ${list.length}</div><div><b>Tiền thu được:</b> ${totalPaid.toLocaleString('vi-VN')} VND</div><div><b>Tiền hợp đồng:</b> —</div><div><b>Số tiền hoàn trả:</b> —</div><div><b>Số tiền vật phẩm:</b> ${totalItems.toLocaleString('vi-VN')} VND</div><div><b>Phụ thu:</b> —</div><div><b>Ví tiền CO:</b> —</div></div>`+dataTable('hóa đơn',cols,list);
   $('#add-finance-bill')?.addEventListener('click',()=>financeBillModal());
   const build=v=>{const q=new URLSearchParams();[['q','finance-bill-query'],['creator','finance-bill-creator'],['date_from','finance-bill-date-from'],['date_to','finance-bill-date-to'],['center','finance-bill-center'],['branch','finance-bill-branch'],['employee','finance-bill-employee'],['confirmation_status','finance-bill-status-filter']].forEach(([key,id])=>{if(v[id])q.set(key,v[id]);});return q;};
   $('#export-finance-bills')?.addEventListener('click',()=>downloadCsv('/api/export/finance-bills'+(build(Object.fromEntries(['finance-bill-query','finance-bill-creator','finance-bill-date-from','finance-bill-date-to','finance-bill-center','finance-bill-branch','finance-bill-employee','finance-bill-status-filter'].map(id=>[id,$(`#${id}`)?.value||'']))).toString()?'?'+build(Object.fromEntries(['finance-bill-query','finance-bill-creator','finance-bill-date-from','finance-bill-date-to','finance-bill-center','finance-bill-branch','finance-bill-employee','finance-bill-status-filter'].map(id=>[id,$(`#${id}`)?.value||'']))).toString():''),'finance-bills.csv'));
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;attachServerTableFilters(el,tableId,['finance-bill-query','finance-bill-creator','finance-bill-date-from','finance-bill-date-to','finance-bill-center','finance-bill-branch','finance-bill-employee','finance-bill-status-filter','finance-bill-filter-clear'],'/api/finance/bills',build,'finance-bills');
-  el.onclick=e=>{const confirm=e.target.closest('.finance-bill-confirm'),button=e.target.closest('.finance-bill-edit'),view=e.target.closest('.finance-bill-view'),print=e.target.closest('.finance-bill-print');if(confirm&&canEdit){api(`/api/finance/bills/${confirm.dataset.id}/confirm`,{method:'POST',body:{}}).then(()=>{toast('Đã xác nhận hóa đơn');render();}).catch(err=>toast(err.message));}else if(view)financeBillViewModal(view.dataset.id);else if(print)api(`/api/finance/bills/${print.dataset.id}`).then(res=>printFinanceBill(res.data)).catch(err=>toast(err.message));else if(button&&canEdit)financeBillEditModal(button.dataset.id);};
+  el.onclick=e=>{const confirm=e.target.closest('.finance-bill-confirm'),button=e.target.closest('.finance-bill-edit'),view=e.target.closest('.finance-bill-view'),print=e.target.closest('.finance-bill-print');if(confirm&&canApprove){api(`/api/finance/bills/${confirm.dataset.id}/confirm`,{method:'POST',body:{}}).then(()=>{toast('Đã xác nhận hóa đơn');render();}).catch(err=>toast(err.message));}else if(view)financeBillViewModal(view.dataset.id);else if(print)api(`/api/finance/bills/${print.dataset.id}`).then(res=>printFinanceBill(res.data)).catch(err=>toast(err.message));else if(button&&canEdit)financeBillEditModal(button.dataset.id);};
 }
 function financeRevenueFields(x={}){return [{name:'code',label:'Mã',value:x.code||''},{name:'name',label:'Tên',value:x.name||''},{name:'status',label:'Trạng thái',value:x.status||'ACTIVE',options:['ACTIVE','INACTIVE'].map(v=>({value:v,label:v}))},{name:'price',label:'Giá',type:'number',value:x.price??'',required:false},{name:'discount_type',label:'Kiểu giảm',value:x.discount_type||'',required:false,options:[{value:'',label:'Không giảm'},{value:'FIXED',label:'Số tiền'},{value:'PERCENT',label:'Phần trăm'}]},{name:'discount_value',label:'Giá trị giảm',type:'number',value:x.discount_value??'',required:false},{name:'amount_due',label:'Giá phải thu',type:'number',value:x.amount_due??'',required:false},{name:'center',label:'Trung tâm',value:x.center||'',required:false},{name:'note',label:'Ghi chú',value:x.note||'',required:false,wide:true}];}
 function financeRevenueModal(){openJsonForm('Tạo doanh thu','/api/finance/revenues',financeRevenueFields(),()=>render());}
@@ -4293,7 +4300,7 @@ const POTENTIAL_ACTIONS=[
   ['followup','Thêm lịch sử chăm sóc nhanh'],['history','Lịch sử chăm sóc'],
   ['trial','Đăng ký học thử'],['appointment','Thêm lịch hẹn test'],
   ['score','Thêm điểm test'],['contract','Tạo hợp đồng','/finance/contract'],
-  ['pending','Đăng ký chờ lớp'],['bill','Tạo hóa đơn đóng trước','/finance/bill/index'],
+  ['pending','Đăng ký chờ lớp'],['bill','Tạo hóa đơn đóng trước'],
   ['calls','Lịch sử cuộc gọi'],['edit','Sửa hồ sơ'],['delete','Xóa hồ sơ'],
 ];
 let closeOpenPotentialActionMenu=()=>{};
@@ -4306,9 +4313,11 @@ function potentialActionMenu(trigger,customer){
   menu.className='potential-action-menu';
   menu.setAttribute('role','menu');
   menu.setAttribute('aria-label',`Thao tác với ${customer.full_name}`);
-  const canManageFinance=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&Array.isArray(state.user.permission_groups)&&state.user.permission_groups.includes('Quản lý tài chính'));
+  const permissionGroups=Array.isArray(state.user.permission_groups)?state.user.permission_groups:[];
+  const canManageFinance=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&permissionGroups.includes('Quản lý tài chính'));
+  const canPrepareInvoice=canManageFinance||(state.user.role==='STAFF'&&permissionGroups.includes('Nhân viên sale'));
   const canCare=canCarePotentialCustomer(customer);
-  const actions=POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history')&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill'].includes(action)));
+  const actions=POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history')&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||action!=='contract')&&(canPrepareInvoice||action!=='bill'));
   menu.innerHTML=actions.map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
   document.body.append(menu);
   const rect=trigger.getBoundingClientRect();

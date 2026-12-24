@@ -81,7 +81,7 @@ try {
     'Quản lý khách hàng tiềm năng', 'Hỗ trợ khách hàng', 'Quản lý tài chính',
     'Nhân viên sale', 'Quản lý trung tâm', 'Quản lý đào tạo', 'Đào tạo không ghi danh',
   ]);
-  assert.equal(await page.locator('.staff-permission-options input[type=checkbox]').count(), 7);
+  assert.equal(await page.locator('.staff-permission-options input[type=checkbox]').count(), 8);
   await page.getByLabel('Quản lý trung tâm').check();
   await page.getByLabel('Quản lý tài chính').check();
   assert.equal(await page.locator('.staff-permission-options input:checked').count(), 2);

@@ -97,6 +97,35 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         self.assertEqual(self.admin.request("POST", f"/api/finance/bills/{bill_id}", update)[0], 409)
         self.assertEqual(self.server.service.db.execute("SELECT COUNT(*) FROM finance_bill_lines WHERE bill_id=?", (bill_id,)).fetchone()[0], 1)
 
+    def test_invoice_must_use_explicit_confirmation_action_to_count_receipt(self) -> None:
+        status, response = self.admin.request("POST", "/api/finance/bills", {
+            "invoice_code": "INV-APPROVAL-ONCE", "invoice_date": "2026-12-24",
+            "customer_name": "Invoice Approval QA", "total_amount": 500000,
+            "payment_amount": 200000, "confirmation_status": "CONFIRMED",
+        })
+        self.assertEqual(status, 400, response)
+        self.assertEqual(response["error"]["code"], "INVOICE_CONFIRMATION_REQUIRED")
+
+        status, response = self.admin.request("POST", "/api/finance/bills", {
+            "invoice_code": "INV-APPROVAL-ONCE", "invoice_date": "2026-12-24",
+            "customer_name": "Invoice Approval QA", "total_amount": 500000,
+            "payment_amount": 200000,
+        })
+        self.assertEqual(status, 201, response)
+        bill = response["data"]
+        update_status, update = self.admin.request("POST", f"/api/finance/bills/{bill['id']}", {
+            "invoice_code": bill["invoice_code"], "confirmation_status": "CONFIRMED", "version": bill["version"],
+        })
+        self.assertEqual(update_status, 409, update)
+        self.assertEqual(self.admin.request("GET", f"/api/finance/bills/{bill['id']}")[1]["data"]["confirmation_status"], "PENDING")
+
+        confirm_status, confirmed = self.admin.request("POST", f"/api/finance/bills/{bill['id']}/confirm", {})
+        self.assertEqual(confirm_status, 200, confirmed)
+        self.assertEqual(confirmed["data"]["payment_amount"], 200000)
+        repeat_status, repeated = self.admin.request("POST", f"/api/finance/bills/{bill['id']}/confirm", {})
+        self.assertEqual(repeat_status, 200, repeated)
+        self.assertEqual(repeated["data"]["payment_amount"], 200000, "repeating approval must not record the same receipt twice")
+
     def test_sale_can_read_invoice_contacts_but_cannot_change_invoice(self) -> None:
         status, response = self.admin.request("POST", "/api/finance/bills", self.payload())
         self.assertEqual(status, 201, response)

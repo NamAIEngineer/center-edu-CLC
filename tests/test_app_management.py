@@ -60,11 +60,12 @@ class AppManagementTests(unittest.TestCase):
                 unconfirmed_payment = service.update_finance_bill(admin, invoice_link["invoice"]["id"], first_payment)
                 unconfirmed_registration = service.app_registrations(admin)[0]
                 self.assertEqual((unconfirmed_registration["fee_status"], unconfirmed_registration["fee_remaining"]), ("PENDING", 500000))
-                first_payment["confirmation_status"] = "CONFIRMED"
+                first_payment["confirmation_status"] = "PENDING"
                 first_payment["version"] = unconfirmed_payment["version"]
-                paid_part = service.update_finance_bill(admin, invoice_link["invoice"]["id"], first_payment)
+                paid_part = service.confirm_finance_bill(admin, invoice_link["invoice"]["id"])
                 partial_registration = service.app_registrations(admin)[0]
                 self.assertEqual((partial_registration["fee_status"], partial_registration["fee_remaining"]), ("PARTIAL", 300000))
+                first_payment["confirmation_status"] = "CONFIRMED"
                 paid_full = service.update_finance_bill(admin, invoice_link["invoice"]["id"], {
                     **first_payment,
                     "version": paid_part["version"],

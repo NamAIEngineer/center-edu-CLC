@@ -310,9 +310,75 @@ try {
   const saleActions = await saleMenu.getByRole('menuitem').allTextContents();
   for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Đăng ký chờ lớp','Lịch sử cuộc gọi','Sửa hồ sơ','Xóa hồ sơ']) assert.ok(saleActions.includes(expected), `Sale CRM action missing: ${expected}`);
   assert.equal(saleActions.includes('Tạo hợp đồng'), false, 'Sale cannot create contracts without a higher permission group');
-  assert.equal(saleActions.includes('Tạo hóa đơn đóng trước'), false, 'Sale cannot create invoices without a higher permission group');
+  assert.ok(saleActions.includes('Tạo hóa đơn đóng trước'), 'Sale should be able to prepare a draft invoice after saving a prospect');
   await capture(salePage, '11-sale-created-customer-actions.png');
   await shot(salePage, 'sale-actions-menu.png');
+  await saleMenu.getByRole('menuitem', { name: 'Tạo hóa đơn đóng trước', exact: true }).click();
+  const draftInvoiceDialog = salePage.locator('.modal-backdrop').filter({ hasText: 'Tạo hóa đơn' });
+  await draftInvoiceDialog.waitFor({ state: 'visible' });
+  const draftInvoiceForm = draftInvoiceDialog.locator('#finance-bill-form');
+  await capture(salePage, 'sale-invoice-draft-form.png');
+  assert.equal(await draftInvoiceForm.locator('[name=customer_type]:checked').inputValue(), 'LEAD');
+  assert.equal(await draftInvoiceForm.locator('[name=customer_id]').inputValue(), String(saleLead.id));
+  assert.equal(await draftInvoiceForm.locator('[data-payment]').count(), 0, 'Sale should not receive payment entry controls');
+  assert.match(await draftInvoiceForm.textContent(), /Finance hoặc Admin ghi nhận khoản thu; Finance, Admin hoặc Giám đốc trung tâm có thể duyệt hóa đơn/);
+  const saleInvoiceCode = `SALE-DRAFT-${Date.now()}`;
+  await draftInvoiceForm.locator('[name=invoice_code]').fill(saleInvoiceCode);
+  await draftInvoiceForm.locator('.bill-description').fill('Học phí lớp thử sau lưu');
+  await draftInvoiceForm.locator('.bill-price').fill('250000');
+  await salePage.evaluate(() => { window.__saleInvoicePrints = 0; window.print = () => { window.__saleInvoicePrints += 1; }; });
+  await draftInvoiceForm.getByRole('button', { name: 'Tạo & In hóa đơn' }).click();
+  await draftInvoiceDialog.waitFor({ state: 'detached' });
+  await salePage.emulateMedia({ media: 'print' });
+  const printedDraft = salePage.locator('#finance-bill-print');
+  await printedDraft.waitFor({ state: 'visible' });
+  const printedDraftText = await printedDraft.innerText();
+  assert.match(printedDraftText, /HÓA ĐƠN THU TIỀN/);
+  assert.ok(printedDraftText.includes(saleInvoiceCode), 'print preview should retain the saved invoice code');
+  assert.ok(printedDraftText.includes('Khách hàng'), 'print preview should retain the invoice customer');
+  assert.match(printedDraftText, /Tổng tiền: 250\.000 VND/);
+  assert.match(printedDraftText, /Đã thu: 0 VND/);
+  assert.match(printedDraftText, /Còn nợ: 250\.000 VND/);
+  await printedDraft.screenshot({ path: join(evidence, 'sale-invoice-draft-print-preview.png') });
+  await salePage.emulateMedia({ media: 'screen' });
+  const preparedInvoice = await salePage.evaluate(async code => {
+    const response = await window.CenterEdu.api(`/api/finance/bills?q=${encodeURIComponent(code)}`);
+    return (response.data || []).find(invoice => invoice.invoice_code === code) || null;
+  }, saleInvoiceCode);
+  assert.ok(preparedInvoice?.id, 'Sale should save a draft invoice from the CRM action');
+  assert.equal(preparedInvoice.confirmation_status, 'PENDING');
+  assert.equal(preparedInvoice.payment_amount, 0, 'preparation must not record money received');
+  assert.equal(preparedInvoice.total_amount, 250000);
+  assert.equal(await salePage.evaluate(() => window.__saleInvoicePrints), 1, 'the create-and-print action should print the saved invoice');
+  await capture(salePage, 'sale-invoice-draft-saved.png');
+
+  await page.evaluate(async branchId => window.CenterEdu.api('/api/staff', { method: 'POST', body: {
+    fullname: 'Invoice Director Post Save QA', username: 'invoice_director_postsave_qa',
+    email: 'invoice_director_postsave_qa@example.test', password: 'InvoiceDirectorPostSave123',
+    branch_id: branchId, roles: ['Giám đốc trung tâm'],
+  } }), branch.id);
+  const directorPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  directorPage.on('pageerror', error => errors.push(error.message));
+  await directorPage.goto(base);
+  await directorPage.locator('[name=login]').fill('invoice_director_postsave_qa');
+  await directorPage.locator('[name=password]').fill('InvoiceDirectorPostSave123');
+  await directorPage.locator('button[type=submit]').click();
+  await directorPage.goto(`${base}/finance/bill/index`, { waitUntil: 'networkidle' });
+  const directorInvoiceRow = directorPage.locator('#screen table tbody tr', { hasText: saleInvoiceCode }).first();
+  await directorInvoiceRow.waitFor({ state: 'visible' });
+  assert.equal(await directorInvoiceRow.locator('.finance-bill-confirm').count(), 1, 'Director should see the explicit approval action');
+  assert.equal(await directorInvoiceRow.locator('.finance-bill-edit').count(), 0, 'Director should not get invoice editing');
+  assert.equal(await directorPage.locator('#add-finance-bill,#export-finance-bills').count(), 0, 'Director should only review existing invoices');
+  await capture(directorPage, 'director-invoice-approval-pending.png');
+  const directorConfirm = directorPage.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/api/finance/bills/${preparedInvoice.id}/confirm`) && response.request().method() === 'POST');
+  await directorInvoiceRow.locator('.finance-bill-confirm').click();
+  assert.equal((await directorConfirm).status(), 200);
+  await directorInvoiceRow.getByText('Đã xác nhận').waitFor();
+  const confirmedDraft = await directorPage.evaluate(async id => (await window.CenterEdu.api(`/api/finance/bills/${id}`)).data, preparedInvoice.id);
+  assert.equal(confirmedDraft.confirmation_status, 'CONFIRMED');
+  assert.equal(confirmedDraft.payment_amount, 0, 'approval must not create a payment receipt');
+  await capture(directorPage, 'director-invoice-approval-confirmed.png');
+  await directorPage.close();
   await salePage.keyboard.press('Escape');
   assert.equal((await salePage.evaluate(async () => {
     const results = [];
@@ -334,7 +400,7 @@ try {
     }
     return statuses;
   }, { contractId: savedContract.id, billId: savedBill.id });
-  assert.deepEqual(saleFinancialWriteStatuses, [403,403,403,403,403,403]);
+  assert.deepEqual(saleFinancialWriteStatuses, [403,403,400,403,403,403]);
 
   await page.evaluate(async branchId => window.CenterEdu.api('/api/staff', { method: 'POST', body: {
     fullname: 'Finance Sale Post Save QA', username: 'finance_sale_postsave_qa', email: 'finance_sale_postsave_qa@example.test',

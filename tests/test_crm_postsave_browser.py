@@ -33,10 +33,10 @@ class CrmPostSaveBrowserTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the CRM browser flow")
     def test_admin_and_sale_can_use_allowed_postsave_actions(self) -> None:
         script = Path(__file__).parent / "browser" / "potential-postsave-actions.mjs"
-        evidence_dir = (
+        evidence_dir = Path(os.environ.get("CENTER_EDU_EVIDENCE_DIR") or (
             Path(__file__).parent.parent / "docs" / "qa" / "whole-app-audit-20261224"
             / "screenshots" / "crm-postsave-workflow-20261224"
-        )
+        ))
         evidence_dir.mkdir(parents=True, exist_ok=True)
         env = os.environ.copy()
         env.update({
@@ -57,6 +57,11 @@ class CrmPostSaveBrowserTests(unittest.TestCase):
             "07cc-converted-parent-after-reload.png",
             "08-prepaid-invoice-form.png",
             "11-sale-created-customer-actions.png",
+            "sale-invoice-draft-form.png",
+            "sale-invoice-draft-saved.png",
+            "sale-invoice-draft-print-preview.png",
+            "director-invoice-approval-pending.png",
+            "director-invoice-approval-confirmed.png",
             "12-sale-created-customer-care-form.png",
         ):
             self.assertTrue((evidence_dir / name).is_file(), name)

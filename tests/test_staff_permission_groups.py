@@ -35,7 +35,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_admin_can_edit_validated_groups_with_concurrency_and_audit(self) -> None:
-        self.assertEqual(len(STAFF_PERMISSION_GROUPS), 7)
+        self.assertEqual(len(STAFF_PERMISSION_GROUPS), 8)
         body = {
             "fullname": "Group QA", "username": "group_qa", "email": "group-qa@example.test",
             "password": "GroupQAPassword123", "branch_id": self.branch_id,
@@ -140,8 +140,8 @@ class StaffPermissionGroupTests(unittest.TestCase):
             with self.subTest(route=route):
                 self.assertEqual(sale.request("GET", f"/api/screen-specs?route={route}")[0], 403)
         self.assertEqual(sale.request("GET", "/api/finance/bills")[0], 200)
-        self.assertEqual(sale.request("GET", "/api/finance/bill-classes")[0], 403)
-        self.assertEqual(sale.request("POST", "/api/finance/bills", {})[0], 403)
+        self.assertEqual(sale.request("GET", "/api/finance/bill-classes")[0], 200)
+        self.assertEqual(sale.request("POST", "/api/finance/bills", {})[0], 400)
         self.assertEqual(sale.request("POST", "/api/finance/bills/1", {})[0], 403)
         self.assertEqual(sale.request("POST", "/api/finance/bills/1/confirm", {})[0], 403)
         self.assertEqual(sale.request("POST", "/api/finance/contracts", {})[0], 403)
@@ -153,7 +153,6 @@ class StaffPermissionGroupTests(unittest.TestCase):
         for method, path in (
             ("POST", "/api/finance/contracts"),
             ("POST", "/api/finance/contracts/1"),
-            ("POST", "/api/finance/bills"),
             ("POST", "/api/finance/bills/1"),
             ("POST", "/api/finance/contract/upload/commit"),
             ("DELETE", "/api/finance/contracts/1"),
@@ -209,6 +208,104 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "center_name": "Test", "content": "Should fail", "category": "Vận hành",
             "amount_vnd": 1, "payment_method": "cash",
         })[0], 403)
+
+    def test_sale_can_prepare_unpaid_invoice_but_cannot_record_or_approve_payment(self) -> None:
+        status, sale_staff = self.admin.request("POST", "/api/staff", {
+            "fullname": "Invoice Preparer QA", "username": "invoice_preparer_qa",
+            "email": "invoice-preparer-qa@example.test", "password": "InvoicePreparerQA123",
+            "branch_id": self.branch_id, "roles": ["Nhân viên sale"],
+        })
+        self.assertEqual(status, 201, sale_staff)
+        status, lead = self.admin.request("POST", "/api/potential-customers", {
+            "full_name": "Invoice Draft QA", "phone": "0900000088", "branch_id": self.branch_id,
+            "sale_owner_user_id": sale_staff["data"]["id"],
+        })
+        self.assertEqual(status, 201, lead)
+        sale = ApiClient(self.server)
+        self.assertEqual(sale.request("POST", "/api/auth/login", {
+            "login": "invoice_preparer_qa", "password": "InvoicePreparerQA123",
+        })[0], 200)
+
+        status, draft = sale.request("POST", "/api/finance/bills", {
+            "invoice_code": "SALE-DRAFT-QA-1", "invoice_date": "2026-12-24",
+            "customer_type": "LEAD", "customer_id": lead["data"]["id"],
+            "lines": [{"description": "Học phí khóa học", "quantity": 1, "unit_price": 1250000, "discount": 0}],
+            "payments": [], "due_dates": [], "confirmation_status": "PENDING",
+        })
+        self.assertEqual(status, 201, draft)
+        self.assertEqual(draft["data"]["confirmation_status"], "PENDING")
+        self.assertEqual(draft["data"]["payment_amount"], 0)
+        self.assertEqual(draft["data"]["total_amount"], 1250000)
+        self.assertEqual(sale.request("GET", f"/api/finance/bills/{draft['data']['id']}")[0], 200)
+
+        status, paid_attempt = sale.request("POST", "/api/finance/bills", {
+            "invoice_code": "SALE-PAID-QA-1", "invoice_date": "2026-12-24",
+            "customer_type": "LEAD", "customer_id": lead["data"]["id"],
+            "lines": [{"description": "Học phí khóa học", "quantity": 1, "unit_price": 1250000, "discount": 0}],
+            "payments": [{"method": "cash", "amount": 100000}], "due_dates": [],
+            "confirmation_status": "PENDING",
+        })
+        self.assertEqual(status, 403, paid_attempt)
+        status, confirmed_on_create = sale.request("POST", "/api/finance/bills", {
+            "invoice_code": "SALE-CONFIRMED-QA-1", "invoice_date": "2026-12-24",
+            "customer_type": "LEAD", "customer_id": lead["data"]["id"],
+            "lines": [{"description": "Học phí khóa học", "quantity": 1, "unit_price": 1250000, "discount": 0}],
+            "payments": [], "due_dates": [], "confirmation_status": "CONFIRMED",
+        })
+        self.assertEqual(status, 400, confirmed_on_create)
+        self.assertEqual(confirmed_on_create["error"]["code"], "INVOICE_CONFIRMATION_REQUIRED")
+        self.assertEqual(sale.request("POST", f"/api/finance/bills/{draft['data']['id']}/confirm", {})[0], 403)
+        self.assertEqual(sale.request("POST", f"/api/finance/bills/{draft['data']['id']}", {
+            "invoice_code": "SALE-EDIT-QA-1", "confirmation_status": "PENDING",
+        })[0], 403)
+
+    def test_center_director_can_review_and_confirm_invoice_without_finance_write_access(self) -> None:
+        status, manager = self.admin.request("POST", "/api/staff", {
+            "fullname": "Invoice Director QA", "username": "invoice_director_qa",
+            "email": "invoice-director-qa@example.test", "password": "InvoiceDirectorQA123",
+            "branch_id": self.branch_id, "roles": ["Giám đốc trung tâm"],
+        })
+        self.assertEqual(status, 201, manager)
+        status, bill = self.admin.request("POST", "/api/finance/bills", {
+            "invoice_code": "DIRECTOR-APPROVAL-QA-1", "invoice_date": "2026-12-24",
+            "customer_name": "Invoice Director QA", "total_amount": 800000, "payment_amount": 0,
+        })
+        self.assertEqual(status, 201, bill)
+        approver = ApiClient(self.server)
+        self.assertEqual(approver.request("POST", "/api/auth/login", {
+            "login": "invoice_director_qa", "password": "InvoiceDirectorQA123",
+        })[0], 200)
+        self.assertEqual(approver.request("GET", "/api/screen-specs?route=/finance/bill/index")[0], 200)
+        self.assertEqual(approver.request("GET", "/api/finance/bills")[0], 200)
+        self.assertEqual(approver.request("GET", f"/api/finance/bills/{bill['data']['id']}")[0], 200)
+        self.assertEqual(approver.request("POST", "/api/finance/bills", {})[0], 403)
+        self.assertEqual(approver.request("POST", f"/api/finance/bills/{bill['data']['id']}", {
+            "invoice_code": "DIRECTOR-EDIT-QA-1", "confirmation_status": "PENDING",
+        })[0], 403)
+        status, approved = approver.request("POST", f"/api/finance/bills/{bill['data']['id']}/confirm", {})
+        self.assertEqual(status, 200, approved)
+        self.assertEqual(approved["data"]["confirmation_status"], "CONFIRMED")
+        self.assertEqual(approver.request("GET", "/api/export/finance-bills")[0], 403)
+
+    def test_center_manager_group_cannot_approve_invoice_without_director_group(self) -> None:
+        status, manager = self.admin.request("POST", "/api/staff", {
+            "fullname": "Invoice Manager QA", "username": "invoice_manager_qa",
+            "email": "invoice-manager-qa@example.test", "password": "InvoiceManagerQA123",
+            "branch_id": self.branch_id, "roles": ["Quản lý trung tâm"],
+        })
+        self.assertEqual(status, 201, manager)
+        status, bill = self.admin.request("POST", "/api/finance/bills", {
+            "invoice_code": "MANAGER-APPROVAL-QA-1", "invoice_date": "2026-12-24",
+            "customer_name": "Invoice Manager QA", "total_amount": 800000, "payment_amount": 0,
+        })
+        self.assertEqual(status, 201, bill)
+        client = ApiClient(self.server)
+        self.assertEqual(client.request("POST", "/api/auth/login", {
+            "login": "invoice_manager_qa", "password": "InvoiceManagerQA123",
+        })[0], 200)
+        self.assertEqual(client.request("GET", "/api/screen-specs?route=/finance/bill/index")[0], 403)
+        self.assertEqual(client.request("GET", "/api/finance/bills")[0], 403)
+        self.assertEqual(client.request("POST", f"/api/finance/bills/{bill['data']['id']}/confirm", {})[0], 403)
 
     def test_training_without_enrollment_cannot_mutate_waitlist(self) -> None:
         status, payload = self.admin.request("POST", "/api/staff", {
@@ -368,6 +465,9 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "payment_amount": 1000,
         })
         self.assertEqual(status, 201, bill)
+        status, confirmed = finance.request("POST", f"/api/finance/bills/{bill['data']['id']}/confirm", {})
+        self.assertEqual(status, 200, confirmed)
+        self.assertEqual(confirmed["data"]["confirmation_status"], "CONFIRMED")
 
     def test_center_manager_creates_staff_scoped_to_own_groups(self) -> None:
         status, payload = self.admin.request("POST", "/api/staff", {
@@ -392,6 +492,15 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(payload["error"]["code"], "FORBIDDEN")
         self.assertIsNone(self.server.service.db.execute(
             "SELECT id FROM users WHERE username='escalated_qa'",
+        ).fetchone())
+        status, payload = manager.request("POST", "/api/staff", {
+            "fullname": "Director Grant QA", "username": "director_grant_qa",
+            "email": "director-grant-qa@example.test", "password": "DirectorGrantQA123",
+            "branch_id": self.branch_id, "roles": ["Giám đốc trung tâm"],
+        })
+        self.assertEqual(status, 403, payload)
+        self.assertIsNone(self.server.service.db.execute(
+            "SELECT id FROM users WHERE username='director_grant_qa'",
         ).fetchone())
 
         # Cannot mint a BRANCH_MANAGER account; only ADMIN may do that.

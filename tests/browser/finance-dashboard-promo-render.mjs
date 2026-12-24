@@ -38,9 +38,10 @@ try {
     return { contract: contract.data, bill: bill.data };
   }, {
     contract: { contract_code: `QA-DASH-CONTRACT-${suffix}`, package_name: 'QA dashboard chart', created_date: startDate, total_amount: 900000, paid_amount: 150000, contract_status: 'ACTIVE' },
-    bill: { invoice_code: `QA-DASH-BILL-${suffix}`, contract_code: `QA-DASH-CONTRACT-${suffix}`, customer_name: 'QA dashboard chart', payment_amount: 125000, confirmation_status: 'CONFIRMED', invoice_date: startDate },
+    bill: { invoice_code: `QA-DASH-BILL-${suffix}`, contract_code: `QA-DASH-CONTRACT-${suffix}`, customer_name: 'QA dashboard chart', payment_amount: 125000, invoice_date: startDate },
   });
   assert.ok(fixtures.contract?.id && fixtures.bill?.id, 'temporary contract and bill should persist through their APIs');
+  await page.evaluate(async id => window.CenterEdu.api(`/api/finance/bills/${id}/confirm`, { method: 'POST', body: {} }), fixtures.bill.id);
   await page.evaluate(() => {
     window.history.pushState({}, '', '/dashboard/finance');
     window.dispatchEvent(new PopStateEvent('popstate'));

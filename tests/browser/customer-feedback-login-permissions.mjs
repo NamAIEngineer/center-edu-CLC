@@ -125,7 +125,7 @@ try {
   const dialog = page.locator('.modal-backdrop');
   await dialog.waitFor();
   const roleInputs = dialog.locator('.staff-permission-options input[type=checkbox]');
-  assert.equal(await roleInputs.count(), 7, 'admin should be able to grant each of the seven permission groups');
+  assert.equal(await roleInputs.count(), 8, 'admin should be able to grant each of the eight permission groups');
   await page.getByLabel('Quản lý trung tâm').check();
   await page.getByLabel('Quản lý tài chính').check();
   await page.getByLabel('Quản lý khách hàng tiềm năng').check();
@@ -152,7 +152,7 @@ try {
   const editDialog = page.locator('.modal-backdrop');
   await editDialog.waitFor();
   const editRoles = editDialog.locator('.staff-permission-options input[type=checkbox]');
-  assert.equal(await editRoles.count(), 7, 'admin should be able to edit permission groups for an existing staff account');
+  assert.equal(await editRoles.count(), 8, 'admin should be able to edit permission groups for an existing staff account');
   assert.deepEqual(await editDialog.locator('[name=roles]:checked').evaluateAll(items => items.map(item => item.value).sort()), [...expectedRoles].sort(), 'existing permission groups should be loaded as selected');
   await screenshot(page, '03-admin-edit-existing-staff-permissions.png');
   await editDialog.getByLabel('Quản lý tài chính').uncheck();

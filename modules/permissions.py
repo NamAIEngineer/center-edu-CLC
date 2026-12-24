@@ -19,6 +19,7 @@ STAFF_PERMISSION_GROUPS = (
     "Quản lý tài chính",
     "Nhân viên sale",
     "Quản lý trung tâm",
+    "Giám đốc trung tâm",
     "Quản lý đào tạo",
     "Đào tạo không ghi danh",
 )
@@ -49,6 +50,7 @@ _STAFF_GROUP_ROUTES = {
         "/center/app-management",
     ),
     "Quản lý trung tâm": ("/center/*", "/setup/*", "/tenant/*", "/report/center/*", "/survey*"),
+    "Giám đốc trung tâm": ("/finance/bill/index",),
     "Quản lý khách hàng tiềm năng": ("/crm/*", "/dashboard/crm", "/report/crm/*"),
     "Hỗ trợ khách hàng": ("/cso/*", "/report/crm/customer_care*"),
     "Đào tạo không ghi danh": ("/training/*", "/dashboard/training", "/report/training/*"),

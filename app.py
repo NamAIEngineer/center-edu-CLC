@@ -4715,7 +4715,7 @@ class CenterEduService:
     def create_app_fee_invoice(self, actor: sqlite3.Row, registration_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
         require_staff_group(actor, "Quản lý trung tâm", "Quản lý đào tạo")
-        require_staff_finance_api(actor, "/api/finance/bills", write=True)
+        require_staff_group(actor, "Quản lý tài chính")
         current = self.app_registration_detail(actor, registration_id)
         if current.get("invoice_id"):
             raise AppError(409, "APP_INVOICE_EXISTS", "Đăng ký này đã có hóa đơn phí app")
@@ -9789,6 +9789,10 @@ class CenterEduService:
         self, actor: sqlite3.Row, payload: Dict[str, Any], *, _commit: bool = True
     ) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
+        groups = set(staff_permission_groups(actor)) if actor["role"] == "STAFF" else set()
+        is_sale_preparer = "Nhân viên sale" in groups and "Quản lý tài chính" not in groups
+        if actor["role"] == "STAFF" and not ({"Nhân viên sale", "Quản lý tài chính"} & groups):
+            raise AppError(403, "FORBIDDEN", "finance permission group is required")
         if "lines" not in payload and any(key in payload for key in ("payments", "due_dates", "customer_type", "customer_id")):
             raise AppError(400, "VALIDATION_ERROR", "invoice sections require lines")
         invoice_code = clean_text(payload.get("invoice_code"), 64).upper()
@@ -9797,8 +9801,15 @@ class CenterEduService:
         status = clean_text(payload.get("confirmation_status") or "PENDING", 16).upper()
         if status not in {"PENDING", "CONFIRMED", "REJECTED"}:
             raise AppError(400, "VALIDATION_ERROR", "confirmation_status is invalid")
+        if status != "PENDING":
+            raise AppError(400, "INVOICE_CONFIRMATION_REQUIRED", "New invoices must be saved as pending and confirmed through the approval action")
         sections = self._finance_bill_sections(actor, payload) if "lines" in payload else None
         amount = sections["payment_amount"] if sections else self._number(payload.get("payment_amount"), "payment_amount", minimum=0)
+        if is_sale_preparer and (
+            status != "PENDING" or amount != 0 or clean_text(payload.get("payment_method"), 80)
+            or (sections is not None and sections["payments"])
+        ):
+            raise AppError(403, "FORBIDDEN", "Sale chỉ được lập hóa đơn chờ chưa thu; Finance hoặc Admin ghi nhận khoản thu, Finance/Admin hoặc Giám đốc trung tâm duyệt hóa đơn")
         invoice_date = self._optional_date(payload.get("invoice_date"), "invoice_date")
         try:
             cur = self.db.execute(
@@ -9830,6 +9841,8 @@ class CenterEduService:
         return self.finance_bill_detail(actor, cur.lastrowid)
 
     def update_finance_bill(self, actor: sqlite3.Row, bill_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính")
         current = self._finance_bill(actor, bill_id)
         if "lines" not in payload and any(key in payload for key in ("payments", "due_dates")):
             raise AppError(400, "VALIDATION_ERROR", "invoice sections require lines")
@@ -9840,6 +9853,8 @@ class CenterEduService:
         status = clean_text(payload.get("confirmation_status", current["confirmation_status"]), 16).upper()
         if not invoice_code or status not in {"PENDING", "CONFIRMED", "REJECTED"}:
             raise AppError(400, "VALIDATION_ERROR", "invoice_code and a valid confirmation_status are required")
+        if status != current["confirmation_status"]:
+            raise AppError(409, "INVOICE_CONFIRMATION_REQUIRED", "Use the explicit invoice approval action to change confirmation status")
         sections = self._finance_bill_sections(actor, payload, existing_bill_id=int(current["id"])) if "lines" in payload else None
         linked_app_registration = self.db.execute(
             "SELECT id,student_id,fee_amount FROM app_registrations "
@@ -9896,6 +9911,8 @@ class CenterEduService:
         idempotent: pending bills become confirmed, already-confirmed bills
         remain confirmed, and rejected bills fail closed.
         """
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý tài chính", "Giám đốc trung tâm")
         current = self._finance_bill(actor, bill_id)
         if current["confirmation_status"] == "REJECTED":
             raise AppError(409, "FINANCE_BILL_NOT_CONFIRMABLE", "a rejected bill cannot be confirmed")
@@ -13784,16 +13801,26 @@ def require_staff_group(user: sqlite3.Row, *groups: str) -> None:
 
 
 def require_staff_finance_api(user: sqlite3.Row, path: str, *, write: bool = False) -> None:
-    """Allow Sale to read shared finance records, but keep financial writes privileged."""
+    """Allow draft invoice preparation and approval through distinct staff groups."""
     if user["role"] != "STAFF":
         return
-    finance_group = "Quản lý tài chính"
-    if finance_group in staff_permission_groups(user):
+    groups = set(staff_permission_groups(user))
+    if "Quản lý tài chính" in groups:
+        return
+    if path == "/api/finance/bill-classes" and not write and "Nhân viên sale" in groups:
+        return
+    if path == "/api/finance/bills" and write and "Nhân viên sale" in groups:
+        return
+    if re.fullmatch(r"/api/finance/bills/[0-9]+/confirm", path) and write and "Giám đốc trung tâm" in groups:
+        return
+    if "Giám đốc trung tâm" in groups and not write and (
+        path == "/api/finance/bills" or re.fullmatch(r"/api/finance/bills/[0-9]+", path)
+    ):
         return
     shared = ("bills", "contracts", "contract", "contract-catalog", "contract-discounts", "appointments")
     if path.startswith("/api/finance/"):
         resource = path[len("/api/finance/"):].split("/", 1)[0]
-        if resource in shared and "Nhân viên sale" in staff_permission_groups(user):
+        if resource in shared and "Nhân viên sale" in groups:
             if write and resource in {"bills", "contracts", "contract"}:
                 raise AppError(403, "FORBIDDEN", "finance permission group is required for financial writes")
             return
@@ -13867,6 +13894,11 @@ _STAFF_WRITE_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 def require_staff_write_api(user: sqlite3.Row, path: str) -> None:
     if user["role"] != "STAFF":
+        return
+    groups = set(staff_permission_groups(user))
+    if path == "/api/finance/bills" and "Nhân viên sale" in groups:
+        return
+    if re.fullmatch(r"/api/finance/bills/[0-9]+/confirm", path) and groups & {"Quản lý tài chính", "Giám đốc trung tâm"}:
         return
     for prefix, groups in _STAFF_WRITE_GROUPS:
         if path == prefix or path.startswith(prefix + "/"):
