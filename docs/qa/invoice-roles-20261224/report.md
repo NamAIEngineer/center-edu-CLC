@@ -1,6 +1,6 @@
 # CRM invoice preparation and approval QA — 2026-12-24
 
-**Status: LOCAL_PASS; DEPLOYED: NO; LIVE_PASS: NO.** The checkout is based on `12569007906e2d5c70379034472deff8283e6d09`. The full EasyUp audit remains active; this report covers only invoice preparation and approval roles.
+**Status: LOCAL_PASS; MAIN_PUBLISHED: `0cae6080e87656a3763b6d19014af00a3bda5b7c`; DEPLOYED: NOT VERIFIED; LIVE_PASS: NO.** The implementation was tested from base `12569007906e2d5c70379034472deff8283e6d09`. The full EasyUp audit remains active; this report covers only invoice preparation and approval roles.
 
 ## Behavior implemented
 
@@ -35,8 +35,8 @@ Also passed:
 
 ## Limits and next proof
 
-- **UNKNOWN:** The new role flow has not been published or deployed, and has not been exercised on public EasyUp. No production data changed in this QA.
+- **UNKNOWN:** The new role flow has not been exercised on public EasyUp. ORCA deployment request `msg_3e11651417c0` is in the single release terminal's inbox; no receipt is present. No production data changed in this QA.
 - The print-preview screenshot uses the disposable database's default `Center EDU` brand. EasyUp identity/logo print coverage exists in the separate invoice-brand QA report; the new Sale path still needs live branded print verification.
 - **INFERENCE:** The explicit approval boundary prevents an admissions advisor from turning a draft into recognized tuition through the current invoice API path. Class-placement consumption still needs a connected end-to-end check on a separately owned QA learner and class after deployment.
 - The additional Director group is a customer-authorized custom role; exact parity with the reference demo's seven-group model is intentionally not claimed.
-- Next: publish this exact tested slice to `main`, send the SHA and proof to the existing VPS release owner, then verify the deployed SHA, Sale draft path and Director/Finance access on live EasyUp with only owned synthetic records.
+- Next: obtain the existing release owner's deployment receipt, then verify the deployed SHA, Sale draft path and Director/Finance access on live EasyUp with only owned synthetic records.
