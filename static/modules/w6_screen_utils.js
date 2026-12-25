@@ -117,8 +117,10 @@ function tableHtml(config, records) {
   // Keep wide reference tables scrollable inside the card.  The previous W6
   // renderer put the table directly in the card, so 16-column screens pushed
   // the card past the content rail and clipped the action edge.
-  const tableClass = [config.columnActions ? 'w6-column-actions-table' : '', config.careActionColumns ? 'w6-care-actions-table' : ''].filter(Boolean).join(' ');
-  return `<div class="card table-card w6-table-card"><div class="table-wrap" data-w6-scroll="horizontal" style="overflow-x:auto;overflow-y:visible"><table${tableClass ? ` class="${tableClass}"` : ''}><thead><tr>${heads}</tr>${filterRow}</thead><tbody>${body}</tbody></table></div></div>`;
+  const tableClass = [config.columnActions ? 'w6-column-actions-table' : '', config.careActionColumns ? 'w6-care-actions-table' : '', config.mobileScrollable ? 'w6-mobile-scroll-table' : ''].filter(Boolean).join(' ');
+  const scrollHint = config.mobileScrollable ? '<p class="w6-mobile-scroll-hint">Vuốt ngang bảng để xem các cột còn lại.</p>' : '';
+  const scrollRegion = config.mobileScrollable ? ' role="region" aria-label="Bảng lịch nghỉ" tabindex="0"' : '';
+  return `<div class="card table-card w6-table-card">${scrollHint}<div class="table-wrap" data-w6-scroll="horizontal"${scrollRegion} style="overflow-x:auto;overflow-y:visible"><table${tableClass ? ` class="${tableClass}"` : ''}><thead><tr>${heads}</tr>${filterRow}</thead><tbody>${body}</tbody></table></div></div>`;
 }
 
 function installW6Layout() {
@@ -862,6 +864,9 @@ function attachForm(centerEdu, route, config, screen, records, formCard, record 
   const form = formCard.querySelector('form');
   form?.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const submit = event.submitter || form.querySelector('[type="submit"]');
+    if (submit?.disabled) return;
+    const restoreLoading = centerEdu.helpers?.startButtonLoading?.(submit, 'Đang lưu…') || (() => {});
     const payload = {};
     for (const field of config.fields || []) {
       const input = form.elements[field.name];
@@ -898,6 +903,8 @@ function attachForm(centerEdu, route, config, screen, records, formCard, record 
         reload.addEventListener('click', () => renderW6Screen(centerEdu, route, config, screen));
         message.append(' ', reload);
       }
+    } finally {
+      restoreLoading();
     }
   });
   formCard.querySelector('.w6-cancel-form')?.addEventListener('click', () => formCard.remove());
@@ -1049,7 +1056,9 @@ export async function renderW6Screen(centerEdu, route, config, screen) {
     setTimeout(removeUnownedStrip, 500);
     return true;
   }
-  const renderConfig = ['/center/holiday/index', '/callcenter/extension'].includes(route) ? { ...config, rowActionsWritable: writable } : config;
+  const renderConfig = ['/center/holiday/index', '/callcenter/extension'].includes(route)
+    ? { ...config, rowActionsWritable: writable, mobileScrollable: route === '/center/holiday/index' }
+    : config;
   const table = route === TENANT_ROUTE
     ? tenantConfigHtml(catalog, { writable: String(centerEdu.state?.user?.role || '') === 'ADMIN', settingsReadable })
     : (config.formOnly ? formHtml(config) : tableHtml(renderConfig, records));

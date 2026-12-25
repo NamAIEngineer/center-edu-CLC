@@ -179,6 +179,12 @@ select[multiple] option:checked{background:linear-gradient(0deg,#e8f6fc,#e8f6fc)
 .content{min-width:0}
 #screen .w6-table-card{min-width:0;max-width:100%;overflow:hidden}
 #screen .w6-table-card .table-wrap{max-width:100%;overflow-x:auto}
+.w6-mobile-scroll-hint{display:none}
+@media(max-width:700px){
+  #screen .w6-table-card .table-wrap[aria-label="Bảng lịch nghỉ"]{overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
+  #screen .w6-mobile-scroll-table{min-width:760px}
+  #screen .w6-mobile-scroll-hint{display:block;margin:0;padding:8px 14px;color:#657089;font-size:12px;line-height:1.4;background:#f8fbff;border-bottom:1px solid #e8ebf1}
+}
 #screen:has(.finance-contract-upload-screen){min-width:0;max-width:100%;overflow:hidden}
 .finance-contract-upload-screen{min-width:0;max-width:100%;overflow:hidden}
 .finance-contract-upload-screen .upload-toolbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;max-width:100%}

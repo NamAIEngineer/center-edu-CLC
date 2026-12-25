@@ -196,7 +196,7 @@ async function api(path, options={}) {
 }
 window.CenterEdu.api = api;
 window.CenterEdu.state = state;
-window.CenterEdu.helpers = { esc, statusLabel, displayValue, formatDateValue };
+window.CenterEdu.helpers = { esc, statusLabel, displayValue, formatDateValue, startButtonLoading };
 window.CenterEdu.toast = toast;
 document.addEventListener('click', async (event) => {
   if (!state.route?.startsWith('/report/')) return;
@@ -2431,7 +2431,33 @@ async function sessionSlots(el){
   el.onclick=event=>{const edit=event.target.closest('.session-slot-edit'),remove=event.target.closest('.session-slot-delete');if(edit)sessionSlotEditModal(edit.dataset.id);if(remove){const item=remove.closest('.session-schedule-item'),dayLabel=remove.closest('.session-schedule-day')?.querySelector('.session-day-head')?.textContent||'',time=item?.querySelector('span')?.textContent||'';confirmDeleteModal({title:'Xóa ca học',message:`Thứ trong tuần: ${dayLabel}\nThời gian: ${time}`,onConfirm:async()=>{await api(`/api/session-slots/${remove.dataset.id}`,{method:'DELETE'});toast('Xóa ca học thành công');render();}});}};
 }
 async function classroomDetailModal(id){try{const x=(await api(`/api/classrooms/${id}`)).data;const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>${esc(x.name)}</h2><div class="detail-grid"><span>Mã phòng học</span><b>${esc(x.code)}</b><span>Tên phòng học</span><b>${esc(x.name)}</b><span>Số ghế</span><b>${esc(x.capacity)}</b><span>Mô tả</span><b>${esc(x.description||'—')}</b><span>Trạng thái</span><b>${esc(statusLabel(x.status))}</b></div><div class="form-actions"><button class="ghost close-modal">Đóng</button>${['ADMIN','STAFF'].includes(state.user.role)?'<button class="primary classroom-detail-edit">Sửa</button>':''}</div></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('.classroom-detail-edit')?.addEventListener('click',()=>{wrap.remove();classroomEditModal(id);});}catch(err){toast(err.message);}}
-async function classroomEditModal(id){try{const x=(await api(`/api/classrooms/${id}`)).data;const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>Chỉnh sửa phòng học</h2><form><div class="form-grid">${classroomFields(x).map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Cập nhật</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api(`/api/classrooms/${id}`,{method:'POST',body:Object.fromEntries(new FormData(e.currentTarget))});wrap.remove();toast('Cập nhật phòng học thành công');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};}catch(err){toast(err.message);}}
+async function classroomEditModal(id){
+  try {
+    const x=(await api(`/api/classrooms/${id}`)).data;
+    const wrap=document.createElement('div');
+    wrap.className='modal-backdrop';
+    wrap.innerHTML=`<div class="modal"><h2>Chỉnh sửa phòng học</h2><form><div class="form-grid">${classroomFields(x).map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Cập nhật</button></div><p class="error modal-error"></p></form></div>`;
+    document.body.append(wrap);
+    wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+    wrap.querySelector('form').onsubmit=async e=>{
+      e.preventDefault();
+      const form=e.currentTarget;
+      const submit=e.submitter||form.querySelector('[type="submit"]');
+      if(submit?.disabled)return;
+      const restore=startButtonLoading(submit,'Đang lưu…');
+      try{
+        await api(`/api/classrooms/${id}`,{method:'POST',body:Object.fromEntries(new FormData(form))});
+        wrap.remove();
+        toast('Cập nhật phòng học thành công');
+        render();
+      }catch(err){
+        wrap.querySelector('.modal-error').textContent=err.message;
+      }finally{
+        restore();
+      }
+    };
+  }catch(err){toast(err.message);}
+}
 function courseFormMarkup(x={}) {
   const value=(key)=>x[key]===null||x[key]===undefined?'':esc(x[key]);
   const units=['','Buổi','Khóa','Tháng','Giờ'];if(x.unit&&!units.includes(x.unit))units.push(x.unit);
@@ -3092,7 +3118,31 @@ function fieldHtml(field){
   const retainedValue=field.disabled?`<input type="hidden" name="${esc(field.name)}" value="${esc(field.value??'')}">`:'';
   return `<label class="${field.wide?'wide':''}">${labelText}${input}${retainedValue}</label>`;
 }
-function formModal(title, endpoint, fields, success){const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async(e)=>{e.preventDefault();try{await api(endpoint,{method:'POST',body:Object.fromEntries(new FormData(e.currentTarget))});wrap.remove();toast(success);render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};return wrap;}
+function formModal(title, endpoint, fields, success){
+  const wrap=document.createElement('div');
+  wrap.className='modal-backdrop';
+  wrap.innerHTML=`<div class="modal"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;
+  document.body.append(wrap);
+  wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+  wrap.querySelector('form').onsubmit=async event=>{
+    event.preventDefault();
+    const form=event.currentTarget;
+    const submit=event.submitter||form.querySelector('[type="submit"]');
+    if(submit?.disabled)return;
+    const restore=startButtonLoading(submit,'Đang lưu…');
+    try{
+      await api(endpoint,{method:'POST',body:Object.fromEntries(new FormData(form))});
+      wrap.remove();
+      toast(success);
+      render();
+    }catch(err){
+      wrap.querySelector('.modal-error').textContent=err.message;
+    }finally{
+      restore();
+    }
+  };
+  return wrap;
+}
 function openJsonForm(title, endpoint, fields, onSaved, transform=(value)=>value, reloadForm){
   const wrap=document.createElement('div');wrap.className='modal-backdrop';
   wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;
