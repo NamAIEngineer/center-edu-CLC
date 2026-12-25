@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -53,13 +53,57 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base, { waitUntil: 'domcontentloaded' });
 
+  await page.locator('[name=login]').fill('admin');
+  await page.locator('[name=password]').fill(adminPassword);
+  await page.locator('#login-form button[type=submit]').click();
+  await page.locator('#main-view:not([hidden])').waitFor();
+  let logoData = '';
+  if (process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH) {
+    const extension = process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH.split('.').pop().toLowerCase();
+    const mime = extension === 'webp' ? 'image/webp' : extension === 'jpg' || extension === 'jpeg' ? 'image/jpeg' : 'image/png';
+    logoData = `data:${mime};base64,${readFileSync(process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH).toString('base64')}`;
+  }
+  const brand = await page.evaluate(async logo => (await CenterEdu.api('/api/brand', { method: 'POST', body: {
+    name: 'Hệ thống anh ngữ Quốc tế EasyUp English',
+    address: '175 Ngọc chi, Vĩnh Thanh, Hà Nội',
+    hotline: '0867678896', website: 'www.easyupenglish.edu.vn',
+    ...(logo ? { logo_data: logo } : {}),
+  } })).data, logoData);
+  assert.equal(brand.name, 'Hệ thống anh ngữ Quốc tế EasyUp English');
+  assert.equal(brand.website, 'https://www.easyupenglish.edu.vn');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('#main-view:not([hidden])').waitFor();
+  await page.locator('.avatar-menu summary').click();
+  await page.locator('#logout').click();
+  await page.locator('#login-view:not([hidden])').waitFor();
+
   const title = page.locator('#login-brand-name');
+  assert.equal(await title.textContent(), 'Hệ thống anh ngữ Quốc tế EasyUp English', 'login heading should use the saved EasyUp center name');
+  if (logoData) assert.equal(await page.locator('.login-logo img').evaluate(image => image.complete && image.naturalWidth > 0), true, 'EasyUp logo should load on login');
   const desktopTitleSize = await title.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
   assert.ok(Math.abs(desktopTitleSize - 25.92) < 0.1, `desktop login heading should be about 26px, got ${desktopTitleSize}px`);
   await screenshot(page, '01-login-desktop.png');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await title.evaluate(element => getComputedStyle(element).fontSize), '21px', 'mobile login heading should stay at the readable 21px floor');
   await screenshot(page, '02-login-mobile.png');
+  for (const viewport of [
+    { width: 360, height: 800 }, { width: 390, height: 667 }, { width: 390, height: 844 },
+    { width: 430, height: 932 }, { width: 768, height: 1024 }, { width: 1280, height: 800 },
+    { width: 1440, height: 900 },
+  ]) {
+    await page.setViewportSize(viewport);
+    const layout = await page.evaluate(() => {
+      const rect = selector => { const box = document.querySelector(selector).getBoundingClientRect(); return { left: box.left, right: box.right, top: box.top, bottom: box.bottom }; };
+      return { documentWidth: document.documentElement.scrollWidth, title: rect('#login-brand-name'), logo: rect('.login-logo img'), button: rect('#login-form button[type="submit"]'), titleSize: parseFloat(getComputedStyle(document.querySelector('#login-brand-name')).fontSize) };
+    });
+    const expectedSize = Math.max(21, Math.min(26, viewport.width * 0.018));
+    assert.ok(Math.abs(layout.titleSize - expectedSize) < 0.1, `login title size should stay compact at ${viewport.width}px`);
+    assert.ok(layout.documentWidth <= viewport.width, `login should not overflow horizontally at ${viewport.width}px`);
+    assert.ok(layout.logo.left >= 0 && layout.logo.right <= viewport.width, `EasyUp logo should fit at ${viewport.width}px`);
+    assert.ok(layout.title.left >= 0 && layout.title.right <= viewport.width, `login title should fit at ${viewport.width}px`);
+    assert.ok(layout.title.bottom < layout.button.top && layout.button.bottom <= viewport.height, `login button should remain visible below the title at ${viewport.width}x${viewport.height}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const readLoadingMotion = () => page.evaluate(() => {
@@ -118,19 +162,31 @@ try {
   await page.locator('[name=password]').fill(adminPassword);
   await page.locator('#login-form button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await page.evaluate(() => navigate('/center/staff'));
   await page.locator('#add-staff').waitFor();
   await page.locator('#add-staff').click();
 
   const dialog = page.locator('.modal-backdrop');
   await dialog.waitFor();
+  assert.equal(await dialog.locator('[role="dialog"]').getAttribute('aria-modal'), 'true', 'staff form should announce itself as a modal dialog');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('name')), 'fullname', 'opening the modal should move focus to its first field');
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('type')), 'submit', 'keyboard focus should wrap to the final dialog action');
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.equal(await page.evaluate(() => document.activeElement?.id), 'add-staff', 'Escape should close the modal and restore focus to its opener');
+  await page.locator('#add-staff').click();
   const roleInputs = dialog.locator('.staff-permission-options input[type=checkbox]');
   assert.equal(await roleInputs.count(), 8, 'admin should be able to grant each of the eight permission groups');
   await page.getByLabel('Quản lý trung tâm').check();
   await page.getByLabel('Quản lý tài chính').check();
   await page.getByLabel('Quản lý khách hàng tiềm năng').check();
-  assert.equal(await dialog.locator('[name=roles]:checked').count(), 3, 'three permission groups must stay selected through ordinary independent clicks');
-  await screenshot(page, '02-admin-create-three-groups-selected.png');
+  await page.getByLabel('Quản lý đào tạo').check();
+  await page.getByLabel('Giám đốc trung tâm').check();
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 5, 'five permission groups must stay selected through ordinary independent clicks');
+  assert.match(await dialog.locator('.staff-permission-summary').textContent(), /5 nhóm quyền đã chọn/);
+  await screenshot(page, '02-admin-create-five-groups-selected.png');
 
   const suffix = String(Date.now());
   const managerUsername = `QA-MANAGER-${suffix}`;
@@ -139,9 +195,20 @@ try {
   await dialog.locator('[name=username]').fill(managerUsername);
   await dialog.locator('[name=password]').fill(staffPassword);
   await dialog.locator('[name=code]').fill(`QA-MANAGER-${suffix}`);
-  await dialog.locator('form button.primary').click();
+  let staffCreateRequests = 0;
+  const staffApiRoute = '**/api/staff';
+  await page.route(staffApiRoute, async route => {
+    if (route.request().method() === 'POST') {
+      staffCreateRequests++;
+      await new Promise(resolve => setTimeout(resolve, 150));
+    }
+    await route.continue();
+  });
+  await dialog.locator('form button[type=submit]').evaluate(button => { button.click(); button.click(); });
   await dialog.waitFor({ state: 'detached' });
-  const expectedRoles = ['Quản lý khách hàng tiềm năng', 'Quản lý tài chính', 'Quản lý trung tâm'];
+  await page.unroute(staffApiRoute);
+  assert.equal(staffCreateRequests, 1, 'rapid repeated clicks should submit the staff form only once');
+  const expectedRoles = ['Quản lý khách hàng tiềm năng', 'Quản lý tài chính', 'Quản lý trung tâm', 'Quản lý đào tạo', 'Giám đốc trung tâm'];
   const manager = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
   assert.ok(manager?.id, 'admin should save a staff account with multiple permission groups');
   assert.deepEqual([...manager.roles].sort(), [...expectedRoles].sort(), 'both administrator-selected groups should be stored by the API');
@@ -157,10 +224,11 @@ try {
   await screenshot(page, '03-admin-edit-existing-staff-permissions.png');
   await editDialog.getByLabel('Quản lý tài chính').uncheck();
   await editDialog.getByLabel('Quản lý khách hàng tiềm năng').uncheck();
+  await editDialog.getByLabel('Giám đốc trung tâm').uncheck();
   await editDialog.locator('form button.primary').click();
   await editDialog.waitFor({ state: 'detached' });
   let managerAfterEdit = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
-  const remainingRoles = ['Quản lý trung tâm'];
+  const remainingRoles = ['Quản lý trung tâm', 'Quản lý đào tạo'];
   assert.deepEqual(managerAfterEdit.roles, remainingRoles, 'admin edit should persist the selected group change');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('#main-view:not([hidden])').waitFor();
@@ -196,8 +264,11 @@ try {
   const managerDialog = page.locator('.modal-backdrop');
   const managerOptions = managerDialog.locator('.staff-permission-options input[type=checkbox]');
   const managerGroups = await managerOptions.evaluateAll(items => items.map(item => item.value));
-  assert.deepEqual(managerGroups, ['Quản lý trung tâm'], 'staff managers should only receive permission groups they currently hold');
+  assert.deepEqual(managerGroups, ['Quản lý trung tâm', 'Quản lý đào tạo'], 'staff managers should only receive non-director groups they currently hold');
+  assert.ok(!managerGroups.includes('Giám đốc trung tâm'), 'staff managers must not be offered the admin-only director group');
   await managerDialog.getByLabel('Quản lý trung tâm').check();
+  await managerDialog.getByLabel('Quản lý đào tạo').check();
+  assert.equal(await managerDialog.locator('[name=roles]:checked').count(), 2, 'staff managers should be able to select multiple groups they hold');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mobile permission form should not overflow horizontally');
   await screenshot(page, '03-staff-create-multi-permission-mobile.png');

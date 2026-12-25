@@ -1986,7 +1986,8 @@ async function teachers(el){
 }
 const STAFF_PERMISSIONS = Object.freeze([
   'Quản lý khách hàng tiềm năng', 'Hỗ trợ khách hàng', 'Quản lý tài chính',
-  'Nhân viên sale', 'Quản lý trung tâm', 'Quản lý đào tạo', 'Đào tạo không ghi danh'
+  'Nhân viên sale', 'Quản lý trung tâm', 'Giám đốc trung tâm',
+  'Quản lý đào tạo', 'Đào tạo không ghi danh'
 ]);
 async function staff(el){
   const ownGroups=Array.isArray(state.user.permission_groups)?state.user.permission_groups:[];
@@ -2007,17 +2008,34 @@ async function staff(el){
   const actions=canEdit?'<button class="primary" id="add-staff">Thêm nhân viên</button><button class="ghost" id="export-staff">Excel</button>':'';
   el.innerHTML=head('Danh sách nhân viên','Thông tin nhân viên, tài khoản và phân quyền.',actions)+`<div class="filter-strip"><label><input id="staff-query" placeholder="Tìm kiếm"></label><button class="ghost" id="staff-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('nhân viên',columns,list);
   const modal=async(record=null)=>{
+    const returnFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;
     let x={};if(record){try{x=(await api(`/api/staff/${record.id}`)).data;}catch(err){toast(err.message);return;}}
     const wrap=document.createElement('div');wrap.className='modal-backdrop';
-    const availableRoles=state.user.role==='ADMIN'?STAFF_PERMISSIONS:STAFF_PERMISSIONS.filter(v=>ownGroups.includes(v));
+    const availableRoles=state.user.role==='ADMIN'?STAFF_PERMISSIONS:STAFF_PERMISSIONS.filter(v=>v!=='Giám đốc trung tâm'&&ownGroups.includes(v));
     const canEditPermissions=state.user.role==='ADMIN'&&(!record||x.role==='STAFF');
-    const permissionField=canEditPermissions||(!record&&state.user.role==='STAFF')?`<fieldset class="staff-permission-field"><legend>Phân quyền</legend><div class="staff-permission-options">${availableRoles.map(v=>`<label><input type="checkbox" name="roles" value="${esc(v)}"${(record?(x.roles||[]).includes(v):state.user.role==='STAFF'&&v==='Quản lý trung tâm')?' checked':''}><span>${esc(v)}</span></label>`).join('')}</div><small>${record?'Quản trị viên có thể cập nhật các nhóm quyền của nhân viên.':state.user.role==='STAFF'?'Chọn một hoặc nhiều nhóm quyền bạn được phép cấp.':'Có thể chọn nhiều nhóm quyền.'}</small></fieldset>`:'';
-    wrap.innerHTML=`<div class="modal modal-wide"><h2>${record?'Chỉnh sửa thông tin nhân viên':'Thêm nhân viên'}</h2><form><div class="form-grid"><label>Họ và tên<input name="fullname" required value="${esc(x.fullname||'')}"></label><label>Mã tài khoản<input name="code" required value="${esc(x.code||(record?'':`NV-${Date.now().toString(36).toUpperCase()}`))}" ${record?'disabled':''}></label><label>Email<input type="email" name="email" required value="${esc(x.email||'')}"></label><label>Điện thoại<input name="phone" value="${esc(x.phone||'')}"></label><label>Tên đăng nhập<input name="username" required value="${esc(x.username||'')}" ${record?'disabled':''}></label>${record?'':'<label>Mật khẩu<input type="password" name="password" required minlength="6"></label>'}<label>Trạng thái<select name="status"><option value="Hoạt động" ${x.status!=='Đang khóa'?'selected':''}>Hoạt động</option><option value="Đang khóa" ${x.status==='Đang khóa'?'selected':''}>Đang khóa</option></select></label>${permissionField}<label>Phòng ban<input name="department" value="${esc(x.department||'')}"></label><label>Chức danh<input name="position" value="${esc(x.position||'')}"></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+    const permissionField=canEditPermissions||(!record&&state.user.role==='STAFF')?`<fieldset class="staff-permission-field"><legend>Phân quyền</legend><div class="staff-permission-options">${availableRoles.map(v=>`<label><input type="checkbox" name="roles" value="${esc(v)}"${(record?(x.roles||[]).includes(v):state.user.role==='STAFF'&&v==='Quản lý trung tâm')?' checked':''}><span>${esc(v)}</span></label>`).join('')}</div><small>${record?'Quản trị viên có thể cập nhật các nhóm quyền của nhân viên.':state.user.role==='STAFF'?'Chọn một hoặc nhiều nhóm quyền bạn được phép cấp.':'Có thể chọn nhiều nhóm quyền.'}</small><p class="staff-permission-summary" role="status" aria-live="polite" aria-atomic="true"></p></fieldset>`:'';
+    wrap.innerHTML=`<div class="modal modal-wide" role="dialog" aria-modal="true" aria-labelledby="staff-form-title" tabindex="-1"><h2 id="staff-form-title">${record?'Chỉnh sửa thông tin nhân viên':'Thêm nhân viên'}</h2><form><div class="form-grid"><label>Họ và tên<input name="fullname" required value="${esc(x.fullname||'')}"></label><label>Mã tài khoản<input name="code" required value="${esc(x.code||(record?'':`NV-${Date.now().toString(36).toUpperCase()}`))}" ${record?'disabled':''}></label><label>Email<input type="email" name="email" required value="${esc(x.email||'')}"></label><label>Điện thoại<input name="phone" value="${esc(x.phone||'')}"></label><label>Tên đăng nhập<input name="username" required value="${esc(x.username||'')}" ${record?'disabled':''}></label>${record?'':'<label>Mật khẩu<input type="password" name="password" required minlength="6"></label>'}<label>Trạng thái<select name="status"><option value="Hoạt động" ${x.status!=='Đang khóa'?'selected':''}>Hoạt động</option><option value="Đang khóa" ${x.status==='Đang khóa'?'selected':''}>Đang khóa</option></select></label>${permissionField}<label>Phòng ban<input name="department" value="${esc(x.department||'')}"></label><label>Chức danh<input name="position" value="${esc(x.position||'')}"></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
     document.body.append(wrap);
-    wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+    const dialog=wrap.querySelector('[role="dialog"]');
+    const restoreFocus=()=>{const target=returnFocus?.isConnected?returnFocus:document.querySelector('#add-staff');target?.focus?.();};
+    const closeModal=()=>{wrap.remove();restoreFocus();};
+    wrap.querySelector('.close-modal').onclick=closeModal;
+    wrap.addEventListener('keydown',event=>{
+      if(event.key==='Escape'){event.preventDefault();closeModal();return;}
+      if(event.key!=='Tab')return;
+      const focusable=[...dialog.querySelectorAll('button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')].filter(item=>item.getClientRects().length);
+      if(!focusable.length){event.preventDefault();dialog.focus();return;}
+      const first=focusable[0],last=focusable[focusable.length-1];
+      if(event.shiftKey&&(document.activeElement===first||!dialog.contains(document.activeElement))){event.preventDefault();last.focus();}
+      else if(!event.shiftKey&&(document.activeElement===last||!dialog.contains(document.activeElement))){event.preventDefault();first.focus();}
+    });
+    wrap.querySelector('[name="fullname"]')?.focus();
     const permissionError=wrap.querySelector('.modal-error');
-    wrap.querySelectorAll('[name=roles]').forEach(input=>input.addEventListener('change',()=>{permissionError.textContent='';}));
-    wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{const formData=new FormData(e.currentTarget);const body=Object.fromEntries(formData);if(record){body.version=x.version;body.updated_at=x.updated_at;if(canEditPermissions)body.roles=formData.getAll('roles').map(String).filter(Boolean);}else{body.roles=formData.getAll('roles').map(String).filter(Boolean);if(state.user.role==='STAFF'&&!body.roles.length){permissionError.textContent='Chọn ít nhất một nhóm quyền.';wrap.querySelector('[name=roles]')?.focus();return;}Object.assign(body,appendBranchScope({}));}await api(record?`/api/staff/${record.id}`:'/api/staff',{method:'POST',body});wrap.remove();toast('Đã lưu nhân viên');render();}catch(err){permissionError.textContent=err.message;}};
+    const permissionSummary=wrap.querySelector('.staff-permission-summary');
+    const updatePermissionSummary=()=>{if(!permissionSummary)return;const selected=[...wrap.querySelectorAll('[name="roles"]:checked')].map(input=>input.value);permissionSummary.textContent=selected.length?`${selected.length} nhóm quyền đã chọn: ${selected.join(', ')}`:'Chưa chọn nhóm quyền nào. Nhân viên sẽ chưa có quyền nghiệp vụ.';};
+    updatePermissionSummary();
+    wrap.querySelectorAll('[name=roles]').forEach(input=>input.addEventListener('change',()=>{permissionError.textContent='';updatePermissionSummary();}));
+    wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();const submit=e.currentTarget.querySelector('[type="submit"]');if(submit.disabled)return;const formData=new FormData(e.currentTarget);const body=Object.fromEntries(formData);if(record){body.version=x.version;body.updated_at=x.updated_at;if(canEditPermissions)body.roles=formData.getAll('roles').map(String).filter(Boolean);}else{body.roles=formData.getAll('roles').map(String).filter(Boolean);if(state.user.role==='STAFF'&&!body.roles.length){permissionError.textContent='Chọn ít nhất một nhóm quyền.';wrap.querySelector('[name=roles]')?.focus();return;}Object.assign(body,appendBranchScope({}));}const restoreSubmit=startButtonLoading(submit);try{await api(record?`/api/staff/${record.id}`:'/api/staff',{method:'POST',body});wrap.remove();toast('Đã lưu nhân viên');await render();restoreFocus();}catch(err){permissionError.textContent=err.message;restoreSubmit();submit.focus();}};
   };
   const passwordModal=record=>{
     const wrap=document.createElement('div');wrap.className='modal-backdrop';

@@ -39,7 +39,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
         body = {
             "fullname": "Group QA", "username": "group_qa", "email": "group-qa@example.test",
             "password": "GroupQAPassword123", "branch_id": self.branch_id,
-            "roles": ["Quản lý trung tâm", "Nhân viên sale"],
+            "roles": ["Quản lý trung tâm", "Nhân viên sale", "Giám đốc trung tâm"],
         }
         status, payload = self.admin.request("POST", "/api/staff", body)
         self.assertEqual(status, 201, payload)
@@ -49,25 +49,37 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "SELECT role FROM users WHERE id=?", (row["id"],),
         ).fetchone()["role"], "STAFF")
 
-        status, payload = self.admin.request("POST", f"/api/staff/{row['id']}", {
-            "version": row["version"], "roles": [" Quản lý tài chính ", "Quản lý tài chính"],
+        existing_session = ApiClient(self.server)
+        status, payload = existing_session.request("POST", "/api/auth/login", {
+            "login": "group_qa", "password": "GroupQAPassword123",
         })
         self.assertEqual(status, 200, payload)
-        self.assertEqual(payload["data"]["roles"], ["Quản lý tài chính"])
+        self.assertEqual(existing_session.request("GET", "/api/auth/me")[1]["user"]["permission_groups"], body["roles"])
+
+        status, payload = self.admin.request("POST", f"/api/staff/{row['id']}", {
+            "version": row["version"], "roles": [" Quản lý tài chính ", "Quản lý tài chính", "Giám đốc trung tâm"],
+        })
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(payload["data"]["roles"], ["Quản lý tài chính", "Giám đốc trung tâm"])
+        self.assertEqual(
+            existing_session.request("GET", "/api/auth/me")[1]["user"]["permission_groups"],
+            ["Quản lý tài chính", "Giám đốc trung tâm"],
+            "an existing session should immediately use the saved groups from the current user row",
+        )
         status, payload = self.admin.request("GET", f"/api/staff/{row['id']}")
         self.assertEqual(status, 200, payload)
-        self.assertEqual(payload["data"]["roles"], ["Quản lý tài chính"])
+        self.assertEqual(payload["data"]["roles"], ["Quản lý tài chính", "Giám đốc trung tâm"])
         audit = self.server.service.db.execute(
             "SELECT metadata_json FROM audit_events WHERE entity='staff' AND entity_id=? ORDER BY id DESC LIMIT 1",
             (str(row["id"]),),
         ).fetchone()
-        self.assertEqual(json.loads(audit["metadata_json"])["roles"], ["Quản lý tài chính"])
+        self.assertEqual(json.loads(audit["metadata_json"])["roles"], ["Quản lý tài chính", "Giám đốc trung tâm"])
 
         status, payload = self.admin.request("POST", f"/api/staff/{row['id']}", {
             "version": row["version"], "roles": ["Quản lý trung tâm"],
         })
         self.assertEqual(status, 409, f"stale edits must not overwrite a newer permission update: {payload}")
-        self.assertEqual(self.admin.request("GET", f"/api/staff/{row['id']}")[1]["data"]["roles"], ["Quản lý tài chính"])
+        self.assertEqual(self.admin.request("GET", f"/api/staff/{row['id']}")[1]["data"]["roles"], ["Quản lý tài chính", "Giám đốc trung tâm"])
 
         current = self.admin.request("GET", f"/api/staff/{row['id']}")[1]["data"]
         status, payload = self.admin.request("POST", f"/api/staff/{row['id']}", {
@@ -75,7 +87,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
         })
         self.assertEqual(status, 400, payload)
         self.assertEqual(payload["error"]["code"], "VALIDATION_ERROR")
-        self.assertEqual(self.admin.request("GET", f"/api/staff/{row['id']}")[1]["data"]["roles"], ["Quản lý tài chính"])
+        self.assertEqual(self.admin.request("GET", f"/api/staff/{row['id']}")[1]["data"]["roles"], ["Quản lý tài chính", "Giám đốc trung tâm"])
 
         status, payload = self.admin.request("POST", "/api/staff", {
             **body, "username": "group_qa_invalid", "email": "group-qa-invalid@example.test",
@@ -88,7 +100,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
         status, manager_payload = self.admin.request("POST", "/api/staff", {
             "fullname": "Group Manager", "username": "group_manager", "email": "group-manager@example.test",
             "password": "GroupManagerPassword123", "branch_id": self.branch_id,
-            "roles": ["Quản lý trung tâm"],
+            "roles": ["Quản lý trung tâm", "Quản lý đào tạo", "Giám đốc trung tâm"],
         })
         self.assertEqual(status, 201, manager_payload)
         status, target_payload = self.admin.request("POST", "/api/staff", {
@@ -103,6 +115,22 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "login": "group_manager", "password": "GroupManagerPassword123",
         })
         self.assertEqual(status, 200, payload)
+        status, created_by_manager = manager.request("POST", "/api/staff", {
+            "fullname": "Multi Group Staff", "username": "multi_group_staff",
+            "email": "multi-group-staff@example.test", "password": "MultiGroupStaffPassword123",
+            "branch_id": self.branch_id, "roles": ["Quản lý trung tâm", "Quản lý đào tạo"],
+        })
+        self.assertEqual(status, 201, created_by_manager)
+        self.assertEqual(created_by_manager["data"]["roles"], ["Quản lý trung tâm", "Quản lý đào tạo"])
+        status, forbidden_director = manager.request("POST", "/api/staff", {
+            "fullname": "Forbidden Director Grant", "username": "forbidden_director_grant",
+            "email": "forbidden-director@example.test", "password": "ForbiddenDirectorPassword123",
+            "branch_id": self.branch_id, "roles": ["Quản lý trung tâm", "Giám đốc trung tâm"],
+        })
+        self.assertEqual(status, 403, forbidden_director)
+        self.assertIsNone(self.server.service.db.execute(
+            "SELECT 1 FROM users WHERE username='forbidden_director_grant'",
+        ).fetchone(), "a rejected director grant must not leave a partial user row")
         status, payload = manager.request("POST", f"/api/staff/{target_payload['data']['id']}", {
             "version": target_payload["data"]["version"], "roles": ["Nhân viên sale"],
         })

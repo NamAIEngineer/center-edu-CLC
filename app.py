@@ -5477,6 +5477,8 @@ class CenterEduService:
         if any(item not in STAFF_PERMISSION_GROUPS for item in permissions):
             raise AppError(400, "VALIDATION_ERROR", "unknown staff permission group")
         if not is_admin:
+            if "Giám đốc trung tâm" in permissions:
+                raise AppError(403, "FORBIDDEN", "only ADMIN can grant the center director permission group")
             actor_groups = set(staff_permission_groups(actor))
             if any(item not in actor_groups for item in permissions):
                 raise AppError(403, "FORBIDDEN", "cannot grant a permission group the actor does not have")

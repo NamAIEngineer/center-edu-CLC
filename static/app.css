@@ -1155,4 +1155,6 @@ body.parent-app #main-view #screen.parent-portal-root{min-height:100vh;backgroun
 .staff-permission-options input[type=checkbox]{flex:0 0 17px;width:17px;height:17px;margin:1px 0 0;padding:0;accent-color:var(--primary)}
 .staff-permission-options span{min-width:0;line-height:1.4}
 .staff-permission-field small{display:block;margin-top:7px;color:var(--muted);font-size:12px;line-height:1.45}
+.staff-permission-summary{min-height:18px;margin:8px 0 0;color:#33446f;font-size:12px;line-height:1.5}
+.staff-permission-options input[type=checkbox]:focus-visible{outline:3px solid rgba(67,97,238,.35);outline-offset:2px}
 @media(max-width:600px){.staff-permission-options{grid-template-columns:minmax(0,1fr)}}
