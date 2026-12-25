@@ -65,7 +65,7 @@ try {
     } })).data;
     const course = (await api('/api/courses', { method: 'POST', body: {
       code: `QA-BALANCE-${suffix}`, name: 'Khóa kiểm thử cân đối', sessions_count: 10,
-      fee_method: 'BY_COURSE', fee: 1000000,
+      fee_method: 'BY_COURSE', fee: 1000000, daily_evaluation: 'Đánh giá kiểm thử cân đối',
     } })).data;
     const classroom = (await api('/api/classes', { method: 'POST', body: {
       course_id: course.id, code: `QA-BALANCE-${suffix}`, name: 'Lớp kiểm thử cân đối',
