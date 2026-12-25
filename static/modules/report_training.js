@@ -285,6 +285,11 @@ export function createTrainingReportRenderer() {
     // Reference report forms never show generic Lọc/Xóa lọc controls; filters apply on change.
     const observedAutoFilters = true;
     screen.innerHTML = `<section class="card report-route-${ctx.route.slice(1).replace(/[^a-z0-9]+/gi, '-')}" style="--report-action-gap:8px"><div class="page-head"><div><h1>${title}</h1></div><div class="page-actions" style="display:flex;gap:var(--report-action-gap);align-items:center">${actions}</div></div><div class="ref-tabs" role="tablist">${tabs}</div><form class="filter-strip" data-report-form>${fields}${observedAutoFilters ? '' : `<button class="primary" type="submit">${escapeReportHtml(runLabel)}</button><button class="ghost" type="reset">Xóa lọc</button>`}</form>${registerSummary}${table}</section>`;
+    if (ctx.route === '/report/training/register_learning') {
+      const reportScroll = screen.querySelector('.report-table-scroll');
+      reportScroll?.setAttribute('aria-label', 'Bảng đăng ký học viên, cuộn ngang để xem thêm cột');
+      reportScroll?.insertAdjacentHTML('beforebegin', '<p class="muted app-table-hint report-register-scroll-hint" role="note">Vuốt ngang bảng để xem các cột còn lại.</p>');
+    }
     bindTrainingTabNavigation(screen, ctx.route);
     const repairRegisterLearningView = () => {
       if (ctx.route !== '/report/training/register_learning' || !isCurrentRoute()) return;

@@ -68,7 +68,16 @@ try {
         body: JSON.stringify({ ok: true, data: {
           route: '/report/training/register_learning',
           title: 'Báo cáo đăng ký học học viên',
-          columns: [{ key: 'ten_hoc_vien', label: 'Tên học viên' }],
+          columns: [
+            { key: 'ten_hoc_vien', label: 'Tên học viên' },
+            { key: 'ma_hoc_vien', label: 'Mã học viên' },
+            { key: 'lop_hoc', label: 'Lớp học' },
+            { key: 'khoa_hoc', label: 'Khóa học' },
+            { key: 'ngay_dang_ky', label: 'Ngày đăng ký' },
+            { key: 'so_buoi', label: 'Số buổi' },
+            { key: 'trang_thai', label: 'Trạng thái' },
+            { key: 'ghi_chu', label: 'Ghi chú' },
+          ],
           filters: [
             { name: 'filter_1', type: 'select', options: ['Trung tâm CenterOnline - Demo'] },
             { name: 'filter_2', type: 'select', options: ['Chọn lớp học'] },
@@ -77,7 +86,7 @@ try {
             { name: 'from_date', type: 'text', placeholder: 'From date' },
             { name: 'to_date', type: 'text', placeholder: 'To date' },
           ],
-          rows: [{ ten_hoc_vien: 'QA report filter fixture' }],
+          rows: [{ ten_hoc_vien: 'QA report filter fixture', ma_hoc_vien: 'QA-REPORT-1', lop_hoc: 'QA-CLASS-A', khoa_hoc: 'QA course', ngay_dang_ky: '2026-12-25', so_buoi: 24, trang_thai: 'Đang học', ghi_chu: 'Synthetic report row' }],
           data_status: 'OBSERVED',
         } }),
       });
@@ -168,10 +177,35 @@ try {
   await page.waitForTimeout(1100);
   assert.equal(await page.locator('#screen [name="from_date"]').inputValue(), '01/01/2020', 'delayed screen repair must not overwrite the user value');
   assert.equal(await page.locator('#screen [name="to_date"]').inputValue(), '31/01/2020', 'delayed screen repair must not overwrite the user value');
+  const reportScroll = page.locator('#screen .report-table-scroll');
+  const reportScrollMetrics = await reportScroll.evaluate(element => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+    role: element.getAttribute('role'),
+    label: element.getAttribute('aria-label'),
+    tabIndex: element.tabIndex,
+  }));
+  assert.ok(reportScrollMetrics.scrollWidth > reportScrollMetrics.clientWidth, 'the register-learning report must keep wide columns in its own mobile scroll region');
+  assert.equal(reportScrollMetrics.role, 'region');
+  assert.match(reportScrollMetrics.label, /cuộn ngang để xem thêm cột/);
+  assert.equal(reportScrollMetrics.tabIndex, 0);
+  assert.equal(await page.locator('.report-register-scroll-hint').isVisible(), true, 'mobile report users need a visible horizontal-scroll hint');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'the loaded report must not create page-level horizontal overflow');
+  await reportScroll.scrollIntoViewIfNeeded();
+  const scrollBox = await reportScroll.boundingBox();
+  assert.ok(scrollBox, 'the report scroll region should have a visible mobile box');
+  await page.mouse.move(scrollBox.x + Math.min(120, scrollBox.width / 2), scrollBox.y + Math.min(20, scrollBox.height / 2));
+  await page.mouse.wheel(500, 0);
+  await page.waitForTimeout(50);
+  assert.ok(await reportScroll.evaluate(element => element.scrollLeft > 0), 'a horizontal wheel gesture should reveal more report columns');
+  await reportScroll.evaluate(element => { element.scrollLeft = 0; });
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await page.waitForTimeout(50);
   assert.deepEqual(pageErrors, []);
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-recovered.png'), fullPage: true });
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-class-filter.png'), fullPage: true });
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-table-mobile-390.png'), fullPage: true });
   }
   console.log('PASS simulated report network failure shows Vietnamese recovery guidance; retry reloads and restores report');
 } finally {
