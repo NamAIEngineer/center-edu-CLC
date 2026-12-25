@@ -33,6 +33,7 @@ try {
   }
   browser = await chromium.launch({ headless: true });
   const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'vi-VN' });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -44,6 +45,11 @@ try {
     await page.waitForTimeout(100);
     mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, filename), fullPage });
+  };
+  const capturePending = async filename => {
+    if (!process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) return;
+    mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, filename), fullPage: true });
   };
   await page.goto(base);
   await page.locator('[name=login]').fill('admin');
@@ -109,6 +115,132 @@ try {
     } })).data;
     return { course: created, alternateCourse, student, studentAfterFilter, roomA, roomB, branch, teacherA, teacherB, teacherC, sessionSlotA, sessionSlotB, sessionSlotC, sessionSlotD };
   });
+  await page.evaluate(() => navigate('/center/student/index'));
+  await page.waitForFunction(() => CenterEdu.state.route === '/center/student/index');
+  await page.locator('#add-student').waitFor();
+  await capture('student-list-before-create.png');
+  await page.locator('#add-student').click();
+  const studentDialog = page.locator('.modal-backdrop').filter({ hasText: 'Thêm học viên' });
+  await studentDialog.waitFor();
+  const uiStudentCode = 'FEEDBACK-STUDENT-UI';
+  await studentDialog.locator('[name=student_code]').fill(uiStudentCode);
+  await studentDialog.locator('[name=full_name]').fill('Học viên nhập từ UI');
+  await studentDialog.locator('[name=email]').fill('feedback-student-ui@example.test');
+  let studentCreatePosts = 0;
+  await page.route('**/api/students', async route => {
+    if (route.request().method() === 'POST') {
+      studentCreatePosts += 1;
+      await new Promise(resolve => setTimeout(resolve, 350));
+    }
+    await route.continue();
+  });
+  const studentCreated = page.waitForResponse(response => new URL(response.url()).pathname === '/api/students' && response.request().method() === 'POST');
+  await studentDialog.getByRole('button', { name: 'Lưu học viên', exact: true }).click();
+  const studentCreatePending = studentDialog.getByRole('button', { name: 'Đang lưu…', exact: true });
+  await studentCreatePending.waitFor();
+  assert.equal(await studentCreatePending.isDisabled(), true);
+  assert.equal(await studentCreatePending.getAttribute('aria-busy'), 'true');
+  assert.equal(await studentCreatePending.locator('.button-spinner').count(), 1);
+  await capturePending('student-create-pending.png');
+  await studentDialog.locator('form').dispatchEvent('submit');
+  await new Promise(resolve => setTimeout(resolve, 50));
+  assert.equal(studentCreatePosts, 1, 'a repeated student create submit must send only one POST');
+  assert.equal((await studentCreated).status(), 201);
+  await page.unroute('**/api/students');
+  const studentRow = page.locator('#screen table tbody tr').filter({ hasText: uiStudentCode });
+  await studentRow.waitFor();
+  await capture('student-created-from-ui.png');
+  await page.reload({ waitUntil: 'networkidle' });
+  const persistedStudentRow = page.locator('#screen table tbody tr').filter({ hasText: uiStudentCode });
+  await persistedStudentRow.waitFor();
+  const studentId = await persistedStudentRow.locator('.student-edit').getAttribute('data-id');
+  await persistedStudentRow.locator('.student-edit').click();
+  const editStudentDialog = page.locator('.modal-backdrop').filter({ hasText: 'Sửa học viên' });
+  await editStudentDialog.waitFor();
+  await editStudentDialog.locator('[name=full_name]').fill('Học viên UI đã sửa');
+  let studentUpdatePosts = 0;
+  await page.route(`**/api/students/${studentId}`, async route => {
+    if (route.request().method() === 'POST') {
+      studentUpdatePosts += 1;
+      if (studentUpdatePosts === 1) {
+        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { message: 'Tạm thời chưa cập nhật học viên, hãy thử lại.' } }) });
+        return;
+      }
+      await new Promise(resolve => setTimeout(resolve, 700));
+    }
+    await route.continue();
+  });
+  await editStudentDialog.getByRole('button', { name: 'Lưu', exact: true }).click();
+  await editStudentDialog.locator('.modal-error').getByText('Tạm thời chưa cập nhật học viên, hãy thử lại.', { exact: true }).waitFor();
+  const studentRetry = editStudentDialog.getByRole('button', { name: 'Lưu', exact: true });
+  assert.equal(await studentRetry.isDisabled(), false);
+  assert.equal(await studentRetry.getAttribute('aria-busy'), null);
+  assert.equal(await studentRetry.locator('.button-spinner').count(), 0);
+  await capture('student-save-error-retry-ready.png');
+  const studentUpdated = page.waitForResponse(response => new URL(response.url()).pathname === `/api/students/${studentId}` && response.request().method() === 'POST');
+  await studentRetry.click();
+  const studentUpdatePending = editStudentDialog.getByRole('button', { name: 'Đang lưu…', exact: true });
+  await studentUpdatePending.waitFor();
+  assert.equal(await studentUpdatePending.getAttribute('aria-busy'), 'true');
+  assert.equal(await studentUpdatePending.locator('.button-spinner').count(), 1);
+  assert.equal(await editStudentDialog.locator('.modal-error').innerText(), '', 'a retry should clear the previous student error while saving');
+  await capturePending('student-update-pending.png');
+  assert.equal((await studentUpdated).status(), 200);
+  await page.unroute(`**/api/students/${studentId}`);
+  const updatedStudentRow = page.locator('#screen table tbody tr').filter({ hasText: uiStudentCode });
+  await updatedStudentRow.waitFor();
+  assert.match(await updatedStudentRow.innerText(), /Học viên UI đã sửa/);
+  await capture('student-updated-from-ui.png');
+  await page.reload({ waitUntil: 'networkidle' });
+  const persistedUpdatedStudentRow = page.locator('#screen table tbody tr').filter({ hasText: uiStudentCode });
+  await persistedUpdatedStudentRow.waitFor();
+  assert.match(await persistedUpdatedStudentRow.innerText(), /Học viên UI đã sửa/);
+
+  await page.route('**/api/students/preview', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({ ok: true, data: { headers: ['Mã học viên', 'Họ tên', 'Email'], rows: [{ 'Mã học viên': 'FEEDBACK-IMPORT', 'Họ tên': 'Học viên CSV', Email: 'feedback-import@example.test' }], errors: [], valid_count: 1, count: 1 } }),
+  }));
+  let importPosts = 0;
+  let releaseImport;
+  let signalImportStart;
+  const importStarted = new Promise(resolve => { signalImportStart = resolve; });
+  await page.route('**/api/students/import', async route => {
+    if (route.request().method() !== 'POST') return route.continue();
+    importPosts += 1;
+    if (importPosts === 1) {
+      await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { message: 'Tạm thời chưa nhập được học viên, hãy thử lại.' } }) });
+      return;
+    }
+    signalImportStart();
+    await new Promise(resolve => { releaseImport = resolve; });
+    await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ ok: true, data: { count: 1 } }) });
+  });
+  await page.locator('#import-students').click();
+  await page.locator('#student-upload').setInputFiles({ name: 'feedback-students.csv', mimeType: 'text/csv', buffer: Buffer.from('Mã học viên,Họ tên,Email\\nFEEDBACK-IMPORT,Học viên CSV,feedback-import@example.test') });
+  const importDialog = page.locator('.modal-backdrop').filter({ hasText: 'Xem trước upload học viên' });
+  await importDialog.waitFor();
+  const importSubmit = importDialog.getByRole('button', { name: 'Lưu', exact: true });
+  await importSubmit.click();
+  await importDialog.locator('.import-save-error').getByText('Tạm thời chưa nhập được học viên, hãy thử lại.', { exact: true }).waitFor();
+  assert.equal(await importSubmit.isDisabled(), false);
+  await capture('student-import-error-retry-ready.png');
+  await importSubmit.click();
+  await importStarted;
+  const importPending = importDialog.getByRole('button', { name: 'Đang nhập…', exact: true });
+  await importPending.waitFor();
+  assert.equal(await importPending.getAttribute('aria-busy'), 'true');
+  assert.equal(await importPending.locator('.button-spinner').count(), 1);
+  assert.equal(await importDialog.locator('.import-save-error').isHidden(), true, 'a retry should hide the previous import error while saving');
+  await capturePending('student-import-pending.png');
+  await importDialog.locator('.confirm-student-import').dispatchEvent('click');
+  assert.equal(importPosts, 2, 'a repeated import click while pending must not send another POST');
+  releaseImport();
+  await importDialog.waitFor({ state: 'detached' });
+  await page.getByText('Đã nhập 1 học viên', { exact: true }).waitFor();
+  await page.unroute('**/api/students/preview');
+  await page.unroute('**/api/students/import');
+
   await page.evaluate(() => navigate('/training/class?study_status=all'));
   const addClass = page.getByRole('button', { name: 'Thêm mới', exact: true });
   await addClass.waitFor();
@@ -497,8 +629,14 @@ try {
   let releaseEnrollment;
   let signalEnrollmentStart;
   const enrollmentStarted = new Promise(resolve => { signalEnrollmentStart = resolve; });
+  let enrollmentPosts = 0;
   await page.route(`**/api/classes/${classroom.id}/enrollments`, async route => {
     if (route.request().method() === 'POST') {
+      enrollmentPosts += 1;
+      if (enrollmentPosts === 1) {
+        await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { message: 'Tạm thời chưa ghi danh được học viên, hãy thử lại.' } }) });
+        return;
+      }
       signalEnrollmentStart();
       await new Promise(resolve => { releaseEnrollment = resolve; });
     }
@@ -506,15 +644,23 @@ try {
   });
   const enrollmentSubmit = enrollment.getByRole('button', { name: 'Lưu', exact: true });
   await enrollmentSubmit.click();
+  await enrollment.locator('.modal-error').getByText('Tạm thời chưa ghi danh được học viên, hãy thử lại.', { exact: true }).waitFor();
+  assert.equal(await enrollmentSubmit.isDisabled(), false);
+  await capture('enrollment-save-error-retry-ready.png');
+  await enrollmentSubmit.click();
   await enrollmentStarted;
   await page.waitForFunction(() => document.querySelector('.modal-backdrop .training-wizard-actions button[type="submit"]')?.disabled);
   const pendingEnrollment = page.locator('.modal-backdrop .training-wizard-actions button[type="submit"]');
   assert.equal(await pendingEnrollment.isDisabled(), true);
   assert.equal(await pendingEnrollment.innerText(), 'Đang ghi danh…');
-  assert.equal(await pendingEnrollment.evaluate(node => getComputedStyle(node, '::after').animationDuration), '0.65s');
-  assert.equal(await pendingEnrollment.evaluate(node => getComputedStyle(node, '::after').animationName), 'training-save-spin');
+  assert.equal(await enrollment.locator('.modal-error').innerText(), '', 'a retry should clear the previous enrollment error while saving');
+  const enrollmentSpinner = pendingEnrollment.locator('.button-spinner');
+  assert.equal(await enrollmentSpinner.count(), 1);
+  assert.equal(await enrollmentSpinner.evaluate(node => getComputedStyle(node).animationDuration), '0.65s');
+  assert.equal(await enrollmentSpinner.evaluate(node => getComputedStyle(node).animationName), 'center-edu-spin');
+  await capturePending('enrollment-pending.png');
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  assert.equal(await pendingEnrollment.evaluate(node => getComputedStyle(node, '::after').animationName), 'none');
+  assert.equal(await enrollmentSpinner.evaluate(node => getComputedStyle(node).animationName), 'none');
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   releaseEnrollment();
   await page.locator('.class-student-roster [data-student-row]').filter({ hasText: 'Học viên kiểm thử' }).waitFor();
@@ -736,8 +882,13 @@ try {
     assert.deepEqual(placements, expectedRooms, `matrix must place sessions for ${start} into room ID columns despite duplicate labels`);
     if (start === futureWeeks[0].start) await capture('timetable-duplicate-room-identities.png');
   }
-  assert.deepEqual(errors, []);
-  console.log('PASS class create, optional assistants, assistant schedule edit and persistence, roster, syllabus, reschedule/cancel/replace history, clean browser console');
+  assert.equal(studentUpdatePosts, 2, 'the first student save fails once and the retry succeeds once');
+  assert.equal(importPosts, 2, 'the first import fails once and the retry succeeds once');
+  assert.equal(enrollmentPosts, 2, 'the first enrollment fails once and the retry succeeds once');
+  const expectedRetryError = 'Failed to load resource: the server responded with a status of 503 (Service Unavailable)';
+  assert.equal(errors.filter(error => error === expectedRetryError).length, 3, 'only the three deliberate retry simulations should reach the browser console');
+  assert.deepEqual(errors.filter(error => error !== expectedRetryError), []);
+  console.log('PASS student CRUD pending/retry, class create/enrollment, schedule and roster workflows; only deliberate retry 503 observed');
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');

@@ -36,4 +36,6 @@ Screenshots use the isolated test database's default Center Online header. They 
 
 ## Deployment
 
-The tested runtime changes are ready for publication to `main`. VPS deployment and live asset/behavior verification are still pending the single release owner's preflight and receipt.
+Runtime commit `c71f250684c84af5befb39929fe05368e61ec82e` was pushed to `origin/main`, and the remote ref was verified to match. ORCA release request `msg_b438937b713f` was queued to the sole VPS release owner; there is not yet an acknowledgment or deployment receipt.
+
+At this verification, a fresh read-only public GET returned HTTP 200 for `/api/health`. Public SHA-256 values were `/app.js` `ba75abc5d0580ef3ed6583a07e3fd4eefd5ab204485bcd1c5f497f35850e1d62`, `/app.css` `397886e506215b48265aeea89106e914b0028b8a15aba3f9fe4f92446c64ce43`, and `/modules/w6_screen_utils.js` `01f4787101f455ea45c8f2e0fefc8adb75d659a2ba5e4a00e91d32cdda2a62f`. The tested c71 local slice's hashes at that time were `722a7b288b27709c26f89e666e2d7bc8f1dfe97e3d6f11053fcfe240947937d1`, `941f685508f0ff70f877f659adf679c0020688f4807476d6db287920dd423823`, and `4fada48ea0f3a25defb73dd8c450cebe62ca63c5e13d9ccb5a50def6493678ea`, respectively. At that observation, the public app did not serve the c71 tested slice. Deployment and live interaction verification still require the release owner's preflight and receipt.
