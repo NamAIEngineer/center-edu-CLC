@@ -3555,6 +3555,13 @@ async function financeContracts(el){
   const [courseOptions,discounts]=await Promise.all([api('/api/courses').then(x=>x.data||[]).catch(()=>[]),api('/api/finance/contract-discounts').then(x=>x.data||[]).catch(()=>[])]);
   const filterActions=route==='/finance/contract'||route==='/sale/contract'?'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button><button class="ghost" id="finance-contract-filter-clear" type="button">Xóa lọc</button>':'<button class="filter-apply" id="finance-contract-filter-apply" type="button">Lọc</button>';
   el.innerHTML=head(route==='/finance/contract'?'Hợp đồng khóa học':'Hợp đồng','',actions)+(route==='/finance/contract'?summaryMarkup(summary):'')+`<div class="filter-strip">${financeContractFilterMarkup(route,courseOptions,discounts)}${filterActions}</div>`+dataTable('hợp đồng',cols,list);
+  const contractTableWrap=el.querySelector('[data-table-card] .table-wrap');
+  if(contractTableWrap){
+    contractTableWrap.setAttribute('role','region');
+    contractTableWrap.setAttribute('aria-label','Danh sách hợp đồng, cuộn ngang để xem thêm cột');
+    contractTableWrap.setAttribute('tabindex','0');
+    contractTableWrap.insertAdjacentHTML('beforebegin','<p class="muted app-table-hint contract-table-hint" role="note">Vuốt ngang bảng để xem các cột còn lại.</p>');
+  }
   $('#add-finance-contract')?.addEventListener('click',()=>financeContractModal());
   // Keep the observed contract actions connected to their owned child routes.
   // Upload and renewal remain local contracts; the child screens enforce

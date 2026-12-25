@@ -92,6 +92,51 @@ try {
   await row.waitFor();
   await row.locator('.badge').filter({ hasText: 'Quá hạn' }).waitFor();
   await capture('contract-balance-overdue.png');
+  const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const mobilePage = await mobileContext.newPage();
+  mobilePage.setDefaultTimeout(10000);
+  mobilePage.on('pageerror', error => errors.push(error.message));
+  await mobilePage.goto(base);
+  await mobilePage.locator('[name=login]').fill('admin');
+  await mobilePage.locator('[name=password]').fill(password);
+  await mobilePage.locator('button[type=submit]').click();
+  await mobilePage.locator('#main-view:not([hidden])').waitFor();
+  await mobilePage.evaluate(() => navigate('/finance/contract'));
+  await mobilePage.locator('#finance-contract-filter-apply').waitFor();
+  await mobilePage.locator('#screen tr').filter({ hasText: fixture.contractCode }).waitFor();
+  await mobilePage.locator('#screen tr').filter({ hasText: fixture.contractCode }).locator('.badge').filter({ hasText: 'Quá hạn' }).waitFor();
+  const mobileOverflow = await mobilePage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.equal(mobileOverflow, 0, 'the finance contract list must not create page-level horizontal overflow on mobile');
+  const mobileTableWrap = mobilePage.locator('#screen [data-table-card] .table-wrap');
+  const tableScrollMetrics = await mobileTableWrap.evaluate(element => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+    role: element.getAttribute('role'),
+    label: element.getAttribute('aria-label'),
+    tabIndex: element.tabIndex,
+  }));
+  assert.ok(tableScrollMetrics.scrollWidth > tableScrollMetrics.clientWidth, 'the contract table should be horizontally scrollable on mobile');
+  assert.equal(tableScrollMetrics.role, 'region');
+  assert.match(tableScrollMetrics.label, /cuộn ngang để xem thêm cột/);
+  assert.equal(tableScrollMetrics.tabIndex, 0, 'keyboard users must be able to focus the horizontal table region');
+  assert.equal(await mobilePage.locator('.contract-table-hint').isVisible(), true, 'mobile users should see a hint for the horizontally scrollable contract table');
+  await mobileTableWrap.scrollIntoViewIfNeeded();
+  const tableBox = await mobileTableWrap.boundingBox();
+  assert.ok(tableBox, 'the contract table scroll region should have a visible mobile box');
+  await mobilePage.mouse.move(tableBox.x + Math.min(120, tableBox.width / 2), tableBox.y + Math.min(20, tableBox.height / 2));
+  await mobilePage.mouse.wheel(500, 0);
+  await mobilePage.waitForTimeout(50);
+  const horizontalScroll = await mobileTableWrap.evaluate(element => element.scrollLeft);
+  assert.ok(horizontalScroll > 0, 'a horizontal trackpad gesture should reveal more contract columns');
+  await mobileTableWrap.evaluate(element => { element.scrollLeft = 0; });
+  await mobilePage.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
+  await mobilePage.waitForTimeout(50);
+  if (captureDir) {
+    await mobilePage.locator('.request-feedback').waitFor({ state: 'hidden' });
+    mkdirSync(captureDir, { recursive: true });
+    await mobilePage.screenshot({ path: join(captureDir, 'contract-balance-overdue-390.png'), fullPage: true });
+  }
+  await mobileContext.close();
 
   await row.locator('details summary').click();
   await row.getByRole('button', { name: 'Chỉnh sửa hợp đồng' }).click();
