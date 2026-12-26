@@ -1473,7 +1473,7 @@ async function crmDiscountModal(spec, record=null, onSaved){
   const title=record?'Cập nhật ưu đãi':'Tạo ưu đãi';
   const applyType=String(value('apply_type','Tất cả gói và khóa'));
   const centerValue=String(value('center_name',centerCurrent)||centerCurrent);
-  wrap.innerHTML=`<div class="modal modal-wide crm-discount-modal" role="dialog" aria-modal="true" aria-labelledby="crm-discount-title"><header class="crm-discount-modal-header"><h2 id="crm-discount-title">${esc(title)}</h2><button type="button" class="crm-discount-close" aria-label="Đóng">×</button></header><form novalidate><div class="crm-discount-fields">
+  wrap.innerHTML=`<div class="modal modal-wide crm-discount-modal" role="dialog" aria-modal="true" aria-labelledby="crm-discount-title"><header class="crm-discount-modal-header"><h2 id="crm-discount-title">${esc(title)}</h2><button type="button" class="crm-discount-close" aria-label="Đóng">×</button></header><form class="crm-discount-form" novalidate><div class="crm-discount-body"><div class="crm-discount-fields">
     <label><span>Mã ưu đãi <span class="crm-required">*</span></span><input name="code" autocomplete="off" maxlength="40" value="${esc(promoCode)}" required${record?' readonly aria-readonly="true"':''}></label>
     <label><span>Tên ưu đãi <span class="crm-required">*</span></span><input name="name" maxlength="160" value="${esc(value('name',''))}" placeholder="Tạo ưu đãi" required></label>
     <label><span>Ngày bắt đầu <span class="crm-required">*</span></span><input name="start_date" type="text" inputmode="numeric" placeholder="dd-mm-yyyy" value="${esc(crmDiscountDisplayDate(startDefault))}" required></label>
@@ -1487,7 +1487,7 @@ async function crmDiscountModal(spec, record=null, onSaved){
     <label>Áp dụng<select name="apply_type">${['Tất cả gói và khóa','Tất cả gói và khóa học ngoại trừ','Chỉ gói và khóa cụ thể'].map(option=>`<option value="${esc(option)}"${option===applyType?' selected':''}>${esc(option)}</option>`).join('')}</select></label>
     <fieldset class="crm-discount-center-field"><legend>${record?'Chọn trung tâm':'Trung tâm áp dụng'}</legend><label class="crm-discount-tree-option"><input type="checkbox" name="center_name" value="${esc(centerValue)}" checked><span aria-hidden="true">📁</span><span>${esc(centerValue)}</span></label><small>Nếu không chọn, ưu đãi sẽ áp dụng tại trung tâm hiện tại.</small></fieldset>
     <fieldset class="crm-discount-status-field"><legend>Trạng thái</legend>${statusChoices.map(status=>`<label><input type="radio" name="status" value="${esc(status)}"${currentStatus===status?' checked':''}>${esc(status)}</label>`).join('')}</fieldset>
-  </div><p class="error crm-discount-error" role="alert" aria-live="polite"></p><div class="form-actions"><button type="button" class="ghost crm-discount-cancel">Hủy</button><button type="submit" class="primary">${record?'Cập nhật':'Tạo mới'}</button></div></form></div>`;
+  </div></div><div class="crm-discount-footer"><p class="error crm-discount-error" role="alert" aria-live="polite"></p><div class="form-actions"><button type="button" class="ghost crm-discount-cancel">Hủy</button><button type="submit" class="primary">${record?'Cập nhật':'Tạo mới'}</button></div></div></form></div>`;
   document.body.append(wrap);
   const dialog=wrap.querySelector('.crm-discount-modal'),form=wrap.querySelector('form'),errorNode=wrap.querySelector('.crm-discount-error');
   const close=()=>{wrap.remove();document.removeEventListener('keydown',onKeyDown);};

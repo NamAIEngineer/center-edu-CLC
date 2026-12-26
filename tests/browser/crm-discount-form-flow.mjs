@@ -91,12 +91,40 @@ try {
   await page.locator('.request-feedback').waitFor({ state: 'hidden' });
   await shot('02-create-form.png');
 
+  await page.setViewportSize({ width: 1034, height: 640 });
+  const shortHeightSave = modal.getByRole('button', { name: 'Tạo mới' });
+  const shortHeightSaveBox = await shortHeightSave.boundingBox();
+  assert.ok(shortHeightSaveBox && shortHeightSaveBox.y >= 0 && shortHeightSaveBox.y + shortHeightSaveBox.height <= 640,
+    'the primary action must stay visible in a short desktop viewport');
+  const shortHeightBody = modal.locator('.crm-discount-body');
+  const shortHeightScroll = await shortHeightBody.evaluate(node => ({ scrollHeight: node.scrollHeight, clientHeight: node.clientHeight }));
+  const shortHeightRegions = await modal.evaluate(node => {
+    const body = node.querySelector('.crm-discount-body').getBoundingClientRect();
+    const footer = node.querySelector('.crm-discount-footer').getBoundingClientRect();
+    return { bodyBottom: body.bottom, footerTop: footer.top };
+  });
+  assert.ok(shortHeightScroll.scrollHeight > shortHeightScroll.clientHeight, 'long form content should scroll independently of its footer');
+  assert.ok(shortHeightRegions.bodyBottom <= shortHeightRegions.footerTop + 1, 'the fixed footer must not overlap form fields');
+  await shot('02-short-height-sticky-actions.png');
+  await shortHeightBody.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  assert.ok(await modal.locator('[name="apply_type"]').isVisible(), 'lower form choices must remain reachable in the independent scroll region');
+  assert.ok(await modal.locator('[name="center_name"]').isVisible(), 'center scope must remain reachable while the footer stays fixed');
+  const bottomShortHeightSaveBox = await shortHeightSave.boundingBox();
+  assert.ok(bottomShortHeightSaveBox && bottomShortHeightSaveBox.y >= 0 && bottomShortHeightSaveBox.y + bottomShortHeightSaveBox.height <= 640,
+    'the primary action must remain visible while the user scrolls the lower fields');
+  await shot('02-short-height-lower-fields-and-actions.png');
+  await shortHeightBody.evaluate(node => { node.scrollTop = 0; });
+
   const promoCode = await modal.locator('[name="code"]').inputValue();
   await modal.locator('[name="name"]').fill('Ưu đãi kiểm thử giao diện');
   await modal.locator('[name="start_date"]').fill('31-02-2026');
   await modal.getByRole('button', { name: 'Tạo mới' }).click();
   await modal.locator('.crm-discount-error').getByText('Ngày bắt đầu không hợp lệ. Nhập theo định dạng dd-mm-yyyy.').waitFor();
-  await shot('03-invalid-date.png');
+  const shortHeightError = modal.locator('.crm-discount-error');
+  const shortHeightErrorBox = await shortHeightError.boundingBox();
+  assert.ok(await shortHeightError.isVisible() && shortHeightErrorBox && shortHeightErrorBox.y >= 0 && shortHeightErrorBox.y + shortHeightErrorBox.height <= 640,
+    'validation feedback must remain visible beside the sticky action in a short desktop viewport');
+  await shot('03-invalid-date-short-height.png');
   await modal.locator('[name="start_date"]').fill('07-12-2026');
   await modal.locator('[name="end_date"]').fill('31-12-2026');
   await modal.locator('[name="discount_type"]').selectOption('%');
@@ -204,13 +232,14 @@ try {
   assert.ok(await mobileModal.getByRole('button', { name: 'Tạo mới' }).isVisible());
   await shot('11-create-form-mobile.png');
   const mobileSave = mobileModal.getByRole('button', { name: 'Tạo mới' });
-  const mobileScrollState = await mobileModal.evaluate(node => ({ scrollHeight: node.scrollHeight, clientHeight: node.clientHeight }));
+  const mobileBody = mobileModal.locator('.crm-discount-body');
+  const mobileScrollState = await mobileBody.evaluate(node => ({ scrollHeight: node.scrollHeight, clientHeight: node.clientHeight }));
   assert.ok(mobileScrollState.scrollHeight > mobileScrollState.clientHeight, 'the full mobile form should scroll inside the dialog');
-  await mobileModal.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await mobileBody.evaluate(node => { node.scrollTop = node.scrollHeight; });
   await mobileModal.getByRole('group', { name: 'Trạng thái' }).waitFor();
   const saveBox = await mobileSave.boundingBox();
   assert.ok(saveBox && saveBox.y >= 0 && saveBox.y + saveBox.height <= 844, 'mobile save action must be reachable inside the viewport');
-  assert.ok(await mobileModal.evaluate(node => node.scrollTop > 0), 'long mobile forms should scroll inside the dialog');
+  assert.ok(await mobileBody.evaluate(node => node.scrollTop > 0), 'long mobile forms should scroll inside the dialog');
   await shot('12-create-form-mobile-bottom.png');
   await mobileModal.locator('.crm-discount-cancel').click();
 
