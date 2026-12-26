@@ -301,8 +301,7 @@ class FinanceBillWorkflowTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the invoice browser flow")
     def test_browser_invoice_class_create_view_and_reload(self) -> None:
         script = Path(__file__).parent / "browser" / "finance-bill-workflow.mjs"
-        artifact_dir = (Path(__file__).parent.parent / "docs" / "qa" / "whole-app-audit-20261224" / "screenshots"
-                        / "finance-invoice-workflow-20261224")
+        artifact_dir = (Path(__file__).parent.parent / "docs" / "qa" / "finance-print-layouts-20261226" / "screenshots")
         artifact_dir.mkdir(parents=True, exist_ok=True)
         screenshot = Path(os.environ.get("CENTER_EDU_TEST_SCREENSHOT", artifact_dir / "invoice-create-with-class.png"))
         env = os.environ.copy()
@@ -311,14 +310,17 @@ class FinanceBillWorkflowTests(unittest.TestCase):
             "CENTER_EDU_TEST_PASSWORD": "test-invoice-admin-password",
             "CENTER_EDU_TEST_SCREENSHOT": str(screenshot),
         })
+        env.setdefault("CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX", str(artifact_dir / "invoice-layout"))
         result = subprocess.run(
             [shutil.which("node"), str(script)], cwd=Path(__file__).parent.parent,
             env=env, text=True, capture_output=True, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PASS invoice UI: EasyUp brand settings, save-and-print, and read-only print", result.stdout)
+        self.assertIn("PASS invoice UI: EasyUp brand settings; four print formats", result.stdout)
         self.assertTrue(screenshot.is_file(), screenshot)
         self.assertTrue(screenshot.with_name(f"{screenshot.stem}-view{screenshot.suffix}").is_file())
+        for suffix in ("options-mobile.png", "a5-landscape.pdf", "a4-landscape.pdf", "a4-portrait.pdf", "a4-split.pdf"):
+            self.assertTrue(artifact_dir.joinpath(f"invoice-layout-{suffix}").is_file(), suffix)
 
     def test_invalid_financial_totals_do_not_create_or_overwrite(self) -> None:
         invalid = self.payload()

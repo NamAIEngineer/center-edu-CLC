@@ -6,6 +6,10 @@ const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Use
 const base = process.env.CENTER_EDU_TEST_BASE;
 const password = process.env.CENTER_EDU_TEST_PASSWORD;
 if (!base || !password || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw new Error('Use a disposable local production database');
+const assertSinglePagePdf = (pdf, layout) => {
+  const pageCount = [...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length;
+  assert.equal(pageCount, 1, `${layout} should keep this compact invoice on one page`);
+};
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
@@ -117,6 +121,7 @@ try {
   assert.equal(await emptyDialog.locator('.finance-bill-onboarding').isVisible(), customerOptionCount <= 1);
   await emptyDialog.getByRole('button', { name: 'Hủy' }).click();
   const suffix = String(Date.now());
+  const printLayoutEvidencePrefix = process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX || `/tmp/center-edu-invoice-print-layout-${suffix}`;
   const branchId = await page.evaluate(async suffix =>
     (await api('/api/branch-manager/branches', { method: 'POST', body: { code: `BILL-${suffix}`, name: 'Billing Center' } })).data.id,
   suffix);
@@ -175,13 +180,31 @@ try {
       window.__printedInvoice = sheet ? {
         text: sheet.innerText,
         logo: sheet.querySelector('.finance-bill-brand-logo')?.src || '',
+        format: sheet.dataset.printFormat,
+        copyCount: sheet.querySelectorAll('.finance-bill-print-copy').length,
+        pageStyle: document.querySelector('#finance-bill-print-layout')?.textContent || '',
       } : null;
     };
   });
   await dialog.getByRole('button', { name: 'Tạo & In hóa đơn' }).click();
   await dialog.waitFor({ state: 'detached' });
+  const printOptions = page.getByRole('dialog', { name: 'Chọn khổ in hóa đơn' });
+  await printOptions.waitFor();
+  const printRadios = printOptions.getByRole('radio');
+  assert.equal(await printRadios.count(), 4);
+  assert.equal(await printOptions.getByRole('radio', { name: /A5 - Khổ ngang/ }).isChecked(), true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  assert.ok(await printOptions.evaluate(node => node.getBoundingClientRect().width <= 390));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
+  await printOptions.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
+  await printOptions.screenshot({ path: `${printLayoutEvidencePrefix}-options-mobile.png` });
+  await printOptions.getByRole('radio', { name: /A5 - Khổ ngang/ }).check();
+  await printOptions.getByRole('button', { name: 'In hóa đơn' }).click();
   assert.equal(await page.evaluate(() => window.__billPrintCount), 1);
   const printedInvoice = await page.evaluate(() => window.__printedInvoice);
+  assert.equal(printedInvoice?.format, 'a5-landscape');
+  assert.equal(printedInvoice?.copyCount, 1);
+  assert.match(printedInvoice?.pageStyle || '', /@page\{size:A5 landscape;margin:7mm\}/);
   assert.deepEqual(await page.evaluate(() => [0, 1, 15, 21, 1005, 900000, 2592000].map(vndAmountInWords)), [
     'Không đồng',
     'Một Việt Nam Đồng',
@@ -214,8 +237,11 @@ try {
   await page.emulateMedia({ media: 'print' });
   assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures').evaluate(node => getComputedStyle(node).display), 'grid');
   await page.locator('#finance-bill-print').screenshot({ path: invoicePrintScreenshot });
-  assert.ok(await page.locator('#finance-bill-print .finance-bill-brand-logo').evaluate(image => image.complete && image.naturalWidth > 0));
+  assert.ok((await page.locator('#finance-bill-print .finance-bill-brand-logo').evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0))));
+  if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a5-landscape.pdf`, preferCSSPageSize: true, printBackground: true }), 'A5 landscape');
   await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await page.setViewportSize({ width: 1440, height: 960 });
   const created = await page.evaluate(async code => (await api('/api/finance/bills')).data.find(x => x.invoice_code === code), `BILL-UI-${suffix}`);
   assert.ok(created);
   const detail = await page.evaluate(async id => (await api(`/api/finance/bills/${id}`)).data, created.id);
@@ -228,6 +254,21 @@ try {
   assert.equal(detail.due_dates[0].amount, 400000);
   await page.reload();
   await page.locator('#screen table tbody tr', { hasText: `BILL-UI-${suffix}` }).waitFor();
+  await page.evaluate(() => {
+    window.__billPrintCount = 0;
+    window.__printedInvoice = null;
+    window.print = () => {
+      window.__billPrintCount += 1;
+      const sheet = document.querySelector('#finance-bill-print');
+      window.__printedInvoice = sheet ? {
+        text: sheet.innerText,
+        logo: sheet.querySelector('.finance-bill-brand-logo')?.src || '',
+        format: sheet.dataset.printFormat,
+        copyCount: sheet.querySelectorAll('.finance-bill-print-copy').length,
+        pageStyle: document.querySelector('#finance-bill-print-layout')?.textContent || '',
+      } : null;
+    };
+  });
   await page.locator('.finance-bill-edit').filter({ hasText: `BILL-UI-${suffix}` }).first().click();
   const edit = page.getByRole('dialog', { name: 'Sửa hóa đơn' });
   await edit.waitFor();
@@ -244,11 +285,47 @@ try {
   await detailTable.waitFor();
   assert.equal(await detailTable.locator('tbody tr').first().locator('td').nth(1).innerText(), 'AUDIT Invoice Class');
   await page.screenshot({ path: screenshotPath.replace('.png', '-view.png'), fullPage: true });
+  const viewPrintButton = page.getByRole('button', { name: 'In', exact: true });
+  await viewPrintButton.click();
+  const viewPrintOptions = page.getByRole('dialog', { name: 'Chọn khổ in hóa đơn' });
+  await viewPrintOptions.waitFor();
+  await page.keyboard.press('Escape');
+  await viewPrintOptions.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('.modal-backdrop').count(), 1, 'Escape closes print options and keeps the invoice detail open');
+  assert.ok(await page.evaluate(() => document.activeElement?.classList.contains('finance-bill-view-print')),
+    'closing print options returns focus to the invoice detail print action');
+  await viewPrintButton.click();
+  await viewPrintOptions.waitFor();
+  await viewPrintOptions.getByRole('radio', { name: /A4 - Khổ ngang/ }).check();
+  await viewPrintOptions.getByRole('button', { name: 'In hóa đơn' }).click();
+  assert.equal(await page.evaluate(() => window.__billPrintCount), 1);
+  const landscapeInvoice = await page.evaluate(() => window.__printedInvoice);
+  assert.equal(landscapeInvoice?.format, 'a4-landscape');
+  assert.equal(landscapeInvoice?.copyCount, 1);
+  assert.match(landscapeInvoice?.pageStyle || '', /@page\{size:A4 landscape;margin:10mm\}/);
+  await page.emulateMedia({ media: 'print' });
+  await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-landscape.png` });
+  if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a4-landscape.pdf`, preferCSSPageSize: true, printBackground: true }), 'A4 landscape');
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  assert.equal(await page.locator('#finance-bill-print, #finance-bill-print-layout').count(), 0,
+    'afterprint removes the temporary print sheet and page-size rules');
   await page.locator('.modal-backdrop').last().getByRole('button', { name: 'Đóng' }).click();
   await page.evaluate(() => {
     document.querySelectorAll('#finance-bill-print').forEach(sheet => sheet.remove());
     window.__billPrintOnlyCount = 0;
-    window.print = () => { window.__billPrintOnlyCount += 1; };
+    window.__printedInvoice = null;
+    window.print = () => {
+      window.__billPrintOnlyCount += 1;
+      const sheet = document.querySelector('#finance-bill-print');
+      window.__printedInvoice = sheet ? {
+        text: sheet.innerText,
+        logo: sheet.querySelector('.finance-bill-brand-logo')?.src || '',
+        format: sheet.dataset.printFormat,
+        copyCount: sheet.querySelectorAll('.finance-bill-print-copy').length,
+        pageStyle: document.querySelector('#finance-bill-print-layout')?.textContent || '',
+      } : null;
+    };
   });
   const invoiceRow = page.locator('#screen table tbody tr').filter({ hasText: `BILL-UI-${suffix}` });
   const printOnlyButton = invoiceRow.getByRole('button', { name: 'In hóa đơn' });
@@ -265,21 +342,48 @@ try {
   };
   page.on('request', observeInvoiceWrite);
   await printOnlyButton.click();
+  const listPrintOptions = page.getByRole('dialog', { name: 'Chọn khổ in hóa đơn' });
+  await listPrintOptions.waitFor();
+  await listPrintOptions.getByRole('radio', { name: /A4 - Khổ dọc/ }).check();
+  await listPrintOptions.getByRole('button', { name: 'In hóa đơn' }).click();
   await page.waitForFunction(() => window.__billPrintOnlyCount === 1);
+  const portraitInvoice = await page.evaluate(() => window.__printedInvoice);
+  assert.equal(portraitInvoice?.format, 'a4-portrait');
+  assert.equal(portraitInvoice?.copyCount, 1);
+  assert.match(portraitInvoice?.pageStyle || '', /@page\{size:A4 portrait;margin:12mm\}/);
+  await page.emulateMedia({ media: 'print' });
+  await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-portrait.png` });
+  if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a4-portrait.pdf`, preferCSSPageSize: true, printBackground: true }), 'A4 portrait');
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  await printOnlyButton.click();
+  await listPrintOptions.waitFor();
+  await listPrintOptions.getByRole('radio', { name: /A4 - Chia đôi/ }).check();
+  await listPrintOptions.getByRole('button', { name: 'In hóa đơn' }).click();
+  await page.waitForFunction(() => window.__billPrintOnlyCount === 2);
+  const splitInvoice = await page.evaluate(() => window.__printedInvoice);
+  assert.equal(splitInvoice?.format, 'a4-split');
+  assert.equal(splitInvoice?.copyCount, 2);
+  assert.equal((splitInvoice?.text.match(/HÓA ĐƠN THU TIỀN/g) || []).length, 2);
+  assert.match(splitInvoice?.pageStyle || '', /@page\{size:A4 portrait;margin:6mm\}/);
+  await page.emulateMedia({ media: 'print' });
+  await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-split.png` });
+  const printOnlyScreenshot = process.env.CENTER_EDU_INVOICE_PRINT_ONLY_SCREENSHOT || invoicePrintScreenshot.replace(/-print\.png$/, '-print-only.png');
+  await page.locator('#finance-bill-print').screenshot({ path: printOnlyScreenshot });
+  assert.ok(await page.locator('#finance-bill-print .finance-bill-brand-logo').evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0)));
+  if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a4-split.pdf`, preferCSSPageSize: true, printBackground: true }), 'A4 split');
+  await page.emulateMedia({ media: 'screen' });
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   page.off('request', observeInvoiceWrite);
   assert.deepEqual(writeRequests, []);
+  assert.equal(await page.evaluate(() => window.__billPrintOnlyCount), 2);
   const afterPrintOnly = await page.evaluate(async id => {
     const bill = (await api(`/api/finance/bills/${id}`)).data;
     return { invoice_code: bill.invoice_code, confirmation_status: bill.confirmation_status, total_amount: bill.total_amount, payment_amount: bill.payment_amount, note: bill.note, lines: bill.lines };
   }, created.id);
   assert.deepEqual(afterPrintOnly, beforePrintOnly);
-  const printOnlyScreenshot = process.env.CENTER_EDU_INVOICE_PRINT_ONLY_SCREENSHOT || invoicePrintScreenshot.replace(/-print\.png$/, '-print-only.png');
-  await page.emulateMedia({ media: 'print' });
-  await page.locator('#finance-bill-print').screenshot({ path: printOnlyScreenshot });
-  assert.ok(await page.locator('#finance-bill-print .finance-bill-brand-logo').evaluate(image => image.complete && image.naturalWidth > 0));
   if (process.env.CENTER_EDU_INVOICE_PDF) await page.pdf({ path: process.env.CENTER_EDU_INVOICE_PDF, format: 'A4', printBackground: true });
-  await page.emulateMedia({ media: 'screen' });
-  console.log(`PASS invoice UI: EasyUp brand settings, save-and-print, and read-only print; class line, split payments, due dates, totals, create/edit/reload; no bill write on print-only; screenshots=${brandScreenshot},${invoiceListScreenshot},${invoicePrintScreenshot},${printOnlyScreenshot}`);
+  console.log(`PASS invoice UI: EasyUp brand settings; four print formats; A4 split duplicates two copies; Escape closes print options; print-only keeps the invoice unchanged and emits no bill write; class line, split payments, due dates, totals, create/edit/reload; screenshots=${brandScreenshot},${invoiceListScreenshot},${invoicePrintScreenshot},${printOnlyScreenshot},${printLayoutEvidencePrefix}`);
 } finally {
   await browser.close();
 }

@@ -329,6 +329,11 @@ try {
   await salePage.evaluate(() => { window.__saleInvoicePrints = 0; window.print = () => { window.__saleInvoicePrints += 1; }; });
   await draftInvoiceForm.getByRole('button', { name: 'Tạo & In hóa đơn' }).click();
   await draftInvoiceDialog.waitFor({ state: 'detached' });
+  const salePrintOptions = salePage.getByRole('dialog', { name: 'Chọn khổ in hóa đơn' });
+  await salePrintOptions.waitFor({ state: 'visible' });
+  assert.equal(await salePrintOptions.getByRole('radio', { name: /A5 - Khổ ngang/ }).isChecked(), true,
+    'Sale starts from the reference default print format');
+  await salePrintOptions.getByRole('button', { name: 'In hóa đơn' }).click();
   await salePage.emulateMedia({ media: 'print' });
   const printedDraft = salePage.locator('#finance-bill-print');
   await printedDraft.waitFor({ state: 'visible' });
@@ -341,6 +346,7 @@ try {
   assert.match(printedDraftText, /Còn nợ: 250\.000 VND/);
   await printedDraft.screenshot({ path: join(evidence, 'sale-invoice-draft-print-preview.png') });
   await salePage.emulateMedia({ media: 'screen' });
+  await salePage.evaluate(() => window.dispatchEvent(new Event('afterprint')));
   const preparedInvoice = await salePage.evaluate(async code => {
     const response = await window.CenterEdu.api(`/api/finance/bills?q=${encodeURIComponent(code)}`);
     return (response.data || []).find(invoice => invoice.invoice_code === code) || null;
