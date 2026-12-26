@@ -136,3 +136,11 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 - **FACT:** `python3 test_all.py` passed **483/483** on this checkout: 110 root tests, 345 under `tests/`, and 28 under `modules/tests/`.
 - **NOT VERIFIED:** Production delivery of `af279718c224a0bf1311f2df9d04a6034348c902`; the current HTTP route failed transiently and no release receipt arrived. Do not infer live state from the pushed commit.
 - **OPEN / NEXT:** Continue route-by-route action/role and demo parity work. The audit is still active, including invoice-format rules, remaining CRM/finance/report/settings actions, responsive/motion states, and authenticated teacher/parent reference access.
+
+## 2026-12-26 continuation — CRM promotion form recheck
+
+- **FACT (LOCAL_PASS):** `tests/browser/crm-discount-form-flow.mjs` passed on a new isolated SQLite database: empty state, create/edit labels, date validation, gift selection and value, delayed-save feedback, create/reload/edit/reload persistence, and 390 × 844 mobile layout. It reported no browser or console errors; 11 screenshots are linked from [`crm-discount-followup-20261226`](../crm-discount-followup-20261226/report.md).
+- **FACT:** Visual comparison with the stored demo screenshot confirms the customer-facing fields and groups are present in both. The local form uses a different field arrangement; this check found no blocked operation and made no runtime change.
+- **FACT:** The disposable database and QA password file were removed after the browser finished. Workspace, demo, and production business databases were not used. Existing uncommitted historical report/screenshots remain untouched.
+- **UNKNOWN / OPEN:** Production CRUD, role-specific visibility, demo menu actions, full demo parity, and delivery of `af279718c224a0bf1311f2df9d04a6034348c902` remain unverified. CRM-006 stays `IN_PROGRESS`; this evidence is not a live acceptance or release.
+- **COORDINATION:** The shared provider registry marks the Claude adapter disabled (`unavailable-cli-placeholder`, no capabilities). No replacement agent was started under another provider; the requested Claude split cannot run in the current configured provider set.

@@ -27,6 +27,7 @@ This is a targeted current-checkout regression slice at `af279718c224a0bf1311f2d
 
 ## Related current checks
 
+- CRM promotion create/edit/reload and mobile follow-up: [`crm-discount-followup-20261226`](../crm-discount-followup-20261226/report.md). This confirms Vietnamese labels and the local disposable CRUD flow; it does not close production/role/demo parity.
 - Invoice brand and print workflow: [`brand-invoice-followup-20261226`](../brand-invoice-followup-20261226/report.md).
 - Teacher/parent web roles: [`teacher-parent-followup-20261226`](../teacher-parent-followup-20261226/report.md).
 
