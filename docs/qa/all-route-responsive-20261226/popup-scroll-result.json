@@ -1,0 +1,20 @@
+{
+  "route": "/crm/event2/index",
+  "viewport": "390x844",
+  "modal": {
+    "top": 16,
+    "height": 812,
+    "scrollHeight": 1313,
+    "overflowY": "auto",
+    "scrollTopAfterReachBottom": 465
+  },
+  "saveButtonAfterScroll": {
+    "visible": true,
+    "disabled": false,
+    "top": 782.75,
+    "bottom": 828.25
+  },
+  "documentOverflowPx": 0,
+  "pageErrors": 0,
+  "formSubmitted": false
+}
