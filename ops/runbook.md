@@ -80,7 +80,11 @@ scope but cannot mutate enrollment.
 ## r19b people and CRM writes
 
 `/api/parents` and `/api/staff` are dedicated persisted APIs. ADMIN/STAFF may
-create parents; ADMIN alone may create or edit staff accounts. Passwords are
+create parents. ADMIN may create and edit staff accounts; a STAFF account with
+the `Quản lý trung tâm` group may create staff and edit only targets whose
+current groups are inside the actor's own permission scope. Such managers can
+grant only groups they already hold and cannot grant `Giám đốc trung tâm`.
+Branch-manager accounts do not receive staff permission groups. Passwords are
 provided per request and stored as hashes; no shared password is seeded. A
 duplicate username, email, or parent/staff code returns `409`.
 

@@ -5555,7 +5555,12 @@ class CenterEduService:
             raise AppError(404, "STAFF_NOT_FOUND", "staff not found")
         if actor["role"] == "STAFF":
             target_groups = set(staff_permission_groups(current))
-            if current["role"] != "STAFF" or not target_groups or not target_groups.issubset(set(staff_permission_groups(actor))):
+            if (
+                current["role"] != "STAFF"
+                or not target_groups
+                or "Giám đốc trung tâm" in target_groups
+                or not target_groups.issubset(set(staff_permission_groups(actor)))
+            ):
                 raise AppError(403, "FORBIDDEN", "cannot edit staff outside the actor's permission groups")
         if "role" in payload and clean_text(payload["role"], 40).upper().replace("-", "_") != current["role"]:
             raise AppError(403, "FORBIDDEN", "staff role cannot be changed")
@@ -5574,14 +5579,18 @@ class CenterEduService:
         if "roles" in payload:
             if current["role"] != "STAFF":
                 raise AppError(400, "PERMISSIONS_NOT_APPLICABLE", "Nhóm quyền chỉ áp dụng cho nhân viên")
-            if actor["role"] != "ADMIN":
-                raise AppError(403, "FORBIDDEN", "only ADMIN can change staff permission groups")
             raw_roles = payload["roles"]
             if not isinstance(raw_roles, list) or any(not isinstance(item, str) for item in raw_roles):
                 raise AppError(400, "VALIDATION_ERROR", "roles must be a list of permission groups")
             changed_permissions = list(dict.fromkeys(item.strip() for item in raw_roles if item.strip()))
             if any(item not in STAFF_PERMISSION_GROUPS for item in changed_permissions):
                 raise AppError(400, "VALIDATION_ERROR", "unknown staff permission group")
+            if actor["role"] != "ADMIN":
+                if "Giám đốc trung tâm" in changed_permissions:
+                    raise AppError(403, "FORBIDDEN", "only ADMIN can grant the center director permission group")
+                actor_groups = set(staff_permission_groups(actor))
+                if any(item not in actor_groups for item in changed_permissions):
+                    raise AppError(403, "FORBIDDEN", "cannot grant a permission group the actor does not have")
             try:
                 existing_permissions = json.loads(permissions_json)
             except (TypeError, ValueError, json.JSONDecodeError):

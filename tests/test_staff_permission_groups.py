@@ -96,7 +96,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(status, 400, payload)
         self.assertEqual(payload["error"]["code"], "VALIDATION_ERROR")
 
-    def test_staff_manager_cannot_change_groups_and_admin_cannot_apply_groups_to_branch_manager(self) -> None:
+    def test_staff_manager_can_edit_only_groups_it_holds_and_admin_cannot_apply_groups_to_branch_manager(self) -> None:
         status, manager_payload = self.admin.request("POST", "/api/staff", {
             "fullname": "Group Manager", "username": "group_manager", "email": "group-manager@example.test",
             "password": "GroupManagerPassword123", "branch_id": self.branch_id,
@@ -122,6 +122,18 @@ class StaffPermissionGroupTests(unittest.TestCase):
         })
         self.assertEqual(status, 201, created_by_manager)
         self.assertEqual(created_by_manager["data"]["roles"], ["Quản lý trung tâm", "Quản lý đào tạo"])
+        status, outside_target = self.admin.request("POST", "/api/staff", {
+            "fullname": "Outside Permission Staff", "username": "outside_permission_staff",
+            "email": "outside-permission-staff@example.test", "password": "OutsidePermissionPassword123",
+            "branch_id": self.branch_id, "roles": ["Nhân viên sale"],
+        })
+        self.assertEqual(status, 201, outside_target)
+        status, director_target = self.admin.request("POST", "/api/staff", {
+            "fullname": "Director Scoped Staff", "username": "director_scoped_staff",
+            "email": "director-scoped-staff@example.test", "password": "DirectorScopedPassword123",
+            "branch_id": self.branch_id, "roles": ["Quản lý trung tâm", "Giám đốc trung tâm"],
+        })
+        self.assertEqual(status, 201, director_target)
         status, forbidden_director = manager.request("POST", "/api/staff", {
             "fullname": "Forbidden Director Grant", "username": "forbidden_director_grant",
             "email": "forbidden-director@example.test", "password": "ForbiddenDirectorPassword123",
@@ -131,11 +143,39 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertIsNone(self.server.service.db.execute(
             "SELECT 1 FROM users WHERE username='forbidden_director_grant'",
         ).fetchone(), "a rejected director grant must not leave a partial user row")
-        status, payload = manager.request("POST", f"/api/staff/{target_payload['data']['id']}", {
-            "version": target_payload["data"]["version"], "roles": ["Nhân viên sale"],
+        status, edited_target = manager.request("POST", f"/api/staff/{target_payload['data']['id']}", {
+            "version": target_payload["data"]["version"],
+            "roles": ["Quản lý trung tâm", "Quản lý đào tạo"],
+        })
+        self.assertEqual(status, 200, edited_target)
+        self.assertEqual(edited_target["data"]["roles"], ["Quản lý trung tâm", "Quản lý đào tạo"])
+
+        for roles in (
+            ["Quản lý trung tâm", "Nhân viên sale"],
+            ["Quản lý trung tâm", "Giám đốc trung tâm"],
+        ):
+            with self.subTest(roles=roles):
+                status, payload = manager.request("POST", f"/api/staff/{target_payload['data']['id']}", {
+                    "version": edited_target["data"]["version"], "roles": roles,
+                })
+                self.assertEqual(status, 403, payload)
+        self.assertEqual(
+            self.admin.request("GET", f"/api/staff/{target_payload['data']['id']}")[1]["data"]["roles"],
+            ["Quản lý trung tâm", "Quản lý đào tạo"],
+        )
+        status, payload = manager.request("POST", f"/api/staff/{outside_target['data']['id']}", {
+            "version": outside_target["data"]["version"], "roles": ["Nhân viên sale"],
         })
         self.assertEqual(status, 403, payload)
-        self.assertEqual(self.admin.request("GET", f"/api/staff/{target_payload['data']['id']}")[1]["data"]["roles"], ["Quản lý trung tâm"])
+        status, payload = manager.request("POST", f"/api/staff/{director_target['data']['id']}", {
+            "version": director_target["data"]["version"], "fullname": "Attempted director edit",
+        })
+        self.assertEqual(status, 403, payload)
+        self.assertEqual(
+            self.admin.request("GET", f"/api/staff/{director_target['data']['id']}")[1]["data"]["fullname"],
+            "Director Scoped Staff",
+            "a staff manager must not edit a target carrying the director group even if the actor has that group",
+        )
 
         status, branch_manager = self.admin.request("POST", "/api/staff", {
             "fullname": "Branch Manager", "username": "branch_manager_qa", "email": "branch-manager-qa@example.test",

@@ -257,6 +257,16 @@ try {
   await page.locator('tr').filter({ hasText: managerUsername }).waitFor();
   await screenshot(page, '05-admin-list-after-permission-edit.png');
 
+  const managerTargetUsername = `QA-MANAGED-${suffix}`;
+  const managerTarget = await page.evaluate(async ({ username, branchId }) => (await CenterEdu.api('/api/staff', {
+    method: 'POST',
+    body: {
+      fullname: 'Nhân viên thuộc quyền quản lý', username, email: `${username.toLowerCase()}@example.test`,
+      password: 'ManagedStaffPassword123', branch_id: branchId, roles: ['Quản lý trung tâm'],
+    },
+  })).data, { username: managerTargetUsername, branchId: managerAfterEdit.branch_id });
+  assert.ok(managerTarget?.id, 'admin should create a staff fixture inside the manager permission scope');
+
   const existingStaffContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   const existingStaffPage = await existingStaffContext.newPage();
   existingStaffPage.setDefaultTimeout(10000);
@@ -272,6 +282,44 @@ try {
     'a staff session should load the current groups before opening a permitted route',
   );
   assert.equal(await existingStaffPage.locator('.access-denied').count(), 0, 'training should open while its permission group is present');
+  await existingStaffPage.evaluate(() => navigate('/center/staff'));
+  await existingStaffPage.setViewportSize({ width: 390, height: 844 });
+  const managerTargetRow = existingStaffPage.locator('tr').filter({ hasText: managerTargetUsername });
+  await managerTargetRow.waitFor();
+  await managerTargetRow.locator('button.small-action.staff-edit').click();
+  const managerEditDialog = existingStaffPage.locator('.modal-backdrop');
+  await managerEditDialog.waitFor();
+  await existingStaffPage.waitForFunction(() => {
+    const dialog = document.querySelector('.modal-backdrop [role="dialog"]');
+    return dialog && Number.parseFloat(getComputedStyle(dialog).opacity) >= 0.99;
+  });
+  const managerEditRoles = managerEditDialog.locator('.staff-permission-options input[type=checkbox]');
+  assert.equal(await managerEditRoles.count(), 2, 'a staff manager should only see the two permission groups currently granted to that account');
+  assert.deepEqual(
+    await managerEditDialog.locator('[name=roles]:checked').evaluateAll(items => items.map(item => item.value)),
+    ['Quản lý trung tâm'],
+    'the existing target permission must load as selected for an authorized manager edit',
+  );
+  assert.equal(await existingStaffPage.evaluate(() => document.documentElement.scrollWidth), 390, 'manager permission edit should fit a 390 px viewport');
+  assert.equal(
+    await managerEditDialog.locator('.staff-permission-options').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(/\s+/).length),
+    1,
+    'manager permission choices should use one readable mobile column',
+  );
+  assert.equal(await managerEditDialog.getByLabel('Giám đốc trung tâm').count(), 0, 'the admin-only director permission must not be offered to staff managers');
+  await screenshot(existingStaffPage, '11-manager-edit-multiple-permission-groups.png');
+  await managerEditDialog.getByLabel('Quản lý đào tạo').check();
+  await managerEditDialog.locator('form button.primary').click();
+  await managerEditDialog.waitFor({ state: 'detached' });
+  let managerTargetAfterEdit = await existingStaffPage.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerTargetUsername);
+  assert.deepEqual(managerTargetAfterEdit.roles, ['Quản lý trung tâm', 'Quản lý đào tạo'], 'a manager edit should persist multiple groups held by the actor');
+  await existingStaffPage.reload({ waitUntil: 'domcontentloaded' });
+  await existingStaffPage.locator('#main-view:not([hidden])').waitFor();
+  await existingStaffPage.evaluate(() => navigate('/center/staff'));
+  managerTargetAfterEdit = await existingStaffPage.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerTargetUsername);
+  assert.deepEqual(managerTargetAfterEdit.roles, ['Quản lý trung tâm', 'Quản lý đào tạo'], 'manager-assigned groups should persist across reload');
+  await existingStaffPage.locator('tr').filter({ hasText: managerTargetUsername }).waitFor();
+  await screenshot(existingStaffPage, '12-manager-multiple-groups-after-reload.png');
   await existingStaffPage.route('**/api/auth/me', route => route.fulfill({
     status: 503,
     contentType: 'application/json',
@@ -375,7 +423,7 @@ try {
   assert.deepEqual(persisted.roles, remainingRolesAfterRevocation, 'manager-selected groups should persist across reload and exclude the revoked group');
   assert.equal(errors.length, 0, `browser page errors: ${errors.join('; ')}`);
   await screenshot(page, '04-staff-list-after-save.png');
-  console.log(`PASS login heading, multi-permission staff create/edit/reload, and active-session permission revocation; screenshots: ${evidence}`);
+  console.log(`PASS compact login, admin and staff-manager multi-permission create/edit/reload, and active-session permission revocation; screenshots: ${evidence}`);
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');
