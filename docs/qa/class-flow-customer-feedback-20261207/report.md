@@ -38,3 +38,11 @@ The captures are stable-state screenshots; the helper waits for the request-feed
 ## Limits
 
 This is a verified local workflow, not full parity or role coverage for every training route. Native date controls follow the browser locale, so the visible date order can differ by browser; this run used Playwright's default locale. The change has not been pushed or deployed.
+
+## Current-checkout recheck — 2026-12-26
+
+- `python3 -m unittest tests.test_class_weekly_slots tests.test_enrollment -q` — **18/18 PASS**.
+- `CENTER_EDU_VISUAL_CAPTURE_DIR=/tmp/center-edu-class-flow-current-20261226 node tests/browser/customer-feedback-class-flow.mjs` — **PASS**. The current checkout again completed student create/edit and retry feedback, the three-step class wizard, two different weekly lesson days, student enrollment and roster, recurring schedule edit, and lesson reschedule/cancel/replacement with reload checks. The only observed 503 was the deliberately injected retry case.
+- The run created and removed its own temporary SQLite tenant. It did not write the workspace, reference demo, or production databases. This recheck does not add a new authenticated demo observation; the earlier read-only comparison above remains the demo evidence.
+- Screenshots were visually reviewed: [class details](screenshots/current-recheck-20261226/class-info.png), [two-session weekly schedule](screenshots/current-recheck-20261226/class-schedule.png), [student step](screenshots/current-recheck-20261226/class-students-step.png), [class list after save](screenshots/current-recheck-20261226/class-list-after-save.png), [mobile schedule editor](screenshots/current-recheck-20261226/class-edit-mobile.png), [schedule persisted after reload](screenshots/current-recheck-20261226/class-detail-reopened-after-reschedule.png), and [save-error retry state](screenshots/current-recheck-20261226/class-schedule-save-error.png).
+- No runtime source changed in this recheck. Whole-app parity, all-role coverage, current demo behavior, and deployment of runtime commits remain separate open checks.

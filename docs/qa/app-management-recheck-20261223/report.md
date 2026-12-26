@@ -78,3 +78,10 @@ This confirms the local implementation of the requested registration period, act
 - `APP-001` remains `IN_PROGRESS` until demo route/role parity and broader workflow checks are resolved.
 
 Status: IN_PROGRESS
+
+## Current-checkout recheck — 2026-12-26
+
+- `python3 -m unittest tests.test_app_management -v` — **6/6 PASS**.
+- `CENTER_EDU_VISUAL_CAPTURE_DIR=/tmp/center-edu-app-management-current-20261226 node tests/browser/app-management-invoice-workflow.mjs` — **PASS**. The disposable browser flow covered registration create, activation, linked app-fee invoice, partial and full payment synchronization, lock/unlock, safe deletion of the separate unlinked registration, Sale action permissions, request retry feedback and the 390 px mobile table. Document overflow was **0 px**.
+- Visually reviewed the [registration form](screenshots/current-recheck-20261226/02-create-registration-form.png), [invoice-saving state](screenshots/current-recheck-20261226/07-create-invoice-saving.png), [partial payment](screenshots/current-recheck-20261226/10-partially-paid.png), [mobile list](screenshots/current-recheck-20261226/15-mobile-paid-registration.png), and [lock-saving state](screenshots/current-recheck-20261226/18-lock-saving.png). The narrow table stays inside the viewport and shows its horizontal-scroll hint.
+- The browser test used a disposable SQLite file and removed it at exit. No workspace, demo, or production database was written. No runtime source changed; demo app-management parity and live CRUD/payment behavior remain open.
