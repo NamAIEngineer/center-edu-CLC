@@ -51,6 +51,50 @@ try {
   const brandScreenshot = process.env.CENTER_EDU_BRAND_SCREENSHOT || `/tmp/center-edu-brand-settings-${Date.now()}.png`;
   await page.screenshot({ path: brandScreenshot, fullPage: true });
   await page.evaluate(() => navigate('/finance/bill/index'));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('#sidebar');
+    return sidebar?.classList.contains('collapsed') && sidebar.getBoundingClientRect().right <= 0;
+  });
+  const mobileBillFilters = page.locator('.finance-owned-panel[data-finance-kind="bill"] > .filter-strip');
+  await mobileBillFilters.waitFor();
+  const mobileFilterLayout = await mobileBillFilters.evaluate(node => {
+    const style = getComputedStyle(node);
+    return {
+      display: style.display,
+      columns: new Set([...node.querySelectorAll('label')].map(label => Math.round(label.getBoundingClientRect().left))).size,
+      height: node.getBoundingClientRect().height,
+      controlCount: node.querySelectorAll('input, select').length,
+      clearVisible: node.querySelector('#finance-bill-filter-clear')?.getBoundingClientRect().width > 0,
+      commandActionsVisible: node.querySelector('.finance-filter-commands')?.getBoundingClientRect().width > 0,
+      viewActionsVisible: node.querySelector('.finance-view-actions')?.getBoundingClientRect().width > 0,
+      labelsHaveUsableWidth: [...node.querySelectorAll('label')].every(label => label.getBoundingClientRect().width >= 100),
+      documentWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+      gridTemplateColumns: style.gridTemplateColumns,
+      sidebar: (() => { const side = document.querySelector('#sidebar'); const sideStyle = getComputedStyle(side); return { className: side.className, transform: sideStyle.transform, width: Math.round(side.getBoundingClientRect().width), left: Math.round(side.getBoundingClientRect().left), toggleLabel: document.querySelector('#sidebar-toggle')?.getAttribute('aria-label') }; })(),
+    };
+  });
+  assert.equal(mobileFilterLayout.display, 'grid');
+  assert.equal(mobileFilterLayout.columns, 2, JSON.stringify(mobileFilterLayout));
+  assert.equal(mobileFilterLayout.controlCount, 7);
+  assert.equal(mobileFilterLayout.labelsHaveUsableWidth, true, JSON.stringify(mobileFilterLayout));
+  assert.ok(mobileFilterLayout.height < 360, `mobile filters should use less than 360px of height, received ${mobileFilterLayout.height}`);
+  assert.equal(mobileFilterLayout.clearVisible, true);
+  assert.equal(mobileFilterLayout.commandActionsVisible, true);
+  assert.equal(mobileFilterLayout.viewActionsVisible, true);
+  assert.ok(mobileFilterLayout.sidebar.className.split(/\s+/).includes('collapsed'), JSON.stringify(mobileFilterLayout.sidebar));
+  assert.ok(mobileFilterLayout.documentWidth <= 390, `the page must not overflow horizontally, received ${mobileFilterLayout.documentWidth}px`);
+  const mobileBillListScreenshot = process.env.CENTER_EDU_BILL_LIST_MOBILE_SCREENSHOT || `/tmp/center-edu-bill-list-mobile-${Date.now()}.png`;
+  await page.screenshot({ path: mobileBillListScreenshot, fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('#sidebar');
+    return sidebar && !sidebar.classList.contains('collapsed') && sidebar.getBoundingClientRect().left === 0;
+  });
+  assert.equal(await mobileBillFilters.evaluate(node => new Set([...node.querySelectorAll('label')].map(label => Math.round(label.getBoundingClientRect().left))).size), 4);
+  const desktopBillListScreenshot = process.env.CENTER_EDU_BILL_LIST_DESKTOP_SCREENSHOT || `/tmp/center-edu-bill-list-desktop-${Date.now()}.png`;
+  await page.screenshot({ path: desktopBillListScreenshot, fullPage: true });
   await page.locator('#add-finance-bill').click();
   const emptyDialog = page.getByRole('dialog', { name: 'Tạo hóa đơn' });
   await emptyDialog.waitFor();
