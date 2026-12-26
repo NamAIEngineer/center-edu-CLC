@@ -581,6 +581,24 @@ function buildReferenceNav() {
 function closeRouteOverlays() {
   document.querySelectorAll('.modal-backdrop,.topbar-panel,.notif-panel').forEach(node => node.remove());
 }
+const routeAnimationTimers = new WeakMap();
+function animateRouteContent(screen) {
+  if (!screen || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const previousTimer = routeAnimationTimers.get(screen);
+  if (previousTimer) window.clearTimeout(previousTimer);
+  screen.classList.remove('route-content-enter');
+  void screen.offsetWidth;
+  screen.classList.add('route-content-enter');
+  const clear = event => {
+    if (event && (event.target !== screen || event.animationName !== 'easyup-route-enter')) return;
+    screen.classList.remove('route-content-enter');
+    window.clearTimeout(routeAnimationTimers.get(screen));
+    routeAnimationTimers.delete(screen);
+    screen.removeEventListener('animationend', clear);
+  };
+  screen.addEventListener('animationend', clear);
+  routeAnimationTimers.set(screen, window.setTimeout(() => clear(), 260));
+}
 let staffAuthorizationRefresh = null;
 async function refreshStaffAuthorization() {
   if (state.user?.role !== 'STAFF') return true;
@@ -619,16 +637,25 @@ async function navigate(route, screen = screenForRoute(route), replace = false) 
   await renderQueue;
   if (!(await refreshStaffAuthorization())) return false;
   closeRouteOverlays();
+  const previousRoute = state.route;
+  const previousScreen = state.screen;
   const normalized = referenceNavPath(route); state.route = normalized; state.screen = screen || screenForRoute(normalized);
   const url = normalized === '/' ? '/' : normalized;
   if (replace) window.history.replaceState({}, '', url); else window.history.pushState({}, '', url);
-  buildReferenceNav(); return render();
+  buildReferenceNav();
+  const result = await render();
+  if (normalized !== previousRoute || state.screen !== previousScreen) animateRouteContent($('#screen'));
+  return result;
 }
 window.addEventListener('popstate', async () => {
   const route = routePath();
   await renderQueue;
   if (!(await refreshStaffAuthorization())) return;
-  closeRouteOverlays(); state.route = route; state.screen = screenForRoute(route); buildReferenceNav(); render();
+  const previousRoute = state.route;
+  const previousScreen = state.screen;
+  closeRouteOverlays(); state.route = route; state.screen = screenForRoute(route); buildReferenceNav();
+  await render();
+  if (route !== previousRoute || state.screen !== previousScreen) animateRouteContent($('#screen'));
 });
 const sidebar = $('#sidebar');
 const sidebarToggle = $('#sidebar-toggle');

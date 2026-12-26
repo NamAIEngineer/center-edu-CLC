@@ -1176,3 +1176,39 @@ body.parent-app #main-view #screen.parent-portal-root{min-height:100vh;backgroun
 .staff-permission-summary{min-height:18px;margin:8px 0 0;color:#33446f;font-size:12px;line-height:1.5}
 .staff-permission-options input[type=checkbox]:focus-visible{outline:3px solid rgba(67,97,238,.35);outline-offset:2px}
 @media(max-width:600px){.staff-permission-options{grid-template-columns:minmax(0,1fr)}}
+
+/* EasyUp interaction motion: short, transform/opacity-only entrances and
+   color/border feedback. Route renders and financial data refreshes stay static. */
+#screen.route-content-enter{animation:easyup-route-enter .18s ease-out both}
+.modal-backdrop{animation:easyup-modal-backdrop-enter .16s ease-out both}
+.modal-backdrop .modal{transform-origin:center center;animation:easyup-modal-enter .18s cubic-bezier(.2,.8,.2,1) both}
+.topbar-panel,.notif-panel,.avatar-menu[open]>.avatar-dropdown{transform-origin:top right;animation:easyup-dropdown-enter .14s ease-out both}
+.avatar-head{padding:7px 9px 10px;margin:0 0 4px;border-bottom:1px solid var(--line)}
+.avatar-head b,.avatar-head small{display:block;min-width:0;overflow-wrap:anywhere}
+.avatar-head b{font-size:12px;line-height:1.35}
+.avatar-head small{margin-top:3px;color:var(--muted);font-size:11px;line-height:1.35}
+.nav-rail-group:hover>.nav-flyout,.nav-rail-group.open>.nav-flyout{transform-origin:top left;animation:easyup-flyout-enter .14s ease-out both}
+#screen button:not(:disabled),#screen a,.nav-rail-item,.nav-flyout .nav-item,.ref-tab,.tab-strip .ghost,.topbar-icon,.topbar-panel button,.avatar-dropdown button,.primary,.small-action,.empty-data-steps button{
+  transition:color .16s ease,background-color .16s ease,border-color .16s ease,box-shadow .16s ease,transform .16s ease;
+}
+#screen input,#screen select,#screen textarea,.modal input,.modal select,.modal textarea{
+  transition:border-color .16s ease,background-color .16s ease,box-shadow .16s ease;
+}
+.ref-tab::after{transition:background-color .16s ease,opacity .16s ease,transform .16s ease}
+@keyframes easyup-route-enter{from{opacity:0;transform:translateY(5px)}to{opacity:1;transform:translateY(0)}}
+@keyframes easyup-modal-backdrop-enter{from{opacity:0}to{opacity:1}}
+@keyframes easyup-modal-enter{from{opacity:0;transform:translateY(8px) scale(.985)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes easyup-dropdown-enter{from{opacity:0;transform:translateY(-3px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes easyup-flyout-enter{from{opacity:0;transform:translateY(3px) scale(.99)}to{opacity:1;transform:translateY(0) scale(1)}}
+@media(prefers-reduced-motion:reduce){
+  #screen.route-content-enter,.modal-backdrop,.modal-backdrop .modal,.topbar-panel,.notif-panel,.avatar-menu[open]>.avatar-dropdown,.nav-rail-group:hover>.nav-flyout,.nav-rail-group.open>.nav-flyout,
+  #screen button,#screen a,.nav-rail-item,.nav-flyout .nav-item,.ref-tab,.tab-strip .ghost,.topbar-icon,.topbar-panel button,.avatar-dropdown button,.primary,.small-action,.empty-data-steps button,
+  #screen input,#screen select,#screen textarea,.modal input,.modal select,.modal textarea{
+    animation:none!important;transition:none!important;
+  }
+}
+@media print{
+  #screen.route-content-enter,.modal-backdrop,.modal-backdrop .modal,.topbar-panel,.notif-panel,.avatar-menu[open]>.avatar-dropdown,.nav-rail-group:hover>.nav-flyout,.nav-rail-group.open>.nav-flyout{
+    animation:none!important;transition:none!important;
+  }
+}
