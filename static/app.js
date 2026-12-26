@@ -338,9 +338,16 @@ function screenRendererForRoute(route) {
   return undefined;
 }
 function canAction(action='read') { return Array.isArray(state.policy?.allowed_actions) && state.policy.allowed_actions.includes(String(action).toLowerCase()); }
+function clearObservedScreenState(screen) {
+  if (!screen) return;
+  delete screen.dataset.w6FilterContract;
+  delete screen.dataset.trainingObservedRoute;
+  screen.__trainingClassFilterState = null;
+}
 function resetSessionState() { document.body.classList.remove('parent-app'); state.user=null; state.csrf=''; state.policy=null; state.data={}; state.tableRegistry={}; state.tableSeq=0; document.querySelectorAll('.avatar-menu[open]').forEach(menu=>{menu.open=false;}); document.querySelectorAll('.topbar-panel,.notif-panel,.modal-backdrop').forEach(node=>node.remove()); }
 function accessDenied(screen=$('#screen')) {
   if (!screen) return;
+  clearObservedScreenState(screen);
   document.title = 'Center EDU — Truy cập bị từ chối';
   const breadcrumb = document.querySelector('#breadcrumb');
   if (breadcrumb) {
@@ -574,14 +581,55 @@ function buildReferenceNav() {
 function closeRouteOverlays() {
   document.querySelectorAll('.modal-backdrop,.topbar-panel,.notif-panel').forEach(node => node.remove());
 }
-function navigate(route, screen = screenForRoute(route), replace = false) {
+let staffAuthorizationRefresh = null;
+async function refreshStaffAuthorization() {
+  if (state.user?.role !== 'STAFF') return true;
+  if (staffAuthorizationRefresh) return staffAuthorizationRefresh;
+  let request;
+  request = (async () => {
+    try {
+      const current = await api('/api/auth/me');
+      if (!current.authenticated || !current.user) {
+        await window.CenterEdu.logout?.();
+        return false;
+      }
+      state.user = current.user;
+      state.csrf = current.csrf_token || state.csrf;
+      state.policy = current.policy || null;
+      return true;
+    } catch (error) {
+      if (error?.status === 401) await window.CenterEdu.logout?.();
+      else {
+        const screen = $('#screen');
+        if (screen) {
+          clearObservedScreenState(screen);
+          screen.innerHTML = '<section class="card empty auth-verification-error" role="alert"><h1>Không thể xác minh quyền truy cập</h1><p>Vui lòng tải lại trang để thử lại.</p></section>';
+        }
+        toast('Không thể xác minh quyền truy cập. Vui lòng thử lại.');
+      }
+      return false;
+    } finally {
+      if (staffAuthorizationRefresh === request) staffAuthorizationRefresh = null;
+    }
+  })();
+  staffAuthorizationRefresh = request;
+  return request;
+}
+async function navigate(route, screen = screenForRoute(route), replace = false) {
+  await renderQueue;
+  if (!(await refreshStaffAuthorization())) return false;
   closeRouteOverlays();
   const normalized = referenceNavPath(route); state.route = normalized; state.screen = screen || screenForRoute(normalized);
   const url = normalized === '/' ? '/' : normalized;
   if (replace) window.history.replaceState({}, '', url); else window.history.pushState({}, '', url);
   buildReferenceNav(); return render();
 }
-window.addEventListener('popstate', () => { closeRouteOverlays(); state.route = routePath(); state.screen = screenForRoute(state.route); buildReferenceNav(); render(); });
+window.addEventListener('popstate', async () => {
+  const route = routePath();
+  await renderQueue;
+  if (!(await refreshStaffAuthorization())) return;
+  closeRouteOverlays(); state.route = route; state.screen = screenForRoute(route); buildReferenceNav(); render();
+});
 const sidebar = $('#sidebar');
 const sidebarToggle = $('#sidebar-toggle');
 const sidebarBreakpoint = window.matchMedia('(max-width: 900px)');
@@ -1334,7 +1382,7 @@ function render(){
   renderQueue = next.catch(() => {});
   return next;
 }
-async function renderOnce(){ const routeAllowed=canReadRoute(state.route); document.title=routeAllowed ? (window.CENTER_EDU_ROUTE_TITLES?.[state.route] || ROUTE_DOCUMENT_TITLES[state.route] || navigationGroups().flatMap(([,items])=>items).find(item=>referenceNavPath(item.route)===state.route)?.label || 'Center EDU — Academic Operations') : 'Center EDU — Truy cập bị từ chối'; await loadFrontendModules(); const screen=$('#screen'); delete screen.dataset.w6FilterContract; delete screen.dataset.trainingObservedRoute; screen.className = ''; screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>'; const crumb=$('#breadcrumb'); if(crumb){const customerViews={'/crm/potential/index':'Khách hàng tiềm năng','/crm/customer/raw':'Khách hàng thô','/crm/opportunity_history':'Lịch sử chăm sóc'};const title=routeAllowed?(customerViews[state.route]||document.title):'Truy cập bị từ chối';const trail=routeAllowed&&customerViews[state.route]?'Khách hàng tiềm năng / Khách hàng thô / Lịch sử chăm sóc - ':'';crumb.innerHTML=`<a href="/">Trang chủ</a><span> - ${trail}<span class="breadcrumb-current">${esc(title)}</span></span>`;} try { if(!routeAllowed){ accessDenied(screen); return; } const moduleRenderer=screenRendererForRoute(state.route); if(typeof moduleRenderer==='function'){ const handled=await moduleRenderer(screen,{api,state,route:state.route,screen:state.screen}); if(handled!==false)return handled; } if(state.screen==='overview') return await overview(screen); if(state.screen==='training-dashboard') return await trainingDashboard(screen); if(state.screen==='change-profile') return await changeProfile(screen); if(state.screen==='change-password') return await changePasswordPage(screen); if(state.screen==='class-students') return await classStudents(screen); if(state.screen==='class-detail') return await classDetailScreen(screen); if(state.screen==='app-management') return await appManagement(screen); if(state.screen==='students') return await students(screen); if(state.screen==='teachers') return await teachers(screen); if(state.screen==='staff') return await staff(screen); if(state.screen==='classes') return await classes(screen); if(state.screen==='courses') return await courses(screen); if(state.screen==='classrooms') return await classrooms(screen); if(state.screen==='session-slots') return await sessionSlots(screen); if(state.screen==='attendance') return await attendance(screen); if(state.screen==='timetable') return await timetable(screen); if(state.screen==='evaluations'){ screen.classList.add('training-evaluations-screen'); return await evaluations(screen); } if(state.screen==='tests') return await tests(screen); if(state.screen==='homework') return await homework(screen); if(state.screen==='trials') return await trials(screen); if(state.screen==='confirmations') return await confirmations(screen); if(state.screen==='customer-tests') return await customerTests(screen); if(state.screen==='pending') return await pending(screen); if(state.screen==='potential-customers') return await potentialCustomers(screen); if(state.screen==='care-appointments') return await careAppointments(screen); if(state.screen==='finance-contracts') return await financeContracts(screen); if(state.screen==='finance-transfers') return await financeTransfers(screen); if(state.screen==='finance-spends') return await financeSpends(screen); if(state.screen==='finance-appointments') return await financeAppointments(screen); if(state.screen==='finance-assessments') return await financeAssessments(screen); if(state.screen==='finance-reserves') return await financeReserves(screen); if(state.screen==='finance-points') return await financePoints(screen); if(state.screen==='finance-items') return await financeItems(screen); if(state.screen==='finance-debit-items') return await financeDebitItems(screen); if(state.screen==='finance-wallets') return await financeWallets(screen); if(state.screen==='finance-history-move') return await referenceScreen(screen); if(state.screen==='finance-bills') return await financeBills(screen); if(state.screen==='finance-revenues') return await financeRevenues(screen); if(state.screen==='surveys') return await surveys(screen); if(state.screen==='call-history') return await callHistory(screen); if(state.screen==='reports') return await reports(screen); if(state.screen==='audit') return await audit(screen); return await referenceScreen(screen); } catch(e){ if(e?.status===401 || e?.status===403){ accessDenied(screen); } else { screen.innerHTML='<div class="card empty">Không thể tải dữ liệu lúc này.</div>'; } } finally { wireDateInputs(screen); ensureObservedTabs(screen,state.route).catch(()=>{}); if(!screen.dataset.w6FilterContract) normalizeObservedControls(screen,state.route).catch(()=>{}); } }
+async function renderOnce(){ const renderedRoute=state.route; const routeAllowed=canReadRoute(renderedRoute); document.title=routeAllowed ? (window.CENTER_EDU_ROUTE_TITLES?.[state.route] || ROUTE_DOCUMENT_TITLES[state.route] || navigationGroups().flatMap(([,items])=>items).find(item=>referenceNavPath(item.route)===state.route)?.label || 'Center EDU — Academic Operations') : 'Center EDU — Truy cập bị từ chối'; await loadFrontendModules(); const screen=$('#screen'); clearObservedScreenState(screen); screen.className = ''; screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>'; const crumb=$('#breadcrumb'); if(crumb){const customerViews={'/crm/potential/index':'Khách hàng tiềm năng','/crm/customer/raw':'Khách hàng thô','/crm/opportunity_history':'Lịch sử chăm sóc'};const title=routeAllowed?(customerViews[state.route]||document.title):'Truy cập bị từ chối';const trail=routeAllowed&&customerViews[state.route]?'Khách hàng tiềm năng / Khách hàng thô / Lịch sử chăm sóc - ':'';crumb.innerHTML=`<a href="/">Trang chủ</a><span> - ${trail}<span class="breadcrumb-current">${esc(title)}</span></span>`;} try { if(!routeAllowed){ accessDenied(screen); return; } const moduleRenderer=screenRendererForRoute(state.route); if(typeof moduleRenderer==='function'){ const handled=await moduleRenderer(screen,{api,state,route:state.route,screen:state.screen}); if(handled!==false)return handled; } if(state.screen==='overview') return await overview(screen); if(state.screen==='training-dashboard') return await trainingDashboard(screen); if(state.screen==='change-profile') return await changeProfile(screen); if(state.screen==='change-password') return await changePasswordPage(screen); if(state.screen==='class-students') return await classStudents(screen); if(state.screen==='class-detail') return await classDetailScreen(screen); if(state.screen==='app-management') return await appManagement(screen); if(state.screen==='students') return await students(screen); if(state.screen==='teachers') return await teachers(screen); if(state.screen==='staff') return await staff(screen); if(state.screen==='classes') return await classes(screen); if(state.screen==='courses') return await courses(screen); if(state.screen==='classrooms') return await classrooms(screen); if(state.screen==='session-slots') return await sessionSlots(screen); if(state.screen==='attendance') return await attendance(screen); if(state.screen==='timetable') return await timetable(screen); if(state.screen==='evaluations'){ screen.classList.add('training-evaluations-screen'); return await evaluations(screen); } if(state.screen==='tests') return await tests(screen); if(state.screen==='homework') return await homework(screen); if(state.screen==='trials') return await trials(screen); if(state.screen==='confirmations') return await confirmations(screen); if(state.screen==='customer-tests') return await customerTests(screen); if(state.screen==='pending') return await pending(screen); if(state.screen==='potential-customers') return await potentialCustomers(screen); if(state.screen==='care-appointments') return await careAppointments(screen); if(state.screen==='finance-contracts') return await financeContracts(screen); if(state.screen==='finance-transfers') return await financeTransfers(screen); if(state.screen==='finance-spends') return await financeSpends(screen); if(state.screen==='finance-appointments') return await financeAppointments(screen); if(state.screen==='finance-assessments') return await financeAssessments(screen); if(state.screen==='finance-reserves') return await financeReserves(screen); if(state.screen==='finance-points') return await financePoints(screen); if(state.screen==='finance-items') return await financeItems(screen); if(state.screen==='finance-debit-items') return await financeDebitItems(screen); if(state.screen==='finance-wallets') return await financeWallets(screen); if(state.screen==='finance-history-move') return await referenceScreen(screen); if(state.screen==='finance-bills') return await financeBills(screen); if(state.screen==='finance-revenues') return await financeRevenues(screen); if(state.screen==='surveys') return await surveys(screen); if(state.screen==='call-history') return await callHistory(screen); if(state.screen==='reports') return await reports(screen); if(state.screen==='audit') return await audit(screen); return await referenceScreen(screen); } catch(e){ if(e?.status===401 || e?.status===403){ accessDenied(screen); } else { screen.innerHTML='<div class="card empty">Không thể tải dữ liệu lúc này.</div>'; } } finally { wireDateInputs(screen); if(routeAllowed&&state.route===renderedRoute){await ensureObservedTabs(screen,renderedRoute).catch(()=>{}); if(!screen.dataset.w6FilterContract) await normalizeObservedControls(screen,renderedRoute).catch(()=>{});} } }
 function genericFieldHtml(field, value=''){
   const name=String(field.name||'field'), label=String(field.label||name), type=String(field.type||'text');
   const required=field.required?' required':''; const placeholder=field.placeholder?` placeholder="${esc(field.placeholder)}"`:'';

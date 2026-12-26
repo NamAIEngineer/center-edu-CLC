@@ -238,6 +238,72 @@ try {
   await page.locator('tr').filter({ hasText: managerUsername }).waitFor();
   await screenshot(page, '05-admin-list-after-permission-edit.png');
 
+  const existingStaffContext = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const existingStaffPage = await existingStaffContext.newPage();
+  existingStaffPage.setDefaultTimeout(10000);
+  await existingStaffPage.goto(`${base}/login`, { waitUntil: 'domcontentloaded' });
+  await existingStaffPage.locator('[name=login]').fill(managerUsername);
+  await existingStaffPage.locator('[name=password]').fill(staffPassword);
+  await existingStaffPage.locator('#login-form button[type=submit]').click();
+  await existingStaffPage.locator('#main-view:not([hidden])').waitFor();
+  await existingStaffPage.evaluate(() => navigate('/training/class'));
+  assert.deepEqual(
+    await existingStaffPage.evaluate(() => CenterEdu.state.user.permission_groups),
+    remainingRoles,
+    'a staff session should load the current groups before opening a permitted route',
+  );
+  assert.equal(await existingStaffPage.locator('.access-denied').count(), 0, 'training should open while its permission group is present');
+  await existingStaffPage.route('**/api/auth/me', route => route.fulfill({
+    status: 503,
+    contentType: 'application/json',
+    body: JSON.stringify({ error: 'temporary authorization check failure' }),
+  }));
+  assert.equal(
+    await existingStaffPage.evaluate(() => navigate('/training/class')),
+    false,
+    'navigation should stop when the server cannot verify current staff authorization',
+  );
+  assert.equal(await existingStaffPage.locator('.auth-verification-error').count(), 1, 'an authorization refresh failure should replace the previous screen with a safe error state');
+  assert.equal(await existingStaffPage.locator('#screen input, #screen select, #screen table').count(), 0, 'an authorization refresh failure must clear protected screen controls');
+  await screenshot(existingStaffPage, '10-auth-refresh-unavailable-fail-closed.png');
+  assert.equal(await existingStaffPage.locator('#screen input, #screen select, #screen table').count(), 0, 'delayed route observers must not restore controls after an authorization check failure');
+  await existingStaffPage.unroute('**/api/auth/me');
+  await existingStaffPage.evaluate(() => navigate('/training/class'));
+  assert.equal(await existingStaffPage.locator('.access-denied').count(), 0, 'a permitted route should recover after authorization verification succeeds');
+
+  await page.locator('tr').filter({ hasText: managerUsername }).locator('button.small-action.staff-edit').click();
+  const revokeDialog = page.locator('.modal-backdrop');
+  await revokeDialog.waitFor();
+  await revokeDialog.getByLabel('Quản lý đào tạo').uncheck();
+  await revokeDialog.locator('form button.primary').click();
+  await revokeDialog.waitFor({ state: 'detached' });
+  const remainingRolesAfterRevocation = ['Quản lý trung tâm'];
+  assert.deepEqual(
+    await existingStaffPage.evaluate(() => navigate('/training/class').then(() => CenterEdu.state.user.permission_groups)),
+    remainingRolesAfterRevocation,
+    'an already logged-in staff session should refresh revoked groups before navigation',
+  );
+  assert.equal(await existingStaffPage.locator('#access-denied-title').textContent(), 'Bạn không có quyền truy cập màn hình này');
+  assert.equal(
+    await existingStaffPage.locator('#screen input, #screen select, #screen table').count(),
+    0,
+    'a denied route must not retain controls from the previously allowed screen',
+  );
+  await screenshot(existingStaffPage, '08-existing-session-after-training-permission-revoked.png');
+  assert.equal(await existingStaffPage.locator('#screen input, #screen select, #screen table').count(), 0, 'delayed route observers must not restore controls after permission revocation');
+  await existingStaffPage.evaluate(() => navigate('/center/staff'));
+  await existingStaffPage.locator('#add-staff').waitFor();
+  await existingStaffPage.goBack();
+  await existingStaffPage.locator('#access-denied-title').waitFor();
+  assert.equal(
+    await existingStaffPage.locator('#screen input, #screen select, #screen table').count(),
+    0,
+    'browser history must recheck revoked permissions without restoring the protected screen controls',
+  );
+  await screenshot(existingStaffPage, '09-browser-back-after-training-permission-revoked.png');
+  assert.equal(await existingStaffPage.locator('#screen input, #screen select, #screen table').count(), 0, 'delayed route observers must not restore controls after browser Back denies the route');
+  await existingStaffContext.close();
+
   await page.locator('.avatar-menu summary').click();
   assert.equal(await page.locator('.avatar-menu').evaluate(menu => menu.open), true, 'the account menu should open before logout');
   await screenshot(page, '06-account-menu-open-before-logout.png');
@@ -264,11 +330,10 @@ try {
   const managerDialog = page.locator('.modal-backdrop');
   const managerOptions = managerDialog.locator('.staff-permission-options input[type=checkbox]');
   const managerGroups = await managerOptions.evaluateAll(items => items.map(item => item.value));
-  assert.deepEqual(managerGroups, ['Quản lý trung tâm', 'Quản lý đào tạo'], 'staff managers should only receive non-director groups they currently hold');
+  assert.deepEqual(managerGroups, remainingRolesAfterRevocation, 'staff managers should only receive groups they currently hold');
   assert.ok(!managerGroups.includes('Giám đốc trung tâm'), 'staff managers must not be offered the admin-only director group');
   await managerDialog.getByLabel('Quản lý trung tâm').check();
-  await managerDialog.getByLabel('Quản lý đào tạo').check();
-  assert.equal(await managerDialog.locator('[name=roles]:checked').count(), 2, 'staff managers should be able to select multiple groups they hold');
+  assert.equal(await managerDialog.locator('[name=roles]:checked').count(), 1, 'staff managers should not regain a permission group revoked during the active session');
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mobile permission form should not overflow horizontally');
   await screenshot(page, '03-staff-create-multi-permission-mobile.png');
@@ -288,10 +353,10 @@ try {
   await page.locator('tr').filter({ hasText: employeeUsername }).waitFor();
   const persisted = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), employeeUsername);
   assert.ok(persisted?.id, 'manager should save another staff account');
-  assert.deepEqual(persisted.roles, remainingRoles, 'manager-selected groups should persist across reload');
+  assert.deepEqual(persisted.roles, remainingRolesAfterRevocation, 'manager-selected groups should persist across reload and exclude the revoked group');
   assert.equal(errors.length, 0, `browser page errors: ${errors.join('; ')}`);
   await screenshot(page, '04-staff-list-after-save.png');
-  console.log(`PASS login heading and multi-permission staff create/reload; screenshots: ${evidence}`);
+  console.log(`PASS login heading, multi-permission staff create/edit/reload, and active-session permission revocation; screenshots: ${evidence}`);
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');
