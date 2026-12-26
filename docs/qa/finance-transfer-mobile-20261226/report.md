@@ -23,3 +23,10 @@
 - This is local test evidence only. Production deployment and live EasyUp interaction are **UNKNOWN** until the sole VPS release owner deploys the exact tested commit and the served runtime/assets are checked again.
 
 Status: LOCAL_PASS
+
+## Current-main recheck — 2026-12-26
+
+- Checkout: `cb0887375c17c9ad48e56163756f3065e3dc1f87` (`origin/main` at test time).
+- `CENTER_EDU_VISUAL_CAPTURE_DIR=/tmp/center-edu-transfer-current-main-20261226 node tests/browser/finance-transfer-parity.mjs` — **PASS**. The disposable SQLite workflow created 12 synthetic transfer rows and rechecked rapid navigation, search, pagination, CSV export, item transfers/history, print layouts, and responsive behavior. It reported 390 px viewport width with no document overflow and zero browser errors.
+- Visually reviewed fresh [desktop](screenshots/current-recheck-20261226/desktop-1440.png), [tablet](screenshots/current-recheck-20261226/tablet-768.png), [mobile](screenshots/current-recheck-20261226/mobile-390.png), and [print preview](screenshots/current-recheck-20261226/print-preview.png) captures. Tablet and mobile show the horizontal-scroll hint; the table remains inside its own scroll region.
+- The test's temporary database was cleaned up. No workspace, demo, or production business data was written. This remains local evidence; production deployment and exact demo mobile parity are unverified.

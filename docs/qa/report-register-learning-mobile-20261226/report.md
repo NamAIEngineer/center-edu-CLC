@@ -32,3 +32,10 @@ Screenshots show the test's synthetic report fixture, not live customer records.
 ## Scope limit
 
 This is local browser evidence for one report route and the shared report-table header CSS. It does not establish demo parity, production deployment, or the remaining whole-app role/action audit. No production or demo business data was written.
+
+## Current-main recheck — 2026-12-26
+
+- Checkout: `cb0887375c17c9ad48e56163756f3065e3dc1f87` (`origin/main` at test time).
+- `CENTER_EDU_VISUAL_CAPTURE_DIR=/tmp/center-edu-report-register-mobile-check-20261226 node tests/browser/report-register-learning-retry.mjs` — **PASS**. It reproduced the API error and retry, restored the report, and confirmed the table's horizontal wheel and touch gestures both scroll within the table container.
+- Visually reviewed the new [390 px mobile capture](screenshots/current-recheck-20261226/mobile-390.png) and [1440 px desktop capture](screenshots/current-recheck-20261226/desktop-1440.png). The mobile capture shows the hint above a bounded table; the desktop capture preserves the full column layout.
+- This closes the previously open local gesture/discoverability check for this route. It does not prove reference-demo parity or production deployment.
