@@ -52,6 +52,20 @@ try {
   await page.screenshot({ path: brandScreenshot, fullPage: true });
   await page.evaluate(() => navigate('/finance/bill/index'));
   await page.setViewportSize({ width: 390, height: 844 });
+  const normalMotionDurations = await page.evaluate(() => ({
+    sidebar: getComputedStyle(document.querySelector('#sidebar')).transitionDuration,
+    spinner: getComputedStyle(document.querySelector('.request-feedback-spinner')).animationDuration,
+  }));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const reducedMotionDurations = await page.evaluate(() => ({
+    sidebar: getComputedStyle(document.querySelector('#sidebar')).transitionDuration,
+    spinner: getComputedStyle(document.querySelector('.request-feedback-spinner')).animationDuration,
+  }));
+  const durationSeconds = value => parseFloat(value) * (value.trim().endsWith('ms') ? 0.001 : 1);
+  assert.ok(durationSeconds(normalMotionDurations.sidebar) > 0.1, JSON.stringify(normalMotionDurations));
+  assert.ok(durationSeconds(normalMotionDurations.spinner) > 0.5, JSON.stringify(normalMotionDurations));
+  assert.ok(durationSeconds(reducedMotionDurations.sidebar) <= 0.00002, JSON.stringify(reducedMotionDurations));
+  assert.ok(durationSeconds(reducedMotionDurations.spinner) <= 0.00002, JSON.stringify(reducedMotionDurations));
   await page.waitForFunction(() => {
     const sidebar = document.querySelector('#sidebar');
     return sidebar?.classList.contains('collapsed') && sidebar.getBoundingClientRect().right <= 0;
@@ -87,6 +101,7 @@ try {
   assert.ok(mobileFilterLayout.documentWidth <= 390, `the page must not overflow horizontally, received ${mobileFilterLayout.documentWidth}px`);
   const mobileBillListScreenshot = process.env.CENTER_EDU_BILL_LIST_MOBILE_SCREENSHOT || `/tmp/center-edu-bill-list-mobile-${Date.now()}.png`;
   await page.screenshot({ path: mobileBillListScreenshot, fullPage: true });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.setViewportSize({ width: 1440, height: 960 });
   await page.waitForFunction(() => {
     const sidebar = document.querySelector('#sidebar');
