@@ -280,10 +280,81 @@ try {
   const updated = await page.evaluate(async id => (await api(`/api/finance/bills/${id}`)).data, created.id);
   assert.equal(updated.lines[0].description, 'Học phí cập nhật');
   assert.equal(updated.lines[0].class_id, studentId.classId);
+  await page.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'));
+  for (const width of [901, 1150]) {
+    await page.setViewportSize({ width, height: 640 });
+    const headerLayout = await page.evaluate(() => {
+      const selector = document.querySelector('.center-selector');
+      const label = selector?.querySelector('span:nth-child(2)');
+      const rect = selector?.getBoundingClientRect();
+      return {
+        viewportWidth: window.innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        whiteSpace: label ? getComputedStyle(label).whiteSpace : '',
+        withinViewport: Boolean(rect && rect.left >= 0 && rect.right <= window.innerWidth + 1),
+      };
+    });
+    assert.equal(headerLayout.documentWidth, width,
+      `compact desktop header must not cause horizontal overflow at ${width} px`);
+    assert.equal(headerLayout.whiteSpace, 'nowrap',
+      `center name must not wrap at ${width} px`);
+    assert.equal(headerLayout.withinViewport, true,
+      `center selector must stay visible at ${width} px`);
+  }
+  await page.setViewportSize({ width: 1034, height: 640 });
   await page.evaluate(async id => financeBillViewModal(id), created.id);
   const detailTable = page.locator('.finance-bill-line-table').last();
   await detailTable.waitFor();
+  await page.waitForFunction(() => {
+    const backdrop = document.querySelector('.modal-backdrop');
+    return Boolean(backdrop) && backdrop.getAnimations({ subtree: true }).every(animation => animation.playState === 'finished');
+  });
   assert.equal(await detailTable.locator('tbody tr').first().locator('td').nth(1).innerText(), 'AUDIT Invoice Class');
+  const narrowDetailLayout = await page.evaluate(() => {
+    const dialog = document.querySelector('.modal[role="dialog"]');
+    const table = document.querySelector('.finance-bill-line-table');
+    const tableWrap = table?.closest('.table-wrap');
+    const centerSelector = document.querySelector('.center-selector');
+    const centerLabel = centerSelector?.querySelector('span:nth-child(2)');
+    const actions = Array.from(dialog?.querySelectorAll('.form-actions button') || []);
+    const dialogRect = dialog?.getBoundingClientRect();
+    const centerRect = centerSelector?.getBoundingClientRect();
+    return {
+      viewportWidth: window.innerWidth,
+      documentWidth: document.documentElement.scrollWidth,
+      dialogWithinViewport: Boolean(dialogRect && dialogRect.left >= 0 && dialogRect.right <= window.innerWidth + 1),
+      tableNeedsScroll: Boolean(tableWrap && tableWrap.scrollWidth > tableWrap.clientWidth),
+      tableOverflowX: tableWrap ? getComputedStyle(tableWrap).overflowX : '',
+      centerText: centerLabel?.textContent.trim() || '',
+      centerAccessibleName: centerSelector?.getAttribute('aria-label') || '',
+      centerWhiteSpace: centerLabel ? getComputedStyle(centerLabel).whiteSpace : '',
+      centerWithinViewport: Boolean(centerRect && centerRect.left >= 0 && centerRect.right <= window.innerWidth + 1),
+      actionsVisible: actions.length === 2 && actions.every(button => {
+        const rect = button.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && rect.left >= 0 && rect.right <= window.innerWidth + 1;
+      }),
+    };
+  });
+  assert.equal(narrowDetailLayout.documentWidth, narrowDetailLayout.viewportWidth,
+    'invoice detail modal must not create page-level horizontal overflow at 1034 px');
+  assert.equal(narrowDetailLayout.dialogWithinViewport, true,
+    'invoice detail dialog must stay inside the viewport');
+  assert.ok(!narrowDetailLayout.tableNeedsScroll || /auto|scroll/.test(narrowDetailLayout.tableOverflowX),
+    'a wide invoice table must scroll inside its bounded wrapper');
+  assert.match(narrowDetailLayout.centerText, /EasyUp English/,
+    'the visible center selector must retain the configured EasyUp identity');
+  assert.match(narrowDetailLayout.centerAccessibleName, /EasyUp English/,
+    'the full center identity must remain available to assistive technology');
+  assert.equal(narrowDetailLayout.centerWhiteSpace, 'nowrap',
+    'the center name must not wrap vertically in the compact desktop header');
+  assert.equal(narrowDetailLayout.centerWithinViewport, true,
+    'the center selector must stay inside the compact desktop viewport');
+  assert.equal(narrowDetailLayout.actionsVisible, true,
+    'invoice detail actions must remain reachable in the short viewport');
+  const invoiceDetailScreenshot = process.env.CENTER_EDU_INVOICE_DETAIL_SCREENSHOT
+    || screenshotPath.replace('.png', '-detail-1034x640.png');
+  await page.screenshot({ path: invoiceDetailScreenshot });
+  await page.setViewportSize({ width: 1440, height: 960 });
   await page.screenshot({ path: screenshotPath.replace('.png', '-view.png'), fullPage: true });
   const viewPrintButton = page.getByRole('button', { name: 'In', exact: true });
   await viewPrintButton.click();

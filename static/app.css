@@ -461,6 +461,19 @@ textarea {
 @media(min-width:901px){.sidebar{padding:5.3px 0 0;box-shadow:none}#reference-nav{gap:0}.nav-rail-group:first-child .nav-rail-item{min-height:83.6px}.nav-rail-item.active,.nav-rail-group.open>.nav-rail-item,.nav-rail-item:hover{background:#282a3a;color:#2192c7;font-weight:400}.nav-rail-item.active .nav-rail-icon svg.nav-svg-icon{stroke:#2192c7!important;color:#2192c7!important}.nav-rail-icon svg.nav-svg-icon{stroke:#fff!important;color:#fff!important;stroke-width:1.2}.nav-rail-item.active:after{right:0;top:36px}.nav-rail-label{max-width:110px}.topbar-icon{color:#149acf;width:34px;height:34px}.topbar-icon svg{width:22px;height:22px;stroke-width:1.1}.topbar-actions{gap:22px}.topbar-icon sup{background:#00bcd4}.center-selector{font-size:12px;font-weight:400;border-color:#36a3f7;color:#36a3f7}.breadcrumb{font-size:13px;font-weight:300}.nav-badge{top:14px;right:10px;min-width:21px;height:21px;line-height:21px;font-size:11px}}
 .brand-mark img{display:block;width:82px;height:auto}.login-logo img{display:block;width:128px;height:auto;margin:auto}.topbar .brand-mark{margin-right:0;min-width:82px;letter-spacing:0}.login-logo{line-height:normal}
 
+/* Keep the full center name accessible while the desktop header compacts. */
+@media(min-width:901px) and (max-width:1150px){
+  .topbar{gap:10px;padding-inline:16px}
+  .topbar-left{flex:1 1 auto;min-width:0;gap:8px}
+  .topbar-actions{flex:0 0 auto;gap:8px}
+  .center-selector{flex:0 1 220px;max-width:220px;min-width:0;gap:6px;overflow:hidden;padding-inline:10px;white-space:nowrap}
+  .center-selector .center-selector-icon,.center-selector>span:last-child{flex:0 0 auto}
+  .center-selector>span:nth-child(2){display:block;flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .branch-manager-scope{flex:0 1 auto;min-width:0;gap:4px}
+  .branch-manager-scope select{min-width:118px;max-width:140px}
+  .branch-manager-scope small{max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+}
+
 /* Reference login uses the purchased demo background and square logo asset. */
 .login-layout{align-items:start;padding-top:171px;background:#d8e2e8 url('/images/reference-login-background.jpg') center/cover no-repeat}
 .login-layout:before,.login-layout:after{display:none}

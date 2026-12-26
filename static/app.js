@@ -94,6 +94,11 @@ function applyBrand(brand = {}) {
   if (loginName) loginName.textContent = name;
   const centerLabel = document.querySelector('.center-selector span:nth-child(2)');
   if (centerLabel) centerLabel.textContent = name;
+  const centerSelector = document.querySelector('.center-selector');
+  if (centerSelector) {
+    centerSelector.title = name;
+    centerSelector.setAttribute('aria-label', `Trung tâm: ${name}`);
+  }
   const support = document.querySelector('#login-support');
   if (support) support.textContent = state.brand.hotline ? `Hotline: ${state.brand.hotline}` : '';
   const copyright = document.querySelector('#login-copyright');
