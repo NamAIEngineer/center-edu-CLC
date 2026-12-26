@@ -188,6 +188,25 @@ try {
   assert.match(await dialog.locator('.staff-permission-summary').textContent(), /5 nhóm quyền đã chọn/);
   await screenshot(page, '02-admin-create-five-groups-selected.png');
 
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog.locator('.staff-permission-field').scrollIntoViewIfNeeded();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mobile permission form should not overflow horizontally');
+  const mobilePermissionColumns = await dialog.locator('.staff-permission-options').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(/\s+/).length);
+  assert.equal(mobilePermissionColumns, 1, 'permission choices should be a single readable column on mobile');
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 5, 'all admin-selected groups should remain selected after switching to mobile');
+  const financePermission = dialog.getByLabel('Quản lý tài chính');
+  await financePermission.uncheck();
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 4, 'tapping one permission off should preserve the other mobile selections');
+  await financePermission.check();
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 5, 'tapping the permission back on should restore the independent selection');
+  const supportPermission = dialog.getByLabel('Hỗ trợ khách hàng');
+  await supportPermission.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 6, 'Space should select a focused permission without clearing existing choices');
+  await page.keyboard.press('Space');
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 5, 'Space should independently toggle the focused permission off');
+  await screenshot(page, '03-admin-create-five-groups-mobile.png');
+
   const suffix = String(Date.now());
   const managerUsername = `QA-MANAGER-${suffix}`;
   await dialog.locator('[name=fullname]').fill('Nhân viên kiểm thử quyền');
