@@ -4131,6 +4131,28 @@ async function financeWallets(el){
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   attachServerTableFilters(el,tableId,['finance-wallet-query','finance-wallet-status','finance-wallet-filter-clear'],'/api/finance/wallets',build,'finance-wallets');
 }
+function vndAmountInWords(value){
+  const amount=Math.trunc(Number(value||0));
+  if(!Number.isSafeInteger(amount))return 'Số tiền ngoài phạm vi';
+  if(amount===0)return 'Không đồng';
+  const digits=['không','một','hai','ba','bốn','năm','sáu','bảy','tám','chín'];
+  const groupNames=['','nghìn','triệu','tỷ','nghìn tỷ','triệu tỷ'];
+  const readGroup=(group,full)=>{
+    const hundreds=Math.floor(group/100),tens=Math.floor(group%100/10),units=group%10,words=[];
+    if(hundreds)words.push(`${digits[hundreds]} trăm`);else if(full)words.push('không trăm');
+    if(tens>1){words.push(`${digits[tens]} mươi`);if(units===1)words.push('mốt');else if(units===4)words.push('tư');else if(units===5)words.push('lăm');else if(units)words.push(digits[units]);}
+    else if(tens===1)words.push(units===0?'mười':`mười ${units===5?'lăm':digits[units]}`);
+    else if(units){if(hundreds||full)words.push('lẻ');words.push(digits[units]);}
+    return words.join(' ');
+  };
+  let remaining=Math.abs(amount),groups=[];
+  while(remaining>0){groups.push(remaining%1000);remaining=Math.floor(remaining/1000);}
+  if(groups.length>groupNames.length)return 'Số tiền ngoài phạm vi';
+  const highest=groups.length-1,parts=[];
+  for(let index=highest;index>=0;index--){if(!groups[index])continue;parts.push(readGroup(groups[index],index<highest));if(groupNames[index])parts.push(groupNames[index]);}
+  const text=`${amount<0?'âm ':''}${parts.join(' ')} Việt Nam Đồng`;
+  return text.charAt(0).toLocaleUpperCase('vi-VN')+text.slice(1);
+}
 function printFinanceBill(bill){
   const sheet=document.createElement('section');sheet.id='finance-bill-print';
   const money=value=>`${Number(value||0).toLocaleString('vi-VN')} VND`;
@@ -4142,7 +4164,7 @@ function printFinanceBill(bill){
   const contact=bill.customer_contact||{};
   const contactRows=[contact.phone?`<p><b>Điện thoại:</b> ${esc(contact.phone)}</p>`:'',contact.email?`<p><b>Email:</b> ${esc(contact.email)}</p>`:'',...(Array.isArray(contact.parents)?contact.parents:[]).map((parent,index)=>{const details=[parent.phone,parent.email].filter(Boolean).map(esc).join(' · ');return `<p><b>Phụ huynh:</b> ${esc(parent.name||`Phụ huynh ${index+1}`)}${details?` · ${details}`:''}</p>`;})].join('');
   const customerContact=contactRows?`<div class="finance-bill-contact">${contactRows}</div>`:'';
-  sheet.innerHTML=`<header class="finance-bill-brand">${logo}<div><h2>${esc(brand.name||'Center EDU')}</h2><p>${esc(brand.address||'')}</p><p>${brand.hotline?`Hotline: ${esc(brand.hotline)}`:''}${brand.hotline&&brand.website?' · ':''}${brand.website?`Web: ${esc(brand.website)}`:''}</p></div></header><div class="finance-bill-heading"><h1>HÓA ĐƠN THU TIỀN</h1><p><b>Mã hóa đơn:</b> ${esc(bill.invoice_code)}</p><p><b>Mã hợp đồng:</b> ${esc(bill.contract_code||'—')}</p><p><b>Ngày tạo:</b> ${esc(formatDateValue(bill.invoice_date)||'—')}</p><p><b>Khách hàng:</b> ${esc(bill.customer_name||'—')}</p>${customerContact}</div><table><thead><tr><th>Nội dung</th><th>Lớp học</th><th>Số lượng</th><th>Đơn giá</th><th>Ưu đãi</th><th>Thành tiền</th></tr></thead><tbody>${(bill.lines||[]).map(line=>`<tr><td>${esc(line.description)}</td><td>${esc(line.class_name||line.class_code||'—')}</td><td>${esc(line.quantity)}</td><td>${money(line.unit_price)}</td><td>${money(line.discount)}</td><td>${money(line.amount)}</td></tr>`).join('')}</tbody></table>${dueSchedule}<section class="finance-bill-totals"><p><b>Tổng tiền: ${money(bill.total_amount)}</b></p><p>Đã thu: ${money(bill.payment_amount)}</p><p>Còn nợ: ${money(Number(bill.total_amount||0)-Number(bill.payment_amount||0))}</p>${payments?`<div class="finance-bill-payment-print"><b>Thanh toán bằng</b>${payments}</div>`:''}</section>`;
+  sheet.innerHTML=`<header class="finance-bill-brand">${logo}<div><h2>${esc(brand.name||'Center EDU')}</h2><p>${esc(brand.address||'')}</p><p>${brand.hotline?`Hotline: ${esc(brand.hotline)}`:''}${brand.hotline&&brand.website?' · ':''}${brand.website?`Web: ${esc(brand.website)}`:''}</p></div></header><div class="finance-bill-heading"><h1>HÓA ĐƠN THU TIỀN</h1><p><b>Mã hóa đơn:</b> ${esc(bill.invoice_code)}</p><p><b>Mã hợp đồng:</b> ${esc(bill.contract_code||'—')}</p><p><b>Ngày tạo:</b> ${esc(formatDateValue(bill.invoice_date)||'—')}</p><p><b>Khách hàng:</b> ${esc(bill.customer_name||'—')}</p>${customerContact}</div><table><thead><tr><th>Nội dung</th><th>Lớp học</th><th>Số lượng</th><th>Đơn giá</th><th>Ưu đãi</th><th>Thành tiền</th></tr></thead><tbody>${(bill.lines||[]).map(line=>`<tr><td>${esc(line.description)}</td><td>${esc(line.class_name||line.class_code||'—')}</td><td>${esc(line.quantity)}</td><td>${money(line.unit_price)}</td><td>${money(line.discount)}</td><td>${money(line.amount)}</td></tr>`).join('')}</tbody></table>${dueSchedule}<section class="finance-bill-totals"><p><b>Tổng tiền: ${money(bill.total_amount)}</b></p><p>Đã thu: ${money(bill.payment_amount)}</p><p>Còn nợ: ${money(Number(bill.total_amount||0)-Number(bill.payment_amount||0))}</p><p class="finance-bill-amount-words"><b>Bằng chữ:</b> ${esc(vndAmountInWords(bill.total_amount))}</p>${payments?`<div class="finance-bill-payment-print"><b>Thanh toán bằng</b>${payments}</div>`:''}</section><section class="finance-bill-signatures" aria-label="Ký nhận hóa đơn"><div><b>Người nộp</b><span>(Ký, ghi rõ họ tên)</span></div><div><b>Người lập phiếu</b><span>(Ký, ghi rõ họ tên)</span></div></section>`;
   document.body.append(sheet);window.addEventListener('afterprint',()=>sheet.remove(),{once:true});window.print();
 }
 async function financeBillModal(record=null,prefill=null){

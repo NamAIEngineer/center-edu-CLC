@@ -182,6 +182,15 @@ try {
   await dialog.waitFor({ state: 'detached' });
   assert.equal(await page.evaluate(() => window.__billPrintCount), 1);
   const printedInvoice = await page.evaluate(() => window.__printedInvoice);
+  assert.deepEqual(await page.evaluate(() => [0, 1, 15, 21, 1005, 900000, 2592000].map(vndAmountInWords)), [
+    'Không đồng',
+    'Một Việt Nam Đồng',
+    'Mười lăm Việt Nam Đồng',
+    'Hai mươi mốt Việt Nam Đồng',
+    'Một nghìn không trăm lẻ năm Việt Nam Đồng',
+    'Chín trăm nghìn Việt Nam Đồng',
+    'Hai triệu năm trăm chín mươi hai nghìn Việt Nam Đồng',
+  ]);
   assert.ok(printedInvoice?.text.includes('Hệ thống anh ngữ Quốc tế EasyUp English'));
   assert.ok(printedInvoice.text.includes('175 Ngọc chi, Vĩnh Thanh, Hà Nội'));
   assert.ok(printedInvoice.text.includes('Hotline: 0867678896'));
@@ -190,6 +199,9 @@ try {
   assert.ok(printedInvoice.text.includes('Email: bill-'));
   assert.ok(printedInvoice.text.includes('Phụ huynh: AUDIT Invoice Guardian · 0987654321 · invoice-guardian@example.test'));
   assert.ok(printedInvoice.text.includes('HÓA ĐƠN THU TIỀN'));
+  assert.ok(printedInvoice.text.includes('Bằng chữ: Chín trăm nghìn Việt Nam Đồng'));
+  assert.ok(printedInvoice.text.includes('Người nộp'));
+  assert.ok(printedInvoice.text.includes('Người lập phiếu'));
   assert.ok(printedInvoice.text.includes(`Mã hợp đồng: CONTRACT-UI-${suffix}`));
   assert.ok(printedInvoice.text.includes('Lịch hẹn đóng tiền'));
   assert.ok(printedInvoice.text.includes('15/12/2026'));
@@ -200,6 +212,7 @@ try {
   assert.match(printedInvoice.logo, /^data:image\/(png|jpeg|webp);base64,/);
   const invoicePrintScreenshot = process.env.CENTER_EDU_INVOICE_PRINT_SCREENSHOT || screenshotPath.replace('.png', '-print.png');
   await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures').evaluate(node => getComputedStyle(node).display), 'grid');
   await page.locator('#finance-bill-print').screenshot({ path: invoicePrintScreenshot });
   assert.ok(await page.locator('#finance-bill-print .finance-bill-brand-logo').evaluate(image => image.complete && image.naturalWidth > 0));
   await page.emulateMedia({ media: 'screen' });
