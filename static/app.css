@@ -275,6 +275,12 @@ select[multiple] option:checked{background:linear-gradient(0deg,#e8f6fc,#e8f6fc)
 #screen .report-finance-summary div{display:flex;gap:5px}
 #screen .report-finance-summary b{font-weight:500}
 #screen .report-finance-summary span{color:#ef526a;font-weight:600}
+@media(max-width:600px){
+#screen:has(.report-table-container) .page-head{align-items:flex-start;flex-direction:column}
+#screen:has(.report-table-container) .page-head>div:first-child{width:100%;min-width:0}
+#screen:has(.report-table-container) .page-head .page-actions{width:100%;min-width:0;flex-wrap:wrap;justify-content:flex-start}
+#screen:has(.report-table-container) .page-head .report-action{flex:0 0 auto;white-space:nowrap}
+}
 /* These finance headings are observed on their own reference cards. */
 #screen:has(.finance-revenue-filters)>.screen-head,
 #screen:has([data-finance-contract-filter])>.screen-head{justify-content:space-between}

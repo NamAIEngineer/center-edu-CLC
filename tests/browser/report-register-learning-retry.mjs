@@ -131,6 +131,30 @@ try {
   await page.locator('#screen .report-route-status[role=alert]').waitFor({ state: 'detached' });
   assert.match(await page.locator('#screen').innerText(), /Báo cáo đăng ký học học viên/);
   await page.locator('#screen [data-report-table] tbody tr').first().waitFor();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const desktopHeaderDirection = await page.locator('#screen .report-route-report-training-register-learning .page-head').evaluate(element => getComputedStyle(element).flexDirection);
+  assert.equal(desktopHeaderDirection, 'row', 'desktop report title and actions should remain on one row');
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-loaded-desktop-1440.png'), fullPage: true });
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const mobileHeaderMetrics = await page.locator('#screen .report-route-report-training-register-learning .page-head').evaluate(element => {
+    const title = element.querySelector('h1').getBoundingClientRect();
+    const actions = element.querySelector('.page-actions');
+    const actionRects = [...actions.children].map(child => child.getBoundingClientRect());
+    return {
+      direction: getComputedStyle(element).flexDirection,
+      titleBottom: title.bottom,
+      actionsTop: actions.getBoundingClientRect().top,
+      actionHeights: actionRects.map(rect => rect.height),
+      pageWidth: document.documentElement.scrollWidth,
+      viewportWidth: window.innerWidth,
+    };
+  });
+  assert.equal(mobileHeaderMetrics.direction, 'column', 'mobile report actions should move below the title');
+  assert.ok(mobileHeaderMetrics.actionsTop >= mobileHeaderMetrics.titleBottom - 1, 'mobile report actions must not squeeze beside or overlap the title');
+  assert.ok(mobileHeaderMetrics.actionHeights.every(height => height <= 40), 'short report actions must remain single-line controls on mobile');
+  assert.ok(mobileHeaderMetrics.pageWidth <= mobileHeaderMetrics.viewportWidth, 'the mobile report header must not widen the document');
   assert.equal(await page.locator('#screen [name="from_date"]').count(), 1);
   assert.equal(await page.locator('#screen [name="to_date"]').count(), 1);
   const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en', {
@@ -194,20 +218,37 @@ try {
   await reportScroll.scrollIntoViewIfNeeded();
   const scrollBox = await reportScroll.boundingBox();
   assert.ok(scrollBox, 'the report scroll region should have a visible mobile box');
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-table-mobile-390.png'), fullPage: true });
+  }
   await page.mouse.move(scrollBox.x + Math.min(120, scrollBox.width / 2), scrollBox.y + Math.min(20, scrollBox.height / 2));
   await page.mouse.wheel(500, 0);
   await page.waitForTimeout(50);
   assert.ok(await reportScroll.evaluate(element => element.scrollLeft > 0), 'a horizontal wheel gesture should reveal more report columns');
   await reportScroll.evaluate(element => { element.scrollLeft = 0; });
+  await reportScroll.scrollIntoViewIfNeeded();
+  const touchBox = await reportScroll.boundingBox();
+  assert.ok(touchBox, 'the report scroll region should remain visible before a touch swipe');
+  const touchSession = await page.context().newCDPSession(page);
+  await touchSession.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  const touchX = Math.min(touchBox.x + touchBox.width - 16, 380);
+  const touchY = touchBox.y + Math.min(20, touchBox.height / 2);
+  await touchSession.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: touchX, y: touchY, id: 1 }] });
+  await touchSession.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touchX - 130, y: touchY, id: 1 }] });
+  await touchSession.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: touchX - 240, y: touchY, id: 1 }] });
+  await touchSession.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await page.waitForTimeout(100);
+  assert.ok(await reportScroll.evaluate(element => element.scrollLeft > 0), 'a touch swipe should reveal more report columns on mobile');
+  await reportScroll.evaluate(element => { element.scrollLeft = 0; });
+  await touchSession.detach();
   await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
   await page.waitForTimeout(50);
   assert.deepEqual(pageErrors, []);
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-recovered.png'), fullPage: true });
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-class-filter.png'), fullPage: true });
-    await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'report-register-learning-table-mobile-390.png'), fullPage: true });
   }
-  console.log('PASS simulated report network failure shows Vietnamese recovery guidance; retry reloads and restores report');
+  console.log('PASS simulated report network failure shows Vietnamese recovery guidance; retry restores the report; touch and wheel gestures scroll the mobile table internally');
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');
