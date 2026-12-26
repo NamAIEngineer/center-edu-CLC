@@ -151,6 +151,9 @@ try {
   await capture(page, 'transfer-list-page-3.png');
   await page.locator('.finance-transfer-pages [data-page="1"]').click();
   await capture(page, 'transfer-list-desktop.png');
+  const transferTableRegion = page.getByRole('region', { name: 'Bảng chuyển nhượng, cuộn ngang để xem các cột' });
+  assert.equal(await transferTableRegion.getAttribute('tabindex'), '0', 'the wide transfer table can receive keyboard focus');
+  assert.equal(await page.locator('.finance-transfer-scroll-hint').isVisible(), false, 'the horizontal-scroll hint stays out of the desktop layout');
   const rowActions = await page.locator('#screen tbody tr').first().locator('td').last().locator('button,a').evaluateAll(nodes => nodes.map(node => ({ title: node.title, aria: node.getAttribute('aria-label'), text: node.innerText.trim() })));
   assert.equal(rowActions.length, 1, `demo has one print action per row: ${JSON.stringify(rowActions)}`);
   assert.match(`${rowActions[0].title} ${rowActions[0].aria} ${rowActions[0].text}`, /in phiếu chuyển nhượng/i);
@@ -259,10 +262,24 @@ try {
   await page.waitForURL('**/finance/transfer/index');
   await page.locator('#screen .finance-transfer-screen').waitFor();
 
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.waitForTimeout(100);
+  const tablet = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
+  assert.ok(tablet.width <= tablet.clientWidth, `tablet route must not overflow: ${JSON.stringify(tablet)}`);
+  assert.equal(await page.locator('.finance-transfer-scroll-hint').isVisible(), true, 'the horizontal-scroll hint appears when the transfer table is wider than a tablet viewport');
+  assert.ok(await transferTableRegion.evaluate(node => node.scrollWidth > node.clientWidth), 'the tablet table scrolls inside its labeled region');
+  await capture(page, 'transfer-list-tablet.png');
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(100);
   const mobile = await page.evaluate(() => ({ width: document.documentElement.scrollWidth, clientWidth: document.documentElement.clientWidth }));
   assert.ok(mobile.width <= mobile.clientWidth, `mobile route must not overflow: ${JSON.stringify(mobile)}`);
+  assert.equal(await page.locator('.finance-transfer-scroll-hint').isVisible(), true, 'mobile users are told that the transfer table scrolls horizontally');
+  const mobileTable = await transferTableRegion.evaluate(node => ({ scrollWidth: node.scrollWidth, clientWidth: node.clientWidth, scrollLeft: node.scrollLeft }));
+  assert.ok(mobileTable.scrollWidth > mobileTable.clientWidth, `the table scrolls inside its labeled region: ${JSON.stringify(mobileTable)}`);
+  await transferTableRegion.focus();
+  await transferTableRegion.press('ArrowRight');
+  assert.ok(await transferTableRegion.evaluate(node => node.scrollLeft > 0), 'keyboard users can scroll the table horizontally');
   await capture(page, 'transfer-list-mobile.png');
   assert.deepEqual(errors, [], `browser errors: ${errors.join('; ')}`);
   console.log(JSON.stringify({ ok: true, fixture, rapidNavigation: 'PASS', emptySnapshots, rowActions, print: 'PASS', mobile, browserErrors: errors.length }, null, 2));
