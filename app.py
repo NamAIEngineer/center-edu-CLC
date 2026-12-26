@@ -445,6 +445,7 @@ CREATE TABLE IF NOT EXISTS classes (
     payment_method TEXT NOT NULL DEFAULT '',
     max_students INTEGER,
     max_students_per_session INTEGER,
+    absence_max_sessions_class INTEGER,
     primary_manager TEXT NOT NULL DEFAULT '',
     secondary_manager TEXT NOT NULL DEFAULT '',
     daily_evaluation TEXT NOT NULL DEFAULT '',
@@ -1419,6 +1420,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "payment_method": "TEXT NOT NULL DEFAULT ''",
             "max_students": "INTEGER",
             "max_students_per_session": "INTEGER",
+            "absence_max_sessions_class": "INTEGER",
             "primary_manager": "TEXT NOT NULL DEFAULT ''",
             "secondary_manager": "TEXT NOT NULL DEFAULT ''",
             "daily_evaluation": "TEXT NOT NULL DEFAULT ''",
@@ -6868,7 +6870,7 @@ class CenterEduService:
     ) -> List[Dict[str, Any]]:
         sql = """
             SELECT c.id,c.code,c.name,c.room,c.schedule,c.start_date,c.end_date,c.sessions_count,c.hours,
-                   c.payment_method,c.max_students,c.max_students_per_session,c.primary_manager,
+                   c.payment_method,c.max_students,c.max_students_per_session,c.absence_max_sessions_class,c.primary_manager,
                    c.secondary_manager,c.daily_evaluation,c.notes,c.vn_teacher_sessions,
                    c.foreign_teacher_sessions,c.status,c.course_id,c.teacher_id,
                    co.code AS course_code,co.name AS course_name,u.full_name AS teacher,
@@ -7638,6 +7640,9 @@ class CenterEduService:
         payment_method = clean_text(payload.get("payment_method", ""), 32)
         max_students = self._integer(payload.get("max_students"), "max_students", minimum=0)
         max_students_per_session = self._integer(payload.get("max_students_per_session"), "max_students_per_session", minimum=0)
+        absence_max_sessions_class = self._integer(
+            payload.get("absence_max_sessions_class"), "absence_max_sessions_class", minimum=1, maximum=1000
+        )
         primary_manager = clean_text(payload.get("primary_manager", ""), 120)
         secondary_manager = clean_text(payload.get("secondary_manager", ""), 120)
         daily_evaluation = clean_text(
@@ -7665,7 +7670,7 @@ class CenterEduService:
             if self.db.execute("SELECT 1 FROM users WHERE id=? AND role='TEACHER' AND active=1", (teacher_id,)).fetchone() is None:
                 raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
         try:
-            cur = self.db.execute("INSERT INTO classes(course_id,code,name,room,schedule,start_date,end_date,sessions_count,hours,payment_method,max_students,max_students_per_session,primary_manager,secondary_manager,daily_evaluation,notes,vn_teacher_sessions,foreign_teacher_sessions,teacher_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (course_id, code, name, room, schedule, start_date, end_date, sessions_count, hours, payment_method, max_students, max_students_per_session, primary_manager, secondary_manager, daily_evaluation, notes, vn_teacher_sessions, foreign_teacher_sessions, teacher_id, status))
+            cur = self.db.execute("INSERT INTO classes(course_id,code,name,room,schedule,start_date,end_date,sessions_count,hours,payment_method,max_students,max_students_per_session,absence_max_sessions_class,primary_manager,secondary_manager,daily_evaluation,notes,vn_teacher_sessions,foreign_teacher_sessions,teacher_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (course_id, code, name, room, schedule, start_date, end_date, sessions_count, hours, payment_method, max_students, max_students_per_session, absence_max_sessions_class, primary_manager, secondary_manager, daily_evaluation, notes, vn_teacher_sessions, foreign_teacher_sessions, teacher_id, status))
             if commit:
                 self.db.commit()
         except sqlite3.IntegrityError as exc:
@@ -7708,6 +7713,10 @@ class CenterEduService:
         payment_method = clean_text(payload.get("payment_method", current["payment_method"]), 32)
         max_students = self._integer(payload.get("max_students", current["max_students"]), "max_students", minimum=0)
         max_students_per_session = self._integer(payload.get("max_students_per_session", current["max_students_per_session"]), "max_students_per_session", minimum=0)
+        absence_max_sessions_class = self._integer(
+            payload.get("absence_max_sessions_class", current["absence_max_sessions_class"]),
+            "absence_max_sessions_class", minimum=1, maximum=1000,
+        )
         primary_manager = clean_text(payload.get("primary_manager", current["primary_manager"]), 120)
         secondary_manager = clean_text(payload.get("secondary_manager", current["secondary_manager"]), 120)
         daily_evaluation = clean_text(payload.get("daily_evaluation", current["daily_evaluation"]), 160)
@@ -7736,13 +7745,13 @@ class CenterEduService:
             if self.db.execute("SELECT 1 FROM users WHERE id=? AND role='TEACHER' AND active=1", (teacher_id,)).fetchone() is None:
                 raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
         try:
-            params: List[Any] = [course_id, code, name, room, schedule, start_date, end_date, sessions_count, hours, payment_method, max_students, max_students_per_session, primary_manager, secondary_manager, daily_evaluation, notes, vn_teacher_sessions, foreign_teacher_sessions, teacher_id, status, status_apply_from, current["id"]]
+            params: List[Any] = [course_id, code, name, room, schedule, start_date, end_date, sessions_count, hours, payment_method, max_students, max_students_per_session, absence_max_sessions_class, primary_manager, secondary_manager, daily_evaluation, notes, vn_teacher_sessions, foreign_teacher_sessions, teacher_id, status, status_apply_from, current["id"]]
             predicate = "id=?"
             if version_token is not None:
                 predicate += " AND version=?"; params.append(version_token)
             elif updated_token is not None:
                 predicate += " AND updated_at=?"; params.append(updated_token)
-            cursor = self.db.execute("UPDATE classes SET course_id=?,code=?,name=?,room=?,schedule=?,start_date=?,end_date=?,sessions_count=?,hours=?,payment_method=?,max_students=?,max_students_per_session=?,primary_manager=?,secondary_manager=?,daily_evaluation=?,notes=?,vn_teacher_sessions=?,foreign_teacher_sessions=?,teacher_id=?,status=?,status_apply_from=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
+            cursor = self.db.execute("UPDATE classes SET course_id=?,code=?,name=?,room=?,schedule=?,start_date=?,end_date=?,sessions_count=?,hours=?,payment_method=?,max_students=?,max_students_per_session=?,absence_max_sessions_class=?,primary_manager=?,secondary_manager=?,daily_evaluation=?,notes=?,vn_teacher_sessions=?,foreign_teacher_sessions=?,teacher_id=?,status=?,status_apply_from=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate, params)
             if version_token is not None or updated_token is not None:
                 if cursor.rowcount != 1:
                     raise concurrency_conflict(self.class_detail(current["id"], actor))
@@ -7778,7 +7787,8 @@ class CenterEduService:
         if not isinstance(class_updates, dict):
             raise AppError(400, "VALIDATION_ERROR", "class_updates must be an object")
         allowed_updates = {"name", "code", "course_id", "start_date", "sessions_count", "hours",
-                           "max_students", "max_students_per_session", "notes", "teacher_id", "payment_method"}
+                           "max_students", "max_students_per_session", "absence_max_sessions_class",
+                           "notes", "teacher_id", "payment_method"}
         if set(class_updates) - allowed_updates:
             raise AppError(400, "VALIDATION_ERROR", "class_updates contains unsupported fields")
         if "course_id" in class_updates:

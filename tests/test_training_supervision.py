@@ -260,6 +260,7 @@ class TrainingSupervisionTests(unittest.TestCase):
             "primary_manager",
             "secondary_manager",
             "daily_evaluation",
+            "absence_max_sessions_class",
             "center_label",
             "assertClassWorkflowName",
             "Tên lớp chưa được hệ thống hỗ trợ lưu",
@@ -283,6 +284,28 @@ class TrainingSupervisionTests(unittest.TestCase):
     def test_frontend_javascript_syntax(self) -> None:
         source_path = Path(__file__).parents[1] / "static" / "modules" / "training_routes.js"
         result = subprocess.run(["node", "--check", str(source_path)], capture_output=True, text=True, check=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_class_absence_limit_is_optional_bounded_integer_in_workflow_payload(self) -> None:
+        source_path = Path(__file__).parents[1] / "static" / "modules" / "training_routes.js"
+        script = textwrap.dedent(
+            f"""
+            import {{ classWorkflowPayload }} from {json.dumps(source_path.as_uri())};
+            const base = {{ course_id: 1, name: 'Lớp ngưỡng nghỉ', code: 'ABSENCE-LIMIT' }};
+            const omitted = classWorkflowPayload(base);
+            if (Object.hasOwn(omitted, 'absence_max_sessions_class')) process.exit(1);
+            for (const value of ['1', 1000]) {{
+              if (classWorkflowPayload({{ ...base, absence_max_sessions_class: value }}).absence_max_sessions_class !== Number(value)) process.exit(2);
+            }}
+            for (const value of ['0', '1001', '1.5', 'abc']) {{
+              let rejected = false;
+              try {{ classWorkflowPayload({{ ...base, absence_max_sessions_class: value }}); }}
+              catch (error) {{ rejected = /Số buổi nghỉ tối đa/.test(String(error.message)); }}
+              if (!rejected) process.exit(3);
+            }}
+            """
+        )
+        result = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_weekly_slot_teacher_assignments_keep_intervals_and_notes(self) -> None:

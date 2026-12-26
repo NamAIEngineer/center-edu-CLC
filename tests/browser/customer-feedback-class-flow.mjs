@@ -425,6 +425,12 @@ try {
   assert.equal(await form.locator('[name=daily_evaluation]').evaluate(node => node.tagName), 'SELECT');
   assert.equal(await form.locator('[name=daily_evaluation]').evaluate(node => node.required), true, 'daily evaluation is required on the demo class form');
   assert.equal(await form.locator('[name=daily_evaluation]').inputValue(), 'Đánh giá chuẩn');
+  const absenceLimit = form.locator('[name=absence_max_sessions_class]');
+  assert.equal(await absenceLimit.getAttribute('min'), '1');
+  assert.equal(await absenceLimit.getAttribute('max'), '1000');
+  assert.equal(await absenceLimit.evaluate(node => node.required), false, 'the demo absence threshold is optional');
+  assert.match(await form.locator('.training-wizard-field:has([name="absence_max_sessions_class"])').innerText(), /Để trống: theo số buổi của khóa học.*50%.*Lần 1.*Lần 2/);
+  await absenceLimit.fill('2');
   assert.equal(await form.locator('[name=type_cost][value="0"]').isChecked(), true);
   assert.equal(await form.locator('[name=open_at]').getAttribute('type'), 'date', 'date inputs should keep the browser calendar picker');
   assert.equal(await form.locator('[name=open_at]').locator('xpath=..').locator('.training-date-display').innerText(), 'dd/mm/yyyy');
@@ -500,6 +506,7 @@ try {
   assert.ok(savedClassAfterStepOne, 'step 1 must persist the class before moving to schedule setup');
   const savedClassDetail = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}`)).data, savedClassAfterStepOne.id);
   assert.equal(savedClassDetail.branch_name, setup.branch.name, 'class detail must return the persisted branch name');
+  assert.equal(savedClassDetail.absence_max_sessions_class, 2, 'the optional absence limit should persist with the class');
   assert.equal((await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, savedClassAfterStepOne.id)).length, 0, 'no timetable should exist before step 2 is saved');
   const slots = form.locator('[data-weekly-slot]');
   assert.equal(await slots.count(), 2);
@@ -788,6 +795,7 @@ try {
   assert.equal(finalClass.end_date, '2026-12-10');
   const futureClass = await page.evaluate(async ({ courseId, roomA, roomB, teacherA, teacherB, teacherC }) => (await CenterEdu.api('/api/classes/workflow', { method: 'POST', body: {
     course_id: courseId, code: 'FEEDBACK-FUTURE', name: 'Feedback Future', start_date: '2099-01-01',
+    absence_max_sessions_class: 6,
     teacher_id: teacherA,
     weekly_slots: [
       { weekday: 1, start_time: '18:00', end_time: '19:30', classroom_id: roomA, teacher_assignments: [
@@ -801,6 +809,7 @@ try {
   await page.goto(`${base}/training/class?study_status=all&edit=${futureClass.id}`);
   const futureEdit = page.locator('.training-class-edit-form');
   await futureEdit.waitFor();
+  assert.equal(await futureEdit.locator('[name=absence_max_sessions_class]').inputValue(), '6', 'class edit should reload the configured absence limit');
   const futureSlots = futureEdit.locator('[data-weekly-slot]');
   assert.equal(await futureSlots.nth(0).locator('[data-weekly-teacher-assignment]').count(), 3, 'class edit should reload both primary teachers and the assistant');
   assert.deepEqual(await futureSlots.nth(0).locator('[name=weekly_assignment_note]').evaluateAll(nodes => nodes.map(node => node.value)), ['Nền tảng', 'Luyện tập', 'Hỗ trợ lớp']);
@@ -817,6 +826,7 @@ try {
   }
   await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_session_slot]').selectOption(`slot:2:${setup.sessionSlotC.id}`);
   await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_session_slot]').selectOption(`slot:4:${setup.sessionSlotD.id}`);
+  await futureEdit.locator('[name=absence_max_sessions_class]').fill('7');
   await futureEdit.locator('[data-weekly-slot]').nth(0).locator('[name=weekly_room]').selectOption(String(setup.roomB.id));
   await futureEdit.locator('[data-weekly-slot]').nth(1).locator('[name=weekly_room]').selectOption(String(setup.roomA.id));
   await futureSlots.nth(1).getByRole('button', { name: '+ Thêm trợ giảng' }).click();
@@ -824,6 +834,8 @@ try {
   await futureEdit.locator('[name=effective_from]').fill('2099-01-01');
   await futureEdit.getByRole('button', { name: 'Lưu' }).click();
   await futureEdit.waitFor({ state: 'detached' });
+  const futureDetail = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}`)).data, futureClass.id);
+  assert.equal(futureDetail.absence_max_sessions_class, 7, 'class edit should persist the changed absence limit after reload');
   const futureSessions = await page.evaluate(async id => (await CenterEdu.api(`/api/classes/${id}/sessions`)).data, futureClass.id);
   const editedMultiTeacherSession = futureSessions.find(item => item.status === 'SCHEDULED' && item.teacher_assignments?.length === 3);
   assert.ok(editedMultiTeacherSession, 'class schedule edit should preserve all three teacher assignments');

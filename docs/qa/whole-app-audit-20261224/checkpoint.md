@@ -181,3 +181,11 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 - **FACT:** The local multi-permission backend suite passed 14/14 and the disposable browser create/edit/reload flow passed. Production write/revocation behavior and exact demo parity remain unverified.
 - **FACT:** `HEAD` and `origin/main` are both `ed641838be6e1e2a553b20495bd361ad338ff291`; this evidence is docs-only. Runtime live proof remains at `af279718c224a0bf1311f2df9d04a6034348c902`.
 - **OPEN:** Whole-app action/role parity, invoice payment allocation, teacher/parent demo flows, remaining finance/report/settings actions and responsive/motion states stay active. This login check does not change the active status or release scope.
+
+## 2026-12-26 continuation — class absence threshold parity
+
+- **FACT (DEMO_READ_ONLY):** Demo class creation exposes optional `absence_max_sessions_class` with bounds 1–1000 and help defining blank as course-session count plus warning thresholds at 50% and the configured count. Screenshot: [`demo create form`](../whole-app-recheck-20261226/screenshots/class-absence-limit/demo-create.png). No demo write occurred.
+- **FACT (LOCAL_PASS):** Local schema/API/UI now store, edit, list and export the optional threshold. Blank remains `NULL`; positive integer bounds are checked at the server and in the browser. The edit path persists it with the class schedule save transaction.
+- **FACT (LOCAL_TEST):** Focused API/schema/JS checks passed 3/3; `tests.test_training_supervision` passed 18/18; the full class workflow browser run passed using temporary SQLite and synthetic data. Screenshots: [`local create`](../whole-app-recheck-20261226/screenshots/class-absence-limit/local-create.png), [`local edit`](../whole-app-recheck-20261226/screenshots/class-absence-limit/local-edit.png).
+- **UNKNOWN / OPEN:** The demo form does not reveal warning delivery timing, recipients, channel or audit behavior. Local automatic warning delivery is not implemented or claimed.
+- **FACT (RELEASE_STATE_AT_QA_WRITE):** At the time this QA note was written, candidate publication, deployment and live test had not yet been established. Read current release state from a later checkpoint or release receipt. Preserve the exact-tested-SHA handoff to the single release owner and keep broader whole-app scope active.

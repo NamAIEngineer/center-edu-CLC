@@ -375,6 +375,14 @@ export function classWorkflowPayload(input = {}) {
       number_of_hours: 'hours', max_student: 'max_students', max_student_per_session: 'max_students_per_session',
     }[name]] = value;
   });
+  const rawAbsenceLimit = input.absence_max_sessions_class;
+  if (rawAbsenceLimit !== undefined && rawAbsenceLimit !== null && String(rawAbsenceLimit).trim() !== '') {
+    const absenceLimit = Number(rawAbsenceLimit);
+    if (!Number.isInteger(absenceLimit) || absenceLimit < 1 || absenceLimit > 1000) {
+      throw new Error('Số buổi nghỉ tối đa phải là số nguyên từ 1 đến 1000');
+    }
+    payload.absence_max_sessions_class = absenceLimit;
+  }
   const openAt = workflowDate(input.open_at, 'Ngày bắt đầu');
   const closeAt = workflowDate(input.close_at, 'Ngày kết thúc');
   if (openAt) payload.start_date = openAt;
@@ -1323,6 +1331,16 @@ async function renderClassCreate(target, { api } = {}) {
   appendNumberFields(['max_student']);
   classPanel.append(classCreateInput('Ghi chú', 'note', 'textarea'));
   appendNumberFields(['max_student_per_session']);
+  const absenceLimitField = classCreateInput('Số buổi nghỉ tối đa', 'absence_max_sessions_class', 'number');
+  const absenceLimitInput = absenceLimitField.querySelector('input');
+  absenceLimitInput.min = '1';
+  absenceLimitInput.max = '1000';
+  absenceLimitInput.step = '1';
+  const absenceLimitHelp = document.createElement('span');
+  absenceLimitHelp.className = 'training-wizard-help';
+  absenceLimitHelp.textContent = 'Để trống: theo số buổi của khóa học. Nghỉ đến 50% số này thì gửi cảnh báo Lần 1, đủ số này thì gửi Lần 2.';
+  absenceLimitField.append(absenceLimitHelp);
+  classPanel.append(absenceLimitField);
   classPanel.append(classCreateInput('CM chính', 'primary_manager'));
   classPanel.append(classCreateInput('CM phụ', 'secondary_manager'));
   classPanel.append(teacherField, teacherHelp);
@@ -4737,6 +4755,7 @@ function classDetailContent(detail) {
   return [
     ['Tên lớp', projection.name], ['Mã lớp', projection.code], ['Khóa học', projection.courseName],
     ['Ngày bắt đầu', classDateLabel(detail.start_date)], ['Ngày kết thúc', classDateLabel(detail.end_date)],
+    ['Số buổi nghỉ tối đa', detail.absence_max_sessions_class ?? 'Theo số buổi của khóa học'],
     ['Giáo viên', projection.teacher],
   ].filter(([, value]) => value !== '');
 }
@@ -4753,9 +4772,24 @@ function classLifecycleControls(detail, api, refresh) {
       ['name_or_code', 'Tên / mã lớp', detail.name || detail.code || ''],
       ['start_date', 'Ngày bắt đầu', detail.start_date || ''], ['end_date', 'Ngày kết thúc dự kiến', detail.end_date || ''],
       ['sessions_count', 'Số buổi', detail.sessions_count ?? ''], ['hours', 'Số giờ', detail.hours ?? ''],
+      ['absence_max_sessions_class', 'Số buổi nghỉ tối đa', detail.absence_max_sessions_class ?? ''],
       ['max_students', 'Sĩ số tối đa', detail.max_students ?? ''], ['notes', 'Ghi chú', detail.notes || ''],
     ];
-    fields.forEach(([name, label, value]) => { const item = document.createElement('label'); item.textContent = label; const input = document.createElement(name === 'notes' ? 'textarea' : 'input'); input.name = name; input.value = String(value); if (name.includes('date')) input.type = 'date'; item.append(input); form.append(item); });
+    fields.forEach(([name, label, value]) => {
+      const item = document.createElement('label'); item.textContent = label;
+      const input = document.createElement(name === 'notes' ? 'textarea' : 'input');
+      input.name = name; input.value = String(value);
+      if (name.includes('date')) input.type = 'date';
+      if (name === 'absence_max_sessions_class') {
+        input.type = 'number'; input.min = '1'; input.max = '1000'; input.step = '1';
+      }
+      item.append(input); form.append(item);
+      if (name === 'absence_max_sessions_class') {
+        const help = document.createElement('p'); help.className = 'training-wizard-help';
+        help.textContent = 'Để trống: theo số buổi của khóa học. Nghỉ đến 50% số này thì gửi cảnh báo Lần 1, đủ số này thì gửi Lần 2.';
+        form.append(help);
+      }
+    });
     const teacherLabel = document.createElement('label'); teacherLabel.textContent = 'Giáo viên';
     const teacherSelect = document.createElement('select'); teacherSelect.name = 'teacher_id';
     teacherSelect.append(new Option('Chưa phân công', ''));
@@ -4886,6 +4920,7 @@ function classLifecycleControls(detail, api, refresh) {
             code: changedName ? label.toUpperCase() : detail.code,
             course_id: detail.course_id, start_date: fields.start_date,
             sessions_count: fields.sessions_count, hours: fields.hours,
+            absence_max_sessions_class: fields.absence_max_sessions_class,
             max_students: fields.max_students, notes: fields.notes,
             teacher_id: fields.teacher_id,
           },

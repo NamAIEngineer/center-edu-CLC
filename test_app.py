@@ -1455,6 +1455,7 @@ class CenterEduApiTests(unittest.TestCase):
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             );
             INSERT INTO courses(code,name,level,description) VALUES ('LEGACY-1','Legacy course','General','kept');
+            INSERT INTO classes(course_id,code) VALUES (1,'LEGACY-CLASS');
             """
         )
         legacy.commit()
@@ -1464,8 +1465,10 @@ class CenterEduApiTests(unittest.TestCase):
         class_columns = {row[1] for row in db.execute("PRAGMA table_info(classes)")}
         self.assertTrue({"sessions_count", "hours", "fee_method", "fee", "daily_evaluation", "unit", "subject"}.issubset(course_columns))
         self.assertIn("sales_rep", {row[1] for row in db.execute("PRAGMA table_info(students)")})
-        self.assertTrue({"start_date", "end_date", "payment_method", "max_students", "notes"}.issubset(class_columns))
+        self.assertTrue({"start_date", "end_date", "payment_method", "max_students", "absence_max_sessions_class", "notes"}.issubset(class_columns))
         self.assertEqual(db.execute("SELECT name FROM courses WHERE code='LEGACY-1'").fetchone()[0], "Legacy course")
+        legacy_class = db.execute("SELECT code,absence_max_sessions_class FROM classes WHERE code='LEGACY-CLASS'").fetchone()
+        self.assertEqual(tuple(legacy_class), ("LEGACY-CLASS", None))
         db.close()
 
     def test_course_and_class_metadata_round_trip_and_date_filter(self):
@@ -1490,7 +1493,7 @@ class CenterEduApiTests(unittest.TestCase):
             "course_id": course["id"], "code": "META-101-A", "room": "Room M",
             "start_date": "2026-11-10", "end_date": "2027-01-10", "sessions_count": 24,
             "hours": 36, "payment_method": "Theo buổi", "max_students": 18,
-            "max_students_per_session": 12, "primary_manager": "Manager A",
+            "max_students_per_session": 12, "absence_max_sessions_class": 7, "primary_manager": "Manager A",
             "secondary_manager": "Manager B", "daily_evaluation": "Có",
             "notes": "Observed create-flow fields", "status": "OPEN",
         })
@@ -1499,14 +1502,42 @@ class CenterEduApiTests(unittest.TestCase):
         self.assertEqual(classroom["start_date"], "2026-11-10")
         self.assertEqual(classroom["payment_method"], "Theo buổi")
         self.assertEqual(classroom["max_students"], 18)
+        self.assertEqual(classroom["absence_max_sessions_class"], 7)
         self.assertEqual(classroom["completed_sessions"], 0)
         filtered = client.request("GET", "/api/classes?start_from=2026-11-01&start_to=2026-11-30")[1]["data"]
         self.assertTrue(any(row["id"] == classroom["id"] for row in filtered))
+        listed_class = next(row for row in filtered if row["id"] == classroom["id"])
+        self.assertEqual(listed_class["absence_max_sessions_class"], 7)
         excluded = client.request("GET", "/api/classes?start_from=2027-02-01")[1]["data"]
         self.assertFalse(any(row["id"] == classroom["id"] for row in excluded))
         export_status, _, export_body = client.request_raw("GET", "/api/export/classes?start_from=2026-11-01&start_to=2026-11-30")
         self.assertEqual(export_status, 200)
         self.assertIn(b"META-101-A", export_body)
+        self.assertIn(b"absence_max_sessions_class", export_body)
+
+        update_status, updated_class = client.request("POST", f"/api/classes/{classroom['id']}", {
+            "absence_max_sessions_class": 11,
+        })
+        self.assertEqual(update_status, 200)
+        self.assertEqual(updated_class["data"]["absence_max_sessions_class"], 11)
+        clear_status, cleared_class = client.request("POST", f"/api/classes/{classroom['id']}", {
+            "absence_max_sessions_class": "",
+        })
+        self.assertEqual(clear_status, 200)
+        self.assertIsNone(cleared_class["data"]["absence_max_sessions_class"])
+
+        for invalid_limit in (0, 1001, 1.5, "not-a-number"):
+            invalid_status, invalid = client.request("POST", "/api/classes", {
+                "course_id": course["id"], "code": f"META-INVALID-{str(invalid_limit).replace('.', '-').upper()}",
+                "absence_max_sessions_class": invalid_limit,
+            })
+            self.assertEqual(invalid_status, 400, invalid)
+            self.assertEqual(invalid.get("error", {}).get("code"), "VALIDATION_ERROR")
+        default_status, default_class = client.request("POST", "/api/classes", {
+            "course_id": course["id"], "code": "META-DEFAULT-ABSENCE",
+        })
+        self.assertEqual(default_status, 201)
+        self.assertIsNone(default_class["data"]["absence_max_sessions_class"])
 
     def test_course_test_count_and_class_completed_sessions_are_derived_from_persisted_workflows(self):
         client = ApiClient(self.server)
