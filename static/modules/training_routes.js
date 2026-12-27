@@ -2906,6 +2906,8 @@ async function renderCourseDrilldown(target, { api, route } = {}) {
 function observedActions(route, api, rerender, rows = [], filters = {}) {
   const wrap = document.createElement('div');
   wrap.className = 'training-observed-actions';
+  if (['/training/absent-v2', '/training/announcement', '/training/event', '/training/post'].includes(route)
+      && !canManageGeneratedTrainingRecords()) return wrap;
   (OBSERVED_ACTIONS[route] || []).forEach((label) => {
     if (!trainingActionAllowed(label)) return;
     const button = document.createElement('button');
@@ -2961,6 +2963,14 @@ function observedActions(route, api, rerender, rows = [], filters = {}) {
     wrap.append(button);
   });
   return wrap;
+}
+
+function canManageGeneratedTrainingRecords() {
+  const user = globalThis.CenterEdu?.state?.user || {};
+  if (user.role === 'ADMIN') return true;
+  if (user.role !== 'STAFF') return false;
+  const groups = Array.isArray(user.permission_groups) ? user.permission_groups : [];
+  return groups.some((group) => group === 'Quản lý đào tạo' || group === 'Đào tạo không ghi danh');
 }
 
 export function courseDetailModal(api, id, onSaved = () => {}) {
@@ -3086,7 +3096,10 @@ function observedValue(route, key, row, index) {
     if (key === 'performed_by') return displayText(row.performed_by, row.confirmed_by_name);
   }
   if (route === '/training/absent-v2') {
-    const value = trainingRowSource(row);
+    const value = {
+      ...trainingRowSource(row),
+      ...(row?.display_data && typeof row.display_data === 'object' ? row.display_data : {}),
+    };
     if (key === 'student_name') {
       const name = String(value.student_name || value.hoc_vien || value.full_name || '');
       const code = String(value.student_code || value.code || '');
@@ -3096,9 +3109,11 @@ function observedValue(route, key, row, index) {
     if (key === 'session_name') {
       const session = String(value.session_name || value.buoi_nghi || '');
       const className = String(value.class_name || value.class_code || '');
-      const date = trainingDateText(value.session_date || value.date || '');
-      const schedule = [className, date ? `14:15-16:00 ${date} - Thứ 6` : ''].filter(Boolean).join('\n');
-      return schedule || session;
+      const start = trainingDateText(value.from_date || value.session_date || value.date || '');
+      const end = trainingDateText(value.to_date || '');
+      const period = start && end && start !== end ? `${start} - ${end}` : start || end;
+      const summary = [className, period].filter(Boolean).join('\n');
+      return summary || session;
     }
     if (key === 'reason') {
       const reason = String(value.reason || value.ly_do || '');
@@ -4240,12 +4255,14 @@ function observedTable(route, columns, rows, state = {}) {
       } else if (route === '/training/event' && key === 'description') {
         const parts = value.split('\n'); const link = document.createElement('a'); link.href = '#'; link.className = 'link-button'; link.textContent = parts.shift() || ''; td.append(link, document.createElement('br'), document.createTextNode(parts.join('\n')));
       } else if ((route === '/training/event' || route === '/training/announcement') && key === 'actions') {
-        const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action'; edit.title = 'Sửa sự kiện'; edit.setAttribute('aria-label', 'Sửa sự kiện'); edit.dataset.action = 'edit';
-        edit.innerHTML = '<span aria-hidden="true">✎</span>'; edit.title = route === '/training/event' ? 'Sửa sự kiện' : 'Sửa thông báo'; edit.setAttribute('aria-label', edit.title);
-        const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'small-action'; copy.title = route === '/training/event' ? 'Sao chép sự kiện' : 'Sao chép thông báo'; copy.setAttribute('aria-label', copy.title); copy.dataset.action = 'copy';
-        copy.innerHTML = '<span aria-hidden="true">▣</span>';
-        const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action'; remove.title = route === '/training/event' ? 'Xóa sự kiện' : 'Xóa thông báo'; remove.setAttribute('aria-label', remove.title); remove.dataset.action = 'delete';
-        remove.innerHTML = '<span aria-hidden="true">♜</span>'; td.append(edit, copy, remove);
+        if (canManageGeneratedTrainingRecords()) {
+          const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action'; edit.title = 'Sửa sự kiện'; edit.setAttribute('aria-label', 'Sửa sự kiện'); edit.dataset.action = 'edit';
+          edit.innerHTML = '<span aria-hidden="true">✎</span>'; edit.title = route === '/training/event' ? 'Sửa sự kiện' : 'Sửa thông báo'; edit.setAttribute('aria-label', edit.title);
+          const copy = document.createElement('button'); copy.type = 'button'; copy.className = 'small-action'; copy.title = route === '/training/event' ? 'Sao chép sự kiện' : 'Sao chép thông báo'; copy.setAttribute('aria-label', copy.title); copy.dataset.action = 'copy';
+          copy.innerHTML = '<span aria-hidden="true">▣</span>';
+          const remove = document.createElement('button'); remove.type = 'button'; remove.className = 'small-action'; remove.title = route === '/training/event' ? 'Xóa sự kiện' : 'Xóa thông báo'; remove.setAttribute('aria-label', remove.title); remove.dataset.action = 'delete';
+          remove.innerHTML = '<span aria-hidden="true">♜</span>'; td.append(edit, copy, remove);
+        }
       } else if (route === '/training/pending_enrollment/index' && key === 'actions' && row?.id) {
         const allowed = globalThis.CenterEdu?.state?.policy?.allowed_actions || [];
         if (allowed.includes('update')) { const edit = document.createElement('button'); edit.type = 'button'; edit.className = 'small-action pending-edit'; edit.dataset.action = 'edit'; edit.textContent = 'Sửa'; td.append(edit); }
@@ -5728,12 +5745,58 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
       }
     }
   }
+  if (route === '/training/absent-v2') {
+    target.classList.add('training-absence-screen');
+    const style = document.createElement('style');
+    style.textContent = `
+      #screen.training-absence-screen .table-card > .table-wrap {
+        max-width: 100%;
+        overflow-x: auto;
+        overscroll-behavior-x: contain;
+        -webkit-overflow-scrolling: touch;
+      }
+      #screen.training-absence-screen .training-absence-scroll-hint {
+        margin: 8px 0 0;
+        color: #657089;
+        font-size: 12px;
+      }
+      @media (max-width: 640px) {
+        #screen.training-absence-screen .table-card > .table-wrap table { min-width: 860px; }
+        #screen.training-absence-screen .training-status-summary {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+          gap: 10px 14px;
+        }
+        #screen.training-absence-screen .training-absence-scroll-hint { display: block; }
+      }
+      @media (min-width: 641px) {
+        #screen.training-absence-screen .training-absence-scroll-hint { display: none; }
+      }
+    `;
+    target.prepend(style);
+  }
   if (!OBSERVED_NO_TABLE_ROUTES.has(route)) {
     const columns = TRAINING_ROUTE_COLUMNS[route] || [];
-    if (route === '/training/absent-v2' && rows.length && rows[0]?.data) rows.splice(0, rows.length, ...rows.map((item) => item.data || item));
     const summary = trainingStatusSummary(route, rows);
     if (summary) target.append(summary);
     const table = observedTable(route, columns, rows); if (route === '/dashboard/training') table.classList.add('training-dashboard-table'); target.append(table);
+    if (route === '/training/absent-v2') {
+      const scrollRegion = table.querySelector('.table-wrap');
+      if (scrollRegion) {
+        scrollRegion.setAttribute('role', 'region');
+        scrollRegion.setAttribute('tabindex', '0');
+        scrollRegion.setAttribute('aria-label', 'Bảng xin nghỉ, cuộn ngang để xem đủ thông tin');
+        scrollRegion.addEventListener('keydown', (event) => {
+          if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+          if (scrollRegion.scrollWidth <= scrollRegion.clientWidth) return;
+          event.preventDefault();
+          scrollRegion.scrollBy({ left: event.key === 'ArrowRight' ? 96 : -96, behavior: 'auto' });
+        });
+        const hint = document.createElement('p');
+        hint.className = 'training-absence-scroll-hint';
+        hint.textContent = 'Vuốt ngang bảng để xem đủ thông tin';
+        scrollRegion.after(hint);
+      }
+    }
     if (route === '/training/announcement' || route === '/training/event') {
       table.querySelectorAll('tbody tr').forEach((tr, index) => {
         const row = rows[index];

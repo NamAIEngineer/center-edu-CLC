@@ -845,6 +845,202 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.assertEqual(account.request("GET", "/api/classes")[1]["data"], [],
                          "Sale read permission must not widen teacher class assignment scope")
 
+    def test_generated_absence_is_teacher_scoped_and_training_writes_require_training_group(self) -> None:
+        course_id = self.admin.request("GET", "/api/courses")[1]["data"][0]["id"]
+
+        def create_teacher(full_name: str, username: str) -> int:
+            status, payload = self.admin.request("POST", "/api/teachers", {
+                "full_name": full_name, "username": username,
+                "email": f"{username}@example.test", "password": "TeacherScopeQA123",
+                "branch_id": self.branch_id,
+            })
+            self.assertEqual(status, 201, payload)
+            return payload["data"]["id"]
+
+        def create_class(teacher_id: int, suffix: str) -> int:
+            status, payload = self.admin.request("POST", "/api/classes", {
+                "course_id": course_id, "code": f"ABSENCE-{suffix}", "name": f"Absence class {suffix}",
+                "status": "OPEN", "teacher_id": teacher_id, "branch_id": self.branch_id,
+            })
+            self.assertEqual(status, 201, payload)
+            return payload["data"]["id"]
+
+        def create_enrolled_student(class_id: int, suffix: str) -> dict:
+            status, payload = self.admin.request("POST", "/api/students", {
+                "student_code": f"ABSENCE-{suffix}", "full_name": f"Absence student {suffix}",
+                "email": f"absence-{suffix.lower()}@example.test", "phone": f"09000002{suffix[-1]}",
+                "branch_id": self.branch_id,
+            })
+            self.assertEqual(status, 201, payload)
+            student = payload["data"]
+            status, enrollment = self.admin.request("POST", f"/api/classes/{class_id}/enrollments", {
+                "student_id": student["id"],
+            })
+            self.assertEqual(status, 201, enrollment)
+            return student
+
+        def create_absence(student_id: int, class_id: int, reason: str) -> dict:
+            status, payload = self.admin.request("POST", "/api/generated/screens", {
+                "route": "/training/absent-v2",
+                "data": {
+                    "student_id": student_id, "class_id": class_id,
+                    "from_date": "2026-12-28", "to_date": "2026-12-29", "reason": reason,
+                },
+            })
+            self.assertEqual(status, 201, payload)
+            return payload["data"]
+
+        first_teacher_id = create_teacher("Absence Teacher A", "absence_teacher_a")
+        second_teacher_id = create_teacher("Absence Teacher B", "absence_teacher_b")
+        unassigned_teacher_id = create_teacher("Absence Teacher C", "absence_teacher_c")
+
+        status, staff_payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Teacher Sale Absence QA", "username": "teacher_sale_absence_qa",
+            "email": "teacher-sale-absence@example.test", "password": "TeacherSaleAbsence123",
+            "branch_id": self.branch_id, "roles": ["Giáo viên", "Nhân viên sale"],
+        })
+        self.assertEqual(status, 201, staff_payload)
+        staff_teacher_id = staff_payload["data"]["id"]
+
+        first_class_id = create_class(first_teacher_id, "A")
+        second_class_id = create_class(second_teacher_id, "B")
+        staff_class_id = create_class(staff_teacher_id, "STAFF")
+        first_student = create_enrolled_student(first_class_id, "A1")
+        second_student = create_enrolled_student(second_class_id, "B2")
+        staff_student = create_enrolled_student(staff_class_id, "S3")
+
+        first_absence = create_absence(first_student["id"], first_class_id, "First teacher test request")
+        second_absence = create_absence(second_student["id"], second_class_id, "Second teacher test request")
+        staff_absence = create_absence(staff_student["id"], staff_class_id, "Staff teacher test request")
+
+        malformed_id = self.server.service.db.execute(
+            "INSERT INTO generated_screen_records(route,data_json,created_by) VALUES(?,?,?)",
+            ("/training/absent-v2", json.dumps({
+                "student_name": "Legacy unrelated student", "class_name": "Legacy unrelated class",
+                "reason": "Legacy record without stable relationship IDs",
+            }), self.admin.request("GET", "/api/auth/me")[1]["user"]["id"]),
+        ).lastrowid
+        self.server.service.db.commit()
+
+        def login(username: str, password: str = "TeacherScopeQA123") -> ApiClient:
+            client = ApiClient(self.server)
+            status, payload = client.request("POST", "/api/auth/login", {
+                "login": username, "password": password,
+            })
+            self.assertEqual(status, 200, payload)
+            return client
+
+        first_teacher = login("absence_teacher_a")
+        second_teacher = login("absence_teacher_b")
+        unassigned_teacher = login("absence_teacher_c")
+        staff_teacher = login("teacher_sale_absence_qa", "TeacherSaleAbsence123")
+
+        def visible_ids(client: ApiClient) -> set[int]:
+            status, payload = client.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2")
+            self.assertEqual(status, 200, payload)
+            return {row["id"] for row in payload["data"]["records"]}
+
+        self.assertEqual(visible_ids(first_teacher), {first_absence["id"]})
+        self.assertEqual(visible_ids(second_teacher), {second_absence["id"]})
+        self.assertEqual(visible_ids(unassigned_teacher), set())
+        self.assertEqual(visible_ids(staff_teacher), {staff_absence["id"]})
+        self.assertNotIn(malformed_id, visible_ids(first_teacher),
+                         "legacy rows without stable class/student IDs must fail closed for teachers")
+
+        status, listed = self.admin.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2&q=Absence%20student%20A1")
+        self.assertEqual(status, 200, listed)
+        row = next(item for item in listed["data"]["records"] if item["id"] == first_absence["id"])
+        self.assertEqual(row["display_data"]["student_name"], first_student["full_name"])
+        self.assertEqual(row["display_data"]["class_name"], "Absence class A")
+        self.assertEqual(row["display_data"]["status"], "Chưa phê duyệt")
+        self.assertIn("28/12/2026 - 29/12/2026", row["display_data"]["session_name"])
+
+        status, updated_absence = self.admin.request("POST", f"/api/generated/screens/{first_absence['id']}", {
+            "route": "/training/absent-v2", "version": first_absence["version"],
+            "data": {
+                "student_id": first_student["id"], "class_id": first_class_id,
+                "from_date": "2026-12-28", "to_date": "2026-12-30", "reason": "Updated QA reason",
+            },
+        })
+        self.assertEqual(status, 200, updated_absence)
+        self.assertEqual(updated_absence["data"]["data"]["status"], "Chưa phê duyệt")
+        self.assertEqual(updated_absence["data"]["data"]["reason"], "Updated QA reason")
+        forged_update = self.admin.request("POST", f"/api/generated/screens/{first_absence['id']}", {
+            "route": "/training/absent-v2", "version": updated_absence["data"]["version"],
+            "data": {"trang_thai": "Đồng ý"},
+        })
+        self.assertEqual(forged_update[0], 400, forged_update[1])
+
+        invalid_relation = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/training/absent-v2", "data": {
+                "student_id": first_student["id"], "class_id": second_class_id,
+                "from_date": "2026-12-28", "to_date": "2026-12-29", "reason": "Invalid class pair",
+            },
+        })
+        self.assertEqual(invalid_relation[0], 400, invalid_relation[1])
+        reversed_dates = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/training/absent-v2", "data": {
+                "student_id": first_student["id"], "class_id": first_class_id,
+                "from_date": "2026-12-30", "to_date": "2026-12-29", "reason": "Invalid period",
+            },
+        })
+        self.assertEqual(reversed_dates[0], 400, reversed_dates[1])
+        forged_approval = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/training/absent-v2", "data": {
+                "student_id": first_student["id"], "class_id": first_class_id,
+                "from_date": "2026-12-28", "to_date": "2026-12-29", "trang_thai": "Đồng ý",
+            },
+        })
+        self.assertEqual(forged_approval[0], 400, forged_approval[1])
+
+        status, announcement = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/training/announcement", "data": {
+                "title": "Training write boundary QA", "branch_id": self.branch_id,
+                "range": "Toàn trung tâm",
+            },
+        })
+        self.assertEqual(status, 201, announcement)
+        create_denied = staff_teacher.request("POST", "/api/generated/screens", {
+            "route": "/training/announcement", "data": {"title": "Must be denied"},
+        })
+        self.assertEqual(create_denied[0], 403, create_denied[1])
+        update_denied = staff_teacher.request("POST", f"/api/generated/screens/{announcement['data']['id']}", {
+            "route": "/training/announcement", "version": announcement["data"]["version"],
+            "data": {"title": "Must remain unchanged"},
+        })
+        self.assertEqual(update_denied[0], 403, update_denied[1])
+        delete_denied = staff_teacher.request(
+            "DELETE", f"/api/generated/screens/{announcement['data']['id']}?route=%2Ftraining%2Fannouncement"
+            f"&version={announcement['data']['version']}",
+        )
+        self.assertEqual(delete_denied[0], 403, delete_denied[1])
+        self.assertEqual(self.admin.request(
+            "GET", "/api/generated/screens?route=%2Ftraining%2Fannouncement&q=Training%20write%20boundary%20QA",
+        )[1]["data"]["total"], 1)
+
+        status, manager_payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Training Manager Absence QA", "username": "training_manager_absence_qa",
+            "email": "training-manager-absence@example.test", "password": "TrainingManagerAbsence123",
+            "branch_id": self.branch_id, "roles": ["Quản lý đào tạo"],
+        })
+        self.assertEqual(status, 201, manager_payload)
+        manager = login("training_manager_absence_qa", "TrainingManagerAbsence123")
+        manager_create = manager.request("POST", "/api/generated/screens", {
+            "route": "/training/announcement", "data": {
+                "title": "Training manager allowed", "branch_id": self.branch_id,
+                "range": "Toàn trung tâm",
+            },
+        })
+        self.assertEqual(manager_create[0], 201, manager_create[1])
+
+        current_staff = self.admin.request("GET", f"/api/staff/{staff_payload['data']['id']}")[1]["data"]
+        status, changed_groups = self.admin.request("POST", f"/api/staff/{staff_payload['data']['id']}", {
+            "version": current_staff["version"], "roles": ["Giáo viên"],
+        })
+        self.assertEqual(status, 200, changed_groups)
+        self.assertEqual(visible_ids(staff_teacher), {staff_absence["id"]},
+                         "staff with only the teacher group must read the assigned-class absence screen")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3394,6 +3394,113 @@ class CenterEduService:
             raise AppError(404, "SCREEN_SPEC_NOT_FOUND", "screen contract not found")
         return spec
 
+    @staticmethod
+    def _generated_record_id(value: Any) -> Optional[int]:
+        if isinstance(value, bool):
+            return None
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError):
+            return None
+        return parsed if parsed > 0 else None
+
+    @staticmethod
+    def _teacher_scoped_generated_absence(actor: sqlite3.Row) -> bool:
+        if actor["role"] == "TEACHER":
+            return True
+        if actor["role"] != "STAFF":
+            return False
+        groups = set(staff_permission_groups(actor))
+        return "Giáo viên" in groups and not groups.intersection({"Quản lý đào tạo", "Đào tạo không ghi danh"})
+
+    @staticmethod
+    def _require_generated_training_write(actor: sqlite3.Row, route: str) -> None:
+        if not route.startswith("/training/") or actor["role"] == "ADMIN":
+            return
+        if actor["role"] == "STAFF" and set(staff_permission_groups(actor)).intersection({
+            "Quản lý đào tạo", "Đào tạo không ghi danh",
+        }):
+            return
+        raise AppError(403, "FORBIDDEN", "Tài khoản không có quyền ghi dữ liệu đào tạo")
+
+    def _validate_generated_absence(self, data: Dict[str, Any], *, require_active_enrollment: bool) -> None:
+        student_id = self._generated_record_id(data.get("student_id"))
+        class_id = self._generated_record_id(data.get("class_id"))
+        if student_id is None or class_id is None:
+            raise AppError(400, "VALIDATION_ERROR", "Chọn học viên và lớp học hợp lệ")
+        student = self.db.execute("SELECT id FROM students WHERE id=?", (student_id,)).fetchone()
+        classroom = self.db.execute("SELECT id FROM classes WHERE id=?", (class_id,)).fetchone()
+        if student is None or classroom is None:
+            raise AppError(400, "VALIDATION_ERROR", "Học viên hoặc lớp học không tồn tại")
+        enrollment_sql = "SELECT 1 FROM enrollments WHERE student_id=? AND class_id=?"
+        if require_active_enrollment:
+            enrollment_sql += " AND status='ENROLLED'"
+        if self.db.execute(enrollment_sql + " LIMIT 1", (student_id, class_id)).fetchone() is None:
+            raise AppError(400, "VALIDATION_ERROR", "Học viên chưa được ghi danh vào lớp đã chọn")
+        from_date = self._date(data.get("from_date"), "from_date")
+        to_date = self._date(data.get("to_date"), "to_date")
+        if from_date > to_date:
+            raise AppError(400, "VALIDATION_ERROR", "Đến ngày phải từ ngày bắt đầu trở đi")
+        data.update({"student_id": student_id, "class_id": class_id,
+                     "from_date": from_date, "to_date": to_date})
+
+    def _generated_absence_display_data(self, data: Mapping[str, Any]) -> Dict[str, Any]:
+        """Resolve the IDs used by the absence form into safe table labels."""
+        result = dict(data)
+        student_id = self._generated_record_id(data.get("student_id"))
+        class_id = self._generated_record_id(data.get("class_id"))
+        student = self.db.execute(
+            "SELECT full_name,student_code,date_of_birth FROM students WHERE id=?", (student_id,),
+        ).fetchone() if student_id is not None else None
+        classroom = self.db.execute(
+            "SELECT name,code FROM classes WHERE id=?", (class_id,),
+        ).fetchone() if class_id is not None else None
+        if student is not None:
+            result.update({
+                "student_name": student["full_name"] or "",
+                "student_code": student["student_code"] or "",
+                "date_of_birth": student["date_of_birth"] or "",
+            })
+        if classroom is not None:
+            result.update({
+                "class_name": classroom["name"] or classroom["code"] or "",
+                "class_code": classroom["code"] or "",
+            })
+        def date_label(value: Any) -> str:
+            raw = str(value or "").strip()
+            try:
+                return dt.date.fromisoformat(raw).strftime("%d/%m/%Y")
+            except ValueError:
+                return raw
+
+        start = str(data.get("from_date") or "").strip()
+        end = str(data.get("to_date") or "").strip()
+        start_label, end_label = date_label(start), date_label(end)
+        period = start_label if start and start == end else " - ".join(
+            item for item in (start_label, end_label) if item
+        )
+        result["session_name"] = data.get("session_name") or data.get("buoi_nghi") or "\n".join(
+            item for item in (result.get("class_name") or result.get("class_code") or "", period) if item
+        )
+        result["status"] = data.get("status") or data.get("trang_thai") or "Chưa phê duyệt"
+        result["comment"] = data.get("comment") or data.get("binh_luan") or ""
+        result["reason"] = data.get("reason") or data.get("ly_do") or ""
+        return result
+
+    def _teacher_can_read_generated_absence(self, actor: sqlite3.Row, data: Mapping[str, Any]) -> bool:
+        student_id = self._generated_record_id(data.get("student_id"))
+        class_id = self._generated_record_id(data.get("class_id"))
+        if student_id is None or class_id is None:
+            return False
+        if self.db.execute(
+            "SELECT 1 FROM enrollments WHERE student_id=? AND class_id=? LIMIT 1",
+            (student_id, class_id),
+        ).fetchone() is None:
+            return False
+        params = self._teacher_filter_params(int(actor["id"]), include_class_teacher=True)
+        sql = "SELECT 1 FROM classes c WHERE c.id=? AND " + self._teacher_class_filter_sql("c") + " LIMIT 1"
+        return self.db.execute(sql, (class_id, *params)).fetchone() is not None
+
     def generated_screen(self, actor: sqlite3.Row, route: str, query: str = "", filters: Mapping[str, Any] | None = None) -> Dict[str, Any]:
         if route in self.w6_routes:
             try:
@@ -3416,9 +3523,12 @@ class CenterEduService:
                 data = {}
             if not isinstance(data, dict):
                 data = {}
-            if query_text and query_text not in json.dumps(data, ensure_ascii=False).lower():
-                continue
+            if route == "/training/absent-v2" and self._teacher_scoped_generated_absence(actor):
+                if not self._teacher_can_read_generated_absence(actor, data):
+                    continue
             display_data = self._generated_display_data(spec, data)
+            if route == "/training/absent-v2":
+                display_data.update(self._generated_absence_display_data(data))
             if route == "/crm/event2/index":
                 count = self.db.execute(
                     "SELECT COUNT(*) FROM registration_form_submissions WHERE form_id=?", (row["id"],)
@@ -3697,6 +3807,7 @@ class CenterEduService:
         data["status"] = "1" if CenterEduService._registration_form_active(data) else "0"
 
     def add_generated_record(self, actor: sqlite3.Row, route: str, payload: Dict[str, Any]) -> Dict[str, Any]:
+        self._require_generated_training_write(actor, route)
         if route in GENERIC_SCREEN_WRITE_BLOCKED_ROUTES:
             raise AppError(409, "AUTHORITY_BOUNDARY", "use /api/finance/contracts for /sale/contract writes")
         if route in self.w6_routes:
@@ -3729,6 +3840,9 @@ class CenterEduService:
         data = {key: value for key, value in raw.items() if key in allowed}
         if not data:
             raise AppError(400, "VALIDATION_ERROR", "at least one observed field is required")
+        if route == "/training/absent-v2":
+            self._validate_generated_absence(data, require_active_enrollment=True)
+            data.setdefault("status", "Chưa phê duyệt")
         if route == "/crm/discount":
             data = self._normalize_crm_discount_data(data)
         missing = self._screen_missing_required(spec, data)
@@ -3750,6 +3864,7 @@ class CenterEduService:
         return self._generated_row(row)
 
     def update_generated_record(self, actor: sqlite3.Row, route: str, record_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        self._require_generated_training_write(actor, route)
         if route in GENERIC_SCREEN_WRITE_BLOCKED_ROUTES:
             raise AppError(409, "AUTHORITY_BOUNDARY", "use /api/finance/contracts for /sale/contract writes")
         if route in self.w6_routes:
@@ -3809,16 +3924,28 @@ class CenterEduService:
             ),
         )
         try:
-            existing = json.loads(current["data_json"])
+            previous = json.loads(current["data_json"])
         except (TypeError, ValueError, json.JSONDecodeError):
-            existing = {}
-        if not isinstance(existing, dict):
-            existing = {}
+            previous = {}
+        if not isinstance(previous, dict):
+            previous = {}
+        existing = dict(previous)
         allowed = self._screen_allowed_fields(spec)
         unknown = sorted(set(raw) - allowed)
         if unknown:
             raise AppError(400, "VALIDATION_ERROR", "unknown fields: " + ", ".join(unknown))
         existing.update({key: value for key, value in raw.items() if key in allowed})
+        if route == "/training/absent-v2":
+            self._validate_generated_absence(
+                existing,
+                require_active_enrollment=(
+                    self._generated_record_id(existing.get("student_id")) != self._generated_record_id(
+                        previous.get("student_id")
+                    ) or self._generated_record_id(existing.get("class_id")) != self._generated_record_id(
+                        previous.get("class_id")
+                    )
+                ),
+            )
         if route == "/crm/discount":
             existing = self._normalize_crm_discount_data(existing)
         if route in {"/training/announcement", "/training/event"}:
@@ -3856,6 +3983,10 @@ class CenterEduService:
 
     @staticmethod
     def _screen_allowed_fields(spec: Dict[str, Any]) -> set[str]:
+        if str(spec.get("route")) == "/training/absent-v2":
+            form = spec.get("form") if isinstance(spec.get("form"), dict) else {}
+            return {str(field.get("name")) for field in form.get("fields", [])
+                    if isinstance(field, dict) and field.get("name")}
         allowed = {str(col.get("key")) for col in spec.get("columns", [])
                    if isinstance(col, dict) and col.get("key")}
         form = spec.get("form") if isinstance(spec.get("form"), dict) else {}
@@ -4023,6 +4154,7 @@ class CenterEduService:
         expected_version: Any = None,
         expected_updated_at: Any = None,
     ) -> Dict[str, Any]:
+        self._require_generated_training_write(actor, route)
         if route in GENERIC_SCREEN_WRITE_BLOCKED_ROUTES:
             raise AppError(409, "AUTHORITY_BOUNDARY", "use /api/finance/contracts for /sale/contract writes")
         if route in self.w6_routes:
@@ -13988,9 +14120,11 @@ _STAFF_READ_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 
-def _teacher_scoped_api(method: str, path: str) -> bool:
+def _teacher_scoped_api(method: str, path: str, resource_route: str = "") -> bool:
     """HTTP surfaces that already implement teacher assignment scoping."""
     if method == "GET":
+        if path == "/api/generated/screens" and resource_route == "/training/absent-v2":
+            return True
         patterns = (
             r"/api/dashboard",
             # The shared bell endpoint returns tenant-wide categories for
@@ -14032,12 +14166,18 @@ def _staff_teacher_only(user: sqlite3.Row) -> bool:
     return user["role"] == "STAFF" and groups == {"Giáo viên"}
 
 
-def _effective_teacher_api_user(user: sqlite3.Row, method: str, path: str) -> sqlite3.Row | Dict[str, Any]:
+def _effective_teacher_api_user(
+    user: sqlite3.Row,
+    method: str,
+    path: str,
+    *,
+    resource_route: str = "",
+) -> sqlite3.Row | Dict[str, Any]:
     """Reuse TEACHER's existing service checks without changing the account row."""
     groups = set(staff_permission_groups(user)) if user["role"] == "STAFF" else set()
     if "Giáo viên" not in groups:
         return user
-    if _teacher_scoped_api(method, path):
+    if _teacher_scoped_api(method, path, resource_route):
         # Training managers keep their existing wider training grant. For the
         # teacher-only capability, all other staff groups remain independent.
         if groups & {"Quản lý đào tạo", "Đào tạo không ghi danh"}:
@@ -14332,7 +14472,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.serve_static(path.lstrip("/"))
                 return
             user, _ = self.current_user()
-            user = _effective_teacher_api_user(user, "GET", path)
+            resource_route = parse_qs(parsed.query).get("route", [""])[0]
+            user = _effective_teacher_api_user(user, "GET", path, resource_route=resource_route)
             if user["role"] == "PARENT":
                 if path == "/api/parent/children":
                     self.send_json(200, {"ok": True, "data": self.service.parent_children(user)})
