@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from app import create_server
+from app import create_server, password_hash
 from test_app import ApiClient, TEST_PASSWORD
 
 
@@ -31,6 +31,7 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
         })
         self.assertEqual(branch[0], 201, branch)
         branch_id = branch[1]["data"]["id"]
+        self.branch_id = branch_id
         course_id = self.admin.request("GET", "/api/courses")[1]["data"][0]["id"]
 
         staff = self.admin.request("POST", "/api/staff", {
@@ -40,6 +41,12 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
         })
         self.assertEqual(staff[0], 201, staff)
         staff_id = staff[1]["data"]["id"]
+        manager = self.admin.request("POST", "/api/staff", {
+            "fullname": "Absence Browser Training Manager", "username": "absence_browser_training_manager",
+            "email": "absence-browser-training-manager@example.test", "password": TEST_PASSWORD,
+            "branch_id": branch_id, "roles": ["Quản lý đào tạo"],
+        })
+        self.assertEqual(manager[0], 201, manager)
         other_teacher = self.admin.request("POST", "/api/teachers", {
             "full_name": "Absence Browser Other Teacher", "username": "absence_browser_other_teacher",
             "email": "absence-browser-other-teacher@example.test", "password": TEST_PASSWORD,
@@ -107,6 +114,8 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
             "CENTER_EDU_TEST_PASSWORD": TEST_PASSWORD,
             "CENTER_EDU_TEST_TEACHER_LOGIN": "absence_browser_teacher_sale",
             "CENTER_EDU_TEST_TEACHER_PASSWORD": TEST_PASSWORD,
+            "CENTER_EDU_TEST_MANAGER_LOGIN": "absence_browser_training_manager",
+            "CENTER_EDU_TEST_MANAGER_PASSWORD": TEST_PASSWORD,
             "CENTER_EDU_TEST_ASSIGNED_STUDENT": self.assigned_student,
             "CENTER_EDU_TEST_ASSIGNED_CLASS": self.assigned_class,
             "CENTER_EDU_TEST_ASSIGNED_CLASS_OPTION": self.assigned_class_code,
@@ -124,6 +133,116 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
             "admin-absence-after-save.png", "sale-teacher-mobile-scoped-list.png",
         ):
             self.assertTrue(capture_dir.joinpath(name).is_file(), name)
+
+    def test_absence_actions_are_authorized_audited_and_student_scoped(self) -> None:
+        students = self.admin.request("GET", "/api/students")[1]["data"]
+        first_student = next(item for item in students if item["student_code"] == "ABSENCE-BROWSER-STUDENT-A")
+        second_student = next(item for item in students if item["student_code"] == "ABSENCE-BROWSER-STUDENT-B")
+        classes = self.admin.request("GET", "/api/classes")[1]["data"]
+        class_ids = {item["code"]: item["id"] for item in classes}
+
+        # Link one of the already-enrolled synthetic students to a disposable
+        # STUDENT login so the GET policy can be verified over HTTP.
+        db = self.server.service.db
+        user_id = db.execute(
+            "INSERT INTO users(username,email,full_name,password_hash,role) VALUES(?,?,?,?,?)",
+            ("absence_student_scope_qa", "absence-student-scope@example.test", "Absence Student Scope QA", password_hash(TEST_PASSWORD), "STUDENT"),
+        ).lastrowid
+        db.execute("UPDATE students SET user_id=? WHERE id=?", (user_id, first_student["id"]))
+        db.commit()
+
+        def create_absence(student_id: int, class_id: int, reason: str) -> dict:
+            status, payload = self.admin.request("POST", "/api/generated/screens", {
+                "route": "/training/absent-v2", "data": {
+                    "student_id": student_id, "class_id": class_id,
+                    "from_date": "2026-12-29", "to_date": "2026-12-29", "reason": reason,
+                },
+            })
+            self.assertEqual(status, 201, payload)
+            return payload["data"]
+
+        first_absence = create_absence(first_student["id"], class_ids["ABSENCE-BROWSER-STAFF"], "Own request")
+        other_absence = create_absence(second_student["id"], class_ids["ABSENCE-BROWSER-OTHER"], "Other request")
+        student = ApiClient(self.server)
+        self.assertEqual(student.request("POST", "/api/auth/login", {
+            "login": "absence_student_scope_qa", "password": TEST_PASSWORD,
+        })[0], 200)
+        status, own_records = student.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2")
+        self.assertEqual(status, 200, own_records)
+        own_rows = own_records["data"]["records"]
+        self.assertIn(first_absence["id"], {item["id"] for item in own_rows})
+        self.assertNotIn(other_absence["id"], {item["id"] for item in own_rows})
+        self.assertTrue(all(item["data"].get("student_id") == first_student["id"] for item in own_rows))
+
+        manager_status, manager_payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Absence Training Manager QA", "username": "absence_training_manager_qa",
+            "email": "absence-training-manager@example.test", "password": TEST_PASSWORD,
+            "branch_id": self.branch_id, "roles": ["Quản lý đào tạo"],
+        })
+        self.assertEqual(manager_status, 201, manager_payload)
+        manager = ApiClient(self.server)
+        self.assertEqual(manager.request("POST", "/api/auth/login", {
+            "login": "absence_training_manager_qa", "password": TEST_PASSWORD,
+        })[0], 200)
+
+        # Generic CRUD cannot forge workflow-owned status or comment values.
+        forged_create = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/training/absent-v2", "data": {
+                "student_id": first_student["id"], "class_id": class_ids["ABSENCE-BROWSER-STAFF"],
+                "from_date": "2026-12-29", "to_date": "2026-12-29", "reason": "Forged status",
+                "status": "Đồng ý",
+            },
+        })
+        self.assertEqual(forged_create[0], 400, forged_create[1])
+        forged_update = self.admin.request("POST", f"/api/generated/screens/{first_absence['id']}", {
+            "route": "/training/absent-v2", "version": first_absence["version"],
+            "data": {"status": "Từ chối"},
+        })
+        self.assertEqual(forged_update[0], 400, forged_update[1])
+        forged_comment = self.admin.request("POST", f"/api/generated/screens/{first_absence['id']}", {
+            "route": "/training/absent-v2", "version": first_absence["version"],
+            "data": {"comment": "Forged workflow note"},
+        })
+        self.assertEqual(forged_comment[0], 400, forged_comment[1])
+
+        no_token = manager.request("POST", f"/api/training/absence/{first_absence['id']}/status", {
+            "status": "Đồng ý", "patch": True,
+        })
+        self.assertEqual(no_token[0], 428, no_token[1])
+        invalid_status = manager.request("POST", f"/api/training/absence/{first_absence['id']}/status", {
+            "status": "Tự duyệt", "version": first_absence["version"],
+        })
+        self.assertEqual(invalid_status[0], 400, invalid_status[1])
+        changed = manager.request("POST", f"/api/training/absence/{first_absence['id']}/status", {
+            "status": "Đồng ý", "version": first_absence["version"],
+        })
+        self.assertEqual(changed[0], 200, changed[1])
+        self.assertEqual(changed[1]["data"]["data"]["status"], "Đồng ý")
+        stale = manager.request("POST", f"/api/training/absence/{first_absence['id']}/status", {
+            "status": "Từ chối", "version": first_absence["version"],
+        })
+        self.assertEqual(stale[0], 409, stale[1])
+        comment = manager.request("POST", f"/api/training/absence/{first_absence['id']}/comment", {
+            "comment": "Đã trao đổi với phụ huynh", "version": changed[1]["data"]["version"],
+        })
+        self.assertEqual(comment[0], 200, comment[1])
+        self.assertEqual(comment[1]["data"]["data"]["comment"], "Đã trao đổi với phụ huynh")
+        history = manager.request("GET", f"/api/training/absence/{first_absence['id']}/history")
+        self.assertEqual(history[0], 200, history[1])
+        self.assertEqual([item["action"] for item in history[1]["data"]], [
+            "ABSENCE_STATUS_CHANGED", "ABSENCE_COMMENT_ADDED",
+        ])
+        self.assertEqual(history[1]["data"][0]["details"]["to_status"], "Đồng ý")
+        self.assertEqual(history[1]["data"][1]["details"]["comment"], "Đã trao đổi với phụ huynh")
+
+        teacher = ApiClient(self.server)
+        self.assertEqual(teacher.request("POST", "/api/auth/login", {
+            "login": "absence_browser_teacher_sale", "password": TEST_PASSWORD,
+        })[0], 200)
+        denied = teacher.request("POST", f"/api/training/absence/{first_absence['id']}/status", {
+            "status": "Từ chối", "version": comment[1]["data"]["version"],
+        })
+        self.assertEqual(denied[0], 403, denied[1])
 
 
 if __name__ == "__main__":

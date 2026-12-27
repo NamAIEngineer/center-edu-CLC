@@ -9,12 +9,14 @@ const base = process.env.CENTER_EDU_TEST_BASE;
 const adminPassword = process.env.CENTER_EDU_TEST_PASSWORD;
 const teacherLogin = process.env.CENTER_EDU_TEST_TEACHER_LOGIN;
 const teacherPassword = process.env.CENTER_EDU_TEST_TEACHER_PASSWORD;
+const managerLogin = process.env.CENTER_EDU_TEST_MANAGER_LOGIN;
+const managerPassword = process.env.CENTER_EDU_TEST_MANAGER_PASSWORD;
 const assignedStudent = process.env.CENTER_EDU_TEST_ASSIGNED_STUDENT;
 const assignedClass = process.env.CENTER_EDU_TEST_ASSIGNED_CLASS;
 const assignedClassOption = process.env.CENTER_EDU_TEST_ASSIGNED_CLASS_OPTION;
 const otherStudent = process.env.CENTER_EDU_TEST_OTHER_STUDENT;
 const evidence = resolve(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR || '/tmp/center-edu-training-absence-role-workflow');
-if (!base || !adminPassword || !teacherLogin || !teacherPassword || !assignedStudent || !assignedClass || !assignedClassOption || !otherStudent) {
+if (!base || !adminPassword || !teacherLogin || !teacherPassword || !managerLogin || !managerPassword || !assignedStudent || !assignedClass || !assignedClassOption || !otherStudent) {
   throw new Error('Disposable local API and synthetic role fixture variables are required');
 }
 if (!['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw new Error('Use a disposable local database');
@@ -68,6 +70,62 @@ try {
   assert.ok(savedTable.includes('30/12/2026 - 31/12/2026') || savedTable.includes('2026-12-30 - 2026-12-31'));
   await adminPage.screenshot({ path: join(evidence, 'admin-absence-after-save.png'), fullPage: true });
 
+  const managerPage = await browser.newPage({ viewport: { width: 1440, height: 960 } });
+  managerPage.on('pageerror', error => errors.push(error.message));
+  await login(managerPage, managerLogin, managerPassword);
+  await openAbsence(managerPage);
+  assert.equal(await managerPage.getByRole('button', { name: 'Thêm mới' }).count(), 1,
+    'the training manager group can create absence requests');
+  const createdRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser created QA absence' });
+  const approve = createdRow.locator('[data-absence-status="Đồng ý"]');
+  assert.equal(await approve.count(), 1, 'training managers can approve a pending absence request');
+  const [approveResponse] = await Promise.all([
+    managerPage.waitForResponse(response => /\/api\/training\/absence\/\d+\/status$/.test(response.url())),
+    approve.click(),
+  ]);
+  assert.equal(approveResponse.status(), 200, await approveResponse.text());
+  const approvedRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser created QA absence' });
+  await approvedRow.getByText('Đồng ý', { exact: true }).waitFor();
+  await managerPage.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await managerPage.screenshot({ path: join(evidence, 'manager-absence-approved.png'), fullPage: true });
+
+  await approvedRow.locator('textarea[aria-label="Bình luận xin nghỉ"]').fill('Đã liên hệ gia đình học viên');
+  const [commentResponse] = await Promise.all([
+    managerPage.waitForResponse(response => /\/api\/training\/absence\/\d+\/comment$/.test(response.url())),
+    approvedRow.getByRole('button', { name: 'Gửi bình luận' }).click(),
+  ]);
+  assert.equal(commentResponse.status(), 200, await commentResponse.text());
+  const commentedRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser created QA absence' });
+  await commentedRow.getByText('Đã liên hệ gia đình học viên', { exact: true }).waitFor();
+  await commentedRow.getByRole('button', { name: /Lịch sử xử lý xin nghỉ/ }).click();
+  const historyDialog = managerPage.getByRole('dialog', { name: 'Lịch sử xử lý xin nghỉ' });
+  await historyDialog.getByText('Đồng ý', { exact: false }).waitFor();
+  await historyDialog.getByText('Đã liên hệ gia đình học viên', { exact: true }).waitFor();
+  await managerPage.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await managerPage.screenshot({ path: join(evidence, 'manager-absence-history-modal.png'), fullPage: true });
+  await historyDialog.getByRole('button', { name: 'Đóng' }).click();
+
+  const rejectRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser fixture 2' });
+  const reject = rejectRow.locator('[data-absence-status="Từ chối"]');
+  const [rejectResponse] = await Promise.all([
+    managerPage.waitForResponse(response => /\/api\/training\/absence\/\d+\/status$/.test(response.url())),
+    reject.click(),
+  ]);
+  assert.equal(rejectResponse.status(), 200, await rejectResponse.text());
+  let rejectedRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser fixture 2' });
+  await rejectedRow.getByText('Từ chối', { exact: true }).waitFor();
+  await managerPage.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await managerPage.screenshot({ path: join(evidence, 'manager-absence-rejected.png'), fullPage: true });
+  const resetRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser fixture 2' });
+  const reset = resetRow.locator('[data-absence-status="Chưa phê duyệt"]');
+  const [resetResponse] = await Promise.all([
+    managerPage.waitForResponse(response => /\/api\/training\/absence\/\d+\/status$/.test(response.url())),
+    reset.click(),
+  ]);
+  assert.equal(resetResponse.status(), 200, await resetResponse.text());
+  rejectedRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser fixture 2' });
+  await rejectedRow.locator('.status-chip').filter({ hasText: 'Chưa phê duyệt' }).waitFor();
+
   const staffContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const staffPage = await staffContext.newPage();
   staffPage.on('pageerror', error => errors.push(error.message));
@@ -78,6 +136,10 @@ try {
   assert.ok(!staffTable.includes(otherStudent), 'teacher-capable staff must not see another teacher\'s class');
   assert.equal(await staffPage.getByRole('button', { name: 'Thêm mới' }).count(), 0,
     'a teacher plus Sale account without a training write group must not see a dead-end create action');
+  assert.equal(await staffPage.locator('.training-absence-transition').count(), 0,
+    'teacher plus Sale can read assigned absence rows but cannot approve them');
+  assert.equal(await staffPage.locator('[data-action="absence-comment"]').count(), 0,
+    'teacher plus Sale cannot add manager-only absence comments');
   assert.equal(await staffPage.locator('.modal-backdrop').count(), 0);
   const mobileTable = staffPage.locator('#screen .table-card .table-wrap');
   assert.equal(await mobileTable.getAttribute('role'), 'region');
@@ -102,7 +164,7 @@ try {
     'the tablet layout must not create document-level horizontal overflow');
   await staffContext.close();
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ result: 'PASS', flow: 'linked absence labels -> create -> reload render -> teacher-class scope -> hide unauthorized action', screenshots: evidence }));
+  console.log(JSON.stringify({ result: 'PASS', flow: 'linked labels -> admin create -> training-manager status/comment/history actions -> teacher scope and read-only controls', screenshots: evidence }));
 } finally {
   await browser.close();
 }

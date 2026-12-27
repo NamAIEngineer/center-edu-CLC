@@ -874,6 +874,64 @@ async function openTrainingMutationModal(route, api, rerender, row = null) {
   });
 }
 
+async function openTrainingAbsenceHistoryModal(api, row) {
+  if (!row?.id || typeof api !== 'function') return;
+  const trigger = document.activeElement;
+  const backdrop = document.createElement('div');
+  backdrop.className = 'modal-backdrop training-absence-history-modal';
+  const panel = document.createElement('section');
+  panel.className = 'modal';
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-modal', 'true');
+  panel.setAttribute('aria-labelledby', 'training-absence-history-title');
+  const title = document.createElement('h2');
+  title.id = 'training-absence-history-title';
+  title.textContent = 'Lịch sử xử lý xin nghỉ';
+  const entries = document.createElement('div');
+  entries.className = 'training-absence-history-entries';
+  entries.setAttribute('role', 'status');
+  entries.textContent = 'Đang tải lịch sử…';
+  const close = document.createElement('button');
+  close.type = 'button';
+  close.className = 'ghost';
+  close.textContent = 'Đóng';
+  close.addEventListener('click', () => { backdrop.remove(); trigger?.focus?.(); });
+  panel.append(title, entries, close);
+  backdrop.append(panel);
+  document.body.append(backdrop);
+  close.focus();
+  try {
+    const result = await api(`/api/training/absence/${encodeURIComponent(row.id)}/history`);
+    const history = Array.isArray(result?.data) ? result.data : [];
+    entries.replaceChildren();
+    if (!history.length) {
+      entries.textContent = 'Chưa có lịch sử xử lý.';
+      return;
+    }
+    history.forEach((item) => {
+      const entry = document.createElement('article');
+      entry.className = 'training-absence-history-entry';
+      const details = item.details || {};
+      const heading = document.createElement('strong');
+      heading.textContent = item.action === 'ABSENCE_STATUS_CHANGED'
+        ? `${details.from_status || 'Chưa phê duyệt'} → ${details.to_status || ''}`
+        : 'Đã gửi bình luận';
+      const meta = document.createElement('small');
+      meta.textContent = [item.actor_name, item.created_at].filter(Boolean).join(' · ');
+      entry.append(heading, meta);
+      if (item.action === 'ABSENCE_COMMENT_ADDED' && details.comment) {
+        const comment = document.createElement('p');
+        comment.textContent = String(details.comment);
+        entry.append(comment);
+      }
+      entries.append(entry);
+    });
+  } catch (error) {
+    entries.setAttribute('role', 'alert');
+    entries.textContent = error?.message || 'Không thể tải lịch sử xử lý.';
+  }
+}
+
 function openTrainingDeleteModal(route, api, rerender, row) {
   if (!row?.id || typeof api !== 'function') return;
   const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop training-delete-modal';
@@ -4239,15 +4297,52 @@ function observedTable(route, columns, rows, state = {}) {
         const status = value || '—';
         chip.className = `status-chip status-${status.replace(/\s+/g, '-').toLowerCase()}`;
         chip.textContent = statusLabel(status); td.append(chip);
+        if (route === '/training/absent-v2' && canManageGeneratedTrainingRecords() && row?.id) {
+          const actions = document.createElement('div');
+          actions.className = 'training-absence-row-actions';
+          const transition = (nextStatus, label) => {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'small-action training-absence-transition';
+            button.textContent = label;
+            button.dataset.absenceStatus = nextStatus;
+            button.setAttribute('aria-label', `${label} xin nghỉ ${row.display_data?.student_name || row.data?.student_name || ''}`.trim());
+            actions.append(button);
+          };
+          if (status === 'Chưa phê duyệt') {
+            transition('Đồng ý', 'Đồng ý');
+            transition('Từ chối', 'Từ chối');
+          } else transition('Chưa phê duyệt', 'Chưa phê duyệt');
+          const history = document.createElement('button');
+          history.type = 'button';
+          history.className = 'small-action training-absence-history';
+          history.dataset.action = 'absence-history';
+          history.title = 'Lịch sử xử lý';
+          history.setAttribute('aria-label', `Lịch sử xử lý xin nghỉ ${row.display_data?.student_name || row.data?.student_name || ''}`.trim());
+          history.textContent = 'Lịch sử';
+          actions.append(history);
+          td.append(actions);
+        }
         const source = trainingRowSource(row);
         const scheduled = source.scheduled_at || source.send_at || source.hen_gui_luc;
         if (route === '/training/event' && scheduled) { const meta = document.createElement('small'); meta.className = 'training-status-meta'; meta.textContent = `Hẹn gửi lúc ${scheduled}`; td.append(document.createElement('br'), meta); }
       } else if ((route === '/training/absent-v2' || route === '/training/event') && key === 'comment') {
         const box = document.createElement('div'); box.className = 'training-comment-cell';
-        const textarea = document.createElement('textarea'); textarea.placeholder = route === '/training/event' ? 'Viết bình luận...' : 'Viết'; textarea.rows = 1;
-        const file = document.createElement('input'); file.type = 'file'; file.setAttribute('aria-label', 'Đính kèm tệp');
-        const button = document.createElement('button'); button.type = 'button'; button.className = 'comment-submit'; button.title = 'Gửi bình luận'; button.setAttribute('aria-label', 'Gửi bình luận'); button.innerHTML = '<span aria-hidden="true">📷</span>';
-        box.append(textarea, file, button); td.append(box);
+        if (value) {
+          const previous = document.createElement('small');
+          previous.className = 'training-comment-current';
+          previous.textContent = value;
+          box.append(previous);
+        }
+        if (route !== '/training/absent-v2' || canManageGeneratedTrainingRecords()) {
+          const textarea = document.createElement('textarea'); textarea.placeholder = route === '/training/event' ? 'Viết bình luận...' : 'Viết'; textarea.rows = 1;
+          textarea.setAttribute('aria-label', route === '/training/event' ? 'Bình luận sự kiện' : 'Bình luận xin nghỉ');
+          const button = document.createElement('button'); button.type = 'button'; button.className = 'comment-submit'; button.title = 'Gửi bình luận'; button.setAttribute('aria-label', 'Gửi bình luận');
+          if (route === '/training/absent-v2') { button.textContent = 'Gửi'; button.dataset.action = 'absence-comment'; }
+          else button.innerHTML = '<span aria-hidden="true">📷</span>';
+          box.append(textarea, button);
+        }
+        td.append(box);
       } else if (route === '/training/absent-v2' && key === 'student_name') {
         const link = document.createElement('a'); link.href = '#'; link.className = 'link-button'; link.textContent = value.split('\n')[0]; td.append(link, document.createElement('br'), document.createTextNode(value.split('\n').slice(1).join('\n')));
       } else if (route === '/training/absent-v2' && key === 'session_name') {
@@ -5760,6 +5855,18 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
         color: #657089;
         font-size: 12px;
       }
+      #screen.training-absence-screen .training-absence-row-actions { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
+      #screen.training-absence-screen .training-absence-row-actions button { min-height:28px; padding:3px 7px; font-size:11px; }
+      #screen.training-absence-screen .training-comment-cell { display:grid; gap:5px; min-width:150px; }
+      #screen.training-absence-screen .training-comment-current { display:block; color:#344054; overflow-wrap:anywhere; }
+      #screen.training-absence-screen .training-comment-cell textarea { min-height:34px; resize:vertical; }
+      .training-absence-history-modal .training-absence-history-entries { display:grid; gap:12px; margin:12px 0 18px; }
+      .training-absence-history-modal .training-absence-history-entry strong,
+      .training-absence-history-modal .training-absence-history-entry small { display:block; }
+      .training-absence-history-modal .training-absence-history-entry small { color:#657089; margin-top:4px; }
+      .training-absence-history-modal .training-absence-history-entry p { margin:6px 0 0; overflow-wrap:anywhere; }
+      #screen.training-absence-screen .training-absence-loading::before { content:""; display:inline-block; width:11px; height:11px; margin-right:6px; border:2px solid currentColor; border-right-color:transparent; border-radius:50%; vertical-align:-2px; animation:training-absence-spin .75s linear infinite; }
+      @keyframes training-absence-spin { to { transform:rotate(360deg); } }
       @media (max-width: 640px) {
         #screen.training-absence-screen .table-card > .table-wrap table { min-width: 860px; }
         #screen.training-absence-screen .training-status-summary {
@@ -5771,6 +5878,7 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
       @media (min-width: 641px) {
         #screen.training-absence-screen .training-absence-scroll-hint { display: none; }
       }
+      @media (prefers-reduced-motion: reduce) { #screen.training-absence-screen .training-absence-loading::before { animation:none; } }
     `;
     target.prepend(style);
   }
@@ -5780,6 +5888,76 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
     if (summary) target.append(summary);
     const table = observedTable(route, columns, rows); if (route === '/dashboard/training') table.classList.add('training-dashboard-table'); target.append(table);
     if (route === '/training/absent-v2') {
+      if (canManageGeneratedTrainingRecords()) {
+        const feedback = document.createElement('p');
+        feedback.className = 'training-absence-feedback';
+        feedback.hidden = true;
+        feedback.setAttribute('role', 'status');
+        table.after(feedback);
+        table.querySelectorAll('tbody tr').forEach((tr, index) => {
+          const row = rows[index];
+          if (!row?.id) return;
+          const setFeedback = (message, isError = false) => {
+            feedback.textContent = message;
+            feedback.hidden = !message;
+            feedback.setAttribute('role', isError ? 'alert' : 'status');
+            feedback.classList.toggle('error', isError);
+          };
+          tr.querySelectorAll('[data-absence-status]').forEach((button) => {
+            button.addEventListener('click', async () => {
+              const previousLabel = button.textContent;
+              button.disabled = true;
+              button.classList.add('training-absence-loading');
+              button.textContent = 'Đang lưu…';
+              button.setAttribute('aria-busy', 'true');
+              setFeedback('Đang cập nhật trạng thái xin nghỉ…');
+              try {
+                await api(`/api/training/absence/${encodeURIComponent(row.id)}/status`, {
+                  method: 'POST', body: { status: button.dataset.absenceStatus, version: row.version },
+                });
+                await rerender();
+              } catch (error) {
+                button.disabled = false;
+                button.classList.remove('training-absence-loading');
+                button.textContent = previousLabel;
+                button.removeAttribute('aria-busy');
+                setFeedback(error?.message || 'Không thể cập nhật trạng thái xin nghỉ.', true);
+              }
+            });
+          });
+          tr.querySelector('[data-action="absence-history"]')?.addEventListener('click', () => {
+            void openTrainingAbsenceHistoryModal(api, row);
+          });
+          const commentButton = tr.querySelector('[data-action="absence-comment"]');
+          const commentInput = tr.querySelector('textarea[aria-label="Bình luận xin nghỉ"]');
+          commentButton?.addEventListener('click', async () => {
+            const comment = commentInput?.value || '';
+            if (!comment.trim()) {
+              setFeedback('Nhập nội dung bình luận trước khi gửi.', true);
+              commentInput?.focus();
+              return;
+            }
+            const previousLabel = commentButton.textContent;
+            commentButton.disabled = true;
+            commentButton.classList.add('training-absence-loading');
+            commentButton.textContent = 'Đang gửi…';
+            commentButton.setAttribute('aria-busy', 'true');
+            setFeedback('Đang lưu bình luận…');
+            try {
+              await api(`/api/training/absence/${encodeURIComponent(row.id)}/comment`, {
+                method: 'POST', body: { comment, version: row.version },
+              });
+              await rerender();
+            } catch (error) {
+              commentButton.disabled = false;
+              commentButton.classList.remove('training-absence-loading');
+              commentButton.textContent = previousLabel;
+              commentButton.removeAttribute('aria-busy');
+              setFeedback(error?.message || 'Không thể lưu bình luận.', true);
+            }
+          });
+        });
+      }
       const scrollRegion = table.querySelector('.table-wrap');
       if (scrollRegion) {
         scrollRegion.setAttribute('role', 'region');

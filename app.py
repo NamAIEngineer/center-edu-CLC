@@ -46,6 +46,9 @@ TRAINING_NATURAL_NAMES = (
     "Hoàng Yến Nhi", "Đỗ Quang Huy", "Nguyễn Thảo Vy", "Trần Gia Bảo",
     "Lê Minh Khang", "Phạm Ngọc Hân", "Vũ Minh Khôi", "Đinh Hà My",
 )
+TRAINING_ABSENCE_STATUSES = (
+    "Chưa phê duyệt", "Đồng ý", "Từ chối", "Hủy", "Nhận thông tin",
+)
 
 def training_seed_value(route_name: str, key: str, row_number: int) -> Any:
     """Route-owned synthetic values shared by initial seed and backfill."""
@@ -3526,6 +3529,14 @@ class CenterEduService:
             if route == "/training/absent-v2" and self._teacher_scoped_generated_absence(actor):
                 if not self._teacher_can_read_generated_absence(actor, data):
                     continue
+            if route == "/training/absent-v2" and actor["role"] == "STUDENT":
+                student_id = self._generated_record_id(data.get("student_id"))
+                owns_student = student_id is not None and self.db.execute(
+                    "SELECT 1 FROM students WHERE id=? AND user_id=? LIMIT 1",
+                    (student_id, actor["id"]),
+                ).fetchone() is not None
+                if not owns_student:
+                    continue
             display_data = self._generated_display_data(spec, data)
             if route == "/training/absent-v2":
                 display_data.update(self._generated_absence_display_data(data))
@@ -3981,12 +3992,130 @@ class CenterEduService:
         row = self.db.execute("SELECT id,route,data_json,created_at,updated_at,version FROM generated_screen_records WHERE id=?", (parsed_id,)).fetchone()
         return self._generated_row(row)
 
+    def update_training_absence_status(self, actor: sqlite3.Row, record_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        return self._save_training_absence_action(actor, record_id, payload, field="status")
+
+    def add_training_absence_comment(self, actor: sqlite3.Row, record_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        return self._save_training_absence_action(actor, record_id, payload, field="comment")
+
+    def _save_training_absence_action(
+        self, actor: sqlite3.Row, record_id: Any, payload: Dict[str, Any], *, field: str,
+    ) -> Dict[str, Any]:
+        route = "/training/absent-v2"
+        self._require_generated_training_write(actor, route)
+        try:
+            parsed_id = int(record_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "record id must be numeric") from exc
+        current = self.db.execute(
+            "SELECT * FROM generated_screen_records WHERE id=? AND route=? AND deleted_at IS NULL",
+            (parsed_id, route),
+        ).fetchone()
+        if current is None:
+            raise AppError(404, "RECORD_NOT_FOUND", "absence request not found")
+        if field == "status":
+            value = clean_text(payload.get("status"), 48)
+            if value not in TRAINING_ABSENCE_STATUSES:
+                raise AppError(400, "VALIDATION_ERROR", "Trạng thái xin nghỉ không hợp lệ")
+            audit_action = "ABSENCE_STATUS_CHANGED"
+        elif field == "comment":
+            value = clean_text(payload.get("comment"), 2000)
+            if not value:
+                raise AppError(400, "VALIDATION_ERROR", "Nhập nội dung bình luận")
+            audit_action = "ABSENCE_COMMENT_ADDED"
+        else:
+            raise AppError(500, "INTERNAL_ERROR", "Unsupported absence action")
+        if payload.get("version") in (None, "") and payload.get("updated_at") in (None, ""):
+            raise AppError(428, "CONCURRENCY_TOKEN_REQUIRED", "Tải lại hồ sơ xin nghỉ trước khi cập nhật")
+        token_payload = {
+            "version": payload.get("version"), "updated_at": payload.get("updated_at"),
+            "full_body": True,
+        }
+        version_token, updated_token = check_optimistic_conflict(
+            current, token_payload, required_fields=(field,),
+        )
+        try:
+            data = json.loads(current["data_json"] or "{}")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        if field == "status":
+            previous_value = str(data.get("status") or data.get("trang_thai") or "Chưa phê duyệt")
+            data["status"] = value
+            if "trang_thai" in data:
+                data["trang_thai"] = value
+            details = {"route": route, "from_status": previous_value, "to_status": value}
+        else:
+            data["comment"] = value
+            if "binh_luan" in data:
+                data["binh_luan"] = value
+            details = {"route": route, "comment": value}
+        params: List[Any] = [json.dumps(data, ensure_ascii=False, sort_keys=True), parsed_id, route]
+        predicate = "id=? AND route=? AND deleted_at IS NULL"
+        if version_token is not None:
+            predicate += " AND version=?"; params.append(version_token)
+        elif updated_token is not None:
+            predicate += " AND updated_at=?"; params.append(updated_token)
+        cursor = self.db.execute(
+            "UPDATE generated_screen_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate,
+            params,
+        )
+        if cursor.rowcount != 1:
+            fresh = self.db.execute(
+                "SELECT * FROM generated_screen_records WHERE id=? AND route=? AND deleted_at IS NULL",
+                (parsed_id, route),
+            ).fetchone()
+            raise concurrency_conflict(dict(fresh) if fresh else {"id": parsed_id, "route": route})
+        self.audit(actor["id"], audit_action, "generated_screen_record", parsed_id, details, commit=False)
+        self.db.commit()
+        row = self.db.execute(
+            "SELECT id,route,data_json,created_at,updated_at,version FROM generated_screen_records WHERE id=?",
+            (parsed_id,),
+        ).fetchone()
+        return self._generated_row(row)
+
+    def training_absence_history(self, actor: sqlite3.Row, record_id: Any) -> List[Dict[str, Any]]:
+        self._require_generated_training_write(actor, "/training/absent-v2")
+        try:
+            parsed_id = int(record_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "record id must be numeric") from exc
+        if self.db.execute(
+            "SELECT 1 FROM generated_screen_records WHERE id=? AND route='/training/absent-v2' AND deleted_at IS NULL",
+            (parsed_id,),
+        ).fetchone() is None:
+            raise AppError(404, "RECORD_NOT_FOUND", "absence request not found")
+        rows = self.db.execute(
+            "SELECT a.id,a.action,a.metadata_json,a.created_at,u.full_name AS actor_name "
+            "FROM audit_events a LEFT JOIN users u ON u.id=a.actor_id "
+            "WHERE a.entity='generated_screen_record' AND a.entity_id=? "
+            "AND a.action IN ('ABSENCE_STATUS_CHANGED','ABSENCE_COMMENT_ADDED') "
+            "ORDER BY a.id DESC LIMIT 100",
+            (str(parsed_id),),
+        ).fetchall()
+        history: List[Dict[str, Any]] = []
+        for row in reversed(rows):
+            try:
+                details = json.loads(row["metadata_json"] or "{}")
+            except (TypeError, ValueError, json.JSONDecodeError):
+                details = {}
+            history.append({
+                "id": row["id"], "action": row["action"], "created_at": row["created_at"],
+                "actor_name": row["actor_name"] or "Tài khoản đã xóa", "details": details,
+            })
+        return history
+
     @staticmethod
     def _screen_allowed_fields(spec: Dict[str, Any]) -> set[str]:
         if str(spec.get("route")) == "/training/absent-v2":
             form = spec.get("form") if isinstance(spec.get("form"), dict) else {}
+            # Status and comments are workflow actions. Keep them out of the
+            # generic CRUD contract so clients cannot forge an approval by
+            # posting directly to /api/generated/screens.
             return {str(field.get("name")) for field in form.get("fields", [])
-                    if isinstance(field, dict) and field.get("name")}
+                    if isinstance(field, dict) and field.get("name")
+                    and str(field.get("name")) not in {"status", "trang_thai", "comment", "binh_luan"}}
         allowed = {str(col.get("key")) for col in spec.get("columns", [])
                    if isinstance(col, dict) and col.get("key")}
         form = spec.get("form") if isinstance(spec.get("form"), dict) else {}
@@ -14546,6 +14675,12 @@ class RequestHandler(BaseHTTPRequestHandler):
                         filters[key] = values[0].split(",") if key in {"action", "result", "purpose"} else values[0]
                 self.send_json(200, {"ok": True, "data": self.service.generated_screen(user, route, screen_params.get("q", [""])[0], filters=filters)})
                 return
+            absence_history = re.fullmatch(r"/api/training/absence/(\d+)/history", path)
+            if absence_history:
+                if not route_allowed(user["role"], "/training/absent-v2", staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
+                self.send_json(200, {"ok": True, "data": self.service.training_absence_history(user, absence_history.group(1))})
+                return
             if path == "/api/export/generated-screen":
                 export_params = parse_qs(parsed.query)
                 if export_params.get("route", [""])[0] == "/callcenter/get-statistic":
@@ -15549,6 +15684,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if not route_allowed(user["role"], "/center/tool/center/index", staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.change_class_start_date(user, payload)})
+            elif (absence_action := re.fullmatch(r"/api/training/absence/(\d+)/(status|comment)", path)):
+                if not route_allowed(user["role"], "/training/absent-v2", staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
+                record_id, action = absence_action.groups()
+                if action == "status":
+                    result = self.service.update_training_absence_status(user, record_id, payload)
+                else:
+                    result = self.service.add_training_absence_comment(user, record_id, payload)
+                self.send_json(200, {"ok": True, "data": result})
             elif path == "/api/generated/screens":
                 route = clean_text(payload.get("route"), 300)
                 if not route.startswith("/"):
