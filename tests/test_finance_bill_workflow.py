@@ -333,7 +333,9 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         self.assertEqual(self.server.service.db.execute("SELECT COUNT(*) FROM finance_bills").fetchone()[0], 0)
         invalid = self.payload()
         invalid["due_dates"][0]["amount"] = 500000
-        self.assertEqual(self.admin.request("POST", "/api/finance/bills", invalid)[0], 400)
+        status, response = self.admin.request("POST", "/api/finance/bills", invalid)
+        self.assertEqual(status, 400, response)
+        self.assertEqual(response["error"]["message"], "Tổng lịch hẹn đóng tiền không được vượt quá công nợ còn lại.")
         invalid = self.payload()
         invalid["customer_id"] = 999999
         self.assertEqual(self.admin.request("POST", "/api/finance/bills", invalid)[0], 404)

@@ -174,6 +174,24 @@ try {
   await dialog.locator('.bill-due-note').fill('Đợt đóng tiếp theo');
   assert.match(await dialog.locator('[data-total]').innerText(), /900\.000/);
   assert.match(await dialog.locator('[data-debt]').innerText(), /400\.000/);
+  assert.match(await dialog.locator('[data-scheduled]').innerText(), /400\.000/);
+  await dialog.locator('.bill-due-amount').fill('500000');
+  const scheduleWarning = dialog.locator('.finance-bill-schedule-warning');
+  assert.equal(await scheduleWarning.isVisible(), true);
+  assert.match(await scheduleWarning.innerText(), /lớn hơn công nợ còn lại 400\.000 VND; cần giảm lịch hẹn 100\.000 VND/);
+  const scheduleWarningScreenshot = process.env.CENTER_EDU_BILL_SCHEDULE_WARNING_SCREENSHOT || `/tmp/center-edu-bill-schedule-warning-${suffix}.png`;
+  await dialog.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await dialog.screenshot({ path: scheduleWarningScreenshot });
+  await dialog.getByRole('button', { name: 'Tạo hóa đơn' }).click();
+  const scheduleSaveError = 'Tổng lịch hẹn đóng tiền không được vượt quá công nợ còn lại.';
+  await page.waitForFunction(expected => {
+    return document.querySelector('.finance-bill-dialog .modal-error')?.textContent === expected;
+  }, scheduleSaveError);
+  assert.equal(await dialog.locator('.modal-error').innerText(), scheduleSaveError);
+  const rejectedBills = await page.evaluate(async () => api('/api/finance/bills'));
+  assert.equal(rejectedBills.data.some(bill => bill.invoice_code === `BILL-UI-${suffix}`), false, 'an invalid schedule must not create an invoice');
+  await dialog.locator('.bill-due-amount').fill('400000');
+  assert.equal(await scheduleWarning.isVisible(), false);
   const screenshotPath = process.env.CENTER_EDU_TEST_SCREENSHOT || `/tmp/center-edu-invoice-class-${suffix}.png`;
   await page.locator('#request-feedback').waitFor({ state: 'hidden' });
   await dialog.evaluate(el => { el.scrollTop = 0; });

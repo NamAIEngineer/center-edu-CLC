@@ -9874,7 +9874,7 @@ class CenterEduService:
             amount = self._bill_vnd(due.get("amount"), "due amount", positive=True)
             due_dates.append((due_date, amount, clean_text(due.get("note", ""), 500), position))
         if sum(due[1] for due in due_dates) > total - paid:
-            raise AppError(400, "VALIDATION_ERROR", "due dates exceed remaining debt")
+            raise AppError(400, "VALIDATION_ERROR", "Tổng lịch hẹn đóng tiền không được vượt quá công nợ còn lại.")
         return {
             "customer_type": customer_type, "customer_id": customer_id, "customer_name": customer["full_name"],
             "lines": lines, "payments": payments, "due_dates": due_dates,

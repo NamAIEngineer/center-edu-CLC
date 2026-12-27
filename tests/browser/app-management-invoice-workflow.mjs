@@ -263,6 +263,23 @@ try {
   assert.ok(mobileLayout.overflow <= 1, `mobile app-management screen overflows horizontally by ${mobileLayout.overflow}px`);
   assert.ok(!mobileLayout.menuExpanded && mobileLayout.sidebarRight <= mobileLayout.screenLeft + 1, `mobile navigation should not cover app-management content: ${JSON.stringify(mobileLayout)}`);
   await save(page, '15-mobile-paid-registration.png', false);
+  const mobileActionScroll = await page.locator('.app-management-table .table-wrap').evaluate(wrap => {
+    const action = wrap.querySelector('tbody tr button.app-toggle');
+    if (!action) return { scrollable: false, actionVisibleAfterScroll: false };
+    const before = wrap.scrollLeft;
+    wrap.scrollLeft = wrap.scrollWidth;
+    const viewport = wrap.getBoundingClientRect();
+    const button = action.getBoundingClientRect();
+    return {
+      scrollable: wrap.scrollWidth > wrap.clientWidth && wrap.scrollLeft > before,
+      actionVisibleAfterScroll: button.left >= viewport.left - 1 && button.right <= viewport.right + 1,
+      scrollLeft: wrap.scrollLeft,
+      maxScroll: wrap.scrollWidth - wrap.clientWidth,
+    };
+  });
+  assert.ok(mobileActionScroll.scrollable, `mobile app table should have an independent horizontal scroll range: ${JSON.stringify(mobileActionScroll)}`);
+  assert.ok(mobileActionScroll.actionVisibleAfterScroll, `mobile app actions should be reachable at the right end of the table: ${JSON.stringify(mobileActionScroll)}`);
+  await save(page, '22-mobile-actions-reachable.png', false);
   await page.setViewportSize({ width: 1440, height: 960 });
   assert.deepEqual(errors, []);
 

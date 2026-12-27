@@ -698,6 +698,7 @@ textarea {
 .finance-bill-payments{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .finance-bill-payments label{display:grid;gap:6px}
 .finance-bill-summary{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:12px 28px;padding:12px;border-radius:8px;background:#f4f7ff}
+.finance-bill-schedule-warning{margin:-8px 0 0}
 #finance-bill-print{display:none}
 @media(max-width:700px){.finance-bill-payments{grid-template-columns:1fr 1fr}.finance-bill-dialog{width:100vw;max-height:100vh}}
 @media(max-width:700px){.finance-contract-dialog{width:100%;max-height:calc(100vh - 40px)}.finance-contract-dialog form{grid-template-columns:minmax(0,1fr);padding:14px}.finance-contract-dialog .finance-contract-summary{grid-template-columns:1fr 1fr}.finance-catalog-empty-state{grid-template-columns:minmax(0,1fr)}.finance-catalog-empty-state b,.finance-catalog-empty-state span,.finance-catalog-empty-state .ghost{grid-column:1;grid-row:auto}.finance-catalog-empty-state .ghost{max-width:100%;white-space:normal}}
