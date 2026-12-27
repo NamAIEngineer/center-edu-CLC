@@ -20,7 +20,15 @@ page.setDefaultTimeout(10000);
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-const shot = name => page.screenshot({ path: path.join(evidence, name), fullPage: true });
+const settleModalMotion = () => page.waitForFunction(() => {
+  const layers = [...document.querySelectorAll('.modal-backdrop, .modal-backdrop .modal')];
+  return layers.every(layer => getComputedStyle(layer).opacity === '1'
+    && layer.getAnimations().every(animation => animation.playState === 'finished'));
+});
+const shot = async name => {
+  await settleModalMotion();
+  await page.screenshot({ path: path.join(evidence, name), fullPage: true });
+};
 
 try {
   await page.goto(baseURL, { waitUntil: 'networkidle' });
