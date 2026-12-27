@@ -7,6 +7,15 @@ const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const base = process.env.CENTER_EDU_TEST_BASE;
 const password = process.env.CENTER_EDU_TEST_PASSWORD;
+const inventoryScreenshotDir = process.env.CENTER_EDU_INVENTORY_SCREENSHOT_DIR;
+const captureInventoryScreenshot = async (page, name) => {
+  if (!inventoryScreenshotDir) return;
+  const path = `${inventoryScreenshotDir}/${name}`;
+  await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+  await page.waitForFunction(() => !document.querySelector('#screen.route-content-enter'));
+  mkdirSync(dirname(path), { recursive: true });
+  await page.screenshot({ path, fullPage: true });
+};
 if (!base || !password || !['localhost', '127.0.0.1'].includes(new URL(base).hostname)) {
   throw new Error('Set CENTER_EDU_TEST_BASE and CENTER_EDU_TEST_PASSWORD for a disposable local server');
 }
@@ -23,13 +32,23 @@ try {
   await page.locator('[name=password]').fill(password);
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
-  await page.evaluate(() => {
-    window.CenterEdu.state.user.role = 'STAFF';
-    window.CenterEdu.state.policy = { allowed_routes: ['/dashboard/crm'], allowed_actions: ['read'] };
-    window.history.pushState({}, '', '/dashboard/crm');
-    window.dispatchEvent(new PopStateEvent('popstate'));
-  });
+  const staffSnapshot = await page.evaluate(() => ({ user: structuredClone(window.CenterEdu.state.user) }));
+  staffSnapshot.user.role = 'STAFF';
+  await page.route('**/api/auth/me', route => route.fulfill({
+    status: 200,
+    contentType: 'application/json',
+    body: JSON.stringify({
+      ok: true,
+      authenticated: true,
+      user: staffSnapshot.user,
+      csrf_token: 'local-ui-test-token',
+      policy: { allowed_routes: ['/dashboard/crm'], allowed_actions: ['read'] },
+    }),
+  }));
   financeRequests.length = 0;
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('#main-view:not([hidden])').waitFor();
+  await page.evaluate(() => navigate('/dashboard/crm'));
   await page.getByText('Cần quyền Quản lý tài chính để xem các số liệu trên bảng điều khiển.').waitFor();
   await page.waitForLoadState('networkidle');
   assert.deepEqual(financeRequests, [], 'CRM-only staff UI must not request finance totals');
@@ -44,6 +63,26 @@ try {
     window.history.pushState({}, '', '/dashboard/finance');
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
+  await errorPage.locator('.finance-dashboard-grid').waitFor();
+  const inventoryLink = errorPage.locator('.finance-dashboard-inventory [data-nav="/finance/item"]');
+  await inventoryLink.waitFor();
+  assert.equal(await inventoryLink.innerText(), 'Mở quản lý vật phẩm');
+  assert.equal(await errorPage.getByText('Đang phát triển', { exact: true }).count(), 0, 'the dashboard should link to the existing inventory module instead of showing a development stub');
+  await captureInventoryScreenshot(errorPage, 'finance-dashboard-inventory-desktop.png');
+  await inventoryLink.click();
+  await errorPage.waitForFunction(() => location.pathname === '/finance/item');
+  await errorPage.getByRole('tab', { name: 'Danh mục vật phẩm' }).waitFor();
+  await captureInventoryScreenshot(errorPage, 'finance-item-open-desktop.png');
+  await errorPage.setViewportSize({ width: 390, height: 844 });
+  await errorPage.evaluate(() => navigate('/dashboard/finance'));
+  await errorPage.locator('.finance-dashboard-grid').waitFor();
+  await captureInventoryScreenshot(errorPage, 'finance-dashboard-inventory-mobile.png');
+  await errorPage.locator('.finance-dashboard-inventory [data-nav="/finance/item"]').click();
+  await errorPage.waitForFunction(() => location.pathname === '/finance/item');
+  await errorPage.getByRole('tab', { name: 'Danh mục vật phẩm' }).waitFor();
+  await captureInventoryScreenshot(errorPage, 'finance-item-open-mobile.png');
+  await errorPage.setViewportSize({ width: 1280, height: 800 });
+  await errorPage.evaluate(() => navigate('/dashboard/finance'));
   await errorPage.locator('.finance-dashboard-grid').waitFor();
   await errorPage.evaluate(async () => {
     const module = await import('/modules/finance_dashboard.js');
@@ -80,7 +119,7 @@ try {
   await testRoot.locator('[data-retry]').click();
   await testRoot.locator('.finance-dashboard-grid').waitFor();
   assert.equal(await errorPage.evaluate(() => window.__dashboardRetryCount), 2, 'retry should make a fresh API request');
-  console.log('Finance dashboard UI boundary PASS: CRM-only staff receives no finance data; failed loads show localized retry feedback and retry recovers.');
+  console.log('Finance dashboard UI boundary PASS: CRM-only staff receives no finance data; inventory action opens the existing item module; failed loads show localized retry feedback and retry recovers.');
 } finally {
   await browser.close();
 }

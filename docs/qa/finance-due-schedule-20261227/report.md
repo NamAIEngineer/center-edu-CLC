@@ -18,5 +18,5 @@
 ## Giới hạn và phát hành
 
 - Chưa xác minh được từ form demo liệu tổng lịch hẹn được tự điều chỉnh hay phải sửa tay; hành vi đó vẫn **chưa xác định**. Candidate giữ nguyên invariant backend và chỉ giúp người dùng thấy chênh lệch trước khi thử lưu.
-- Thay đổi này hiện chỉ nằm trong candidate branch `codex/easyup-invoice-director-signature-20261227`; chưa được push hoặc deploy. Cần review diff, commit đúng test, gửi exact SHA cho release owner và xác nhận live sau deploy trước khi báo đã phát hành.
+- Thay đổi nằm trong commit `35291e3327808d516cbc16306e5361faa47970b9`, đã được xác nhận trên `origin/main`. Lần kiểm tra live gần nhất cho thấy production vẫn chạy `9e53056902fdf8fbf469b95caf01dd152cbd9509`; public `app.js`/`app.css` khớp release đó, không khớp commit 35291. ORCA handoff `msg_79e75c5390b8` đang xếp hàng chưa được worker nhận; chưa có deploy receipt hay live test cho cảnh báo lịch thu.
 - Đây là một lát sửa form hóa đơn. Nó không đóng goal parity toàn app, các luồng giáo viên/phụ huynh, mọi menu/phân quyền, hoặc các kiểm tra responsive/animation còn lại.
