@@ -398,3 +398,8 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 
 - **FACT (LOCAL_PASS):** On the current source, contract balance browser flow passed overdue/paid derivation, displayed debt, optimistic versioning and stale-write rejection. The finance debt report passed with 36 UI columns and four expected CSV headers; a reviewed 390 px debt screenshot is linked in the [whole-app report](../whole-app-recheck-20261227/report.md).
 - **OPEN:** Synthetic local validation only. Live role-specific report export and authenticated production finance acceptance remain unverified; keep the whole-app and release goals active.
+
+## 2026-12-28 continuation — current-main multi-permission regression
+
+- **FACT (LOCAL_PASS):** Re-ran the customer login/permission browser regression at `c8e6750`. Six groups, independent click/keyboard toggles, Admin edit of existing staff, scoped-manager limits, reload persistence, and same-session revocation all passed on disposable SQLite. Three reviewed screenshots are in the [whole-app report](../whole-app-recheck-20261227/report.md).
+- **OPEN (LIVE):** Live production staff permission action is not verified and current public assets differ from main. Keep CUST2 and the release-owner receipt open.

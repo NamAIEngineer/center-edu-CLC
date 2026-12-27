@@ -213,3 +213,11 @@ The whole-app goal remains active.
 - **FACT (VISUAL):** Reviewed and saved [the 390 px overdue balance view](screenshots/easyup-contract-balance-overdue-mobile-latest-main-20261228.png). The debt summary remains visible and the wide record table stays inside its own horizontal-scroll region; the screenshot uses only synthetic local data.
 - **DATA_BOUNDARY:** Both browser checks used temporary local databases and synthetic fixtures; neither touched the workspace database, demo or production records.
 - **OPEN (WHOLE APP):** These targeted checks do not close all finance/report filters, role-specific exports, print edge cases, the full menu/action matrix or authenticated production acceptance.
+
+
+## 2026-12-28 continuation — current-main multi-permission replay
+
+- **FACT (CUST1/CUST2 LOCAL_PASS, current commit `c8e6750`):** `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-cust-permissions-current-main-20261228 CENTER_EDU_TEST_BRAND_LOGO_PATH=/private/tmp/easyup-live-brand-qa-logo.png node tests/browser/customer-feedback-login-permissions.mjs` passed. The EasyUp title stays compact; six groups were selected by ordinary clicks, one group toggled independently, keyboard Space worked, Admin edited existing staff permissions, a scoped manager kept only groups within its grants, and the saved groups survived reload. Removing Training denied the same open session on the next request. The browser flow also checked 360, 390, 430, 768, 1280 and 1440 px layouts, reduced motion and fail-closed refresh.
+- **FACT (VISUAL, synthetic fixtures):** Reviewed [Admin multi-group edit](screenshots/permission-admin-multi-group-edit-current-main-20261228.png), [scoped manager mobile editor](screenshots/permission-manager-scope-mobile-current-main-20261228.png) and [active session after revocation](screenshots/permission-revocation-denied-current-main-20261228.png).
+- **DATA_BOUNDARY:** The test wrote only to its disposable local SQLite database. It did not change demo or production staff accounts or permissions.
+- **OPEN (LIVE):** Public production assets still differ from current main, and the production admin sign-in attempt did not establish a session. Live staff multi-group save/reload and authorization enforcement remain unverified; do not tell the customer this local fix is confirmed live.
