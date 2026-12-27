@@ -6,7 +6,7 @@
     "bodyWidth": 1440,
     "heading": "Kết quả điểm danh đánh giá",
     "screenVisible": true,
-    "visibleButtons": 1,
+    "visibleButtons": 2,
     "routeLoaded": true,
     "errors": []
   },
@@ -358,7 +358,7 @@
     "bodyWidth": 1440,
     "heading": "Danh sách khách hàng đăng ký học thử",
     "screenVisible": true,
-    "visibleButtons": 0,
+    "visibleButtons": 1,
     "routeLoaded": true,
     "errors": []
   },
@@ -545,7 +545,7 @@
     "bodyWidth": 1440,
     "heading": "Ví CO",
     "screenVisible": true,
-    "visibleButtons": 5,
+    "visibleButtons": 6,
     "routeLoaded": true,
     "errors": []
   },
@@ -556,7 +556,7 @@
     "bodyWidth": 1440,
     "heading": "Báo cáo điểm danh",
     "screenVisible": true,
-    "visibleButtons": 4,
+    "visibleButtons": 5,
     "routeLoaded": true,
     "errors": []
   },
@@ -578,7 +578,7 @@
     "bodyWidth": 1440,
     "heading": "Báo cáo kiểm tra",
     "screenVisible": true,
-    "visibleButtons": 1,
+    "visibleButtons": 2,
     "routeLoaded": true,
     "errors": []
   },
@@ -589,7 +589,7 @@
     "bodyWidth": 1440,
     "heading": "Báo cáo đánh giá hàng ngày",
     "screenVisible": true,
-    "visibleButtons": 5,
+    "visibleButtons": 6,
     "routeLoaded": true,
     "errors": []
   },
@@ -831,7 +831,7 @@
     "bodyWidth": 1440,
     "heading": "Báo cáo Yêu cầu hỗ trợ",
     "screenVisible": true,
-    "visibleButtons": 1,
+    "visibleButtons": 2,
     "routeLoaded": true,
     "errors": []
   },
@@ -897,7 +897,7 @@
     "bodyWidth": 1440,
     "heading": "Báo cáo doanh thu theo trung tâm",
     "screenVisible": true,
-    "visibleButtons": 9,
+    "visibleButtons": 8,
     "routeLoaded": true,
     "errors": []
   },
@@ -930,7 +930,7 @@
     "bodyWidth": 1440,
     "heading": "Báo cáo tài chính học viên (bản mới)",
     "screenVisible": true,
-    "visibleButtons": 8,
+    "visibleButtons": 7,
     "routeLoaded": true,
     "errors": []
   },
@@ -941,7 +941,7 @@
     "bodyWidth": 1440,
     "heading": "Báo cáo doanh thu theo vật phẩm",
     "screenVisible": true,
-    "visibleButtons": 7,
+    "visibleButtons": 6,
     "routeLoaded": true,
     "errors": []
   },
@@ -963,7 +963,7 @@
     "bodyWidth": 1440,
     "heading": "Báo cáo tồn kho vật phẩm",
     "screenVisible": true,
-    "visibleButtons": 5,
+    "visibleButtons": 6,
     "routeLoaded": true,
     "errors": []
   },
@@ -974,7 +974,7 @@
     "bodyWidth": 1440,
     "heading": "Báo cáo doanh thu theo hình thức thanh toán",
     "screenVisible": true,
-    "visibleButtons": 3,
+    "visibleButtons": 4,
     "routeLoaded": true,
     "errors": []
   },
@@ -1260,7 +1260,7 @@
     "bodyWidth": 1440,
     "heading": "Chăm sóc khách hàng",
     "screenVisible": true,
-    "visibleButtons": 12,
+    "visibleButtons": 13,
     "routeLoaded": true,
     "errors": []
   },
@@ -1359,7 +1359,7 @@
     "bodyWidth": 1440,
     "heading": "Lịch nghỉ",
     "screenVisible": true,
-    "visibleButtons": 2,
+    "visibleButtons": 3,
     "routeLoaded": true,
     "errors": []
   },
@@ -1370,7 +1370,7 @@
     "bodyWidth": 1440,
     "heading": "⚙ Cơ cấu tổ chức trung tâm",
     "screenVisible": true,
-    "visibleButtons": 6,
+    "visibleButtons": 3,
     "routeLoaded": true,
     "errors": []
   },
@@ -1469,7 +1469,7 @@
     "bodyWidth": 1440,
     "heading": "Đào tạo",
     "screenVisible": true,
-    "visibleButtons": 1,
+    "visibleButtons": 2,
     "routeLoaded": true,
     "errors": []
   },
@@ -1480,7 +1480,7 @@
     "bodyWidth": 1440,
     "heading": "Hợp đồng - Hóa đơn phát sinh hôm nay",
     "screenVisible": true,
-    "visibleButtons": 4,
+    "visibleButtons": 5,
     "routeLoaded": true,
     "errors": []
   },
@@ -1502,7 +1502,7 @@
     "bodyWidth": 1440,
     "heading": "Hợp đồng - Hóa đơn phát sinh hôm nay",
     "screenVisible": true,
-    "visibleButtons": 4,
+    "visibleButtons": 5,
     "routeLoaded": true,
     "errors": []
   },
@@ -1865,7 +1865,7 @@
     "bodyWidth": 390,
     "heading": "Danh sách khách hàng đăng ký học thử",
     "screenVisible": true,
-    "visibleButtons": 1,
+    "visibleButtons": 0,
     "routeLoaded": true,
     "errors": []
   },
@@ -2107,7 +2107,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo lớp học",
     "screenVisible": true,
-    "visibleButtons": 5,
+    "visibleButtons": 4,
     "routeLoaded": true,
     "errors": []
   },
@@ -2118,7 +2118,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo lớp học (Học phí)",
     "screenVisible": true,
-    "visibleButtons": 2,
+    "visibleButtons": 1,
     "routeLoaded": true,
     "errors": []
   },
@@ -2173,7 +2173,7 @@
     "bodyWidth": 390,
     "heading": "Tỉ lệ chuyên cần của học viên",
     "screenVisible": true,
-    "visibleButtons": 2,
+    "visibleButtons": 1,
     "routeLoaded": true,
     "errors": []
   },
@@ -2184,7 +2184,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo khóa học/chương trình",
     "screenVisible": true,
-    "visibleButtons": 5,
+    "visibleButtons": 4,
     "routeLoaded": true,
     "errors": []
   },
@@ -2195,7 +2195,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo ghi danh",
     "screenVisible": true,
-    "visibleButtons": 5,
+    "visibleButtons": 4,
     "routeLoaded": true,
     "errors": []
   },
@@ -2316,7 +2316,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo drop",
     "screenVisible": true,
-    "visibleButtons": 3,
+    "visibleButtons": 2,
     "routeLoaded": true,
     "errors": []
   },
@@ -2327,7 +2327,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo new enrollment",
     "screenVisible": true,
-    "visibleButtons": 2,
+    "visibleButtons": 1,
     "routeLoaded": true,
     "errors": []
   },
@@ -2338,7 +2338,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo Yêu cầu hỗ trợ",
     "screenVisible": true,
-    "visibleButtons": 2,
+    "visibleButtons": 1,
     "routeLoaded": true,
     "errors": []
   },
@@ -2360,7 +2360,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo doanh thu lớp",
     "screenVisible": true,
-    "visibleButtons": 6,
+    "visibleButtons": 7,
     "routeLoaded": true,
     "errors": []
   },
@@ -2404,7 +2404,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo doanh thu theo trung tâm",
     "screenVisible": true,
-    "visibleButtons": 9,
+    "visibleButtons": 8,
     "routeLoaded": true,
     "errors": []
   },
@@ -2426,7 +2426,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo tài chính học viên",
     "screenVisible": true,
-    "visibleButtons": 8,
+    "visibleButtons": 7,
     "routeLoaded": true,
     "errors": []
   },
@@ -2437,7 +2437,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo tài chính học viên (bản mới)",
     "screenVisible": true,
-    "visibleButtons": 8,
+    "visibleButtons": 7,
     "routeLoaded": true,
     "errors": []
   },
@@ -2459,7 +2459,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo doanh thu theo vật phẩm",
     "screenVisible": true,
-    "visibleButtons": 7,
+    "visibleButtons": 6,
     "routeLoaded": true,
     "errors": []
   },
@@ -2613,7 +2613,7 @@
     "bodyWidth": 390,
     "heading": "Danh sách bài kiểm tra",
     "screenVisible": true,
-    "visibleButtons": 1,
+    "visibleButtons": 2,
     "routeLoaded": true,
     "errors": []
   },
@@ -2624,7 +2624,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo chăm sóc khách hàng",
     "screenVisible": true,
-    "visibleButtons": 10,
+    "visibleButtons": 11,
     "routeLoaded": true,
     "errors": []
   },
@@ -2635,7 +2635,7 @@
     "bodyWidth": 390,
     "heading": "Chăm sóc theo trung tâm",
     "screenVisible": true,
-    "visibleButtons": 3,
+    "visibleButtons": 4,
     "routeLoaded": true,
     "errors": []
   },
@@ -2646,7 +2646,7 @@
     "bodyWidth": 390,
     "heading": "Chăm sóc theo phường xã",
     "screenVisible": true,
-    "visibleButtons": 9,
+    "visibleButtons": 10,
     "routeLoaded": true,
     "errors": []
   },
@@ -2679,7 +2679,7 @@
     "bodyWidth": 390,
     "heading": "Theo nhân viên sale",
     "screenVisible": true,
-    "visibleButtons": 8,
+    "visibleButtons": 7,
     "routeLoaded": true,
     "errors": []
   },
@@ -2690,7 +2690,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo kết quả chăm sóc khách hàng",
     "screenVisible": true,
-    "visibleButtons": 9,
+    "visibleButtons": 8,
     "routeLoaded": true,
     "errors": []
   },
@@ -2701,7 +2701,7 @@
     "bodyWidth": 390,
     "heading": "Báo cáo khách hàng",
     "screenVisible": true,
-    "visibleButtons": 2,
+    "visibleButtons": 1,
     "routeLoaded": true,
     "errors": []
   },
@@ -2767,7 +2767,7 @@
     "bodyWidth": 390,
     "heading": "Chăm sóc khách hàng",
     "screenVisible": true,
-    "visibleButtons": 13,
+    "visibleButtons": 12,
     "routeLoaded": true,
     "errors": []
   },
@@ -2822,7 +2822,7 @@
     "bodyWidth": 390,
     "heading": "Danh sách học viên",
     "screenVisible": true,
-    "visibleButtons": 6,
+    "visibleButtons": 8,
     "routeLoaded": true,
     "errors": []
   },
@@ -2844,7 +2844,7 @@
     "bodyWidth": 390,
     "heading": "Danh sách phụ huynh",
     "screenVisible": true,
-    "visibleButtons": 2,
+    "visibleButtons": 3,
     "routeLoaded": true,
     "errors": []
   },
@@ -2866,7 +2866,7 @@
     "bodyWidth": 390,
     "heading": "Lịch nghỉ",
     "screenVisible": true,
-    "visibleButtons": 3,
+    "visibleButtons": 2,
     "routeLoaded": true,
     "errors": []
   },
@@ -2877,7 +2877,7 @@
     "bodyWidth": 390,
     "heading": "⚙ Cơ cấu tổ chức trung tâm",
     "screenVisible": true,
-    "visibleButtons": 6,
+    "visibleButtons": 3,
     "routeLoaded": true,
     "errors": []
   },
@@ -2987,7 +2987,7 @@
     "bodyWidth": 390,
     "heading": "Hợp đồng - Hóa đơn phát sinh hôm nay",
     "screenVisible": true,
-    "visibleButtons": 4,
+    "visibleButtons": 5,
     "routeLoaded": true,
     "errors": []
   },
@@ -3009,7 +3009,7 @@
     "bodyWidth": 390,
     "heading": "Hợp đồng - Hóa đơn phát sinh hôm nay",
     "screenVisible": true,
-    "visibleButtons": 4,
+    "visibleButtons": 5,
     "routeLoaded": true,
     "errors": []
   }
