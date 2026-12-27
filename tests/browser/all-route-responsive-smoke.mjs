@@ -14,9 +14,14 @@ if (!base || !password || !['127.0.0.1', 'localhost'].includes(new URL(base).hos
 
 const browser = await chromium.launch({ headless: true });
 const results = [];
+const viewports = [
+  { width: 1440, height: 900 },
+  { width: 768, height: 900 },
+  { width: 390, height: 844 },
+];
 let expectedRoutes = null;
 try {
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  for (const viewport of viewports) {
     const page = await browser.newPage({ viewport });
     page.setDefaultTimeout(10000);
     await page.goto(base, { waitUntil: 'domcontentloaded' });
@@ -95,4 +100,4 @@ const errors = results
   .filter(result => result.errors.length)
   .map(({ route, viewport, errors: routeErrors }) => ({ route, viewport, errors: routeErrors }));
 console.log(JSON.stringify({ output, routesPerViewport: expectedRoutes?.length || 0, observations: results.length, overflows, errors }, null, 2));
-if (overflows.length || errors.length || results.length !== (expectedRoutes?.length || 0) * 2) process.exitCode = 1;
+if (overflows.length || errors.length || results.length !== (expectedRoutes?.length || 0) * viewports.length) process.exitCode = 1;
