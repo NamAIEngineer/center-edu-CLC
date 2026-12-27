@@ -180,6 +180,12 @@ function installW6Layout() {
     .w6-reference-screen .w6-filter-strip{padding:18px 24px;gap:10px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
     .w6-reference-screen>.ref-tabs{margin:0 24px}
     .w6-reference-screen .w6-form-card{margin:20px 24px}
+    .w6-inline-form .w6-checkbox-field{display:flex;align-items:center;justify-content:flex-start;gap:10px;min-width:0;min-height:34px;margin:0;font-size:13px;font-weight:400;cursor:pointer}
+    .w6-inline-form .w6-checkbox-field input[type=checkbox]{flex:0 0 18px;width:18px;height:18px;min-width:18px;min-height:18px;margin:0;padding:0;accent-color:var(--primary);cursor:pointer}
+    .w6-inline-form .w6-radio-field{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;min-width:0;margin:0;padding:8px 12px}
+    .w6-inline-form .w6-radio-field legend{flex:0 0 100%;padding:0;font-size:13px;font-weight:400}
+    .w6-inline-form .w6-radio-field .w6-radio-option{display:inline-flex;align-items:center;gap:7px;width:auto;min-width:0;min-height:18px;margin:0;font-size:13px;font-weight:400;cursor:pointer}
+    .w6-inline-form .w6-radio-field .w6-radio-option input[type=radio]{flex:0 0 16px;width:16px;height:16px;min-width:16px;min-height:16px;margin:0;padding:0;accent-color:var(--primary);cursor:pointer}
     .w6-screen textarea{resize:vertical;max-width:100%;box-sizing:border-box}
     .w6-reference-screen .w6-column-filters .w6-date-filter input{border:1px solid #e3e7ef;border-radius:3px;font-size:12px;height:27px}
     .w6-reference-screen .w6-column-filters select{border-color:#e1e5ed;border-radius:3px}
@@ -425,7 +431,7 @@ function fieldHtml(field, value = '') {
     const rows = (pairs.length ? pairs : [{ key: '', value: '' }]).map((pair) => `<div class="w6-repeater-row"><input name="${esc(name)}_key[]" placeholder="Ký tự" value="${esc(pair?.key ?? '')}"><input name="${esc(name)}_value[]" placeholder="Giá trị" value="${esc(pair?.value ?? '')}"><button type="button" class="ghost w6-repeater-add" aria-label="Thêm dòng">＋</button></div>`).join('');
     return `<fieldset class="w6-repeater-field"><legend>${esc(label)}</legend><div data-w6-repeater="${esc(name)}">${rows}</div></fieldset>`;
   }
-  if (type === 'checkbox') return `<label>${esc(label)}<input name="${esc(name)}" type="checkbox"${value ? ' checked' : ''}></label>`;
+  if (type === 'checkbox') return `<label class="w6-checkbox-field"><span>${esc(label)}</span><input name="${esc(name)}" type="checkbox"${value ? ' checked' : ''}></label>`;
   if (Array.isArray(field.options) && field.options.length) {
     const selected = Array.isArray(value) ? value.map(String) : [String(value ?? '')];
     const multiple = field.multiple === true || type === 'select-multiple';
@@ -435,7 +441,7 @@ function fieldHtml(field, value = '') {
       const optionLabel = item && typeof item === 'object' ? item.label : item;
       return `<option value="${esc(optionValue)}"${selected.includes(String(optionValue)) ? ' selected' : ''}>${esc(optionLabel)}</option>`;
     }).join('');
-    if (type === 'radio') return `<fieldset class="w6-radio-field"><legend>${esc(label)}</legend>${field.options.map((item) => { const optionValue = item && typeof item === 'object' ? item.value : item; const optionLabel = item && typeof item === 'object' ? item.label : item; return `<label><input type="radio" name="${esc(name)}" value="${esc(optionValue)}"${selected.includes(String(optionValue)) ? ' checked' : ''}${required}>${esc(optionLabel)}</label>`; }).join('')}</fieldset>`;
+    if (type === 'radio') return `<fieldset class="w6-radio-field"><legend>${esc(label)}</legend>${field.options.map((item) => { const optionValue = item && typeof item === 'object' ? item.value : item; const optionLabel = item && typeof item === 'object' ? item.label : item; return `<label class="w6-radio-option"><input type="radio" name="${esc(name)}" value="${esc(optionValue)}"${selected.includes(String(optionValue)) ? ' checked' : ''}${required}><span>${esc(optionLabel)}</span></label>`; }).join('')}</fieldset>`;
     return `<label>${esc(label)}<select name="${esc(name)}"${attrs}>${options}</select></label>`;
   }
   if (type === 'textarea') return `<label class="wide">${esc(label)}<textarea name="${esc(name)}"${required}>${esc(value)}</textarea></label>`;

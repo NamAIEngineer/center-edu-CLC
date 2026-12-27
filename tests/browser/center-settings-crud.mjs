@@ -26,6 +26,7 @@ let serverOutput = '';
 server.stdout.on('data', chunk => { serverOutput += String(chunk); });
 server.stderr.on('data', chunk => { serverOutput += String(chunk); });
 const save = async (page, name, fullPage = true) => {
+  await page.waitForFunction(() => [...document.querySelectorAll('.modal-backdrop .modal')].every(modal => Number(getComputedStyle(modal).opacity) >= 0.99));
   mkdirSync(captureDir, { recursive: true });
   await page.screenshot({ path: join(captureDir, name), fullPage });
 };
@@ -152,6 +153,31 @@ try {
   await page.getByRole('button', { name: 'Thêm mới', exact: true }).click();
   const holidayDialog = page.getByRole('dialog', { name: 'Tạo mới lịch nghỉ' });
   await holidayDialog.waitFor();
+  const notificationField = holidayDialog.locator('.w6-checkbox-field');
+  const notificationCheckbox = holidayDialog.getByRole('checkbox', { name: 'Gửi thông báo' });
+  assert.equal(await notificationCheckbox.count(), 1, 'notification checkbox should expose its visible label as the accessible name');
+  const notificationLayout = await notificationField.evaluate(label => {
+    const caption = label.querySelector('span').getBoundingClientRect();
+    const control = label.querySelector('input[type="checkbox"]').getBoundingClientRect();
+    return { display: getComputedStyle(label).display, width: control.width, deltaY: Math.abs(caption.top - control.top) };
+  });
+  assert.equal(notificationLayout.display, 'flex');
+  assert.equal(Math.round(notificationLayout.width), 18);
+  assert.ok(notificationLayout.deltaY <= 2, `notification caption and checkbox should share one row, vertical delta ${notificationLayout.deltaY}px`);
+  const statusField = holidayDialog.locator('.w6-radio-field');
+  assert.equal(await statusField.locator('legend').innerText(), 'Trạng thái');
+  assert.equal(await holidayDialog.getByRole('radio', { name: 'Kích hoạt' }).count(), 1);
+  assert.equal(await holidayDialog.getByRole('radio', { name: 'Đã khóa' }).count(), 1);
+  const statusLayout = await statusField.evaluate(fieldset => {
+    const inputs = [...fieldset.querySelectorAll('input[type="radio"]')];
+    const first = inputs[0].getBoundingClientRect();
+    const second = inputs[1].getBoundingClientRect();
+    return { display: getComputedStyle(fieldset).display, firstWidth: first.width, secondWidth: second.width, deltaY: Math.abs(first.top - second.top) };
+  });
+  assert.equal(statusLayout.display, 'flex');
+  assert.equal(Math.round(statusLayout.firstWidth), 16);
+  assert.equal(Math.round(statusLayout.secondWidth), 16);
+  assert.ok(statusLayout.deltaY <= 2, `radio options should share one row at desktop width, vertical delta ${statusLayout.deltaY}px`);
   const holidayName = 'QA Holiday Settings 2026-12-23';
   await holidayDialog.getByLabel('Tên lịch nghỉ').fill(holidayName);
   await holidayDialog.getByLabel('Từ ngày').fill('2027-01-10');
@@ -261,6 +287,39 @@ try {
     return region?.scrollLeft > 0;
   });
   await save(page, '17-holiday-mobile-populated-scroll.png');
+  await page.getByRole('button', { name: 'Thêm mới', exact: true }).click();
+  const mobileHolidayDialog = page.getByRole('dialog', { name: 'Tạo mới lịch nghỉ' });
+  await mobileHolidayDialog.waitFor();
+  const mobileHolidayOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  assert.equal(mobileHolidayOverflow, 0, `holiday form popup overflows mobile viewport by ${mobileHolidayOverflow}px`);
+  const mobileHolidayControls = await mobileHolidayDialog.evaluate(dialog => {
+    const checkbox = dialog.querySelector('.w6-checkbox-field input[type="checkbox"]');
+    const checkboxCaption = dialog.querySelector('.w6-checkbox-field span').getBoundingClientRect();
+    const checkboxRect = checkbox.getBoundingClientRect();
+    const radios = [...dialog.querySelectorAll('.w6-radio-field input[type="radio"]')].map(input => input.getBoundingClientRect());
+    return {
+      checkboxWidth: checkboxRect.width,
+      checkboxDeltaY: Math.abs(checkboxCaption.top - checkboxRect.top),
+      radioWidths: radios.map(rect => rect.width),
+      radioDeltaY: Math.abs(radios[0].top - radios[1].top),
+    };
+  });
+  assert.equal(Math.round(mobileHolidayControls.checkboxWidth), 18);
+  assert.ok(mobileHolidayControls.checkboxDeltaY <= 2);
+  assert.deepEqual(mobileHolidayControls.radioWidths.map(Math.round), [16, 16]);
+  assert.ok(mobileHolidayControls.radioDeltaY <= 2, `radio options should share one row on mobile, vertical delta ${mobileHolidayControls.radioDeltaY}px`);
+  const mobilePopup = mobileHolidayDialog.locator('.modal');
+  const mobilePopupMetrics = await mobilePopup.evaluate(dialog => ({ clientHeight: dialog.clientHeight, scrollHeight: dialog.scrollHeight }));
+  assert.ok(mobilePopupMetrics.scrollHeight > mobilePopupMetrics.clientHeight, 'long holiday form should use its own scrollable popup on mobile');
+  await save(page, '21-holiday-mobile-create-form.png');
+  const mobileHolidaySaveButton = mobileHolidayDialog.getByRole('button', { name: 'Lưu', exact: true });
+  await mobileHolidaySaveButton.scrollIntoViewIfNeeded();
+  assert.equal(await mobileHolidaySaveButton.isVisible(), true);
+  const mobilePopupAfterScroll = await mobilePopup.evaluate(dialog => ({ scrollTop: dialog.scrollTop, pageScrollTop: document.documentElement.scrollTop }));
+  assert.ok(mobilePopupAfterScroll.scrollTop > 0, 'mobile form actions should be reachable by scrolling within the popup');
+  assert.equal(mobilePopupAfterScroll.pageScrollTop, 0, 'scrolling the popup should not move the document');
+  await save(page, '22-holiday-mobile-create-form-actions.png');
+  await mobileHolidayDialog.getByRole('button', { name: 'Hủy', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 960 });
   const holidayDelete = page.waitForResponse(response => new URL(response.url()).pathname.startsWith('/api/generated/screens/') && response.request().method() === 'DELETE');
   page.once('dialog', async dialog => {
@@ -289,8 +348,11 @@ try {
     result: 'PASS',
     classroom: 'create, update, reload persistence, delete through UI',
     holiday: 'create, update, reload persistence and delete through UI',
+    holidayNotificationCheckbox: `labeled inline checkbox (${notificationLayout.width}px, vertical delta ${notificationLayout.deltaY}px)`,
+    holidayStatusRadio: `accessible inline radio options (${statusLayout.firstWidth}px, vertical delta ${statusLayout.deltaY}px)`,
     loading: 'create/update pending feedback, one request on duplicate submit, and retry after network failure',
     holidayMobileTable: 'named focusable horizontal scroll region, populated row, mobile hint and no page overflow',
+    holidayMobilePopup: 'single-column controls, no document overflow, internal scroll reaches Save without scrolling the page',
     mobileWidth: 390,
     classroomOverflow,
     holidayOverflow,
