@@ -343,6 +343,12 @@ function screenRendererForRoute(route) {
   return undefined;
 }
 function canAction(action='read') { return Array.isArray(state.policy?.allowed_actions) && state.policy.allowed_actions.includes(String(action).toLowerCase()); }
+function isTeacherPortalUser() {
+  if (state.user?.role === 'TEACHER') return true;
+  if (state.user?.role !== 'STAFF') return false;
+  const groups = Array.isArray(state.user.permission_groups) ? state.user.permission_groups : [];
+  return groups.includes('Giáo viên') && !groups.some(group => ['Quản lý đào tạo', 'Đào tạo không ghi danh'].includes(group));
+}
 function clearObservedScreenState(screen) {
   if (!screen) return;
   delete screen.dataset.w6FilterContract;
@@ -2067,7 +2073,7 @@ async function teachers(el){
 const STAFF_PERMISSIONS = Object.freeze([
   'Quản lý khách hàng tiềm năng', 'Hỗ trợ khách hàng', 'Quản lý tài chính',
   'Nhân viên sale', 'Quản lý trung tâm', 'Giám đốc trung tâm',
-  'Quản lý đào tạo', 'Đào tạo không ghi danh'
+  'Quản lý đào tạo', 'Đào tạo không ghi danh', 'Giáo viên'
 ]);
 async function staff(el){
   const ownGroups=Array.isArray(state.user.permission_groups)?state.user.permission_groups:[];
@@ -2348,8 +2354,8 @@ function classCourseActionNav(detail) {
 
 async function classes(el) {
   const [list, coursesList] = await Promise.all([load('/api/classes'+(branchQuery().toString()?`?${branchQuery()}`:''),'classes'), load('/api/courses','courses')]);
-  const canEdit = ['ADMIN','STAFF','BRANCH_MANAGER'].includes(state.user.role);
-  const teachersList = ['ADMIN','STAFF','BRANCH_MANAGER'].includes(state.user.role) ? await load('/api/teachers','teachers') : [];
+  const canEdit = !isTeacherPortalUser() && ['ADMIN','STAFF','BRANCH_MANAGER'].includes(state.user.role);
+  const teachersList = !isTeacherPortalUser() && ['ADMIN','STAFF','BRANCH_MANAGER'].includes(state.user.role) ? await load('/api/teachers','teachers') : [];
   const actions = canEdit ? '<button class="primary" id="import-classes">Upload</button><input id="class-upload" type="file" accept=".csv,text/csv" hidden><button class="ghost" id="export-classes">Excel</button><button class="primary" id="add-class">Thêm mới</button>' : '';
   const formatDate = value => {
     if (!value) return '—';
@@ -2680,7 +2686,7 @@ async function classModal(){
 async function classDetailModal(id){
   try {
     const x=(await api(`/api/classes/${id}`)).data, wrap=document.createElement('div'); wrap.className='modal-backdrop';
-    wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(x.code)}</h2><div class="detail-grid"><span>Khóa học</span><b>${esc(x.course_name)}</b><span>Thời gian</span><b>${esc(x.start_date||'—')} → ${esc(x.end_date||'—')}</b><span>Số buổi / giờ</span><b>${x.sessions_count??'—'} / ${x.hours??'—'}</b><span>Thu tiền</span><b>${esc(x.payment_method||'—')}</b><span>Sĩ số</span><b>${x.student_count} / ${x.max_students||'—'}</b><span>Quản lý</span><b>${esc(x.primary_manager||'—')} / ${esc(x.secondary_manager||'—')}</b><span>Phòng / lịch</span><b>${esc(x.room||'—')} · ${esc(x.schedule||'—')}</b><span>Giảng viên</span><b>${esc(x.teacher||'—')}</b><span>Đánh giá hàng ngày</span><b>${esc(x.daily_evaluation||'—')}</b><span>Ghi chú</span><b>${esc(x.notes||'—')}</b></div><div class="form-actions"><button class="ghost close-modal">Đóng</button>${['ADMIN','STAFF','BRANCH_MANAGER'].includes(state.user.role)?'<button class="primary class-detail-edit">Sửa</button>':''}</div></div>`;
+    wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(x.code)}</h2><div class="detail-grid"><span>Khóa học</span><b>${esc(x.course_name)}</b><span>Thời gian</span><b>${esc(x.start_date||'—')} → ${esc(x.end_date||'—')}</b><span>Số buổi / giờ</span><b>${x.sessions_count??'—'} / ${x.hours??'—'}</b><span>Thu tiền</span><b>${esc(x.payment_method||'—')}</b><span>Sĩ số</span><b>${x.student_count} / ${x.max_students||'—'}</b><span>Quản lý</span><b>${esc(x.primary_manager||'—')} / ${esc(x.secondary_manager||'—')}</b><span>Phòng / lịch</span><b>${esc(x.room||'—')} · ${esc(x.schedule||'—')}</b><span>Giảng viên</span><b>${esc(x.teacher||'—')}</b><span>Đánh giá hàng ngày</span><b>${esc(x.daily_evaluation||'—')}</b><span>Ghi chú</span><b>${esc(x.notes||'—')}</b></div><div class="form-actions"><button class="ghost close-modal">Đóng</button>${!isTeacherPortalUser()&&['ADMIN','STAFF','BRANCH_MANAGER'].includes(state.user.role)?'<button class="primary class-detail-edit">Sửa</button>':''}</div></div>`;
     document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();const edit=wrap.querySelector('.class-detail-edit');if(edit)edit.onclick=()=>{wrap.remove();classEditModal(id);};
   } catch(err){toast(err.message);}
 }
@@ -2691,7 +2697,7 @@ async function classEditModal(id){
 function downloadCsv(url, name){const link=document.createElement('a');link.href=url;link.download=name;document.body.append(link);link.click();link.remove();}
 async function attendance(el){
   const [classesList,studentsList,records]=await Promise.all([load('/api/classes','classes'),load('/api/students','students'),load('/api/attendance','attendance')]);
-  const canMark=['ADMIN','STAFF','TEACHER'].includes(state.user.role);
+  const canMark=isTeacherPortalUser()||['ADMIN','STAFF'].includes(state.user.role);
   const columns=[
     {label:'Ngày',key:'session_date'},
     {label:'Lớp',key:'class_code'},
@@ -2762,7 +2768,7 @@ function timetableWeekMarkup(rows, weekStart, canCreate){
 }
 async function timetable(el){
   const list=await load('/api/timetable','timetable');
-  const canCreate=['ADMIN','STAFF','TEACHER'].includes(state.user.role);
+  const canCreate=isTeacherPortalUser()||['ADMIN','STAFF'].includes(state.user.role);
   const actions=canCreate?'<button class="primary" id="add-timetable">Thêm buổi học</button><button class="ghost" id="export-timetable">Xuất CSV</button>':'';
   if(!state.timetableWeekStart)state.timetableWeekStart=dateKey(mondayOf(new Date()));
   const weekStart=mondayOf(state.timetableWeekStart);
@@ -2838,7 +2844,7 @@ async function evaluations(el){
     $('#evaluation-retry')?.addEventListener('click',()=>render());
     return;
   }
-  const canWrite=['ADMIN','STAFF','TEACHER'].includes(state.user?.role);
+  const canWrite=isTeacherPortalUser()||['ADMIN','STAFF'].includes(state.user?.role);
   const statusMarkup=`<div class="filter-strip evaluation-filters"><label>Trạng thái lớp<select id="evaluation-class-status"><option value="ACTIVE">Đang học</option><option value="COMPLETED">Đã học</option><option value="ALL">Tất cả</option></select></label><label>Lớp<select id="evaluation-class-filter"><option value="">Chọn lớp</option></select></label><label>Buổi học<select id="evaluation-session-filter" disabled><option value="">Chọn buổi học</option></select></label></div>`;
   el.innerHTML=head('Đánh giá hàng ngày','Chọn lớp và buổi học, sau đó chấm từng học viên hoặc đánh giá nhanh cả lớp.')+statusMarkup+'<div id="evaluation-session-panel"><div class="card empty">Chọn lớp để xem các buổi học.</div></div>';
   const panel=$('#evaluation-session-panel'), classSelect=$('#evaluation-class-filter'), sessionSelect=$('#evaluation-session-filter'), classStatus=$('#evaluation-class-status');
@@ -2966,9 +2972,9 @@ async function tests(el){
     $('#test-retry')?.addEventListener('click',()=>render());
     return;
   }
-  const canCreate=['ADMIN','TEACHER'].includes(state.user.role)||(state.user.role==='STAFF'&&canAction('create'));
+  const canCreate=isTeacherPortalUser()||state.user.role==='ADMIN'||(state.user.role==='STAFF'&&canAction('create'));
   const hasClasses=classesList.length>0;
-  const canStartClass=!hasClasses&&canCreate&&state.user.role!=='TEACHER';
+  const canStartClass=!hasClasses&&canCreate&&!isTeacherPortalUser();
   const action=hasClasses&&canCreate?'<button class="primary" id="add-test">Tạo bài kiểm tra</button>':canStartClass?`<button class="primary" id="test-prerequisite">${coursesList.length?'Tạo lớp trước':'Tạo khóa học trước'}</button>`:'';
   const testColumns=[{label:'Ngày',key:'test_date'},{label:'Tên',key:'name'},{label:'Lớp',key:'class_code'},{label:'Điểm tối đa',key:'max_score'},{label:'Trạng thái',key:'status'},{label:'Kết quả',key:'result_count'},{label:'Thao tác',render:x=>`<button class="small-action test-results" data-id="${x.id}">${canCreate?'Nhập / xem':'Xem kết quả'}</button>`}];
   el.innerHTML=head('Kiểm tra','Bài kiểm tra và số kết quả đã nhập.',action)+(!hasClasses?`<div class="card empty assessment-prerequisite" role="status"><p>${canStartClass?'Muốn tạo bài kiểm tra, cần có khóa học và lớp học trước.':'Chưa có lớp được phân công để hiển thị bài kiểm tra.'}</p></div>`:'')+`<div class="filter-strip"><label>Lớp<select id="test-class-filter"><option value="">Tất cả</option>${classesList.map(x=>`<option value="${x.code}">${esc(x.code)} — ${esc(x.course_name)}</option>`).join('')}</select></label><label>Trạng thái<select id="test-status-filter"><option value="">Tất cả</option>${['DRAFT','OPEN','CLOSED'].map(x=>`<option value="${x}">${x}</option>`).join('')}</select></label><label>Từ ngày<input id="test-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="test-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><button class="ghost" id="test-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('bài kiểm tra',testColumns,list);
@@ -2991,9 +2997,9 @@ async function homework(el){
     return;
   }
   const role=state.user.role;
-  const canManage=['ADMIN','TEACHER'].includes(role)||(role==='STAFF'&&canAction('create'));
-  const canGrade=['ADMIN','TEACHER'].includes(role)||(role==='STAFF'&&canAction('update'));
-  const canComment=['ADMIN','TEACHER','STUDENT'].includes(role)||(role==='STAFF'&&canAction('update'));
+  const canManage=isTeacherPortalUser()||role==='ADMIN'||(role==='STAFF'&&canAction('create'));
+  const canGrade=isTeacherPortalUser()||role==='ADMIN'||(role==='STAFF'&&canAction('update'));
+  const canComment=isTeacherPortalUser()||['ADMIN','TEACHER','STUDENT'].includes(role)||(role==='STAFF'&&canAction('update'));
   const hasClasses=classesList.length>0;
   const savedClass=classesList.some(x=>String(x.id)===String(homeworkScreenState.classId))?String(homeworkScreenState.classId):String(classesList[0]?.id||'');
   homeworkScreenState.classId=savedClass;
@@ -3010,7 +3016,7 @@ async function homework(el){
     if(homeworkScreenState.tab==='assignments'&&assignmentView&&!assignmentView.dataset.loaded)renderHomeworkAssignments(assignmentView,classesList,coursesList,canManage);
   }));
   if(!hasClasses){
-    const canStartClass=canManage&&role!=='TEACHER';
+    const canStartClass=canManage&&!isTeacherPortalUser();
     sessionView.innerHTML=`<div class="card empty assessment-prerequisite" role="status"><p>${canStartClass?'Muốn theo dõi bài tập, hãy tạo khóa học và lớp học trước.':'Chưa có lớp học được phân công để hiển thị.'}</p>${canStartClass?`<button class="primary" id="homework-prerequisite">${coursesList.length?'Tạo lớp học trước':'Tạo khóa học trước'}</button>`:''}</div>`;
     $('#homework-prerequisite')?.addEventListener('click',()=>navigate(coursesList.length?'/training/class/create':'/training/course'));
   }else{
@@ -4422,7 +4428,7 @@ async function callHistoryEditModal(id){try{const rows=(await api('/api/call-his
 async function callHistory(el){const list=await load('/api/call-history','call-history'),canEdit=['ADMIN','STAFF'].includes(state.user.role);const cols=[{label:'No.',render:x=>esc(x.id)},{label:'Số điện thoại',key:'phone'},{label:'Họ tên',key:'full_name'},{label:'Liên kết',render:x=>esc(x.linked_student_name?`HV: ${x.linked_student_code} — ${x.linked_student_name}`:x.linked_customer_name?`KH: ${x.linked_customer_code} — ${x.linked_customer_name}`:'—')},{label:'Quyền',key:'party_role'},{label:'Loại cuộc gọi',key:'call_type'},{label:'Nhân viên',key:'staff_name'},{label:'Ghi chú',key:'note'},{label:'Trạng thái',key:'status'},{label:'Thời lượng cuộc gọi',render:x=>x.duration_seconds==null?'—':`${esc(x.duration_seconds)}s`},{label:'Ghi âm',key:'recording_ref'},{label:'Thời gian',render:x=>esc(x.called_at||x.created_at||'—')},{label:'Công cụ',render:x=>canEdit?`<button class="small-action call-history-edit" data-id="${x.id}">Sửa</button>`:'—'}];const actions=canEdit?'<button class="primary" id="add-call-history">Ghi log cuộc gọi</button><button class="ghost" id="export-call-history">Xuất CSV</button>':'';el.innerHTML=head('Lịch sử cuộc gọi','Theo dõi cuộc gọi gắn với học viên và khách hàng.',actions)+`<div class="filter-strip"><label>Tất cả / trạng thái<select id="call-status-filter"><option value="">Tất cả</option><option>CONNECTED</option><option>MISSED</option><option>FOLLOW_UP</option></select></label><label>Từ ngày<input id="call-date-from" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Đến ngày<input id="call-date-to" type="text" inputmode="numeric" placeholder="dd/mm/yyyy" data-date-input></label><label>Tìm kiếm<input id="call-query" placeholder="Số điện thoại, họ tên, hồ sơ…"></label><button class="ghost" id="call-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('lịch sử cuộc gọi',cols,list);$('#add-call-history')?.addEventListener('click',callHistoryModal);const build=v=>{const q=new URLSearchParams();if(v['call-query'])q.set('q',v['call-query']);if(v['call-status-filter'])q.set('status',v['call-status-filter']);if(v['call-date-from'])q.set('date_from',v['call-date-from']);if(v['call-date-to'])q.set('date_to',v['call-date-to']);return q;};$('#export-call-history')?.addEventListener('click',()=>{const v=Object.fromEntries(['call-query','call-status-filter','call-date-from','call-date-to'].map(id=>[id,$(`#${id}`)?.value||'']));const q=build(v);downloadCsv('/api/export/call-history'+(q.toString()?'?'+q:''),'call-history.csv');});const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;attachServerTableFilters(el,tableId,['call-query','call-status-filter','call-date-from','call-date-to','call-filter-clear'],'/api/call-history',build,'call-history');el.onclick=e=>{const b=e.target.closest('.call-history-edit');if(b&&canEdit)callHistoryEditModal(b.dataset.id);};}
 async function timetableModal(){const [classesList,slotsList,roomsPayload]=await Promise.all([state.data.classes?Promise.resolve(state.data.classes):load('/api/classes','classes'),load('/api/session-slots','session-slots'),api('/api/classrooms?status=ACTIVE')]);const rooms=roomsPayload.data||[];const wrap=formModal('Thêm buổi học','/api/timetable',[{name:'class_id',label:'Lớp',options:classesList.map(x=>({value:x.id,label:`${x.code} — ${x.course_name}`}))},{name:'session_slot_id',label:'Ca học',required:false,options:[{value:'',label:'Không chọn ca'},...slotsList.filter(x=>x.status==='ACTIVE').map(x=>({value:x.id,label:`${x.code} — ${x.name} (${x.start_time}–${x.end_time})`,slot:x}))]},{name:'session_date',label:'Ngày',type:'text',inputmode:'numeric',placeholder:'dd/mm/yyyy',dateInput:true},{name:'start_time',label:'Bắt đầu',type:'time'},{name:'end_time',label:'Kết thúc',type:'time'},{name:'classroom_id',label:'Phòng',required:false,options:[{value:'',label:'Chưa xếp phòng'},...rooms.map(room=>({value:room.id,label:room.name}))]}], 'Đã tạo buổi học');const slotSelect=wrap.querySelector('[name="session_slot_id"]');slotSelect?.addEventListener('change',()=>{const slot=slotsList.find(x=>String(x.id)===String(slotSelect.value));if(!slot)return;wrap.querySelector('[name="start_time"]').value=slot.start_time;wrap.querySelector('[name="end_time"]').value=slot.end_time;});}
 async function timetableEditModal(id){
-  const canAssignTeacher=canReadRoute('/training/timetable')&&canAction('update');
+  const canAssignTeacher=!isTeacherPortalUser()&&canReadRoute('/training/timetable')&&canAction('update');
   const [list,slotsList,roomsPayload,teachersList]=await Promise.all([state.data.timetable?Promise.resolve(state.data.timetable):load('/api/timetable','timetable'),load('/api/session-slots','session-slots'),api('/api/classrooms'),canAssignTeacher?load('/api/teachers?status=ACTIVE','timetable-edit-teachers'):Promise.resolve([])]);
   const x=list.find(row=>String(row.id)===String(id));if(!x){toast('Không tìm thấy buổi học');return;}
   const rooms=roomsPayload.data||[];

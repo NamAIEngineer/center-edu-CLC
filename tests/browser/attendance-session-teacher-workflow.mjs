@@ -109,6 +109,23 @@ try {
     dbPath, String(assigned.id), String(assignedSession.id),
   ], { stdio: 'ignore' });
 
+  const staffTeacher = (await api(admin, '/api/staff', { method: 'POST', body: {
+    fullname: 'A10 Nhân viên có quyền giáo viên', username: 'a10_staff_teacher',
+    email: 'a10-staff-teacher@example.test', password, branch_id: branch.id, roles: ['Giáo viên'],
+  } })).data;
+  const staffStudent = (await api(admin, '/api/students', { method: 'POST', body: {
+    student_code: 'A10-STAFF-TEACHER-STUDENT', full_name: 'A10 Học viên của nhân viên giáo viên',
+    email: 'a10-staff-teacher-student@example.test', phone: '0900000011', branch_id: branch.id,
+  } })).data;
+  const staffClass = (await api(admin, '/api/classes', { method: 'POST', body: {
+    course_id: course.id, code: 'A10-STAFF-TEACHER-CLASS', name: 'Lớp dành cho nhân viên có quyền giáo viên',
+    status: 'OPEN', teacher_id: staffTeacher.id, branch_id: branch.id,
+  } })).data;
+  await api(admin, `/api/classes/${staffClass.id}/enrollments`, { method: 'POST', body: { student_id: staffStudent.id } });
+  const staffSession = (await api(admin, '/api/timetable', { method: 'POST', body: {
+    class_id: staffClass.id, session_date: assignedDate, start_time: '11:00', end_time: '12:00', room: 'A10 Staff Room',
+  } })).data;
+
   const teacher = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'vi-VN', timezoneId });
   observePage(teacher);
   const screenshot = async name => {
@@ -233,6 +250,48 @@ try {
   await primaryCard.getByRole('button', { name: 'Lưu điểm danh' }).click();
   await primaryCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
 
+  const staffTeacherPage = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'vi-VN', timezoneId });
+  observePage(staffTeacherPage);
+  const staffTeacherScreenshot = async name => {
+    if (!captureDir) return;
+    await staffTeacherPage.locator('.request-feedback').waitFor({ state: 'hidden' }).catch(() => {});
+    await staffTeacherPage.screenshot({ path: join(captureDir, name), fullPage: true });
+  };
+  await login(staffTeacherPage, 'a10_staff_teacher');
+  await staffTeacherPage.locator('#reference-nav .nav-rail-group').first().waitFor({ state: 'attached' });
+  const staffTeacherNav = await staffTeacherPage.locator('#reference-nav').innerText();
+  assert.match(staffTeacherNav, /Đào tạo|Lớp học|Điểm danh/, 'staff teacher permission should expose training navigation');
+  assert.doesNotMatch(staffTeacherNav, /CRM|Sale|Tài chính/, 'teacher-only staff should not gain other staff modules');
+  assert.equal(await staffTeacherPage.evaluate(() => CenterEdu.state.user.role), 'STAFF', 'teacher permission must not change the account role');
+  assert.deepEqual(await staffTeacherPage.evaluate(() => CenterEdu.state.user.permission_groups), ['Giáo viên']);
+  await staffTeacherPage.evaluate(() => navigate('/training/attendance'));
+  const staffAttendance = staffTeacherPage.locator('.attendance-roster-card');
+  await staffAttendance.waitFor({ state: 'visible' });
+  const staffClassSelect = staffAttendance.locator('select[aria-label="Lớp"]');
+  const staffClassOptions = await staffClassSelect.locator('option').evaluateAll(options => options.map(option => option.value));
+  assert.ok(staffClassOptions.includes(String(staffClass.id)), 'assigned staff-teacher class should be selectable');
+  assert.ok(!staffClassOptions.includes(String(classroom.id)), 'another teacher class must not be selectable');
+  await staffClassSelect.selectOption(String(staffClass.id));
+  await staffAttendance.locator('input[aria-label="Ngày"]').fill(assignedDate);
+  await staffAttendance.getByText(staffStudent.full_name).waitFor();
+  assert.equal(await staffAttendance.getByText(student.full_name).count(), 0, 'another teacher roster must stay hidden');
+  await staffTeacherScreenshot('10-staff-teacher-assigned-roster.png');
+  await staffAttendance.locator('select[data-roster-index="0"]').selectOption('PRESENT');
+  await staffAttendance.locator('input[data-roster-index="0"]').fill('A10 staff teacher attendance');
+  await staffAttendance.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  await staffAttendance.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
+  await staffTeacherScreenshot('11-staff-teacher-attendance-saved.png');
+  await staffTeacherPage.reload();
+  await staffTeacherPage.locator('#main-view:not([hidden])').waitFor();
+  await staffTeacherPage.evaluate(() => navigate('/training/attendance'));
+  const staffAttendanceReloaded = staffTeacherPage.locator('.attendance-roster-card');
+  await staffAttendanceReloaded.locator('select[aria-label="Lớp"]').selectOption(String(staffClass.id));
+  await staffAttendanceReloaded.locator('input[aria-label="Ngày"]').fill(assignedDate);
+  await staffAttendanceReloaded.getByText(staffStudent.full_name).waitFor();
+  assert.equal(await staffAttendanceReloaded.locator('select[data-roster-index="0"]').inputValue(), 'PRESENT');
+  assert.equal(await staffAttendanceReloaded.locator('input[data-roster-index="0"]').inputValue(), 'A10 staff teacher attendance');
+  await staffTeacherScreenshot('12-staff-teacher-attendance-reloaded.png');
+
   const mobileTeacher = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'vi-VN', timezoneId });
   observePage(mobileTeacher);
   const mobileScreenshot = async name => {
@@ -301,7 +360,7 @@ try {
     '403 /api/screen-specs?route=/sale/potential/index',
   ].sort(), 'only the intentionally denied teacher business routes and out-of-assignment roster request may fail');
   assert.deepEqual(errors, [], 'unexpected browser errors');
-  console.log('PASS A10 assigned-session attendance, homework and departure persist; teacher access stays scoped; the 390px roster displays and saves every labeled field after reload');
+  console.log('PASS A10 TEACHER and STAFF+Giáo viên assignments stay scoped; attendance/homework/departure persist; the 390px roster displays and saves every labeled field after reload');
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');

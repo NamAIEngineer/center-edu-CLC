@@ -178,34 +178,35 @@ try {
   assert.equal(await page.evaluate(() => document.activeElement?.id), 'add-staff', 'Escape should close the modal and restore focus to its opener');
   await page.locator('#add-staff').click();
   const roleInputs = dialog.locator('.staff-permission-options input[type=checkbox]');
-  assert.equal(await roleInputs.count(), 8, 'admin should be able to grant each of the eight permission groups');
+  assert.equal(await roleInputs.count(), 9, 'admin should be able to grant each of the nine permission groups');
   await page.getByLabel('Quản lý trung tâm').check();
   await page.getByLabel('Quản lý tài chính').check();
   await page.getByLabel('Quản lý khách hàng tiềm năng').check();
   await page.getByLabel('Quản lý đào tạo').check();
   await page.getByLabel('Giám đốc trung tâm').check();
-  assert.equal(await dialog.locator('[name=roles]:checked').count(), 5, 'five permission groups must stay selected through ordinary independent clicks');
-  assert.match(await dialog.locator('.staff-permission-summary').textContent(), /5 nhóm quyền đã chọn/);
-  await screenshot(page, '02-admin-create-five-groups-selected.png');
+  await page.getByLabel('Giáo viên').check();
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 6, 'six permission groups must stay selected through ordinary independent clicks');
+  assert.match(await dialog.locator('.staff-permission-summary').textContent(), /6 nhóm quyền đã chọn/);
+  await screenshot(page, '02-admin-create-six-groups-selected.png');
 
   await page.setViewportSize({ width: 390, height: 844 });
   await dialog.locator('.staff-permission-field').scrollIntoViewIfNeeded();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mobile permission form should not overflow horizontally');
   const mobilePermissionColumns = await dialog.locator('.staff-permission-options').evaluate(element => getComputedStyle(element).gridTemplateColumns.split(/\s+/).length);
   assert.equal(mobilePermissionColumns, 1, 'permission choices should be a single readable column on mobile');
-  assert.equal(await dialog.locator('[name=roles]:checked').count(), 5, 'all admin-selected groups should remain selected after switching to mobile');
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 6, 'all admin-selected groups should remain selected after switching to mobile');
   const financePermission = dialog.getByLabel('Quản lý tài chính');
   await financePermission.uncheck();
-  assert.equal(await dialog.locator('[name=roles]:checked').count(), 4, 'tapping one permission off should preserve the other mobile selections');
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 5, 'tapping one permission off should preserve the other mobile selections');
   await financePermission.check();
-  assert.equal(await dialog.locator('[name=roles]:checked').count(), 5, 'tapping the permission back on should restore the independent selection');
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 6, 'tapping the permission back on should restore the independent selection');
   const supportPermission = dialog.getByLabel('Hỗ trợ khách hàng');
   await supportPermission.focus();
   await page.keyboard.press('Space');
-  assert.equal(await dialog.locator('[name=roles]:checked').count(), 6, 'Space should select a focused permission without clearing existing choices');
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 7, 'Space should select a focused permission without clearing existing choices');
   await page.keyboard.press('Space');
-  assert.equal(await dialog.locator('[name=roles]:checked').count(), 5, 'Space should independently toggle the focused permission off');
-  await screenshot(page, '03-admin-create-five-groups-mobile.png');
+  assert.equal(await dialog.locator('[name=roles]:checked').count(), 6, 'Space should independently toggle the focused permission off');
+  await screenshot(page, '03-admin-create-six-groups-mobile.png');
 
   const suffix = String(Date.now());
   const managerUsername = `QA-MANAGER-${suffix}`;
@@ -227,7 +228,7 @@ try {
   await dialog.waitFor({ state: 'detached' });
   await page.unroute(staffApiRoute);
   assert.equal(staffCreateRequests, 1, 'rapid repeated clicks should submit the staff form only once');
-  const expectedRoles = ['Quản lý khách hàng tiềm năng', 'Quản lý tài chính', 'Quản lý trung tâm', 'Quản lý đào tạo', 'Giám đốc trung tâm'];
+  const expectedRoles = ['Quản lý khách hàng tiềm năng', 'Quản lý tài chính', 'Quản lý trung tâm', 'Quản lý đào tạo', 'Giám đốc trung tâm', 'Giáo viên'];
   const manager = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
   assert.ok(manager?.id, 'admin should save a staff account with multiple permission groups');
   assert.deepEqual([...manager.roles].sort(), [...expectedRoles].sort(), 'both administrator-selected groups should be stored by the API');
@@ -238,7 +239,7 @@ try {
   const editDialog = page.locator('.modal-backdrop');
   await editDialog.waitFor();
   const editRoles = editDialog.locator('.staff-permission-options input[type=checkbox]');
-  assert.equal(await editRoles.count(), 8, 'admin should be able to edit permission groups for an existing staff account');
+  assert.equal(await editRoles.count(), 9, 'admin should be able to edit permission groups for an existing staff account');
   assert.deepEqual(await editDialog.locator('[name=roles]:checked').evaluateAll(items => items.map(item => item.value).sort()), [...expectedRoles].sort(), 'existing permission groups should be loaded as selected');
   await screenshot(page, '03-admin-edit-existing-staff-permissions.png');
   await editDialog.getByLabel('Quản lý tài chính').uncheck();
@@ -247,7 +248,7 @@ try {
   await editDialog.locator('form button.primary').click();
   await editDialog.waitFor({ state: 'detached' });
   let managerAfterEdit = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), managerUsername);
-  const remainingRoles = ['Quản lý trung tâm', 'Quản lý đào tạo'];
+  const remainingRoles = ['Quản lý trung tâm', 'Quản lý đào tạo', 'Giáo viên'];
   assert.deepEqual(managerAfterEdit.roles, remainingRoles, 'admin edit should persist the selected group change');
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('#main-view:not([hidden])').waitFor();
@@ -294,7 +295,7 @@ try {
     return dialog && Number.parseFloat(getComputedStyle(dialog).opacity) >= 0.99;
   });
   const managerEditRoles = managerEditDialog.locator('.staff-permission-options input[type=checkbox]');
-  assert.equal(await managerEditRoles.count(), 2, 'a staff manager should only see the two permission groups currently granted to that account');
+  assert.equal(await managerEditRoles.count(), 3, 'a staff manager should only see the three permission groups currently granted to that account');
   assert.deepEqual(
     await managerEditDialog.locator('[name=roles]:checked').evaluateAll(items => items.map(item => item.value)),
     ['Quản lý trung tâm'],
@@ -342,6 +343,7 @@ try {
   const revokeDialog = page.locator('.modal-backdrop');
   await revokeDialog.waitFor();
   await revokeDialog.getByLabel('Quản lý đào tạo').uncheck();
+  await revokeDialog.getByLabel('Giáo viên').uncheck();
   await revokeDialog.locator('form button.primary').click();
   await revokeDialog.waitFor({ state: 'detached' });
   const remainingRolesAfterRevocation = ['Quản lý trung tâm'];

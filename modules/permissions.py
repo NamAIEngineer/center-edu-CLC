@@ -22,6 +22,7 @@ STAFF_PERMISSION_GROUPS = (
     "Giám đốc trung tâm",
     "Quản lý đào tạo",
     "Đào tạo không ghi danh",
+    "Giáo viên",
 )
 
 
@@ -54,6 +55,10 @@ _STAFF_GROUP_ROUTES = {
     "Quản lý khách hàng tiềm năng": ("/crm/*", "/dashboard/crm", "/report/crm/*"),
     "Hỗ trợ khách hàng": ("/cso/*", "/report/crm/customer_care*"),
     "Đào tạo không ghi danh": ("/training/*", "/dashboard/training", "/report/training/*"),
+    # A teacher-capable staff account shares the existing teacher screens.
+    # API authorization narrows the data and writes to assigned classes and
+    # sessions; this route entry only makes those screens discoverable.
+    "Giáo viên": _TEACHER_READ_ROUTES,
 }
 _ENROLLMENT_ROUTES = ("/training/pending_enrollment/*", "/training/class_enroll_trail_wait")
 
@@ -92,7 +97,11 @@ def policy_for_role(role: str | None, groups: tuple[str, ...] | list[str] = ()) 
             denied.extend(_TRAINING_FINANCIAL_REPORTS)
         if "Đào tạo không ghi danh" in valid_groups and "Quản lý đào tạo" not in valid_groups:
             denied.extend(_ENROLLMENT_ROUTES)
-        actions = ("read", "create", "update", "delete", "import", "export") if valid_groups else ("read",)
+        actions = (
+            ("read",) if valid_groups == {"Giáo viên"}
+            else ("read", "create", "update", "delete", "import", "export") if valid_groups
+            else ("read",)
+        )
         policy = RolePolicy(tuple(dict.fromkeys(routes)), actions, tuple(denied))
     else:
         policy = _POLICIES.get(normalized, RolePolicy((), ()))

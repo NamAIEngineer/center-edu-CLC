@@ -2392,6 +2392,14 @@ class CenterEduService:
     def branch_scope(self, user: sqlite3.Row) -> Dict[str, Any]:
         actor = self.branch_actor(user)
         branches = self.branch_store.branches(actor) if actor is not None else []
+        if _staff_teacher_only(user):
+            assigned = {
+                int(row[0]) for row in self.db.execute(
+                    "SELECT branch_id FROM bm_entity_scopes WHERE entity='staff' AND entity_id=? AND tenant_id=?",
+                    (int(user["id"]), int(actor.tenant_id) if actor is not None else 1),
+                ).fetchall()
+            }
+            branches = [branch for branch in branches if int(branch["id"]) in assigned]
         return {
             "tenant_id": int(actor.tenant_id) if actor is not None else 1,
             "role": str(user["role"]),
@@ -4841,8 +4849,15 @@ class CenterEduService:
         branch_id: Any = None,
     ) -> List[Dict[str, Any]]:
         require_role(actor, "ADMIN", "STAFF", "BRANCH_MANAGER")
-        filters = ["role='TEACHER'"]
-        params: List[Any] = []
+        teacher_staff_ids = [
+            int(row["id"]) for row in self.db.execute("SELECT * FROM users WHERE role='STAFF'").fetchall()
+            if "Giáo viên" in staff_permission_groups(row)
+        ]
+        role_filter = "role='TEACHER'"
+        if teacher_staff_ids:
+            role_filter += " OR (role='STAFF' AND id IN (" + ",".join("?" for _ in teacher_staff_ids) + "))"
+        filters = ["(" + role_filter + ")"]
+        params: List[Any] = list(teacher_staff_ids)
         if query:
             needle = f"%{clean_text(query, 120)}%"
             filters.append("(full_name LIKE ? OR email LIKE ? OR phone LIKE ? OR account_code LIKE ?)")
@@ -5510,6 +5525,11 @@ class CenterEduService:
                 entity="staff", entity_id=staff_id, tenant_id=branch_actor.tenant_id,
                 branch_id=branch_ids[0], commit=False,
             )
+            if "Giáo viên" in permissions:
+                self.branch_store.map_entity(
+                    entity="teacher", entity_id=staff_id, tenant_id=branch_actor.tenant_id,
+                    branch_id=branch_ids[0], commit=False,
+                )
         self.audit(actor["id"], "CREATE", "staff", staff_id, {"username": username, "role": role}, commit=False)
         self.db.commit()
         return self._staff_row(self.db.execute("SELECT * FROM users WHERE id=?", (staff_id,)).fetchone())
@@ -5619,6 +5639,13 @@ class CenterEduService:
         if branch_actor is not None:
             self.db.execute("DELETE FROM bm_entity_scopes WHERE entity='staff' AND entity_id=?", (parsed,))
             self.branch_store.map_entity(entity="staff", entity_id=parsed, tenant_id=branch_actor.tenant_id, branch_id=branch_ids[0], commit=False)
+            self.db.execute("DELETE FROM bm_entity_scopes WHERE entity='teacher' AND entity_id=?", (parsed,))
+            effective_permissions = changed_permissions if changed_permissions is not None else list(staff_permission_groups(current))
+            if current["role"] == "STAFF" and "Giáo viên" in effective_permissions:
+                self.branch_store.map_entity(
+                    entity="teacher", entity_id=parsed, tenant_id=branch_actor.tenant_id,
+                    branch_id=branch_ids[0], commit=False,
+                )
             if str(current["role"]).upper() == "BRANCH_MANAGER":
                 self.db.execute("DELETE FROM bm_manager_assignments WHERE user_id=? AND tenant_id=?", (parsed, branch_actor.tenant_id))
                 for branch_id in branch_ids:
@@ -6844,26 +6871,44 @@ class CenterEduService:
         return {"id": course["id"], "deleted": True}
 
     @staticmethod
+    def _teacher_branch_match_sql(class_id_expression: str) -> str:
+        return (
+            f"(NOT EXISTS (SELECT 1 FROM bm_entity_scopes mapped_teacher "
+            f"WHERE mapped_teacher.entity='teacher' AND mapped_teacher.entity_id=?) "
+            # Older classes may not have an entity-scope row. In that case
+            # an explicit class/session assignment remains authoritative for
+            # legacy teacher accounts; newly managed classes are still bound
+            # to a branch and must match the teacher's mapped branch.
+            f"OR NOT EXISTS (SELECT 1 FROM bm_entity_scopes legacy_class "
+            f"WHERE legacy_class.entity='class' AND legacy_class.entity_id={class_id_expression}) OR EXISTS ("
+            f"SELECT 1 FROM bm_entity_scopes mapped_teacher JOIN bm_entity_scopes mapped_class "
+            f"ON mapped_class.entity='class' AND mapped_class.entity_id={class_id_expression} "
+            f"AND mapped_class.tenant_id=mapped_teacher.tenant_id AND mapped_class.branch_id=mapped_teacher.branch_id "
+            f"WHERE mapped_teacher.entity='teacher' AND mapped_teacher.entity_id=?))"
+        )
+
+    @staticmethod
     def _teacher_session_filter_sql(session_alias: str = "t") -> str:
-        """SQL predicate for any persisted primary, assistant, or added teacher."""
+        """Match an assigned teacher and, when mapped, the same tenant branch."""
         return (
             f"({session_alias}.teacher_id=? OR {session_alias}.assistant_teacher_id=? OR EXISTS ("
             f"SELECT 1 FROM timetable_session_teachers assigned_teacher "
-            f"WHERE assigned_teacher.session_id={session_alias}.id AND assigned_teacher.teacher_id=?))"
+            f"WHERE assigned_teacher.session_id={session_alias}.id AND assigned_teacher.teacher_id=?)) "
+            f"AND {CenterEduService._teacher_branch_match_sql(f'{session_alias}.class_id')}"
         )
 
     @classmethod
     def _teacher_class_filter_sql(cls, class_alias: str = "c") -> str:
-        """SQL predicate for a class teacher or any non-cancelled session teacher."""
+        """SQL predicate for a class/session teacher inside that teacher's branch."""
         return (
-            f"({class_alias}.teacher_id=? OR EXISTS (SELECT 1 FROM timetable_sessions assigned "
+            f"(({class_alias}.teacher_id=? AND {cls._teacher_branch_match_sql(f'{class_alias}.id')}) OR EXISTS (SELECT 1 FROM timetable_sessions assigned "
             f"WHERE assigned.class_id={class_alias}.id AND assigned.status<>'CANCELLED' AND "
             f"{cls._teacher_session_filter_sql('assigned')}))"
         )
 
     @staticmethod
     def _teacher_filter_params(teacher_id: int, *, include_class_teacher: bool = False) -> Tuple[int, ...]:
-        return (int(teacher_id),) * (4 if include_class_teacher else 3)
+        return (int(teacher_id),) * (8 if include_class_teacher else 5)
 
     def classes(
         self,
@@ -7020,6 +7065,8 @@ class CenterEduService:
         ).fetchone()
         if row is None:
             raise AppError(404, "CLASS_NOT_FOUND", "class not found")
+        if actor["role"] == "TEACHER" and not self._teacher_branch_visible(actor, parsed_id):
+            raise AppError(404, "CLASS_NOT_FOUND", "class not found in the teacher's branch")
         if actor["role"] == "TEACHER" and row["teacher_id"] != actor["id"] and self.db.execute(
             "SELECT 1 FROM timetable_sessions assigned WHERE assigned.class_id=? AND assigned.status<>'CANCELLED' AND "
             + self._teacher_session_filter_sql("assigned") + " LIMIT 1",
@@ -7182,6 +7229,7 @@ class CenterEduService:
         field: str,
         *,
         actor: Optional[sqlite3.Row] = None,
+        class_id: Any = None,
         allow_inactive_ids: Iterable[int] = (),
     ) -> Optional[int]:
         if value in (None, ""):
@@ -7190,9 +7238,16 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", f"{field} không hợp lệ")
         teacher_id = self._integer(value, field, minimum=1)
         teacher = self.db.execute(
-            "SELECT id,active FROM users WHERE id=? AND role='TEACHER'", (teacher_id,)
+            "SELECT * FROM users WHERE id=? AND role IN ('TEACHER','STAFF')", (teacher_id,)
         ).fetchone()
         allowed_inactive = {int(item) for item in allow_inactive_ids if item is not None}
+        retained_revoked_staff = bool(
+            teacher is not None and teacher["role"] == "STAFF"
+            and "Giáo viên" not in staff_permission_groups(teacher)
+            and teacher_id in allowed_inactive
+        )
+        if teacher is not None and teacher["role"] == "STAFF" and "Giáo viên" not in staff_permission_groups(teacher) and not retained_revoked_staff:
+            teacher = None
         if teacher is None or (not teacher["active"] and teacher_id not in allowed_inactive):
             raise AppError(404, "TEACHER_NOT_FOUND", "Giáo viên không tồn tại hoặc đã ngừng hoạt động")
         if actor is not None:
@@ -7209,7 +7264,28 @@ class CenterEduService:
                 in_scope = False
             if not in_scope:
                 raise AppError(404, "TEACHER_NOT_FOUND", "Giáo viên không tồn tại trong phạm vi trung tâm")
+        if teacher is not None and teacher["role"] == "STAFF" and not retained_revoked_staff and class_id not in (None, ""):
+            class_scope = self.db.execute(
+                "SELECT tenant_id,branch_id FROM bm_entity_scopes WHERE entity='class' AND entity_id=?",
+                (int(class_id),),
+            ).fetchone()
+            teacher_scope = self.db.execute(
+                "SELECT 1 FROM bm_entity_scopes WHERE entity='teacher' AND entity_id=? AND tenant_id=? AND branch_id=?",
+                (teacher_id, class_scope["tenant_id"], class_scope["branch_id"]),
+            ).fetchone() if class_scope else None
+            if teacher_scope is None:
+                raise AppError(404, "TEACHER_NOT_FOUND", "Giáo viên không thuộc chi nhánh của lớp")
         return teacher_id
+
+    def _validate_staff_teacher_branch(self, teacher: sqlite3.Row, tenant_id: int, branch_id: int) -> None:
+        """Keep a staff account's teacher capability inside its assigned branch."""
+        if teacher["role"] != "STAFF":
+            return
+        if "Giáo viên" not in staff_permission_groups(teacher) or self.db.execute(
+            "SELECT 1 FROM bm_entity_scopes WHERE entity='teacher' AND entity_id=? AND tenant_id=? AND branch_id=?",
+            (int(teacher["id"]), int(tenant_id), int(branch_id)),
+        ).fetchone() is None:
+            raise AppError(404, "TEACHER_NOT_FOUND", "Giáo viên không thuộc chi nhánh của lớp")
 
     def _read_session_teacher_assignments(self, session: Any) -> List[Dict[str, Any]]:
         """Read normalized teacher rows, falling back to the legacy columns."""
@@ -7259,6 +7335,7 @@ class CenterEduService:
         start_time: str,
         end_time: str,
         actor: Optional[sqlite3.Row],
+        class_id: Any = None,
         primary_teacher_id: Any = None,
         assistant_teacher_id: Any = None,
         allow_inactive_teacher_ids: Iterable[int] = (),
@@ -7290,6 +7367,7 @@ class CenterEduService:
                 raise AppError(400, "VALIDATION_ERROR", f"{field}[{index}].assignment_type is invalid")
             teacher_id = self._resolve_timetable_teacher_assignment(
                 item.get("teacher_id"), f"{field}[{index}].teacher_id", actor=actor,
+                class_id=class_id,
                 allow_inactive_ids=inactive_ids,
             )
             if teacher_id is None:
@@ -7377,6 +7455,7 @@ class CenterEduService:
         inactive_ids = {int(item["teacher_id"]) for item in current}
         return self._validated_session_teacher_assignments(
             raw, start_time=start_time, end_time=end_time, actor=actor,
+            class_id=row["class_id"],
             allow_inactive_teacher_ids=inactive_ids,
         )
 
@@ -7389,6 +7468,7 @@ class CenterEduService:
         allow_inactive_session_slot_ids: Optional[Iterable[int]] = None,
         default_teacher_id: Any = None,
         actor: Optional[sqlite3.Row] = None,
+        class_id: Any = None,
     ) -> Dict[int, Dict[str, Any]]:
         """Validate the two recurring lessons and index them by ISO weekday."""
         if not isinstance(value, list) or len(value) != 2:
@@ -7439,6 +7519,7 @@ class CenterEduService:
                 raise AppError(400, "VALIDATION_ERROR", f"Ghi chú buổi {index} không hợp lệ")
             assignments = self._validated_session_teacher_assignments(
                 item.get("teacher_assignments"), start_time=start, end_time=end, actor=actor,
+                class_id=class_id,
                 primary_teacher_id=item.get("teacher_id", default_teacher_id),
                 assistant_teacher_id=item.get("assistant_teacher_id"),
                 allow_inactive_teacher_ids=inactive_teacher_ids,
@@ -7469,6 +7550,8 @@ class CenterEduService:
                 raise AppError(400, "VALIDATION_ERROR", "Lịch học hằng tuần không thể lưu cùng buổi nhập riêng")
             slots = self._validated_weekly_slots(
                 payload["weekly_slots"], default_teacher_id=payload.get("teacher_id"), actor=actor,
+                # Each generated lesson is validated again against the new
+                # class branch after the class row has been created.
             )
             try:
                 course_id = int(payload.get("course_id"))
@@ -7558,6 +7641,7 @@ class CenterEduService:
                 )
                 assignments = self._validated_session_teacher_assignments(
                     item.get("teacher_assignments"), start_time=start_time, end_time=end_time, actor=actor,
+                    class_id=class_id,
                     primary_teacher_id=item.get("teacher_id", classroom.get("teacher_id")),
                     assistant_teacher_id=item.get("assistant_teacher_id"),
                     field=f"sessions[{index}].teacher_assignments",
@@ -7676,8 +7760,11 @@ class CenterEduService:
                 teacher_id = int(teacher_id)
             except (TypeError, ValueError) as exc:
                 raise AppError(400, "VALIDATION_ERROR", "teacher_id must be numeric") from exc
-            if self.db.execute("SELECT 1 FROM users WHERE id=? AND role='TEACHER' AND active=1", (teacher_id,)).fetchone() is None:
+            teacher = self.db.execute("SELECT * FROM users WHERE id=? AND role IN ('TEACHER','STAFF') AND active=1", (teacher_id,)).fetchone()
+            if teacher is None or teacher["role"] == "STAFF" and "Giáo viên" not in staff_permission_groups(teacher):
                 raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
+            if teacher["role"] == "STAFF":
+                self._validate_staff_teacher_branch(teacher, self.branch_actor(actor).tenant_id, selected_branch)
         try:
             cur = self.db.execute("INSERT INTO classes(course_id,code,name,room,schedule,start_date,end_date,sessions_count,hours,payment_method,max_students,max_students_per_session,absence_max_sessions_class,primary_manager,secondary_manager,daily_evaluation,notes,vn_teacher_sessions,foreign_teacher_sessions,teacher_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (course_id, code, name, room, schedule, start_date, end_date, sessions_count, hours, payment_method, max_students, max_students_per_session, absence_max_sessions_class, primary_manager, secondary_manager, daily_evaluation, notes, vn_teacher_sessions, foreign_teacher_sessions, teacher_id, status))
             if commit:
@@ -7751,8 +7838,12 @@ class CenterEduService:
                 teacher_id = int(teacher_id)
             except (TypeError, ValueError) as exc:
                 raise AppError(400, "VALIDATION_ERROR", "teacher_id must be numeric") from exc
-            if self.db.execute("SELECT 1 FROM users WHERE id=? AND role='TEACHER' AND active=1", (teacher_id,)).fetchone() is None:
+            teacher = self.db.execute("SELECT * FROM users WHERE id=? AND role IN ('TEACHER','STAFF') AND active=1", (teacher_id,)).fetchone()
+            if teacher is None or teacher["role"] == "STAFF" and "Giáo viên" not in staff_permission_groups(teacher):
                 raise AppError(404, "TEACHER_NOT_FOUND", "teacher not found")
+            if teacher["role"] == "STAFF":
+                tenant_id = self.branch_actor(actor).tenant_id
+                self._validate_staff_teacher_branch(teacher, tenant_id, int(current["branch_id"]))
         try:
             params: List[Any] = [course_id, code, name, room, schedule, start_date, end_date, sessions_count, hours, payment_method, max_students, max_students_per_session, absence_max_sessions_class, primary_manager, secondary_manager, daily_evaluation, notes, vn_teacher_sessions, foreign_teacher_sessions, teacher_id, status, status_apply_from, current["id"]]
             predicate = "id=?"
@@ -7825,6 +7916,7 @@ class CenterEduService:
             allow_inactive_teacher_ids=existing_teacher_ids,
             allow_inactive_session_slot_ids={int(row["session_slot_id"]) for row in future if row["session_slot_id"] is not None},
             default_teacher_id=class_updates.get("teacher_id", current["teacher_id"]), actor=actor,
+            class_id=current["id"],
         )
         if all_rows and not future:
             raise AppError(409, "NO_FUTURE_SESSIONS", "Lớp không còn buổi học tương lai để đổi lịch")
@@ -8321,11 +8413,11 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "date_from must be before or equal to date_to")
         if user["role"] == "TEACHER":
             filters.append(
-                "(c.teacher_id=? OR EXISTS (SELECT 1 FROM timetable_sessions t "
+                "((c.teacher_id=? AND " + self._teacher_branch_match_sql("c.id") + ") OR EXISTS (SELECT 1 FROM timetable_sessions t "
                 "WHERE t.class_id=a.class_id AND t.session_date=a.session_date "
                 "AND t.status<>'CANCELLED' AND " + self._teacher_session_filter_sql("t") + "))"
             )
-            params.extend((user["id"], *self._teacher_filter_params(int(user["id"]))))
+            params.extend((user["id"], user["id"], user["id"], *self._teacher_filter_params(int(user["id"]))))
         elif user["role"] == "STUDENT":
             filters.append("s.user_id=?")
             params.append(user["id"])
@@ -9057,8 +9149,9 @@ class CenterEduService:
             assigned = self.db.execute(
                 "SELECT 1 FROM timetable_sessions t JOIN classes c ON c.id=t.class_id "
                 "WHERE t.id=? AND (" + self._teacher_session_filter_sql("t") + " OR "
-                "(t.teacher_id IS NULL AND c.teacher_id=?))",
-                (parsed_id, *self._teacher_filter_params(int(actor["id"])), int(actor["id"])),
+                "(t.teacher_id IS NULL AND c.teacher_id=? AND " + self._teacher_branch_match_sql("c.id") + "))",
+                (parsed_id, *self._teacher_filter_params(int(actor["id"])), int(actor["id"]),
+                 int(actor["id"]), int(actor["id"])),
             ).fetchone()
             if assigned is None:
                 raise AppError(403, "FORBIDDEN", "giáo viên không được phân công buổi học này")
@@ -9083,8 +9176,9 @@ class CenterEduService:
         params: List[Any] = [parsed_class_id]
         filters = ["t.class_id=?"]
         if actor["role"] == "TEACHER":
-            filters.append("(" + self._teacher_session_filter_sql("t") + " OR (t.teacher_id IS NULL AND c.teacher_id=?))")
-            params.extend((*self._teacher_filter_params(int(actor["id"])), int(actor["id"])))
+            filters.append("(" + self._teacher_session_filter_sql("t") + " OR (t.teacher_id IS NULL AND c.teacher_id=? AND " + self._teacher_branch_match_sql("c.id") + "))")
+            params.extend((*self._teacher_filter_params(int(actor["id"])), int(actor["id"]),
+                           int(actor["id"]), int(actor["id"])))
         elif actor["role"] == "STUDENT":
             filters.append(
                 "EXISTS (SELECT 1 FROM enrollments e JOIN students s ON s.id=e.student_id "
@@ -12921,6 +13015,8 @@ class CenterEduService:
         classroom = self.db.execute("SELECT * FROM classes WHERE id=?", (parsed_id,)).fetchone()
         if classroom is None:
             raise AppError(404, "CLASS_NOT_FOUND", "class not found")
+        if actor["role"] == "TEACHER" and not self._teacher_branch_visible(actor, parsed_id):
+            raise AppError(404, "CLASS_NOT_FOUND", "class not found in the teacher's branch")
         if actor["role"] == "TEACHER" and classroom["teacher_id"] != actor["id"]:
             assigned = self.db.execute(
                 "SELECT 1 FROM timetable_sessions assigned WHERE assigned.class_id=? "
@@ -12940,10 +13036,18 @@ class CenterEduService:
             "SELECT c.teacher_id, EXISTS (SELECT 1 FROM timetable_sessions t "
             "WHERE t.class_id=c.id AND t.session_date=? AND " + self._teacher_session_filter_sql("t") + " "
             "AND t.status<>'CANCELLED') AS assigned_session "
-            "FROM classes c WHERE c.id=?",
-            (session_date, *self._teacher_filter_params(teacher_id), class_id),
+            "FROM classes c WHERE c.id=? AND " + self._teacher_branch_match_sql("c.id"),
+            (session_date, *self._teacher_filter_params(teacher_id), class_id, teacher_id, teacher_id),
         ).fetchone()
         return bool(row and (row["teacher_id"] == teacher_id or row["assigned_session"]))
+
+    def _teacher_branch_visible(self, actor: sqlite3.Row, class_id: int) -> bool:
+        if actor["role"] != "TEACHER":
+            return True
+        return self.db.execute(
+            "SELECT 1 FROM classes c WHERE c.id=? AND " + self._teacher_branch_match_sql("c.id"),
+            (int(class_id), int(actor["id"]), int(actor["id"])),
+        ).fetchone() is not None
 
     def _class_for_attendance_actor(self, actor: sqlite3.Row, class_id: Any, session_date: Any) -> sqlite3.Row:
         """Resolve a class only when the teacher is assigned to this class/date."""
@@ -12956,6 +13060,8 @@ class CenterEduService:
         classroom = self.db.execute("SELECT * FROM classes WHERE id=?", (parsed_id,)).fetchone()
         if classroom is None:
             raise AppError(404, "CLASS_NOT_FOUND", "class not found")
+        if not self._teacher_branch_visible(actor, parsed_id):
+            raise AppError(404, "CLASS_NOT_FOUND", "class not found in the teacher's branch")
         self.require_entity_scope(actor, "class", parsed_id)
         date = self._date(session_date, "session_date")
         if not self._teacher_can_attend_class_on_date(int(actor["id"]), parsed_id, date):
@@ -13241,7 +13347,7 @@ class CenterEduService:
                 require_staff_group(actor, "Quản lý đào tạo", "Đào tạo không ghi danh")
         assignments = self._validated_session_teacher_assignments(
             payload.get("teacher_assignments"), start_time=start_time, end_time=end_time,
-            actor=actor, primary_teacher_id=teacher_id,
+            actor=actor, class_id=classroom["id"], primary_teacher_id=teacher_id,
             assistant_teacher_id=assistant_teacher_id,
         )
         teacher_id = next((item["teacher_id"] for item in assignments if item["assignment_type"] == "PRIMARY"), None)
@@ -13854,6 +13960,22 @@ def require_staff_finance_api(user: sqlite3.Row, path: str, *, write: bool = Fal
 
 
 _STAFF_READ_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("/api/staff", ("Quản lý trung tâm",)),
+    ("/api/teachers", ("Quản lý trung tâm", "Quản lý đào tạo")),
+    ("/api/parents", ("Quản lý trung tâm",)),
+    # Sale retains the existing full student read selected by the owner. A
+    # teacher-capable account is converted to TEACHER before this check and
+    # receives only students in its assigned classes and branch.
+    ("/api/students", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng", "Quản lý trung tâm", "Quản lý đào tạo", "Giáo viên")),
+    ("/api/courses", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Giáo viên")),
+    ("/api/classrooms", ("Quản lý trung tâm", "Quản lý đào tạo", "Giáo viên")),
+    ("/api/session-slots", ("Quản lý trung tâm", "Quản lý đào tạo", "Giáo viên")),
+    ("/api/attendance", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Giáo viên")),
+    ("/api/timetable", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Giáo viên")),
+    ("/api/evaluations", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Giáo viên")),
+    ("/api/tests", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Giáo viên")),
+    ("/api/test-results", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Giáo viên")),
+    ("/api/homework", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Giáo viên")),
     ("/api/crm/filter-options", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
     ("/api/crm/sale-owners", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
     ("/api/potential-customers/bulk-transfer", ("Quản lý khách hàng tiềm năng",)),
@@ -13863,13 +13985,94 @@ _STAFF_READ_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("/api/pending-enrollments", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
     ("/api/call-history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
     ("/api/callcenter/history", ("Nhân viên sale", "Hỗ trợ khách hàng")),
-    ("/api/homework", ("Quản lý đào tạo", "Đào tạo không ghi danh")),
 )
+
+
+def _teacher_scoped_api(method: str, path: str) -> bool:
+    """HTTP surfaces that already implement teacher assignment scoping."""
+    if method == "GET":
+        patterns = (
+            r"/api/dashboard",
+            # The shared bell endpoint returns tenant-wide categories for
+            # STAFF but an intentionally empty safe projection for TEACHER.
+            # Run it as the teacher role so a teacher-capable staff account
+            # cannot see center-wide enrollment, contract, or invoice alerts.
+            r"/api/notifications",
+            r"/api/classes(?:/[^/]+(?:/(?:students|sessions|modal-(?:close|cancel)))?)?",
+            r"/api/students(?:/[^/]+(?:/classes)?)?",
+            r"/api/courses",
+            r"/api/courses/[^/]+(?:/(?:classes|tests|skills|assignments|syllabus|syllabus/document|lectures|lectures/\d+/file))?",
+            r"/api/classrooms",
+            r"/api/session-slots",
+            r"/api/attendance(?:/departure)?",
+            r"/api/reports/attendance",
+            r"/api/report-engine",
+            r"/api/reports/catalog",
+            r"/api/timetable(?:/week|/\d+(?:/students)?)?",
+            r"/api/evaluations",
+            r"/api/tests(?:/\d+/results)?",
+            r"/api/homework(?:/(?:sessions|submissions|comments|submissions/\d+/attachment))?",
+        )
+    elif method == "POST":
+        patterns = (
+            r"/api/attendance(?:/departure)?",
+            r"/api/timetable(?:/\d+(?:/(?:cancel|reschedule))?)?",
+            r"/api/evaluations",
+            r"/api/tests",
+            r"/api/test-results",
+            r"/api/homework(?:/(?:score|comments))?",
+        )
+    else:
+        return False
+    return any(re.fullmatch(pattern, path) for pattern in patterns)
+
+
+def _staff_teacher_only(user: sqlite3.Row) -> bool:
+    groups = set(staff_permission_groups(user))
+    return user["role"] == "STAFF" and groups == {"Giáo viên"}
+
+
+def _effective_teacher_api_user(user: sqlite3.Row, method: str, path: str) -> sqlite3.Row | Dict[str, Any]:
+    """Reuse TEACHER's existing service checks without changing the account row."""
+    groups = set(staff_permission_groups(user)) if user["role"] == "STAFF" else set()
+    if "Giáo viên" not in groups:
+        return user
+    if _teacher_scoped_api(method, path):
+        # Training managers keep their existing wider training grant. For the
+        # teacher-only capability, all other staff groups remain independent.
+        if groups & {"Quản lý đào tạo", "Đào tạo không ghi danh"}:
+            return user
+        # Several existing CRM groups are explicitly allowed to read student
+        # records. Keep that grant when a staff member also teaches; the
+        # teacher scope still applies to class, session, and roster APIs.
+        if method == "GET" and re.fullmatch(r"/api/students(?:/[^/]+(?:/classes)?)?", path) and groups & {
+            "Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng", "Quản lý trung tâm",
+        }:
+            return user
+        scoped = dict(user)
+        scoped["source_role"] = "STAFF"
+        scoped["role"] = "TEACHER"
+        return scoped
+    safe_shared = {
+        ("GET", "/api/branch-manager/scope"), ("GET", "/api/screen-specs"),
+        ("GET", "/api/_modules"), ("POST", "/api/profile"),
+        ("POST", "/api/auth/change-password"), ("POST", "/api/auth/logout"),
+    }
+    if _staff_teacher_only(user) and (method, path) not in safe_shared:
+        raise AppError(403, "FORBIDDEN", "Giáo viên chỉ được dùng các chức năng đào tạo đã phân công")
+    return user
 
 
 def require_staff_read_api(user: sqlite3.Row, path: str) -> None:
     """Keep CRM and follow-up PII reads aligned with the visible staff groups."""
     if user["role"] != "STAFF":
+        return
+    # Sales can use the existing enrollment roster lookup while helping a
+    # prospect choose a class. The service deliberately omits parent contact
+    # fields for STAFF, and the general class catalog/detail endpoints remain
+    # restricted to training groups.
+    if re.fullmatch(r"/api/classes/\d+/students", path):
+        require_staff_group(user, "Nhân viên sale", "Quản lý đào tạo", "Đào tạo không ghi danh")
         return
     for prefix, groups in _STAFF_READ_GROUPS:
         if path == prefix or path.startswith(prefix + "/"):
@@ -14129,6 +14332,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                     self.serve_static(path.lstrip("/"))
                 return
             user, _ = self.current_user()
+            user = _effective_teacher_api_user(user, "GET", path)
             if user["role"] == "PARENT":
                 if path == "/api/parent/children":
                     self.send_json(200, {"ok": True, "data": self.service.parent_children(user)})
@@ -15162,6 +15366,7 @@ class RequestHandler(BaseHTTPRequestHandler):
                 return
             user, session = self.current_user()
             self.check_csrf(session)
+            user = _effective_teacher_api_user(user, "POST", path)
             if user["role"] == "PARENT":
                 raise AppError(403, "FORBIDDEN", "This account is read-only")
             require_staff_finance_api(user, path, write=True)

@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from urllib.parse import quote
 
 from app import create_server
 from modules.permissions import STAFF_PERMISSION_GROUPS, route_allowed
@@ -35,7 +36,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
         self.tmp.cleanup()
 
     def test_admin_can_edit_validated_groups_with_concurrency_and_audit(self) -> None:
-        self.assertEqual(len(STAFF_PERMISSION_GROUPS), 8)
+        self.assertEqual(len(STAFF_PERMISSION_GROUPS), 9)
         body = {
             "fullname": "Group QA", "username": "group_qa", "email": "group-qa@example.test",
             "password": "GroupQAPassword123", "branch_id": self.branch_id,
@@ -673,6 +674,176 @@ class StaffPermissionGroupTests(unittest.TestCase):
         ):
             with self.subTest(route=route):
                 self.assertFalse(route_allowed("TEACHER", route))
+
+        teacher_group = ("Giáo viên",)
+        self.assertTrue(route_allowed("STAFF", "/training/class", teacher_group))
+        self.assertTrue(route_allowed("STAFF", "/training/attendance", teacher_group))
+        self.assertFalse(route_allowed("STAFF", "/crm/potential/index", teacher_group))
+
+    def test_staff_teacher_group_uses_assigned_teacher_scope_and_revokes_immediately(self) -> None:
+        status, staff_payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Staff Teacher QA", "username": "staff_teacher_qa",
+            "email": "staff-teacher-qa@example.test", "password": "StaffTeacherQA123",
+            "branch_id": self.branch_id, "roles": ["Giáo viên"],
+        })
+        self.assertEqual(status, 201, staff_payload)
+        staff_id = staff_payload["data"]["id"]
+        self.assertEqual(self.server.service.db.execute(
+            "SELECT role FROM users WHERE id=?", (staff_id,),
+        ).fetchone()["role"], "STAFF")
+        self.assertEqual(self.server.service.db.execute(
+            "SELECT branch_id FROM bm_entity_scopes WHERE entity='teacher' AND entity_id=?",
+            (staff_id,),
+        ).fetchone()["branch_id"], self.branch_id)
+
+        status, other_teacher = self.admin.request("POST", "/api/teachers", {
+            "full_name": "Other Teacher QA", "username": "other_teacher_qa",
+            "email": "other-teacher-qa@example.test", "password": "OtherTeacherQA123",
+            "branch_id": self.branch_id,
+        })
+        self.assertEqual(status, 201, other_teacher)
+        course_id = self.admin.request("GET", "/api/courses")[1]["data"][0]["id"]
+
+        status, assigned_class = self.admin.request("POST", "/api/classes", {
+            "course_id": course_id, "code": "STAFF-TEACHER-CLASS", "name": "Staff teacher assigned class",
+            "status": "OPEN", "teacher_id": staff_id, "branch_id": self.branch_id,
+        })
+        self.assertEqual(status, 201, assigned_class)
+        status, outside_class = self.admin.request("POST", "/api/classes", {
+            "course_id": course_id, "code": "OTHER-TEACHER-CLASS", "name": "Other teacher class",
+            "status": "OPEN", "teacher_id": other_teacher["data"]["id"], "branch_id": self.branch_id,
+        })
+        self.assertEqual(status, 201, outside_class)
+
+        assigned_student = self.admin.request("POST", "/api/students", {
+            "student_code": "STAFF-TEACHER-STUDENT", "full_name": "Assigned QA Student",
+            "email": "assigned-qa-student@example.test", "phone": "0900000101", "branch_id": self.branch_id,
+        })[1]["data"]
+        outside_student = self.admin.request("POST", "/api/students", {
+            "student_code": "OTHER-TEACHER-STUDENT", "full_name": "Other QA Student",
+            "email": "other-qa-student@example.test", "phone": "0900000102", "branch_id": self.branch_id,
+        })[1]["data"]
+        self.assertEqual(self.admin.request("POST", f"/api/classes/{assigned_class['data']['id']}/enrollments", {
+            "student_id": assigned_student["id"],
+        })[0], 201)
+        self.assertEqual(self.admin.request("POST", f"/api/classes/{outside_class['data']['id']}/enrollments", {
+            "student_id": outside_student["id"],
+        })[0], 201)
+
+        other_branch = self.admin.request("POST", "/api/branch-manager/branches", {
+            "code": "STAFF-TEACHER-OTHER", "name": "Staff teacher other branch",
+        })[1]["data"]["id"]
+        status, rejected_class = self.admin.request("POST", "/api/classes", {
+            "course_id": course_id, "code": "WRONG-BRANCH-STAFF-TEACHER", "name": "Must not persist",
+            "status": "OPEN", "teacher_id": staff_id, "branch_id": other_branch,
+        })
+        self.assertEqual(status, 404, rejected_class)
+        self.assertIsNone(self.server.service.db.execute(
+            "SELECT 1 FROM classes WHERE code='WRONG-BRANCH-STAFF-TEACHER'",
+        ).fetchone(), "wrong-branch staff-teacher assignment must not leave a partial class")
+
+        teacher = ApiClient(self.server)
+        status, login = teacher.request("POST", "/api/auth/login", {
+            "login": "staff_teacher_qa", "password": "StaffTeacherQA123",
+        })
+        self.assertEqual(status, 200, login)
+        self.assertEqual(login["user"]["role"], "STAFF", "the capability must not alter the persisted account role")
+        self.assertEqual(login["user"]["permission_groups"], ["Giáo viên"])
+        self.assertEqual(teacher.request("GET", "/api/auth/me")[1]["user"]["permission_groups"], ["Giáo viên"])
+        self.assertEqual(teacher.request("GET", "/api/screen-specs?route=/training/class")[0], 200)
+        self.assertEqual(teacher.request("GET", "/api/screen-specs?route=/crm/potential/index")[0], 403)
+        status, notifications = teacher.request("GET", "/api/notifications?tab=" + quote("Hóa đơn"))
+        self.assertEqual(status, 200, notifications)
+        self.assertEqual(notifications["data"]["items"], [],
+                         "teacher-capable staff must not receive center-wide invoice notifications")
+
+        assigned_class_id = assigned_class["data"]["id"]
+        outside_class_id = outside_class["data"]["id"]
+        class_rows = teacher.request("GET", "/api/classes")[1]["data"]
+        self.assertEqual([row["id"] for row in class_rows], [assigned_class_id])
+        student_rows = teacher.request("GET", "/api/students")[1]["data"]
+        self.assertEqual([row["id"] for row in student_rows], [assigned_student["id"]])
+        roster = teacher.request("GET", f"/api/classes/{assigned_class_id}/students?status=ENROLLED")[1]["data"]["rows"]
+        self.assertEqual([row["student_id"] for row in roster], [assigned_student["id"]])
+        self.assertNotIn("parent_name", roster[0])
+        self.assertEqual(teacher.request("GET", f"/api/classes/{outside_class_id}/students")[0], 403)
+        self.assertEqual(teacher.request("GET", f"/api/students/{outside_student['id']}")[0], 404)
+        self.assertEqual(teacher.request("GET", "/api/finance/bills")[0], 403)
+        self.assertEqual(teacher.request("GET", "/api/staff")[0], 403)
+        self.assertEqual(teacher.request("GET", "/api/teachers")[0], 403)
+        attendance = teacher.request("POST", "/api/attendance", {
+            "class_id": assigned_class_id, "student_id": assigned_student["id"],
+            "session_date": "2026-12-29", "status": "PRESENT",
+        })
+        self.assertEqual(attendance[0], 200, attendance[1])
+        self.assertEqual(teacher.request("POST", "/api/attendance", {
+            "class_id": outside_class_id, "student_id": outside_student["id"],
+            "session_date": "2026-12-29", "status": "PRESENT",
+        })[0], 403)
+
+        current = self.admin.request("GET", f"/api/staff/{staff_id}")[1]["data"]
+        status, revoked = self.admin.request("POST", f"/api/staff/{staff_id}", {
+            "version": current["version"], "roles": [],
+        })
+        self.assertEqual(status, 200, revoked)
+        self.assertEqual(teacher.request("GET", "/api/auth/me")[1]["user"]["permission_groups"], [])
+        self.assertEqual(teacher.request(
+            "GET", f"/api/classes/{assigned_class_id}/students?status=ENROLLED",
+        )[0], 403, "revoking the teacher group must remove assigned-roster access")
+        self.assertEqual(teacher.request("POST", "/api/attendance", {
+            "class_id": assigned_class_id, "student_id": assigned_student["id"],
+            "session_date": "2026-12-29", "status": "ABSENT",
+        })[0], 403, "revoking the teacher group must remove attendance writes")
+        self.assertEqual(self.server.service.db.execute(
+            "SELECT COUNT(*) FROM bm_entity_scopes WHERE entity='teacher' AND entity_id=?",
+            (staff_id,),
+        ).fetchone()[0], 0, "revoking the teacher group must remove its teacher scope")
+
+    def test_teacher_multi_group_keeps_finance_separate_from_assigned_training_scope(self) -> None:
+        status, payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Teacher Finance QA", "username": "teacher_finance_qa",
+            "email": "teacher-finance-qa@example.test", "password": "TeacherFinanceQA123",
+            "branch_id": self.branch_id, "roles": ["Giáo viên", "Quản lý tài chính"],
+        })
+        self.assertEqual(status, 201, payload)
+        account = ApiClient(self.server)
+        self.assertEqual(account.request("POST", "/api/auth/login", {
+            "login": "teacher_finance_qa", "password": "TeacherFinanceQA123",
+        })[0], 200)
+        self.assertEqual(account.request("GET", "/api/finance/bills")[0], 200)
+        self.assertEqual(account.request("GET", "/api/classes")[1]["data"], [],
+                         "finance permission must not widen the teacher's assigned-class scope")
+        self.assertEqual(account.request("GET", "/api/screen-specs?route=/finance/bill/index")[0], 200)
+
+    def test_teacher_plus_sale_keeps_sales_student_read_without_widening_classes(self) -> None:
+        status, payload = self.admin.request("POST", "/api/staff", {
+            "fullname": "Teacher Sale QA", "username": "teacher_sale_qa",
+            "email": "teacher-sale-qa@example.test", "password": "TeacherSaleQA123",
+            "branch_id": self.branch_id, "roles": ["Giáo viên", "Nhân viên sale"],
+        })
+        self.assertEqual(status, 201, payload)
+
+        other_branch = self.admin.request("POST", "/api/branch-manager/branches", {
+            "code": "TEACHER-SALE-OTHER", "name": "Teacher Sale Other Branch",
+        })[1]["data"]["id"]
+        first_student = self.admin.request("POST", "/api/students", {
+            "student_code": "TEACHER-SALE-STUDENT-A", "full_name": "Teacher Sale Student A",
+            "email": "teacher-sale-a@example.test", "branch_id": self.branch_id,
+        })[1]["data"]
+        second_student = self.admin.request("POST", "/api/students", {
+            "student_code": "TEACHER-SALE-STUDENT-B", "full_name": "Teacher Sale Student B",
+            "email": "teacher-sale-b@example.test", "branch_id": other_branch,
+        })[1]["data"]
+
+        account = ApiClient(self.server)
+        self.assertEqual(account.request("POST", "/api/auth/login", {
+            "login": "teacher_sale_qa", "password": "TeacherSaleQA123",
+        })[0], 200)
+        student_ids = {row["id"] for row in account.request("GET", "/api/students")[1]["data"]}
+        self.assertTrue({first_student["id"], second_student["id"]}.issubset(student_ids),
+                        "the explicitly granted Sale student read must remain tenant-wide")
+        self.assertEqual(account.request("GET", "/api/classes")[1]["data"], [],
+                         "Sale read permission must not widen teacher class assignment scope")
 
 
 if __name__ == "__main__":
