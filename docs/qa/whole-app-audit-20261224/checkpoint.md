@@ -364,3 +364,10 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 - **FACT (VISUAL):** Finite CSS/route/modal animations are now disabled only for screenshot capture so images reflect settled UI. Reviewed the [mobile guide](../whole-app-recheck-20261227/screenshots/empty-state-guide-mobile-default-tenant-20261228.png), [mobile course form](../whole-app-recheck-20261227/screenshots/course-create-form-mobile-default-tenant-20261228.png), and [daily-evaluation retry state](../whole-app-recheck-20261227/screenshots/daily-evaluation-api-error-default-tenant-20261228.png). The blank local tenant still displays default Center Online branding; these images are not EasyUp logo evidence.
 - **FACT (DATA_BOUNDARY):** The temporary local DB was removed after the server stopped. No workspace, demo, or production business data was used or changed.
 - **OPEN:** Full menu/action/role acceptance, EasyUp branding screenshots, demo role parity, responsive/motion checks outside this route subset, and live release verification remain open.
+
+## 2026-12-28 continuation — full regression and QA publish
+
+- **FACT (FULL_SUITE_PASS):** On local commit `1862badd28f5d4b91520d64e91b50ed575cc7e80`, `python3 test_all.py` completed with **487/487 PASS**: 110 root, 349 in `tests/`, and 28 in `modules/tests/`.
+- **FACT (GIT):** QA-only commit `1862bad` was pushed and read back from `origin/main`; it contains the screenshot-capture test change, two reports/checkpoints, and three reviewed PNGs. No application runtime changed in this commit. The older dirty checkout remains untouched; `docs/qa/finance-due-schedule-20261227/pin/` remains untracked and unstaged.
+- **OPEN (RELEASE):** The current report records the later `b758267` release handoff after the earlier `b75a498` checkpoint entry; no deployment receipt or current authenticated production pass is available here. The QA push is not evidence of deployment. Keep the exact runtime/live release gate open for the sole release owner.
+- **OPEN (GOAL):** Keep B1–B6, CUST1–C4, A15–A19, C8, V11, the complete menu/action/role matrix, demo teacher/parent parity and broad responsive/motion acceptance active.
