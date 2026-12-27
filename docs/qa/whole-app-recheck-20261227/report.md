@@ -196,3 +196,20 @@ The whole-app goal remains active.
 - **DATA_BOUNDARY:** Role and motion browser runs used isolated temporary SQLite databases and synthetic class, student and staff fixtures; those processes removed their databases. The demo inspection was read-only. Production access in this recheck was public GET plus one unsuccessful login attempt; no production or demo CRUD was performed.
 - **OPEN (RELEASE):** The tested source remains on `main`, but the live assets above are from a different build. No release receipt or authenticated live smoke exists for `12b0b36` or the current-main runtime it contains. The sole VPS release-owner handoff remains pending; this coordinator did not access the VPS or send through an unavailable ORCA mail channel.
 - **OPEN (WHOLE APP):** Teacher/parent demo role access, live invoice printing, live multi-permission actions, every menu/role CRUD path, exact end-to-end demo parity, all-screen visual acceptance, and 768 px motion/accessibility behavior remain open. Keep the goal active.
+
+
+## 2026-12-28 continuation — current-main branded invoice replay
+
+- **FACT (LOCAL_PASS, exact working commit `ecc9a53`):** Re-ran `CENTER_EDU_TEST_ARTIFACT_DIR=/private/tmp/easyup-finance-current-main-20261228 CENTER_EDU_TEST_BRAND_LOGO_PATH=/private/tmp/easyup-live-brand-qa-logo.png python3 -m unittest tests.test_finance_bill_workflow -v`. All **10/10** browser/API cases passed on the isolated test database: create/edit/reload, class and catalog rows, invalid totals, legacy read and migration, explicit invoice confirmation for receipt reports, actual received amount versus debt, and Sale read-only access.
+- **FACT (VISUAL / LOCAL PRINT):** Reviewed the generated [A4 portrait](screenshots/easyup-invoice-a4-portrait-latest-main-20261228.png) and [A4 landscape](screenshots/easyup-invoice-a4-landscape-latest-main-20261228.png) output. Both show the red EasyUp logo, full centre name, address, hotline, website, customer/parent, class item, due schedule, totals, amount in words, payment method and three signer labels. The saved [A4 portrait PDF](easyup-invoice-a4-portrait-latest-main-20261228.pdf) is one page. This is synthetic local output; no production invoice was opened.
+- **DATA_BOUNDARY:** The test created and removed its disposable SQLite database. It did not read or write workspace, demo or production business records.
+- **OPEN (LIVE PRINT):** Public asset hashes still differ from current main, and this session did not establish an authenticated production session. Live save-and-print, print-only non-write behavior and current production pagination remain unverified; do not call this a live invoice acceptance.
+
+
+## 2026-12-28 continuation — contract balance and debt report replay
+
+- **FACT (LOCAL_PASS, current commit `ecc9a53`):** `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-contract-balance-current-main-20261228 node tests/browser/finance-contract-balance-workflow.mjs` passed. It verified derived overdue/paid state, visible remaining balance, optimistic version tokens and stale-write rejection against disposable SQLite.
+- **FACT (LOCAL_PASS, report):** `tests/browser/report-finance-debt-columns.mjs` passed on a separate disposable production-bootstrap SQLite server. The debt screen has **36 UI columns** and the exported CSV includes all **four** enrollment/session tail headers.
+- **FACT (VISUAL):** Reviewed and saved [the 390 px overdue balance view](screenshots/easyup-contract-balance-overdue-mobile-latest-main-20261228.png). The debt summary remains visible and the wide record table stays inside its own horizontal-scroll region; the screenshot uses only synthetic local data.
+- **DATA_BOUNDARY:** Both browser checks used temporary local databases and synthetic fixtures; neither touched the workspace database, demo or production records.
+- **OPEN (WHOLE APP):** These targeted checks do not close all finance/report filters, role-specific exports, print edge cases, the full menu/action matrix or authenticated production acceptance.

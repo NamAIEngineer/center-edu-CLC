@@ -388,3 +388,13 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 - **FACT (LIVE ASSETS):** Public `/app.js`, `/app.css` and `/modules/w6_screen_utils.js` still differ from current main; `/modules/parent_portal.js` matches. No current release receipt or authenticated production invoice-print/staff-permission check exists. The main branch push must not be described as a VPS deployment.
 - **UNKNOWN (DEMO ROLES/VIDEO):** Current unauthenticated Drive access only returned HTML and its metadata API returned 403. Do not repeat the demo teacher/parent credential attempts from the follow-up brief; exact authenticated reference screens/actions remain unknown. Demo admin class creation was read-only this turn.
 - **OPEN (GOAL/RELEASE):** Keep B1–B6, CUST1–C4, A15–A19, C8, V11, complete menu/action/role CRUD parity, live invoice printing, teacher/parent demo acceptance and the release-owner receipt active. The older dirty checkout remains unmodified; all test fixtures used disposable SQLite databases.
+
+## 2026-12-28 continuation — latest-main invoice print
+
+- **FACT (LOCAL_PASS):** On working commit `ecc9a53`, the isolated branded invoice workflow passed **10/10**. Current-main A4 portrait and landscape captures were visually reviewed; the one-page A4 portrait PDF and image are linked in the [whole-app report](../whole-app-recheck-20261227/report.md). Logo/contact data, class lines, due schedule, actual received amount, debt, amount in words and signer labels are present.
+- **OPEN (LIVE):** No authenticated production print path was completed in this turn. Public app assets still differ from current main, so local print evidence must not be described as a newly deployed live invoice. Keep B2 and release receipt open.
+
+## 2026-12-28 continuation — current-main contract balance/report
+
+- **FACT (LOCAL_PASS):** On the current source, contract balance browser flow passed overdue/paid derivation, displayed debt, optimistic versioning and stale-write rejection. The finance debt report passed with 36 UI columns and four expected CSV headers; a reviewed 390 px debt screenshot is linked in the [whole-app report](../whole-app-recheck-20261227/report.md).
+- **OPEN:** Synthetic local validation only. Live role-specific report export and authenticated production finance acceptance remain unverified; keep the whole-app and release goals active.
