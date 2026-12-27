@@ -10,6 +10,14 @@ const assertSinglePagePdf = (pdf, layout) => {
   const pageCount = [...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length;
   assert.equal(pageCount, 1, `${layout} should keep this compact invoice on one page`);
 };
+const assertInvoiceSignatures = (invoice, copies = 1) => {
+  for (const signer of ['Người nộp', 'Người lập phiếu', 'Giám đốc trung tâm']) {
+    assert.equal((invoice?.text.match(new RegExp(signer, 'g')) || []).length, copies,
+      `${signer} must appear once on every invoice copy`);
+  }
+  assert.equal((invoice?.text.match(/\(Ký, ghi rõ họ tên\)/g) || []).length, copies * 3,
+    'every signer must have a signature and full-name label');
+};
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
@@ -205,6 +213,8 @@ try {
   assert.equal(printedInvoice?.format, 'a5-landscape');
   assert.equal(printedInvoice?.copyCount, 1);
   assert.match(printedInvoice?.pageStyle || '', /@page\{size:A5 landscape;margin:7mm\}/);
+  assertInvoiceSignatures(printedInvoice);
+  assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures div').count(), 3);
   assert.deepEqual(await page.evaluate(() => [0, 1, 15, 21, 1005, 900000, 2592000].map(vndAmountInWords)), [
     'Không đồng',
     'Một Việt Nam Đồng',
@@ -236,6 +246,7 @@ try {
   const invoicePrintScreenshot = process.env.CENTER_EDU_INVOICE_PRINT_SCREENSHOT || screenshotPath.replace('.png', '-print.png');
   await page.emulateMedia({ media: 'print' });
   assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures').evaluate(node => getComputedStyle(node).display), 'grid');
+  assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures').evaluate(node => getComputedStyle(node).gridTemplateColumns.split(/\s+/).length), 3);
   await page.locator('#finance-bill-print').screenshot({ path: invoicePrintScreenshot });
   assert.ok((await page.locator('#finance-bill-print .finance-bill-brand-logo').evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0))));
   if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a5-landscape.pdf`, preferCSSPageSize: true, printBackground: true }), 'A5 landscape');
@@ -374,6 +385,7 @@ try {
   assert.equal(landscapeInvoice?.format, 'a4-landscape');
   assert.equal(landscapeInvoice?.copyCount, 1);
   assert.match(landscapeInvoice?.pageStyle || '', /@page\{size:A4 landscape;margin:10mm\}/);
+  assertInvoiceSignatures(landscapeInvoice);
   await page.emulateMedia({ media: 'print' });
   await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-landscape.png` });
   if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a4-landscape.pdf`, preferCSSPageSize: true, printBackground: true }), 'A4 landscape');
@@ -422,6 +434,7 @@ try {
   assert.equal(portraitInvoice?.format, 'a4-portrait');
   assert.equal(portraitInvoice?.copyCount, 1);
   assert.match(portraitInvoice?.pageStyle || '', /@page\{size:A4 portrait;margin:12mm\}/);
+  assertInvoiceSignatures(portraitInvoice);
   await page.emulateMedia({ media: 'print' });
   await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-portrait.png` });
   if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a4-portrait.pdf`, preferCSSPageSize: true, printBackground: true }), 'A4 portrait');
@@ -436,6 +449,7 @@ try {
   assert.equal(splitInvoice?.format, 'a4-split');
   assert.equal(splitInvoice?.copyCount, 2);
   assert.equal((splitInvoice?.text.match(/HÓA ĐƠN THU TIỀN/g) || []).length, 2);
+  assertInvoiceSignatures(splitInvoice, 2);
   assert.match(splitInvoice?.pageStyle || '', /@page\{size:A4 portrait;margin:6mm\}/);
   await page.emulateMedia({ media: 'print' });
   await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-split.png` });

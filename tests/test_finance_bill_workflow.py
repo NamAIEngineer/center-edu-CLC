@@ -301,7 +301,10 @@ class FinanceBillWorkflowTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node.js is needed for the invoice browser flow")
     def test_browser_invoice_class_create_view_and_reload(self) -> None:
         script = Path(__file__).parent / "browser" / "finance-bill-workflow.mjs"
-        artifact_dir = (Path(__file__).parent.parent / "docs" / "qa" / "finance-print-layouts-20261226" / "screenshots")
+        artifact_dir = Path(os.environ.get(
+            "CENTER_EDU_TEST_ARTIFACT_DIR",
+            Path(__file__).parent.parent / "docs" / "qa" / "finance-print-layouts-20261226" / "screenshots",
+        ))
         artifact_dir.mkdir(parents=True, exist_ok=True)
         screenshot = Path(os.environ.get("CENTER_EDU_TEST_SCREENSHOT", artifact_dir / "invoice-create-with-class.png"))
         env = os.environ.copy()
