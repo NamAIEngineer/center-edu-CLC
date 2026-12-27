@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import net from 'node:net';
@@ -72,6 +72,22 @@ try {
   const api = (page, path, options = {}) => page.evaluate(({ path, options }) => CenterEdu.api(path, options), { path, options });
 
   await login(admin, 'admin');
+  const brandName = 'Hệ thống anh ngữ Quốc tế EasyUp English';
+  const brandLogo = process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH
+    ? `data:image/png;base64,${readFileSync(process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH).toString('base64')}`
+    : '';
+  const savedBrand = await api(admin, '/api/brand', { method: 'POST', body: {
+    name: brandName, address: '175 Ngọc chi, Vĩnh Thanh, Hà Nội', hotline: '0867678896',
+    website: 'www.easyupenglish.edu.vn', ...(brandLogo ? { logo_data: brandLogo } : {}),
+  } });
+  assert.equal(savedBrand.data?.name, brandName, 'the isolated tenant should save the EasyUp center identity');
+  assert.equal(savedBrand.data?.website, 'https://www.easyupenglish.edu.vn');
+  const assertEasyUpBrand = async page => {
+    const logo = page.locator('.brand-mark img');
+    assert.equal(await logo.getAttribute('alt'), brandName, 'teacher shell should expose the configured center name');
+    assert.equal(await page.locator('.center-selector').getAttribute('aria-label'), `Trung tâm: ${brandName}`);
+    if (brandLogo) assert.equal(await logo.evaluate(image => image.complete && image.naturalWidth > 0), true, 'teacher shell should load the saved EasyUp logo');
+  };
   const primary = (await api(admin, '/api/teachers', { method: 'POST', body: {
     full_name: 'A10 Giáo viên chính', username: 'a10_primary', email: 'a10-primary@example.test', password,
   } })).data;
@@ -134,6 +150,7 @@ try {
     await teacher.screenshot({ path: join(captureDir, name), fullPage: true });
   };
   await login(teacher, 'a10_session');
+  await assertEasyUpBrand(teacher);
   const teacherNavigation = await teacher.locator('#reference-nav').innerText();
   assert.doesNotMatch(teacherNavigation, /CRM|Sale/, 'teacher navigation must not offer CRM/Sale routes rejected by their APIs');
   const deniedBusinessRoutes = await teacher.evaluate(async routes => Promise.all(routes.map(async route => {
@@ -258,6 +275,7 @@ try {
     await staffTeacherPage.screenshot({ path: join(captureDir, name), fullPage: true });
   };
   await login(staffTeacherPage, 'a10_staff_teacher');
+  await assertEasyUpBrand(staffTeacherPage);
   await staffTeacherPage.locator('#reference-nav .nav-rail-group').first().waitFor({ state: 'attached' });
   const staffTeacherNav = await staffTeacherPage.locator('#reference-nav').innerText();
   assert.match(staffTeacherNav, /Đào tạo|Lớp học|Điểm danh/, 'staff teacher permission should expose training navigation');
@@ -302,6 +320,7 @@ try {
     await mobileTeacher.screenshot({ path: join(captureDir, name), fullPage: true });
   };
   await login(mobileTeacher, 'a10_session');
+  await assertEasyUpBrand(mobileTeacher);
   await mobileTeacher.evaluate(() => navigate('/training/attendance'));
   const mobileCard = mobileTeacher.locator('.attendance-roster-card');
   await mobileCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));

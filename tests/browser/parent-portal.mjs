@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -60,6 +60,20 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await login(page, 'admin', password);
+
+  const brandName = 'Hệ thống anh ngữ Quốc tế EasyUp English';
+  const brandLogo = process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH
+    ? `data:image/png;base64,${readFileSync(process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH).toString('base64')}`
+    : '';
+  const savedBrand = await page.evaluate(async logo => (await CenterEdu.api('/api/brand', { method: 'POST', body: {
+    name: 'Hệ thống anh ngữ Quốc tế EasyUp English',
+    address: '175 Ngọc chi, Vĩnh Thanh, Hà Nội',
+    hotline: '0867678896',
+    website: 'www.easyupenglish.edu.vn',
+    ...(logo ? { logo_data: logo } : {}),
+  } })).data, brandLogo);
+  assert.equal(savedBrand.name, brandName, 'the isolated tenant should save the EasyUp center name');
+  assert.equal(savedBrand.website, 'https://www.easyupenglish.edu.vn');
 
   const created = await page.evaluate(async () => {
     const branches = (await CenterEdu.api('/api/branch-manager/branches')).data || [];
@@ -192,6 +206,10 @@ db.close()
   await login(page, created.username, parentPasswordReset);
   await page.locator('.parent-welcome').waitFor();
   assert.equal(await page.locator('.parent-app-header').count(), 1);
+  assert.equal((await page.locator('.parent-brand').innerText()).includes(brandName), true, 'parent portal should use the saved center identity');
+  if (brandLogo) assert.equal(await page.locator('.parent-brand img').evaluate(image => image.complete && image.naturalWidth > 0), true, 'parent portal should load the saved EasyUp logo');
+  assert.equal(await page.locator('.parent-contact b').innerText(), '0867678896', 'parent portal should expose the configured support hotline');
+  assert.match(await page.locator('.parent-footer').innerText(), /www\.easyupenglish\.edu\.vn/, 'parent portal footer should use the configured website');
   assert.equal(await page.locator('.topbar').isVisible(), false, 'parent should not see the staff toolbar');
   assert.equal(await page.locator('.sidebar').isVisible(), false, 'parent should not see staff navigation');
   await page.getByRole('heading', { name: `Chào ${created.studentName}` }).waitFor();
