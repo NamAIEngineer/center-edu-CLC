@@ -15,6 +15,15 @@ const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.setDefaultTimeout(12000);
 const pageErrors = [];
 page.on('pageerror', error => pageErrors.push({ route: page.url(), error: error.message }));
+const capture = async (targetPage, filename) => {
+  if (!process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) return;
+  mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
+  await targetPage.screenshot({
+    path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, filename),
+    fullPage: true,
+    animations: 'disabled',
+  });
+};
 try {
   await page.goto(base);
   await page.locator('[name=login]').fill('admin');
@@ -61,10 +70,7 @@ try {
       heading: document.querySelector('#screen .screen-head')?.getClientRects().length > 0,
       action: document.querySelector(`#screen ${action}`)?.getClientRects().length > 0,
     }), transition.action);
-    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
-      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, `transition-${transition.to.slice(1).replaceAll('/', '-')}.png`), fullPage: true });
-    }
+    await capture(page, `transition-${transition.to.slice(1).replaceAll('/', '-')}.png`);
     assert.deepEqual(visible, { heading: true, action: true }, `route styles must not hide actions after ${transition.from} -> ${transition.to}`);
   }
 
@@ -108,39 +114,32 @@ try {
     });
     assert.equal(state.route, route, 'navigation route');
     assert.equal(state.legacyTestCopy, false, 'customer screens must not expose the old test-data prompt');
-    if (route === '/training/daily-evaluation-v2' && process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
-      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-route.png'), fullPage: true });
-    }
+    if (route === '/training/daily-evaluation-v2') await capture(page, 'daily-evaluation-route.png');
     if (route === '/training/daily-evaluation-v2') {
       assert.equal(state.heading, 'Đánh giá hàng ngày');
       assert.equal(state.headingVisible, true, 'daily evaluation heading must be visible');
       assert.equal(state.breadcrumb, 'Đánh giá hàng ngày');
       assert.equal(state.attendanceLog, false, 'daily evaluation route must not render the attendance log');
       assert.deepEqual(state.evaluationControls, { classStatus: true, classFilter: true, sessionFilter: true }, 'daily evaluation must keep its class, status and lesson selectors');
-      if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-        mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
-        await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-filter-screen.png'), fullPage: true });
-      }
+      await capture(page, 'daily-evaluation-filter-screen.png');
     }
     if (!state.empty) continue;
     empty++;
     if (!emptyGuideScreenshotRoute && process.env.CENTER_EDU_VISUAL_CAPTURE_DIR && state.cta) {
       const guideLabel = await page.locator('#screen .empty-data-trigger').first().innerText();
       assert.equal(guideLabel, 'Xem cách bắt đầu', 'customer-facing empty state should offer a clear getting-started guide');
-      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
-      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-guide.png'), fullPage: true });
+      await capture(page, 'customer-empty-state-guide.png');
       await page.locator('#screen .empty-data-trigger').first().click();
       const guide = page.locator('.empty-data-guide');
       await guide.waitFor();
       assert.match(await guide.innerText(), /Cách bắt đầu/);
       assert.match(await guide.innerText(), /Tạo khóa học/);
-      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-guide-modal.png'), fullPage: true });
+      await capture(page, 'customer-empty-state-guide-modal.png');
       await guide.locator('[data-empty-source]').first().click();
       await page.waitForFunction(() => location.pathname === '/training/course/create' && !!document.querySelector('#screen input[name="name"]'));
       assert.equal(await page.locator('#screen h1, #screen h2').first().innerText(), 'Tạo khóa học', 'guided first action must reach the real course form');
       assert.equal(await page.locator('#screen button').filter({ hasText: 'Lưu và tiếp tục' }).count(), 1, 'guided first action must expose the save action');
-      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-create-form.png'), fullPage: true });
+      await capture(page, 'customer-empty-state-create-form.png');
       await page.evaluate(target => navigate(target), route);
       await page.waitForFunction(() => !/Đang tải dữ liệu…/.test(document.querySelector('#screen')?.innerText || ''));
       await page.waitForFunction(() => document.querySelectorAll('.modal-backdrop').length === 0);
@@ -172,18 +171,12 @@ try {
     await page.evaluate(target => navigate(target), '/training/daily-evaluation-v2');
     await page.locator('#screen [role="alert"]').getByText('Không thể tải danh sách lớp.').waitFor();
     assert.equal(await page.locator('#screen #evaluation-retry').innerText(), 'Thử lại');
-    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
-      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-api-error.png'), fullPage: true });
-    }
+    await capture(page, 'daily-evaluation-api-error.png');
     await page.unroute('**/api/classes*');
     await page.locator('#screen #evaluation-retry').click();
     await page.locator('#evaluation-class-filter').waitFor();
     await page.locator('#evaluation-session-filter').waitFor();
-    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
-      mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
-      await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'daily-evaluation-api-recovered.png'), fullPage: true });
-    }
+    await capture(page, 'daily-evaluation-api-recovered.png');
   }
   const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mobilePage = await mobileContext.newPage();
@@ -205,20 +198,20 @@ try {
     assert.ok(mobileEmpty.documentWidth <= mobileEmpty.width, 'empty dashboard must not overflow the mobile viewport horizontally');
     assert.equal(mobileEmpty.sidebarCollapsed, true, 'mobile first load must start with navigation collapsed');
     assert.equal(mobileEmpty.cta, 'Xem cách bắt đầu');
-    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) await mobilePage.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-mobile.png'), fullPage: true });
+    await capture(mobilePage, 'customer-empty-state-mobile.png');
     await mobilePage.locator('#screen .empty-data-trigger').click();
     const mobileGuide = mobilePage.locator('.empty-data-guide');
     await mobileGuide.waitFor();
     const guideBounds = await mobileGuide.boundingBox();
     assert.ok(guideBounds && guideBounds.x >= 0 && guideBounds.x + guideBounds.width <= 390 && guideBounds.y >= 0 && guideBounds.y + guideBounds.height <= 844, 'guide dialog must fit the mobile viewport');
-    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) await mobilePage.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-guide-mobile.png'), fullPage: true });
+    await capture(mobilePage, 'customer-empty-state-guide-mobile.png');
     await mobileGuide.locator('[data-empty-source]').first().click();
     await mobilePage.waitForFunction(() => location.pathname === '/training/course/create' && !!document.querySelector('#screen input[name="name"]'));
     await mobilePage.waitForFunction(() => !document.querySelector('#request-feedback') || document.querySelector('#request-feedback').hidden);
     const mobileForm = await mobilePage.evaluate(() => ({ width: innerWidth, documentWidth: document.documentElement.scrollWidth, save: [...document.querySelectorAll('#screen button')].some(button => button.innerText.includes('Lưu và tiếp tục')) }));
     assert.ok(mobileForm.documentWidth <= mobileForm.width, 'course create form must not overflow the mobile viewport horizontally');
     assert.equal(mobileForm.save, true, 'mobile create form must expose its save action');
-    if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) await mobilePage.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'customer-empty-state-create-form-mobile.png'), fullPage: true });
+    await capture(mobilePage, 'customer-empty-state-create-form-mobile.png');
     assert.deepEqual(mobilePageErrors, [], 'mobile guided create flow must not produce browser errors');
   } finally {
     await mobileContext.close();
