@@ -1209,6 +1209,8 @@ body.parent-app #main-view #screen.parent-portal-root{min-height:100vh;backgroun
 .modal-backdrop{animation:easyup-modal-backdrop-enter .16s ease-out both}
 .modal-backdrop .modal{transform-origin:center center;animation:easyup-modal-enter .18s cubic-bezier(.2,.8,.2,1) both}
 .topbar-panel,.notif-panel,.avatar-menu[open]>.avatar-dropdown{transform-origin:top right;animation:easyup-dropdown-enter .14s ease-out both}
+button.primary[aria-busy="true"]{cursor:wait}
+button.primary.is-disabled-by-guard:disabled,button.primary.is-disabled-by-guard:disabled:hover{background-color:#eaecf0;border:1px solid #d0d5dd;color:#667085;cursor:not-allowed;box-shadow:none}
 .avatar-head{padding:7px 9px 10px;margin:0 0 4px;border-bottom:1px solid var(--line)}
 .avatar-head b,.avatar-head small{display:block;min-width:0;overflow-wrap:anywhere}
 .avatar-head b{font-size:12px;line-height:1.35}

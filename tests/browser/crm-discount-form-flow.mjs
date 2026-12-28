@@ -166,6 +166,15 @@ try {
   const submit = modal.getByRole('button', { name: /Đang lưu/ });
   await submit.locator('.button-spinner').waitFor();
   assert.equal(await submit.isDisabled(), true, 'save must prevent duplicate submissions while waiting');
+  assert.deepEqual(await submit.evaluate(button => ({
+    backgroundColor: getComputedStyle(button).backgroundColor,
+    color: getComputedStyle(button).color,
+    cursor: getComputedStyle(button).cursor,
+  })), {
+    backgroundColor: 'rgb(67, 97, 238)',
+    color: 'rgb(255, 255, 255)',
+    cursor: 'wait',
+  }, 'a pending save should keep its visible primary loading state');
   await shot('05-saving.png');
   releaseRequest();
   const response = await responsePromise;
