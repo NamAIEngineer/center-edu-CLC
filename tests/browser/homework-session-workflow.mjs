@@ -162,13 +162,40 @@ try {
 
   await page.getByRole('tab', { name: 'Bài tập theo buổi' }).click();
   await page.waitForTimeout(2700);
+  assert.equal(await page.locator('.homework-scroll-hint').isVisible(), false, 'the mobile scroll hint should stay out of the desktop layout');
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('.homework-submission-table').waitFor();
   await page.waitForTimeout(250);
-  const overflow = await page.evaluate(() => ({ body: document.documentElement.scrollWidth - document.documentElement.clientWidth, table: document.querySelector('.homework-table-wrap').scrollWidth - document.querySelector('.homework-table-wrap').clientWidth }));
+  const overflow = await page.evaluate(() => {
+    const wrapper = document.querySelector('.homework-table-wrap');
+    const hint = document.querySelector('.homework-scroll-hint');
+    const hintStyle = hint && getComputedStyle(hint);
+    return {
+      body: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      table: wrapper.scrollWidth - wrapper.clientWidth,
+      role: wrapper.getAttribute('role'),
+      label: wrapper.getAttribute('aria-label'),
+      tabIndex: wrapper.tabIndex,
+      hintVisible: Boolean(hint && hintStyle.display !== 'none' && hintStyle.visibility !== 'hidden'),
+      hintText: hint?.innerText || '',
+    };
+  });
   assert.equal(overflow.body, 0, 'the homework page should not cause viewport horizontal overflow');
   assert.ok(overflow.table > 0, 'the wide roster should scroll inside its table container on mobile');
+  assert.equal(overflow.role, 'region', 'screen readers should identify the homework table scroll region');
+  assert.equal(overflow.tabIndex, 0, 'keyboard users should be able to focus the homework table scroll region');
+  assert.match(overflow.label, /cuộn ngang để xem đầy đủ thông tin/);
+  assert.equal(overflow.hintVisible, true, 'mobile users need a visible hint for the horizontally scrollable table');
+  assert.match(overflow.hintText, /Vuốt ngang bảng/);
   await save(page, 'homework-session-mobile.png');
+  const tableWrap = page.locator('.homework-table-wrap');
+  await tableWrap.evaluate(node => { node.scrollLeft = 0; });
+  await tableWrap.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await tableWrap.evaluate(node => node.scrollLeft > 0), 'the focused homework table should scroll horizontally by keyboard');
+  await save(page, 'homework-session-mobile-keyboard-scrolled.png');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await tableWrap.evaluate(node => node.scrollLeft), 0, 'the focused homework table should scroll back to its first columns by keyboard');
 
   execFileSync('python3', ['-c', `
 import sys
