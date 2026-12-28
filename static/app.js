@@ -2326,6 +2326,11 @@ async function classDetailScreen(el) {
     el.querySelector('#class-detail-close')?.addEventListener('click', () => transition('close', 'đóng'));
     el.querySelector('#class-detail-cancel')?.addEventListener('click', () => transition('cancel', 'hủy'));
   } catch (error) {
+    if (error?.status === 403 || error?.code === 'FORBIDDEN') {
+      el.innerHTML = '<section class="card empty class-detail-access-denied" aria-labelledby="class-detail-denied-title"><h1 id="class-detail-denied-title">Không thể mở lớp học</h1><p class="error" role="alert">Bạn không có quyền truy cập lớp học này.</p><div class="form-actions"><button type="button" class="primary" id="class-detail-denied-back">Về danh sách lớp</button></div></section>';
+      el.querySelector('#class-detail-denied-back')?.addEventListener('click', () => navigate('/training/class'));
+      return;
+    }
     el.innerHTML = `<div class="card empty">${esc(error?.message || 'Không thể tải thông tin lớp.')}</div>`;
   }
 }

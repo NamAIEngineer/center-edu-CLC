@@ -3401,11 +3401,13 @@ class CenterEduService:
     def _generated_record_id(value: Any) -> Optional[int]:
         if isinstance(value, bool):
             return None
+        if isinstance(value, float) and not value.is_integer():
+            return None
         try:
             parsed = int(value)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             return None
-        return parsed if parsed > 0 else None
+        return parsed if 0 < parsed <= 9223372036854775807 else None
 
     @staticmethod
     def _teacher_scoped_generated_absence(actor: sqlite3.Row) -> bool:
@@ -7333,7 +7335,7 @@ class CenterEduService:
             + self._teacher_session_filter_sql("assigned") + " LIMIT 1",
             (parsed_id, *self._teacher_filter_params(int(actor["id"]))),
         ).fetchone() is None:
-            raise AppError(403, "FORBIDDEN", "teacher is not assigned to this class")
+            raise AppError(403, "FORBIDDEN", "Bạn không có quyền truy cập lớp học này")
         if actor["role"] == "STUDENT" and self.db.execute(
             "SELECT 1 FROM enrollments e JOIN students s ON s.id=e.student_id "
             "WHERE e.class_id=? AND e.status='ENROLLED' AND s.user_id=?",
@@ -13285,7 +13287,7 @@ class CenterEduService:
                 (parsed_id, *self._teacher_filter_params(int(actor["id"]))),
             ).fetchone()
             if assigned is None:
-                raise AppError(403, "FORBIDDEN", "teacher is not assigned to this class")
+                raise AppError(403, "FORBIDDEN", "Bạn không có quyền truy cập lớp học này")
         # Branch managers must pass the same entity-scope gate on detail and
         # timetable actions as they do on list/create routes.  A numeric class
         # ID is never a scope grant.

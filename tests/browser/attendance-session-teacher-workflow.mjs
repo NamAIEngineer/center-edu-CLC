@@ -112,6 +112,10 @@ try {
     course_id: course.id, code: 'A10-SESSION-COMPLETED', name: 'Lớp đã học kiểm tra filter',
     status: 'COMPLETED', teacher_id: assigned.id,
   } })).data;
+  const primaryOnlyClass = (await api(admin, '/api/classes', { method: 'POST', body: {
+    course_id: course.id, code: 'A10-PRIMARY-ONLY', name: 'Lớp chỉ phân công giáo viên chính',
+    status: 'OPEN', teacher_id: primary.id,
+  } })).data;
   await api(admin, `/api/classes/${classroom.id}/enrollments`, { method: 'POST', body: { student_id: student.id } });
   const assignedSession = (await api(admin, '/api/timetable', { method: 'POST', body: {
     class_id: classroom.id, session_date: assignedDate, start_time: '09:00', end_time: '10:00', room: 'A10 Room',
@@ -147,6 +151,7 @@ try {
   const screenshot = async name => {
     if (!captureDir) return;
     await teacher.locator('.request-feedback').waitFor({ state: 'hidden' }).catch(() => {});
+    await teacher.waitForFunction(() => !document.querySelector('#screen.route-content-enter'));
     await teacher.screenshot({ path: join(captureDir, name), fullPage: true });
   };
   await login(teacher, 'a10_session');
@@ -166,6 +171,19 @@ try {
   assert.doesNotMatch(deniedBreadcrumb, /Khách hàng tiềm năng|Khách hàng thô|Lịch sử chăm sóc/, 'denied routes must not retain CRM navigation labels');
   assert.match(await teacher.title(), /Truy cập bị từ chối/, 'denied routes should use a generic document title');
   await screenshot('00b-teacher-crm-route-denied.png');
+  await teacher.evaluate(id => navigate(`/training/class/detail/${id}`), completedClass.id);
+  const assignedClassDetail = teacher.locator('.class-detail-screen');
+  await assignedClassDetail.waitFor({ state: 'visible' });
+  assert.match(await assignedClassDetail.innerText(), new RegExp(completedClass.code));
+  await teacher.evaluate(id => navigate(`/training/class/detail/${id}`), primaryOnlyClass.id);
+  const crossClassDenied = teacher.locator('.class-detail-access-denied');
+  await crossClassDenied.getByRole('heading', { name: 'Không thể mở lớp học' }).waitFor();
+  assert.match(await crossClassDenied.innerText(), /Bạn không có quyền truy cập lớp học này/);
+  assert.doesNotMatch(await crossClassDenied.innerText(), new RegExp(primaryOnlyClass.code), 'the denied screen must not reveal the other class name');
+  assert.ok(failedApiResponses.some(item => item.status === 403 && new URL(item.url).pathname === `/api/classes/${primaryOnlyClass.id}`), 'the API must continue to deny the foreign class');
+  await screenshot('00c-teacher-cross-class-denied-vietnamese.png');
+  await crossClassDenied.getByRole('button', { name: 'Về danh sách lớp' }).click();
+  await teacher.waitForURL('**/training/class');
   await teacher.evaluate(() => navigate('/training/attendance'));
   const rosterCard = teacher.locator('.attendance-roster-card');
   await rosterCard.waitFor({ state: 'visible' });
@@ -258,6 +276,17 @@ try {
   const primaryPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
   observePage(primaryPage);
   await login(primaryPage, 'a10_primary');
+  await primaryPage.evaluate(id => navigate(`/training/class/detail/${id}`), primaryOnlyClass.id);
+  const primaryClassDetail = primaryPage.locator('.class-detail-screen');
+  await primaryClassDetail.waitFor({ state: 'visible' });
+  assert.match(await primaryClassDetail.innerText(), new RegExp(primaryOnlyClass.code));
+  await primaryPage.evaluate(id => navigate(`/training/class/detail/${id}`), completedClass.id);
+  const reverseCrossClassDenied = primaryPage.locator('.class-detail-access-denied');
+  await reverseCrossClassDenied.getByRole('heading', { name: 'Không thể mở lớp học' }).waitFor();
+  assert.match(await reverseCrossClassDenied.innerText(), /Bạn không có quyền truy cập lớp học này/);
+  assert.ok(failedApiResponses.some(item => item.status === 403 && new URL(item.url).pathname === `/api/classes/${completedClass.id}`), 'the API must deny the other teacher in the reverse direction');
+  await reverseCrossClassDenied.getByRole('button', { name: 'Về danh sách lớp' }).click();
+  await primaryPage.waitForURL('**/training/class');
   await primaryPage.evaluate(() => navigate('/training/attendance'));
   const primaryCard = primaryPage.locator('.attendance-roster-card');
   await primaryCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
@@ -375,11 +404,13 @@ try {
   }).sort();
   assert.deepEqual(expectedDeniedRequests, [
     `403 /api/classes/${classroom.id}/students?session_date=${outsideDate}`,
+    `403 /api/classes/${primaryOnlyClass.id}`,
+    `403 /api/classes/${completedClass.id}`,
     '403 /api/screen-specs?route=/crm/potential/index',
     '403 /api/screen-specs?route=/sale/potential/index',
   ].sort(), 'only the intentionally denied teacher business routes and out-of-assignment roster request may fail');
   assert.deepEqual(errors, [], 'unexpected browser errors');
-  console.log('PASS A10 TEACHER and STAFF+Giáo viên assignments stay scoped; attendance/homework/departure persist; the 390px roster displays and saves every labeled field after reload');
+  console.log('PASS A10 teacher class access stays scoped in both directions with Vietnamese recovery; attendance/homework/departure persist; the 390px roster displays and saves every labeled field after reload');
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');

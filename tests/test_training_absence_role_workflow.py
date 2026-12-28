@@ -134,6 +134,41 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
         ):
             self.assertTrue(capture_dir.joinpath(name).is_file(), name)
 
+    def test_fractional_student_and_class_ids_are_rejected_without_writes(self) -> None:
+        status, listed = self.admin.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2")
+        self.assertEqual(status, 200, listed)
+        existing = next(
+            row for row in listed["data"]["records"]
+            if row["data"].get("reason") == "Browser fixture 1"
+        )
+        existing_data = dict(existing["data"])
+        stored_fields = ("student_id", "class_id", "from_date", "to_date", "reason")
+        base_data = {field: existing_data[field] for field in stored_fields}
+        before_ids = {row["id"] for row in listed["data"]["records"]}
+
+        for field in ("student_id", "class_id"):
+            invalid_data = dict(base_data)
+            invalid_data[field] = float(invalid_data[field]) + 0.5
+            status, rejected = self.admin.request("POST", "/api/generated/screens", {
+                "route": "/training/absent-v2", "data": {**invalid_data, "reason": f"Fractional {field} create regression"},
+            })
+            self.assertEqual(status, 400, (field, rejected))
+            self.assertEqual(rejected["error"]["code"], "VALIDATION_ERROR")
+            status, after_create = self.admin.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2")
+            self.assertEqual(status, 200, after_create)
+            self.assertEqual({row["id"] for row in after_create["data"]["records"]}, before_ids)
+
+            status, rejected_update = self.admin.request("POST", f"/api/generated/screens/{existing['id']}", {
+                "route": "/training/absent-v2", "version": existing["version"], "data": invalid_data,
+            })
+            self.assertEqual(status, 400, (field, rejected_update))
+            self.assertEqual(rejected_update["error"]["code"], "VALIDATION_ERROR")
+            status, after_update = self.admin.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2")
+            self.assertEqual(status, 200, after_update)
+            unchanged = next(row for row in after_update["data"]["records"] if row["id"] == existing["id"])
+            self.assertEqual(unchanged["version"], existing["version"], field)
+            self.assertEqual(unchanged["data"], existing_data, field)
+
     def test_absence_actions_are_authorized_audited_and_student_scoped(self) -> None:
         students = self.admin.request("GET", "/api/students")[1]["data"]
         first_student = next(item for item in students if item["student_code"] == "ABSENCE-BROWSER-STUDENT-A")
