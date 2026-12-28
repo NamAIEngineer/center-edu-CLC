@@ -48,7 +48,7 @@ async function login(page, username, secret) {
 async function screenshot(page, name) {
   await page.locator('#request-feedback').waitFor({ state: 'hidden' });
   mkdirSync(evidence, { recursive: true });
-  await page.screenshot({ path: join(evidence, name), fullPage: true });
+  await page.screenshot({ path: join(evidence, name), fullPage: true, animations: 'disabled' });
 }
 
 try {
@@ -79,14 +79,25 @@ try {
     const branches = (await CenterEdu.api('/api/branch-manager/branches')).data || [];
     const branch = branches[0];
     if (!branch) throw new Error('The isolated customer fixture must provide a branch');
-    const listed = (await CenterEdu.api('/api/students')).data || [];
-    let student = listed.find(item => String(item.branch_id) === String(branch.id));
-    if (!student) student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
-      student_code: `PARENT-PORTAL-CHILD-${Date.now()}`, full_name: 'Học viên cổng phụ huynh',
-      email: 'parent-portal-child@example.test', branch_id: branch.id,
-    } })).data;
-    const suffix = String(Date.now());
-    return { studentId: student.id, studentName: student.full_name, studentCode: student.student_code, branchId: branch.id,
+    const suffix = crypto.randomUUID().replaceAll('-', '').slice(0, 10);
+    const students = [];
+    for (const [index, fullName] of ['Học viên cổng phụ huynh Một', 'Học viên cổng phụ huynh Hai', 'Học viên chưa liên kết'].entries()) {
+      let response;
+      try {
+        response = await CenterEdu.api('/api/students', { method: 'POST', body: {
+          student_code: `PARENT-PORTAL-CHILD-${suffix}-${index + 1}`, full_name: fullName,
+          email: `parent-portal-child-${suffix}-${index + 1}@example.test`, branch_id: branch.id,
+        } });
+      } catch (error) {
+        throw new Error(`Could not create isolated parent child fixture ${index + 1}: ${error.message}`);
+      }
+      const student = response.data;
+      students.push(student);
+    }
+    return { students: students.map(student => ({ id: student.id, full_name: student.full_name, student_code: student.student_code })),
+      studentId: students[0].id, studentName: students[0].full_name, studentCode: students[0].student_code,
+      secondStudentId: students[1].id, secondStudentName: students[1].full_name, unlinkedStudentId: students[2].id,
+      branchId: branch.id,
       code: `PARENT-PORTAL-${suffix}`, username: `PARENT-PORTAL-${suffix}` };
   });
 
@@ -106,6 +117,23 @@ try {
     } })).data;
     return { classId: classroom.id, sessionId: session.id, sessionDate };
   }, { branchId: created.branchId, studentId: created.studentId });
+
+  const secondLearningFixture = await page.evaluate(async ({ branchId, studentId }) => {
+    const course = (await CenterEdu.api('/api/courses', { method: 'POST', body: {
+      code: `PARENT-COURSE-TWO-${Date.now()}`, name: 'Khóa học phụ huynh thứ hai', sessions_count: 2,
+      daily_evaluation: 'Đánh giá phụ huynh thứ hai',
+    } })).data;
+    const classroom = (await CenterEdu.api('/api/classes', { method: 'POST', body: {
+      course_id: course.id, code: `PARENT-CLASS-TWO-${Date.now()}`, name: 'Lớp phụ huynh thứ hai kiểm thử',
+      status: 'OPEN', branch_id: branchId,
+    } })).data;
+    await CenterEdu.api(`/api/classes/${classroom.id}/enrollments`, { method: 'POST', body: { student_id: studentId } });
+    const sessionDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const session = (await CenterEdu.api('/api/timetable', { method: 'POST', body: {
+      class_id: classroom.id, session_date: sessionDate, start_time: '17:00', end_time: '18:00', room: 'QA Parent Room Two',
+    } })).data;
+    return { classId: classroom.id, sessionId: session.id, sessionDate };
+  }, { branchId: created.branchId, studentId: created.secondStudentId });
 
   execFileSync('python3', ['-c', `
 import sqlite3, sys
@@ -141,7 +169,10 @@ db.close()
   await parentForm.locator('[name=branch_id]').selectOption(String(created.branchId));
   const studentPicker = parentForm.locator('.w6-compact-multi');
   await studentPicker.locator('summary').click();
-  await studentPicker.locator('.w6-compact-options label').filter({ hasText: `${created.studentName} (${created.studentCode})` }).locator('input').check();
+  for (const student of created.students.slice(0, 2)) {
+    await studentPicker.locator('.w6-compact-options label')
+      .filter({ hasText: `${student.full_name} (${student.student_code})` }).locator('input').check();
+  }
   assert.deepEqual(
     await page.locator('.w6-filter-strip input,.w6-filter-strip select').evaluateAll(items => items.map(item => item.name)),
     ['q', 'status', 'source_type', 'source', 'student_count', 'student_table_length'],
@@ -159,7 +190,7 @@ db.close()
   }
   const parentRecord = await page.evaluate(async username => (await CenterEdu.api('/api/parents'))?.data?.find(item => item.username === username), created.username);
   assert.ok(parentRecord?.id, 'parent account created through the management screen');
-  assert.deepEqual(parentRecord.student_ids, [created.studentId]);
+  assert.deepEqual([...parentRecord.student_ids].sort((a, b) => a - b), [created.studentId, created.secondStudentId].sort((a, b) => a - b));
   assert.equal(parentRecord.password, '', 'the list response must not expose a password');
   assert.equal(Object.hasOwn(parentRecord, 'password_hash'), false, 'the list response must not expose a password hash');
 
@@ -192,9 +223,9 @@ db.close()
   await page.locator('.w6-filter-strip input[name=source]').fill('QA-REFERRAL-001');
   await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor();
   await page.locator('.w6-filter-strip select[name=student_count]').selectOption({ label: 'Phụ huynh có 1 học viên' });
-  await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor();
-  await page.locator('.w6-filter-strip select[name=student_count]').selectOption({ label: 'Phụ huynh có nhiều học viên' });
   await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor({ state: 'detached' });
+  await page.locator('.w6-filter-strip select[name=student_count]').selectOption({ label: 'Phụ huynh có nhiều học viên' });
+  await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor();
   await page.locator('.w6-filter-strip select[name=student_count]').selectOption({ label: 'Tất cả' });
   await page.locator('tr[data-record-id]').filter({ hasText: created.username }).waitFor();
   await screenshot(page, '02-parent-list-after-filters.png');
@@ -212,11 +243,64 @@ db.close()
   assert.match(await page.locator('.parent-footer').innerText(), /www\.easyupenglish\.edu\.vn/, 'parent portal footer should use the configured website');
   assert.equal(await page.locator('.topbar').isVisible(), false, 'parent should not see the staff toolbar');
   assert.equal(await page.locator('.sidebar').isVisible(), false, 'parent should not see staff navigation');
+  const childSelect = page.locator('#parent-child-select');
+  await childSelect.locator('option').nth(1).waitFor({ state: 'attached' });
+  assert.equal(await childSelect.isEnabled(), true, 'a parent linked to multiple children should be able to switch profiles');
+  const childOptions = await childSelect.locator('option').evaluateAll(options => options.map(option => ({ id: Number(option.value), name: option.textContent.trim() })));
+  assert.deepEqual(childOptions.map(option => option.id).sort((a, b) => a - b), [created.studentId, created.secondStudentId].sort((a, b) => a - b));
+  assert.equal(childOptions.some(option => option.id === created.unlinkedStudentId), false, 'unlinked student must not be exposed in the child picker');
+  const switchChild = async studentId => {
+    const id = String(studentId);
+    const previousId = await childSelect.inputValue();
+    if (previousId !== id) {
+      const responsePromise = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === `/api/parent/children/${id}/dashboard`;
+      });
+      await childSelect.selectOption(id);
+      const response = await responsePromise;
+      assert.equal(response.status(), 200, `parent dashboard request for child ${id} should succeed`);
+      const payload = await response.json();
+      assert.equal(Number(payload?.data?.student?.id), Number(id), `parent dashboard should return the selected child ${id}`);
+      return payload.data;
+    }
+    await childSelect.selectOption(id);
+    await page.waitForFunction(expectedId => {
+      const select = document.querySelector('#parent-child-select');
+      const content = document.querySelector('.parent-portal-content');
+      return select?.value === expectedId && content?.getAttribute('aria-busy') === 'false';
+    }, id);
+    return null;
+  };
+  const firstDashboard = await switchChild(created.studentId);
+  if (firstDashboard) assert.ok(firstDashboard.sessions.some(session => session.room === 'QA Parent Room'), 'first child dashboard should contain the first class schedule');
   await page.getByRole('heading', { name: `Chào ${created.studentName}` }).waitFor();
   await page.locator('.parent-class-list').getByText('Lớp phụ huynh kiểm thử', { exact: true }).waitFor();
   await screenshot(page, '01-parent-overview-desktop.png');
 
+  const secondDashboard = await switchChild(created.secondStudentId);
+  if (secondDashboard) assert.ok(secondDashboard.sessions.some(session => session.room === 'QA Parent Room Two'), 'second child dashboard should contain the second class schedule');
+  await page.getByRole('heading', { name: `Chào ${created.secondStudentName}` }).waitFor();
+  await page.locator('.parent-class-list').getByText('Lớp phụ huynh thứ hai kiểm thử', { exact: true }).waitFor();
+  assert.equal(await page.locator('.parent-class-list').getByText('Lớp phụ huynh kiểm thử', { exact: true }).count(), 0, 'the previous child dashboard must not remain visible after switching');
+  await screenshot(page, '01b-parent-second-child-overview.png');
   await page.getByRole('tab', { name: 'Lịch học' }).click();
+  await page.waitForFunction(() => document.querySelector('[data-parent-tab="schedule"][role="tab"]')?.getAttribute('aria-selected') === 'true');
+  const secondChildSessionRow = page.locator('.parent-row').filter({ hasText: 'Lớp phụ huynh thứ hai kiểm thử' });
+  await secondChildSessionRow.waitFor();
+  assert.match(await secondChildSessionRow.innerText(), /Phòng QA Parent Room Two/, 'the second child schedule should show its assigned room');
+  assert.equal(await page.locator('.parent-row').filter({ hasText: 'Lớp phụ huynh kiểm thử' }).count(), 0, 'the selected child schedule must not include the sibling session');
+  assert.equal(await page.locator('[data-parent-tab="home"][role="tab"]').getAttribute('aria-selected'), 'false', 'the overview tab must not remain selected while the schedule is shown');
+  await screenshot(page, '02b-parent-second-child-schedule.png');
+  const firstDashboardAfterSwitch = await switchChild(created.studentId);
+  assert.ok(firstDashboardAfterSwitch?.sessions.some(session => session.room === 'QA Parent Room'), 'switching back should load the first child schedule from the dashboard API');
+  await page.waitForFunction(() => document.querySelector('[data-parent-tab="schedule"][role="tab"]')?.getAttribute('aria-selected') === 'true');
+  const firstChildSessionRow = page.locator('.parent-row').filter({ hasText: 'Lớp phụ huynh kiểm thử' });
+  await firstChildSessionRow.waitFor();
+  assert.match(await firstChildSessionRow.innerText(), /Phòng QA Parent Room/, 'switching back should show the first child assigned room');
+  assert.equal(await page.locator('.parent-row').filter({ hasText: 'Lớp phụ huynh thứ hai kiểm thử' }).count(), 0, 'switching back must load only the first child schedule');
+  await screenshot(page, '02c-parent-first-child-schedule-after-switch-back.png');
+
   await page.getByRole('heading', { name: 'Các buổi học' }).waitFor();
   await page.getByText('QA Parent Room').waitFor();
   await screenshot(page, '02-parent-schedule-desktop.png');
