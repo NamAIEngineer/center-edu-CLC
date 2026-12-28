@@ -505,3 +505,10 @@ The whole-app goal remains active.
 - **FACT (VISUAL):** Reviewed and saved the [mobile empty dashboard](screenshots/brand-fallback-20261228/empty-state-dashboard-mobile.png), [start guide](screenshots/brand-fallback-20261228/empty-state-guide-mobile.png), [course form](screenshots/brand-fallback-20261228/course-create-form-mobile.png), [API error](screenshots/brand-fallback-20261228/daily-evaluation-api-error.png), and [recovered form](screenshots/brand-fallback-20261228/daily-evaluation-api-recovered.png). The default tenant header contains no CenterOnline logo.
 - **DATA_BOUNDARY:** The disposable server and database were stopped and removed. The run changed no workspace, demo, or production business data.
 - **LIMIT:** This verifies route rendering, empty-state entry paths, dialog cleanup and the named retry path. It does not prove that every opened form can be saved, every role can use each action, or that the screens match the authenticated demo.
+
+
+## 2026-12-28 continuation - admin demo access confirmed
+
+- **FACT (DEMO ADMIN):** One sign-in with the supplied admin account succeeded at `https://demo.center.edu.vn/login`. The authenticated home page rendered the CenterOnline demo shell and its admin navigation. No dashboard action or business form was submitted.
+- **LIMIT (TEACHER / PARENT):** The supplied teacher and parent accounts each returned the login failure recorded above. Admin access does not establish teacher/parent credentials, menus, or workflow parity.
+- **DATA_BOUNDARY:** This was a read-only admin session after sign-in. No demo CRUD or changes to account settings were performed.
