@@ -4423,8 +4423,21 @@ async function financeRevenues(el){
   // Reference /finance/revenue exposes search plus the shared 10/25/50/100
   // pager. Status/center filters and Excel are absent from the pinned screen.
   const actions=canEdit?'<button class="primary" id="add-finance-revenue">Tạo mới</button>':'';
-  const filterMarkup='<div class="filter-strip finance-revenue-filters"><label><input id="finance-revenue-query" placeholder="Tìm trong bảng..." aria-label="Tìm trong bảng..."></label><button class="ghost" id="finance-revenue-filter-clear" type="button">Xóa lọc</button></div>';
-  el.innerHTML=head('Khoản thu tài chính','',actions)+filterMarkup+dataTable('bản ghi',cols,list,{includeSearch:false,pageSizes:[10,25,50,100]});
+  const filterMarkup='<div class="filter-strip finance-revenue-filters"><label><input id="finance-revenue-query" placeholder="Tìm trong bảng..." aria-label="Tìm trong bảng..."></label><button class="ghost" id="finance-revenue-filter-clear" type="button">Xóa lọc</button></div><p class="finance-revenue-scroll-hint">Vuốt ngang hoặc nhấn phím ← / → để xem các cột còn lại.</p>';
+  el.innerHTML=head('Khoản thu tài chính','',actions)+`<section class="finance-revenue-screen">${filterMarkup}${dataTable('bản ghi',cols,list,{includeSearch:false,pageSizes:[10,25,50,100]})}</section>`;
+  const tableRegion=el.querySelector('.finance-revenue-screen .table-wrap');
+  if(tableRegion){
+    tableRegion.classList.add('finance-revenue-scroll');
+    tableRegion.tabIndex=0;
+    tableRegion.setAttribute('role','region');
+    tableRegion.setAttribute('aria-label','Bảng khoản thu tài chính, cuộn ngang để xem các cột');
+    tableRegion.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight');
+    tableRegion.addEventListener('keydown',event=>{
+      if(event.target!==tableRegion||!['ArrowLeft','ArrowRight'].includes(event.key))return;
+      event.preventDefault();
+      tableRegion.scrollBy({left:event.key==='ArrowRight'?120:-120,behavior:'auto'});
+    });
+  }
   $('#add-finance-revenue')?.addEventListener('click',financeRevenueModal);
   const build=v=>{const q=new URLSearchParams();if(v['finance-revenue-query'])q.set('q',v['finance-revenue-query']);return q;};
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;

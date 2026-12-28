@@ -1255,3 +1255,14 @@ button.primary.is-disabled-by-guard:disabled,button.primary.is-disabled-by-guard
     animation:none!important;transition:none!important;
   }
 }
+
+#screen .finance-revenue-scroll{
+  max-width:100%;
+  overflow-x:auto;
+  overscroll-behavior-inline:contain;
+  -webkit-overflow-scrolling:touch;
+}
+#screen .finance-revenue-scroll:focus-visible{outline:3px solid rgba(67,97,238,.42);outline-offset:3px}
+#screen .finance-revenue-scroll table{min-width:1120px;table-layout:auto}
+#screen .finance-revenue-scroll-hint{display:none;margin:-6px 0 8px;color:var(--muted);font-size:12px;line-height:1.45}
+@media(max-width:900px){#screen .finance-revenue-scroll-hint{display:block}}

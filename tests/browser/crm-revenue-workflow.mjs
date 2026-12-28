@@ -108,6 +108,7 @@ try {
   const detail = page.locator('.modal-backdrop').last();
   await detail.getByRole('heading', { name: leadName }).waitFor();
   await detail.getByText('QA appointment persisted note').waitFor();
+  await page.waitForFunction(backdrop => Number(getComputedStyle(backdrop).opacity) >= 0.99, await detail.elementHandle());
   await shot(page, '03-appointment-customer-detail.png');
   await detail.getByRole('button', { name: 'Đóng' }).click();
   await page.locator('.modal-backdrop').waitFor({ state: 'detached' });
@@ -135,6 +136,11 @@ try {
   let revenueRow = page.locator('#screen table tbody tr').filter({ hasText: revenueCode });
   await revenueRow.waitFor();
   assert.match(await revenueRow.innerText(), /1\.200\.000/);
+  await page.waitForFunction(() => {
+    const toast = document.querySelector('#toast');
+    return !toast || Number(getComputedStyle(toast).opacity) < 0.01;
+  });
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
   await shot(page, '06-revenue-created.png');
 
   await page.locator('#finance-revenue-query').fill(revenueCode);
@@ -162,11 +168,49 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForTimeout(100);
-  const mobile = await page.evaluate(() => ({ viewport: innerWidth, content: document.documentElement.scrollWidth }));
+  const mobile = await page.evaluate(() => {
+    const region = document.querySelector('#screen .finance-revenue-scroll');
+    const hint = document.querySelector('#screen .finance-revenue-scroll-hint');
+    return {
+      viewport: innerWidth,
+      content: document.documentElement.scrollWidth,
+      regionWidth: region?.clientWidth || 0,
+      scrollWidth: region?.scrollWidth || 0,
+      role: region?.getAttribute('role'),
+      label: region?.getAttribute('aria-label'),
+      tabIndex: region?.tabIndex,
+      hintVisible: Boolean(hint && getComputedStyle(hint).display !== 'none'),
+    };
+  });
   assert.ok(mobile.content <= mobile.viewport + 1, `revenue screen should not overflow horizontally on mobile: ${JSON.stringify(mobile)}`);
+  assert.ok(mobile.scrollWidth > mobile.regionWidth, `revenue table should retain its readable width inside the scroll region: ${JSON.stringify(mobile)}`);
+  assert.equal(mobile.role, 'region', 'revenue table needs a named scroll region');
+  assert.match(mobile.label, /cuộn ngang để xem các cột/);
+  assert.equal(mobile.tabIndex, 0, 'revenue table region should be keyboard focusable');
+  assert.equal(mobile.hintVisible, true, 'mobile users need a visible horizontal-scroll hint');
   await shot(page, '10-revenue-mobile.png');
+  const revenueTable = page.locator('#screen .finance-revenue-scroll');
+  await revenueTable.focus();
+  const initialScroll = await revenueTable.evaluate(node => node.scrollLeft);
+  await page.keyboard.press('ArrowRight');
+  const firstScroll = await revenueTable.evaluate(node => node.scrollLeft);
+  assert.ok(firstScroll > initialScroll, 'ArrowRight should move the revenue table horizontally');
+  let finalActionVisible = false;
+  for (let attempt = 0; attempt < 12; attempt++) {
+    finalActionVisible = await revenueTable.evaluate(region => {
+      const action = region.querySelector('tbody tr td:last-child button');
+      if (!action) return false;
+      const viewport = region.getBoundingClientRect();
+      const target = action.getBoundingClientRect();
+      return target.left >= viewport.left - 1 && target.right <= viewport.right + 1;
+    });
+    if (finalActionVisible) break;
+    await page.keyboard.press('ArrowRight');
+  }
+  assert.equal(finalActionVisible, true, 'keyboard scrolling should reveal the final column action');
+  await shot(page, '11-revenue-mobile-actions-revealed.png');
   assert.deepEqual(errors, [], `browser errors: ${errors.join('; ')}`);
-  console.log(JSON.stringify({ passed: true, appointments: 'search/status/action/date-range/detail/export/reload', revenue: 'create/search/edit/reload/mobile', screenshots: captureDir }));
+  console.log(JSON.stringify({ passed: true, appointments: 'search/status/action/date-range/detail/export/reload', revenue: 'create/search/edit/reload/mobile/horizontal-keyboard-scroll', mobile, screenshots: captureDir }));
 } catch (error) {
   console.error(`CRM/revenue browser workflow failed: ${error.stack || error}\nServer output:\n${serverOutput}`);
   process.exitCode = 1;
