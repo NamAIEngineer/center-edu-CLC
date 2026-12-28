@@ -1,0 +1,34 @@
+{
+  "A": {
+    "classes": [
+      6
+    ],
+    "classList": true,
+    "ownDetail": true,
+    "deniedVN": true,
+    "/api/classes/7": 403,
+    "/api/classes/7/students?status=ENROLLED&session_date=2026-12-29": 403,
+    "/api/timetable/44": 403,
+    "ownAfterReload": true,
+    "otherRecords": 0,
+    "foreignWrite": 403,
+    "code": "FORBIDDEN",
+    "unchanged": true
+  },
+  "B": {
+    "classes": [
+      7
+    ],
+    "classList": true,
+    "ownDetail": true,
+    "deniedVN": true,
+    "/api/classes/6": 403,
+    "/api/classes/6/students?status=ENROLLED&session_date=2026-12-29": 403,
+    "/api/timetable/43": 403,
+    "ownAfterReload": true,
+    "otherRecords": 0,
+    "foreignWrite": 403,
+    "code": "FORBIDDEN",
+    "unchanged": true
+  }
+}

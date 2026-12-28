@@ -180,6 +180,11 @@ try {
   await crossClassDenied.getByRole('heading', { name: 'Không thể mở lớp học' }).waitFor();
   assert.match(await crossClassDenied.innerText(), /Bạn không có quyền truy cập lớp học này/);
   assert.doesNotMatch(await crossClassDenied.innerText(), new RegExp(primaryOnlyClass.code), 'the denied screen must not reveal the other class name');
+  const deniedClassBreadcrumb = await teacher.locator('#breadcrumb').innerText();
+  assert.match(deniedClassBreadcrumb, /Trang chủ\s*-\s*Chi tiết lớp học/, 'a forbidden class detail should keep a useful Vietnamese route label');
+  assert.doesNotMatch(deniedClassBreadcrumb, /Academic Operations|Center EDU/, 'the breadcrumb must not expose the generic fallback in place of the center brand');
+  assert.equal(await teacher.title(), 'Chi tiết lớp học', 'the browser title should use the dynamic route label');
+  await assertEasyUpBrand(teacher);
   assert.ok(failedApiResponses.some(item => item.status === 403 && new URL(item.url).pathname === `/api/classes/${primaryOnlyClass.id}`), 'the API must continue to deny the foreign class');
   await screenshot('00c-teacher-cross-class-denied-vietnamese.png');
   await crossClassDenied.getByRole('button', { name: 'Về danh sách lớp' }).click();

@@ -1,0 +1,24 @@
+{
+  "A": {
+    "/api/timetable": 1,
+    "/api/timetable/week?start=2026-12-28": 1,
+    "/api/students": 1,
+    "/api/attendance": 1,
+    "unchanged": true,
+    "otherStudent": [
+      400,
+      "NOT_ENROLLED"
+    ]
+  },
+  "B": {
+    "/api/timetable": 1,
+    "/api/timetable/week?start=2026-12-28": 1,
+    "/api/students": 1,
+    "/api/attendance": 1,
+    "unchanged": true,
+    "otherStudent": [
+      400,
+      "NOT_ENROLLED"
+    ]
+  }
+}
