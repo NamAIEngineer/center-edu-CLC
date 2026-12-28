@@ -588,7 +588,7 @@ try {
   assert.deepEqual(multipleTeacherSession.teacher_assignments.map(item => [item.assignment_type, item.start_time, item.end_time, item.note]), [
     ['PRIMARY', '18:30', '19:15', ''], ['PRIMARY', '19:15', '20:00', 'Luyện tập'], ['ASSISTANT', '18:45', '19:45', 'Hỗ trợ lớp'],
   ]);
-  await capture('class-schedule-assistant-saved.png');
+  await capture('class-students-step-after-schedule-save.png');
   await page.getByRole('button', { name: 'Hoàn tất' }).waitFor();
   await page.locator('#enroll-student').waitFor();
   assert.equal(await page.locator('.class-student-roster').count(), 1, 'saving the weekly schedule should open the class roster directly, like the demo student step');
