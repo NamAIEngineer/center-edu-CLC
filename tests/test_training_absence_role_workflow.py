@@ -145,6 +145,10 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
         for name in (
             "admin-absence-list-linked-labels.png", "admin-absence-create-form.png",
             "admin-absence-after-save.png", "admin-absence-with-attachment.png",
+            "manager-absence-status-error.png", "manager-absence-status-saving.png",
+            "manager-absence-info-status.png", "manager-absence-cancel-status.png",
+            "manager-absence-approved.png", "manager-absence-rejected.png",
+            "manager-absence-history-modal.png",
             "sale-teacher-mobile-scoped-list.png",
         ):
             self.assertTrue(capture_dir.joinpath(name).is_file(), name)

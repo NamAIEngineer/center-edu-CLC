@@ -24,6 +24,7 @@ mkdirSync(evidence, { recursive: true });
 
 const browser = await chromium.launch({ headless: true });
 const errors = [];
+const absenceStatuses = ['Chưa phê duyệt', 'Đồng ý', 'Từ chối', 'Hủy', 'Nhận thông tin'];
 const login = async (page, username, password) => {
   await page.goto(base);
   await page.locator('[name=login]').fill(username);
@@ -36,6 +37,41 @@ const openAbsence = async (page) => {
   await page.locator('#screen h1').filter({ hasText: 'Xin nghỉ' }).waitFor();
   await page.locator('#screen .table-card tbody tr').first().waitFor();
   await page.waitForTimeout(1100);
+};
+const settleAnimations = locator => locator.evaluate(element => Promise.all(
+  element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => undefined)),
+));
+const changeAbsenceStatus = async (page, row, nextStatus, { captureLoading = false, expectedStatus = 200 } = {}) => {
+  const control = row.locator('select[data-action="absence-status"]');
+  assert.equal(await control.inputValue(), '', 'the status selector must start on its neutral prompt');
+  const current = (await row.locator('.status-chip').innerText()).trim();
+  const options = await control.locator('option').evaluateAll(items =>
+    items.map(item => item.value).filter(Boolean));
+  assert.deepEqual(options, absenceStatuses.filter(status => status !== current),
+    `the transition menu should offer every demo status except the current state (${current})`);
+  assert.ok(options.includes(nextStatus), `${nextStatus} should be available from ${current}`);
+  const responsePromise = page.waitForResponse(result =>
+    /\/api\/training\/absence\/\d+\/status$/.test(result.url())
+    && result.request().method() === 'POST');
+  await control.selectOption({ label: nextStatus });
+  if (captureLoading) {
+    await control.waitFor({ state: 'visible' });
+    assert.equal(await control.isDisabled(), true, 'duplicate status changes are disabled while saving');
+    assert.equal(await control.getAttribute('aria-busy'), 'true');
+    await row.locator('.training-absence-status-spinner').waitFor({ state: 'visible' });
+    await page.screenshot({ path: join(evidence, 'manager-absence-status-saving.png'), fullPage: true });
+  }
+  const response = await responsePromise;
+  assert.equal(response.status(), expectedStatus, await response.text());
+  if (expectedStatus === 200) {
+    await row.locator('.status-chip').filter({ hasText: nextStatus }).waitFor();
+  } else {
+    await control.waitFor({ state: 'visible' });
+    assert.equal(await control.isDisabled(), false, 'the control is restored after a failed save');
+    assert.equal(await control.inputValue(), '', 'the failed selection is not left looking saved');
+    await page.locator('#screen .training-absence-feedback').filter({ hasText: 'QA simulated status failure' }).waitFor();
+    await page.screenshot({ path: join(evidence, 'manager-absence-status-error.png'), fullPage: true });
+  }
 };
 try {
   const adminPage = await browser.newPage({ viewport: { width: 1440, height: 960 } });
@@ -59,6 +95,7 @@ try {
   await modal.locator('input[name=from_date]').fill('2026-12-30');
   await modal.locator('input[name=to_date]').fill('2026-12-31');
   await modal.locator('[name=reason]').fill('Browser created QA absence');
+  await settleAnimations(modal);
   await adminPage.screenshot({ path: join(evidence, 'admin-absence-create-form.png'), fullPage: true });
   const [saveResponse] = await Promise.all([
     adminPage.waitForResponse(response => response.url().endsWith('/api/generated/screens')
@@ -80,16 +117,34 @@ try {
   assert.equal(await managerPage.getByRole('button', { name: 'Thêm mới' }).count(), 1,
     'the training manager group can create absence requests');
   const createdRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser created QA absence' });
-  const approve = createdRow.locator('[data-absence-status="Đồng ý"]');
-  assert.equal(await approve.count(), 1, 'training managers can approve a pending absence request');
-  const [approveResponse] = await Promise.all([
-    managerPage.waitForResponse(response => /\/api\/training\/absence\/\d+\/status$/.test(response.url())),
-    approve.click(),
-  ]);
-  assert.equal(approveResponse.status(), 200, await approveResponse.text());
+  const statusControl = createdRow.locator('select[data-action="absence-status"]');
+  assert.equal(await statusControl.count(), 1, 'training managers can change the absence workflow status');
+  await managerPage.route('**/api/training/absence/*/status', async route => {
+    await route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: { code: 'QA_STATUS_SAVE_FAILURE', message: 'QA simulated status failure' } }),
+    });
+  });
+  await changeAbsenceStatus(managerPage, createdRow, 'Nhận thông tin', { expectedStatus: 503 });
+  await managerPage.unroute('**/api/training/absence/*/status');
+  await managerPage.route('**/api/training/absence/*/status', async route => {
+    await new Promise(resolve => setTimeout(resolve, 350));
+    await route.continue();
+  });
+  await changeAbsenceStatus(managerPage, createdRow, 'Nhận thông tin', { captureLoading: true });
+  await managerPage.unroute('**/api/training/absence/*/status');
+  await managerPage.waitForTimeout(1100);
+  await managerPage.screenshot({ path: join(evidence, 'manager-absence-info-status.png'), fullPage: true });
+  await changeAbsenceStatus(managerPage, createdRow, 'Hủy');
+  await managerPage.waitForTimeout(1100);
+  await managerPage.screenshot({ path: join(evidence, 'manager-absence-cancel-status.png'), fullPage: true });
+  await changeAbsenceStatus(managerPage, createdRow, 'Chưa phê duyệt');
+  await changeAbsenceStatus(managerPage, createdRow, 'Đồng ý');
   const approvedRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser created QA absence' });
-  await approvedRow.getByText('Đồng ý', { exact: true }).waitFor();
+  await approvedRow.locator('.status-chip').filter({ hasText: 'Đồng ý' }).waitFor();
   await managerPage.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await managerPage.waitForTimeout(1100);
   await managerPage.screenshot({ path: join(evidence, 'manager-absence-approved.png'), fullPage: true });
 
   await approvedRow.locator('textarea[aria-label="Bình luận xin nghỉ"]').fill('Đã liên hệ gia đình học viên');
@@ -123,23 +178,14 @@ try {
   await historyDialog.getByRole('button', { name: 'Đóng' }).click();
 
   const rejectRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser fixture 2' });
-  const reject = rejectRow.locator('[data-absence-status="Từ chối"]');
-  const [rejectResponse] = await Promise.all([
-    managerPage.waitForResponse(response => /\/api\/training\/absence\/\d+\/status$/.test(response.url())),
-    reject.click(),
-  ]);
-  assert.equal(rejectResponse.status(), 200, await rejectResponse.text());
+  await changeAbsenceStatus(managerPage, rejectRow, 'Từ chối');
   let rejectedRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser fixture 2' });
-  await rejectedRow.getByText('Từ chối', { exact: true }).waitFor();
+  await rejectedRow.locator('.status-chip').filter({ hasText: 'Từ chối' }).waitFor();
   await managerPage.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await managerPage.waitForTimeout(1100);
   await managerPage.screenshot({ path: join(evidence, 'manager-absence-rejected.png'), fullPage: true });
   const resetRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser fixture 2' });
-  const reset = resetRow.locator('[data-absence-status="Chưa phê duyệt"]');
-  const [resetResponse] = await Promise.all([
-    managerPage.waitForResponse(response => /\/api\/training\/absence\/\d+\/status$/.test(response.url())),
-    reset.click(),
-  ]);
-  assert.equal(resetResponse.status(), 200, await resetResponse.text());
+  await changeAbsenceStatus(managerPage, resetRow, 'Chưa phê duyệt');
   rejectedRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser fixture 2' });
   await rejectedRow.locator('.status-chip').filter({ hasText: 'Chưa phê duyệt' }).waitFor();
 

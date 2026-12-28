@@ -169,6 +169,15 @@ export const COURSE_FIELDS = Object.freeze([
  * screens intentionally expose controls without a table.  Keep those shapes
  * in this lane module so shared app.js does not need route-specific branches.
  */
+const TRAINING_ABSENCE_STATUS_SUMMARY = Object.freeze([
+  Object.freeze(['Chưa phê duyệt', 'PENDING']), Object.freeze(['Đồng ý', 'APPROVED']),
+  Object.freeze(['Từ chối', 'REJECTED']), Object.freeze(['Hủy', 'CANCELLED']),
+  Object.freeze(['Nhận thông tin', 'INFO']),
+]);
+const TRAINING_ABSENCE_STATUS_OPTIONS = Object.freeze(
+  TRAINING_ABSENCE_STATUS_SUMMARY.map(([label]) => label),
+);
+
 const OBSERVED_FILTERS = Object.freeze({
   '/': [
     { kind: 'select', options: ['Chọn chi nhánh', 'Trung tâm CenterOnline - Demo'] },
@@ -188,7 +197,7 @@ const OBSERVED_FILTERS = Object.freeze({
     { kind: 'select', label: 'Hiển thị 5 10 25 50 bản ghi', options: ['5', '10', '25', '50'] },
   ],
   '/training/absent-v2': [
-    { kind: 'select', options: ['Tất cả', 'Chưa phê duyệt', 'Đồng ý', 'Từ chối', 'Hủy', 'Nhận thông tin'] },
+    { kind: 'select', options: ['Tất cả', ...TRAINING_ABSENCE_STATUS_OPTIONS] },
     { kind: 'select', options: ['Tất cả các lớp', 'TA-NEN-TANG-01', 'TA-GIAO-TIEP-02'] },
     { kind: 'input', placeholder: 'Từ ngày' },
     { kind: 'input', placeholder: 'Đến ngày' },
@@ -4341,19 +4350,30 @@ function observedTable(route, columns, rows, state = {}) {
         if (route === '/training/absent-v2' && canManageGeneratedTrainingRecords() && row?.id) {
           const actions = document.createElement('div');
           actions.className = 'training-absence-row-actions';
-          const transition = (nextStatus, label) => {
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.className = 'small-action training-absence-transition';
-            button.textContent = label;
-            button.dataset.absenceStatus = nextStatus;
-            button.setAttribute('aria-label', `${label} xin nghỉ ${row.display_data?.student_name || row.data?.student_name || ''}`.trim());
-            actions.append(button);
-          };
-          if (status === 'Chưa phê duyệt') {
-            transition('Đồng ý', 'Đồng ý');
-            transition('Từ chối', 'Từ chối');
-          } else transition('Chưa phê duyệt', 'Chưa phê duyệt');
+          const statusControl = document.createElement('select');
+          statusControl.className = 'small-action training-absence-transition';
+          statusControl.dataset.action = 'absence-status';
+          statusControl.setAttribute('aria-label', `Thay đổi trạng thái xin nghỉ ${row.display_data?.student_name || row.data?.student_name || ''}`.trim());
+          const prompt = document.createElement('option');
+          prompt.value = '';
+          prompt.textContent = 'Đổi trạng thái';
+          prompt.disabled = true;
+          statusControl.append(prompt);
+          TRAINING_ABSENCE_STATUS_OPTIONS
+            .filter((nextStatus) => nextStatus !== status)
+            .forEach((nextStatus) => {
+              const option = document.createElement('option');
+              option.value = nextStatus;
+              option.textContent = nextStatus;
+              statusControl.append(option);
+            });
+          statusControl.value = '';
+          actions.append(statusControl);
+          const statusSpinner = document.createElement('span');
+          statusSpinner.className = 'training-absence-status-spinner';
+          statusSpinner.setAttribute('aria-hidden', 'true');
+          statusSpinner.hidden = true;
+          actions.append(statusSpinner);
           const history = document.createElement('button');
           history.type = 'button';
           history.className = 'small-action training-absence-history';
@@ -4507,8 +4527,7 @@ function trainingCompactStyle() {
 
 function trainingStatusSummary(route, rows) {
   if (route === '/training/absent-v2') {
-    const items = [['Chưa phê duyệt', 'PENDING'], ['Đồng ý', 'APPROVED'], ['Từ chối', 'REJECTED'], ['Hủy', 'CANCELLED'], ['Nhận thông tin', 'INFO']];
-    return renderTrainingStatusSummary(items, rows);
+    return renderTrainingStatusSummary(TRAINING_ABSENCE_STATUS_SUMMARY, rows);
   }
   if (route !== '/training/event') return null;
   const items = [['Chưa gửi', 'Mới tạo'], ['Đã gửi', 'Đã gửi']];
@@ -5918,7 +5937,21 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
         font-size: 12px;
       }
       #screen.training-absence-screen .training-absence-row-actions { display:flex; flex-wrap:wrap; gap:4px; margin-top:6px; }
-      #screen.training-absence-screen .training-absence-row-actions button { min-height:28px; padding:3px 7px; font-size:11px; }
+      #screen.training-absence-screen .training-absence-row-actions button,
+      #screen.training-absence-screen .training-absence-row-actions select { min-height:28px; padding:3px 7px; font-size:11px; }
+      #screen.training-absence-screen .training-absence-row-actions select {
+        max-width:100%; border:1px solid #d8deea; border-radius:4px;
+        background:#eff5fb; color:var(--primary); font-weight:700; cursor:pointer;
+      }
+      #screen.training-absence-screen .training-absence-row-actions select:focus-visible {
+        outline:2px solid var(--primary); outline-offset:2px;
+      }
+      #screen.training-absence-screen .training-absence-row-actions select:disabled { cursor:wait; opacity:.7; }
+      #screen.training-absence-screen .training-absence-status-spinner {
+        display:inline-block; width:12px; height:12px; margin:0 3px; border:2px solid var(--primary);
+        border-right-color:transparent; border-radius:50%; vertical-align:-2px; animation:training-absence-spin .75s linear infinite;
+      }
+      #screen.training-absence-screen .training-absence-status-spinner[hidden] { display:none; }
       #screen.training-absence-screen .training-comment-cell { display:grid; gap:5px; min-width:150px; }
       #screen.training-absence-screen .training-comment-current { display:block; color:#344054; overflow-wrap:anywhere; }
       #screen.training-absence-screen .training-comment-meta { display:block; color:#657089; font-size:11px; }
@@ -5942,7 +5975,10 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
       @media (min-width: 641px) {
         #screen.training-absence-screen .training-absence-scroll-hint { display: none; }
       }
-      @media (prefers-reduced-motion: reduce) { #screen.training-absence-screen .training-absence-loading::before { animation:none; } }
+      @media (prefers-reduced-motion: reduce) {
+        #screen.training-absence-screen .training-absence-loading::before,
+        #screen.training-absence-screen .training-absence-status-spinner { animation:none; }
+      }
     `;
     target.prepend(style);
   }
@@ -5967,27 +6003,29 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
             feedback.setAttribute('role', isError ? 'alert' : 'status');
             feedback.classList.toggle('error', isError);
           };
-          tr.querySelectorAll('[data-absence-status]').forEach((button) => {
-            button.addEventListener('click', async () => {
-              const previousLabel = button.textContent;
-              button.disabled = true;
-              button.classList.add('training-absence-loading');
-              button.textContent = 'Đang lưu…';
-              button.setAttribute('aria-busy', 'true');
-              setFeedback('Đang cập nhật trạng thái xin nghỉ…');
-              try {
-                await api(`/api/training/absence/${encodeURIComponent(row.id)}/status`, {
-                  method: 'POST', body: { status: button.dataset.absenceStatus, version: row.version },
-                });
-                await rerender();
-              } catch (error) {
-                button.disabled = false;
-                button.classList.remove('training-absence-loading');
-                button.textContent = previousLabel;
-                button.removeAttribute('aria-busy');
-                setFeedback(error?.message || 'Không thể cập nhật trạng thái xin nghỉ.', true);
-              }
-            });
+          tr.querySelector('[data-action="absence-status"]')?.addEventListener('change', async (event) => {
+            const control = event.currentTarget;
+            const spinner = tr.querySelector('.training-absence-status-spinner');
+            const nextStatus = control.value;
+            if (!nextStatus) return;
+            control.disabled = true;
+            control.classList.add('training-absence-loading');
+            control.setAttribute('aria-busy', 'true');
+            if (spinner) spinner.hidden = false;
+            setFeedback('Đang cập nhật trạng thái xin nghỉ…');
+            try {
+              await api(`/api/training/absence/${encodeURIComponent(row.id)}/status`, {
+                method: 'POST', body: { status: nextStatus, version: row.version },
+              });
+              await rerender();
+            } catch (error) {
+              control.disabled = false;
+              control.classList.remove('training-absence-loading');
+              control.value = '';
+              control.removeAttribute('aria-busy');
+              if (spinner) spinner.hidden = true;
+              setFeedback(error?.message || 'Không thể cập nhật trạng thái xin nghỉ.', true);
+            }
           });
           tr.querySelector('[data-action="absence-history"]')?.addEventListener('click', () => {
             void openTrainingAbsenceHistoryModal(api, row);
