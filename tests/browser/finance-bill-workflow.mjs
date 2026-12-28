@@ -431,6 +431,73 @@ try {
   const invoiceRow = page.locator('#screen table tbody tr').filter({ hasText: `BILL-UI-${suffix}` });
   const printOnlyButton = invoiceRow.getByRole('button', { name: 'In hóa đơn' });
   await printOnlyButton.waitFor();
+  const billTabs = page.locator('.finance-owned-panel[data-finance-kind="bill"] > .ref-tabs .ref-tab');
+  for (const tabIndex of [1, 2]) {
+    await billTabs.nth(tabIndex).click();
+    const tabTable = page.locator('.finance-tab-panel .table-wrap');
+    await tabTable.waitFor();
+    const tabAccess = await tabTable.evaluate(node => ({
+      tabIndex: node.tabIndex,
+      role: node.getAttribute('role'),
+      label: node.getAttribute('aria-label'),
+      hint: node.parentElement.querySelector('.finance-bill-scroll-hint')?.textContent || '',
+    }));
+    assert.ok(tabAccess.tabIndex >= 0, JSON.stringify(tabAccess));
+    assert.equal(tabAccess.role, 'region', JSON.stringify(tabAccess));
+    assert.match(tabAccess.label, /hóa đơn/i, JSON.stringify(tabAccess));
+    assert.match(tabAccess.hint, /vuốt ngang/i, JSON.stringify(tabAccess));
+  }
+  await billTabs.nth(0).click();
+  await printOnlyButton.waitFor();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForFunction(() => {
+    const sidebar=document.querySelector('#sidebar');
+    return sidebar?.classList.contains('collapsed') && sidebar.getBoundingClientRect().right <= 0;
+  });
+  const mobileInvoiceTable = page.locator('.finance-owned-panel[data-finance-kind="bill"] .table-wrap');
+  const mobileInvoiceTableLayout = await mobileInvoiceTable.evaluate((node, expectedCode) => ({
+    tabIndex: node.tabIndex,
+    role: node.getAttribute('role'),
+    label: node.getAttribute('aria-label'),
+    scrollWidth: node.scrollWidth,
+    clientWidth: node.clientWidth,
+    pageWidth: document.documentElement.scrollWidth,
+    viewportWidth: window.innerWidth,
+    rowVisible: [...node.querySelectorAll('tbody tr')].some(row => row.textContent.includes(expectedCode)),
+    hint: document.querySelector('.finance-bill-scroll-hint')?.textContent.trim() || '',
+  }), `BILL-UI-${suffix}`);
+  assert.ok(mobileInvoiceTableLayout.scrollWidth > mobileInvoiceTableLayout.clientWidth, JSON.stringify(mobileInvoiceTableLayout));
+  assert.ok(mobileInvoiceTableLayout.pageWidth <= mobileInvoiceTableLayout.viewportWidth, JSON.stringify(mobileInvoiceTableLayout));
+  assert.equal(mobileInvoiceTableLayout.rowVisible, true, JSON.stringify(mobileInvoiceTableLayout));
+  assert.ok(mobileInvoiceTableLayout.tabIndex >= 0, JSON.stringify(mobileInvoiceTableLayout));
+  assert.equal(mobileInvoiceTableLayout.role, 'region', JSON.stringify(mobileInvoiceTableLayout));
+  assert.match(mobileInvoiceTableLayout.label, /hóa đơn/i, JSON.stringify(mobileInvoiceTableLayout));
+  assert.match(mobileInvoiceTableLayout.hint, /vuốt ngang/i, JSON.stringify(mobileInvoiceTableLayout));
+  await mobileInvoiceTable.focus();
+  const scrollBeforeKeyboard = await mobileInvoiceTable.evaluate(node => node.scrollLeft);
+  await page.keyboard.press('ArrowRight');
+  await page.waitForFunction(before => document.querySelector('.finance-owned-panel[data-finance-kind="bill"] .table-wrap')?.scrollLeft > before, scrollBeforeKeyboard);
+  for (let key = 0; key < 30; key += 1) await page.keyboard.press('ArrowRight');
+  const mobileInvoiceActionsState = await printOnlyButton.evaluate(button => {
+    const viewport=button.closest('.table-wrap').getBoundingClientRect();
+    const action=button.getBoundingClientRect();
+    const wrap=button.closest('.table-wrap');
+    return {
+      reachable: action.width > 0 && action.left >= viewport.left && action.right <= viewport.right,
+      scrollLeft: wrap.scrollLeft,
+      maxScroll: wrap.scrollWidth - wrap.clientWidth,
+      actionLeft: action.left,
+      actionRight: action.right,
+      viewportLeft: viewport.left,
+      viewportRight: viewport.right,
+    };
+  });
+  assert.equal(mobileInvoiceActionsState.reachable, true, `keyboard scrolling must reach the invoice actions on mobile: ${JSON.stringify(mobileInvoiceActionsState)}`);
+  const mobilePopulatedListScreenshot = process.env.CENTER_EDU_BILL_LIST_MOBILE_WITH_ROW_SCREENSHOT || `/tmp/center-edu-bill-list-mobile-row-${Date.now()}.png`;
+  await mobileInvoiceTable.evaluate(node => { node.scrollLeft = 0; });
+  await page.screenshot({ path: mobilePopulatedListScreenshot, fullPage: true });
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.waitForFunction(() => document.querySelector('#sidebar') && !document.querySelector('#sidebar').classList.contains('collapsed'));
   const invoiceListScreenshot = process.env.CENTER_EDU_INVOICE_LIST_SCREENSHOT || invoicePrintScreenshot.replace(/-print\.png$/, '-list.png');
   await invoiceRow.screenshot({ path: invoiceListScreenshot });
   const beforePrintOnly = await page.evaluate(async id => {

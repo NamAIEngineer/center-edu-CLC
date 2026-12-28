@@ -22,6 +22,26 @@ export function billView(row) {
 }
 export function reserveView(row) { return fold(row.status) === 'da hoan tra' ? 0 : 1; }
 
+function enhanceBillTableRegion(panel, table) {
+  if(!panel || !table)return;
+  table.tabIndex=0;
+  table.setAttribute('role','region');
+  table.setAttribute('aria-label','Danh sách hóa đơn');
+  table.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight');
+  if(!table.dataset.financeBillKeyboardScroll) {
+    table.dataset.financeBillKeyboardScroll='true';
+    table.addEventListener('keydown',event=>{
+      if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return;
+      event.preventDefault();
+      table.scrollBy({left:event.key==='ArrowRight'?120:-120,behavior:'auto'});
+    });
+  }
+  const hint=document.createElement('p');
+  hint.className='finance-bill-scroll-hint';
+  hint.textContent='Vuốt ngang hoặc dùng phím mũi tên để xem các cột và thao tác còn lại.';
+  table.after(hint);
+}
+
 const layouts = {
   item: {
     initial: 1, endpoint:'/api/finance/items',
@@ -76,8 +96,14 @@ export function financePresentation(screen, kind) {
   }
   if(kind==='bill' && !document.querySelector('#finance-bill-presentation')) {
     const style=document.createElement('style');style.id='finance-bill-presentation';
-    style.textContent=`.finance-owned-panel[data-finance-kind=bill]>.filter-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:24px 6px;padding:24px 0 18px}.finance-owned-panel[data-finance-kind=bill]>.filter-strip>label:nth-of-type(5){grid-row:2;grid-column:1}.finance-owned-panel[data-finance-kind=bill]>.filter-strip>label:nth-of-type(6){grid-row:2;grid-column:2}.finance-owned-panel[data-finance-kind=bill]>.filter-strip>label:nth-of-type(7){grid-row:2;grid-column:3}.finance-owned-panel[data-finance-kind=bill] .finance-view-actions{grid-row:2;grid-column:6/8;justify-self:end}.finance-owned-panel[data-finance-kind=bill] .finance-filter-commands{grid-row:2;grid-column:4/6;display:flex;gap:5px;justify-self:start}.finance-owned-panel[data-finance-kind=bill] .finance-filter-commands button{height:35px;width:auto;min-width:0;padding:0 10px}.finance-owned-panel[data-finance-kind=bill] .finance-summary{margin:0 0 24px}.finance-owned-panel[data-finance-kind=bill] td{padding:22px 9px}@media(max-width:900px){.finance-owned-panel[data-finance-kind=bill]>.filter-strip{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px 0}.finance-owned-panel[data-finance-kind=bill]>.filter-strip>label:nth-of-type(n){grid-row:auto;grid-column:auto;flex:initial}.finance-owned-panel[data-finance-kind=bill] .finance-filter-commands,.finance-owned-panel[data-finance-kind=bill] .finance-view-actions{grid-row:auto;grid-column:1/-1;justify-self:start;margin-left:0}.finance-owned-panel[data-finance-kind=bill] .finance-filter-commands{order:0}.finance-owned-panel[data-finance-kind=bill] .finance-view-actions{order:1}}`;
+    style.textContent=`.finance-owned-panel[data-finance-kind=bill]>.filter-strip{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:24px 6px;padding:24px 0 18px}.finance-owned-panel[data-finance-kind=bill]>.filter-strip>label:nth-of-type(5){grid-row:2;grid-column:1}.finance-owned-panel[data-finance-kind=bill]>.filter-strip>label:nth-of-type(6){grid-row:2;grid-column:2}.finance-owned-panel[data-finance-kind=bill]>.filter-strip>label:nth-of-type(7){grid-row:2;grid-column:3}.finance-owned-panel[data-finance-kind=bill] .finance-view-actions{grid-row:2;grid-column:6/8;justify-self:end}.finance-owned-panel[data-finance-kind=bill] .finance-filter-commands{grid-row:2;grid-column:4/6;display:flex;gap:5px;justify-self:start}.finance-owned-panel[data-finance-kind=bill] .finance-filter-commands button{height:35px;width:auto;min-width:0;padding:0 10px}.finance-owned-panel[data-finance-kind=bill] .finance-summary{margin:0 0 24px}.finance-owned-panel[data-finance-kind=bill] td{padding:22px 9px}.finance-owned-panel[data-finance-kind=bill] .table-wrap{max-width:100%;overflow-x:auto;overscroll-behavior-inline:contain;-webkit-overflow-scrolling:touch}.finance-owned-panel[data-finance-kind=bill] .table-wrap:focus-visible{outline:3px solid rgba(67,97,238,.42);outline-offset:3px}.finance-owned-panel[data-finance-kind=bill] .finance-bill-scroll-hint{display:none;margin:8px 2px 0;color:#657089;font-size:12px;line-height:1.45}@media(max-width:900px){.finance-owned-panel[data-finance-kind=bill]>.filter-strip{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:12px 0}.finance-owned-panel[data-finance-kind=bill]>.filter-strip>label:nth-of-type(n){grid-row:auto;grid-column:auto;flex:initial}.finance-owned-panel[data-finance-kind=bill] .finance-filter-commands,.finance-owned-panel[data-finance-kind=bill] .finance-view-actions{grid-row:auto;grid-column:1/-1;justify-self:start;margin-left:0}.finance-owned-panel[data-finance-kind=bill] .finance-filter-commands{order:0}.finance-owned-panel[data-finance-kind=bill] .finance-view-actions{order:1}.finance-owned-panel[data-finance-kind=bill] .finance-bill-scroll-hint{display:block}}`;
     document.head.append(style);
+  }
+  if(kind==='bill') {
+    const table=panel.querySelector('.table-card .table-wrap');
+    if(table&&!panel.querySelector('.finance-bill-scroll-hint')) {
+      enhanceBillTableRegion(panel,table);
+    }
   }
   const card=panel.querySelector('[data-table-card]');
   const registry=globalThis.CenterEdu?.state?.tableRegistry?.[card?.dataset.tableCard];
@@ -125,6 +151,7 @@ export function bindFinanceViews(screen, kind, context = {}) {
       if(ticket!==version || !panel.isConnected)return;
       const view=layout.views[index], rows=view.project(rowsOf(payload));
       panel.innerHTML=`<div class="table-wrap"><table><thead><tr>${view.headers.map(header=>`<th>${esc(header)}</th>`).join('')}</tr></thead><tbody>${rows.length?rows.map(row=>`<tr>${row.map(value=>`<td>${esc(value)}</td>`).join('')}</tr>`).join(''):`<tr><td class="empty" colspan="${view.headers.length}">Không tìm thấy dữ liệu</td></tr>`}</tbody></table></div><div class="table-footer">Hiển thị ${rows.length?1:0} đến ${rows.length} của ${rows.length} bản ghi</div>`;
+      if(kind==='bill')enhanceBillTableRegion(panel,panel.querySelector('.table-wrap'));
       screen.dispatchEvent(new CustomEvent('finance-tab-change',{detail:{index,rows:rows.length,view:screen.dataset.activeFinanceView}}));
     }catch(error){if(ticket===version)panel.innerHTML=`<div class="error">${esc(error.message)}</div>`;}
   };
