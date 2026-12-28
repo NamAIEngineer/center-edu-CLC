@@ -18,6 +18,12 @@ The row now uses an accessible native status selector with the same five statuse
 - `node --check static/modules/training_routes.js`, `node --check tests/browser/training-absence-role-workflow.mjs`, and `git diff --check` — **PASS**.
 - Reviewed screenshots: [save error](screenshots/manager-absence-status-error.png), [saving state](screenshots/manager-absence-status-saving.png), [`Nhận thông tin`](screenshots/manager-absence-info-status.png), and [`Hủy`](screenshots/manager-absence-cancel-status.png). The settled create modal and the 390 px teacher-scoped view were also reviewed from the same disposable browser run.
 
+### Current-main regression rerun — 2026-12-28
+
+- Re-ran `python3 test_all.py` on current `origin/main` at **08134ce**. Runtime files are unchanged from tested candidate **2b3e016**; result was **492/492 PASS** (110 root, 354 `tests/`, 28 `modules/tests/`).
+- The Python suite rewrote 28 tracked QA PNG/PDF artifacts. The checkout was clean before the run, and those generated image/PDF changes were restored to the pinned commit. A post-run scan found no database, WAL, or SHM files changed in the worktree.
+- This is a Python regression rerun. It does not replace the browser interaction evidence above or live deployment verification.
+
 ## Data and release boundary
 
 All create and transition requests in the local browser test used synthetic users, students, classes and absence requests in a temporary SQLite database removed by teardown. Demo inspection was read-only. No workspace, demo or production business record was changed.
