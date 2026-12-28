@@ -1,6 +1,7 @@
 """Public form submissions create real leads and respect admin form limits."""
 from __future__ import annotations
 
+import json
 import os
 import tempfile
 import threading
@@ -9,6 +10,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import create_server
+from modules.branch_manager import Actor
 from test_app import ApiClient
 
 
@@ -79,6 +81,42 @@ class RegistrationFormTests(unittest.TestCase):
         display = listing[1]["data"]["records"][0]["display_data"]
         self.assertEqual(display["luot_ang_ky"], 1)
         self.assertEqual(display["link_ang_ky"], f"/get_form_register/{form_id}")
+
+    def test_public_form_uses_brand_from_its_branch_tenant(self):
+        form_id = self.create_form()
+        first_brand = {
+            "name": "Tenant A Brand", "address": "Address A", "hotline": "0900000001",
+            "website": "www.tenant-a.example", "logo_data": "",
+        }
+        self.assertEqual(self.admin.request("POST", "/api/brand", first_brand)[0], 200)
+        cursor = self.server.service.db.execute(
+            "INSERT INTO bm_tenants(name) VALUES(?)", ("Tenant B Brand",)
+        )
+        tenant_id = int(cursor.lastrowid)
+        branch_cursor = self.server.service.db.execute(
+            "INSERT INTO bm_branches(tenant_id,code,name,status) VALUES(?,?,?,'active')",
+            (tenant_id, "FORM-TENANT-B", "Other tenant branch"),
+        )
+        branch_id = int(branch_cursor.lastrowid)
+        self.server.service.db.commit()
+        self.server.service.branch_store.update_brand(Actor(999, tenant_id, "ADMIN"), {
+            "name": "Tenant B Brand", "address": "Address B", "hotline": "0900000002",
+            "website": "www.tenant-b.example", "logo_data": "",
+        })
+        record = self.server.service.db.execute(
+            "SELECT data_json FROM generated_screen_records WHERE id=?", (form_id,)
+        ).fetchone()
+        form_data = json.loads(record["data_json"])
+        form_data["branch_id"] = branch_id
+        self.server.service.db.execute(
+            "UPDATE generated_screen_records SET data_json=? WHERE id=?",
+            (json.dumps(form_data, ensure_ascii=False), form_id),
+        )
+        self.server.service.db.commit()
+        view = self.public.request("GET", f"/api/public/registration-forms/{form_id}")
+        self.assertEqual(view[0], 200, view)
+        self.assertEqual(view[1]["data"]["center_name"], "Other tenant branch")
+        self.assertEqual(view[1]["data"]["center_brand"]["name"], "Tenant B Brand")
 
     def test_validation_closed_form_and_no_partial_write(self):
         bad_image = self.admin.request("POST", "/api/generated/screens", {
