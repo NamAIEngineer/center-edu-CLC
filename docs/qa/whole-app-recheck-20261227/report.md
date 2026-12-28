@@ -495,3 +495,13 @@ The whole-app goal remains active.
 - **VISUAL EVIDENCE LIMIT:** The failed demo login page was captured and reviewed in the active browser session. That image was not saved into the repository; no screenshot file link is claimed.
 - **DATA_BOUNDARY:** The reference login checks submitted only the supplied sign-in credentials. The "Save Account" checkbox stayed off. No demo CRUD, workspace DB, or production business-data write was performed.
 - **OPEN (RELEASE / REFERENCE):** The sole release-owner handoff remains without a receipt; the public asset mismatch above confirms it is not live. Teacher/parent demo navigation and CRUD parity remain UNKNOWN until valid demo access is restored. Continue local teacher/parent and whole-app action-matrix checks independently.
+
+
+## 2026-12-28 continuation - empty-state entry points across the navigation
+
+- **FACT (LOCAL PASS):** `tests/browser/empty-state-coverage.mjs` passed against the current runtime candidate on a disposable, empty SQLite tenant: all 137 navigation routes rendered, 106 empty screens had a working first entry action, no first action was dead, and there were 0 browser page errors. The test opened each first action and used Escape to close dialogs; it submitted no form.
+- **FACT (RECOVERY):** The daily-evaluation class-list request was deliberately aborted once. The Vietnamese retry state appeared; Retry loaded the class/session controls again.
+- **FACT (MOBILE):** At 390 x 844, the empty dashboard and its start guide fit the viewport, and the course-create form exposed its save action without horizontal document overflow.
+- **FACT (VISUAL):** Reviewed and saved the [mobile empty dashboard](screenshots/brand-fallback-20261228/empty-state-dashboard-mobile.png), [start guide](screenshots/brand-fallback-20261228/empty-state-guide-mobile.png), [course form](screenshots/brand-fallback-20261228/course-create-form-mobile.png), [API error](screenshots/brand-fallback-20261228/daily-evaluation-api-error.png), and [recovered form](screenshots/brand-fallback-20261228/daily-evaluation-api-recovered.png). The default tenant header contains no CenterOnline logo.
+- **DATA_BOUNDARY:** The disposable server and database were stopped and removed. The run changed no workspace, demo, or production business data.
+- **LIMIT:** This verifies route rendering, empty-state entry paths, dialog cleanup and the named retry path. It does not prove that every opened form can be saved, every role can use each action, or that the screens match the authenticated demo.
