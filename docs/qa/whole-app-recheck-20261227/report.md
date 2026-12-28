@@ -512,3 +512,13 @@ The whole-app goal remains active.
 - **FACT (DEMO ADMIN):** One sign-in with the supplied admin account succeeded at `https://demo.center.edu.vn/login`. The authenticated home page rendered the CenterOnline demo shell and its admin navigation. No dashboard action or business form was submitted.
 - **LIMIT (TEACHER / PARENT):** The supplied teacher and parent accounts each returned the login failure recorded above. Admin access does not establish teacher/parent credentials, menus, or workflow parity.
 - **DATA_BOUNDARY:** This was a read-only admin session after sign-in. No demo CRUD or changes to account settings were performed.
+
+
+## 2026-12-28 continuation - EasyUp identity on invoices
+
+- **FACT (LOCAL PASS):** `CENTER_EDU_TEST_ARTIFACT_DIR=/private/tmp/easyup-finance-brand-current-main-20261228 CENTER_EDU_TEST_BRAND_LOGO_PATH=/private/tmp/easyup-live-brand-qa-logo.png python3 -m unittest tests.test_finance_bill_workflow -v` passed **10/10** on the current runtime candidate (`c5f58ca`).
+- **FACT (PRINT BRAND):** The invoice render contains the configured red logo, full center name, address, hotline, and website. The browser workflow also saved and reloaded invoice sections, schedule, linked class, payment methods and amounts, and remaining debt.
+- **FACT (FORMATS):** The test produced A5 landscape, A4 landscape, A4 portrait and A4 split output; the browser test asserted one-page A5/A4 output. A4 landscape, portrait, split and the mobile paper chooser were visually reviewed.
+- **FACT (VISUAL):** Screenshots are saved: [A4 landscape](screenshots/invoice-brand-current-main-20261228/invoice-layout-a4-landscape.png), [A4 portrait](screenshots/invoice-brand-current-main-20261228/invoice-layout-a4-portrait.png), [A4 split](screenshots/invoice-brand-current-main-20261228/invoice-layout-a4-split.png), [mobile paper chooser](screenshots/invoice-brand-current-main-20261228/invoice-layout-options-mobile.png), and [invoice print view](screenshots/invoice-brand-current-main-20261228/invoice-create-with-class-print.png). All invoice identities and contacts in these captures are synthetic except the configured center brand.
+- **DATA_BOUNDARY:** This workflow used its disposable local SQLite database. No workspace, demo, or production business record was changed.
+- **OPEN (RELEASE / PARITY):** This proves local output only. The public `/app.js` still has the pre-candidate hash recorded above, so this invoice brand change is not confirmed live. The demo remains unauthenticated for teacher and parent; exact print parity is UNKNOWN.
