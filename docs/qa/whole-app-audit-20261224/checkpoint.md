@@ -403,3 +403,12 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 
 - **FACT (LOCAL_PASS):** Re-ran the customer login/permission browser regression at `c8e6750`. Six groups, independent click/keyboard toggles, Admin edit of existing staff, scoped-manager limits, reload persistence, and same-session revocation all passed on disposable SQLite. Three reviewed screenshots are in the [whole-app report](../whole-app-recheck-20261227/report.md).
 - **OPEN (LIVE):** Live production staff permission action is not verified and current public assets differ from main. Keep CUST2 and the release-owner receipt open.
+
+## 2026-12-28 continuation — live staff, invoice and promotion recheck
+
+- **FACT (LIVE RBAC):** On the currently served EasyUp UI, temporarily added Finance to an existing inactive synthetic QA staff fixture with CRM + Training, saved, verified all three roles after reload, then removed Finance and verified the original two roles and inactive state after another reload. No page errors. The full live role matrix remains open.
+- **FACT (LIVE PRINT):** Printed the existing QA-marked invoice HD-MXGD6CF3 through the production UI to a one-page A4 PDF. The EasyUp name, logo, invoice identifiers/totals and signature area were present. The persisted invoice snapshot was identical before/after and the print action made no business write. The visual/PDF artifacts remain local /tmp files because they contain synthetic contact fields.
+- **FACT (LIVE CRM READ_ONLY):** /crm/discount opened the create dialog at 1034 × 640 with localized labels and no raw schema-key labels. Scrolling the dialog content revealed apply/center/status controls while the footer stayed reachable; cancel produced zero business writes. Screenshots and details: [EasyUp live recheck](../easyup-live-recheck-20261228/report.md).
+- **FACT (LIVE ASSETS):** Health returned HTTP 200; public JS/CSS hashes remain different from current main 495d1b8. No deployment is inferred from the Git branch.
+- **UNKNOWN (DEMO):** One direct demo CRM route attempt returned to /login; no demo screen was opened and no business request was submitted. Cause unknown; demo CRUD parity remains open.
+- **OPEN (GOAL/RELEASE):** Keep the full workflow/menu/role/CRUD/responsive/motion audit active. Production promotion create/edit persistence, exact demo parity, teacher/parent acceptance, and the release-owner deployment receipt remain unresolved.
