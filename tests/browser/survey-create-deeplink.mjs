@@ -83,6 +83,10 @@ try {
   await questionDialog.locator('[name=label]').fill('Bạn thích học ca nào?');
   assert.equal(await questionDialog.locator('[name=options]').evaluate(el => el.tagName), 'TEXTAREA');
   if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    await page.waitForFunction(() => {
+      const modal = document.querySelector('.modal-backdrop .modal');
+      return modal && Number(getComputedStyle(modal).opacity) >= 0.99;
+    });
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, 'survey-question-form.png'), fullPage: true });
   }
   await questionDialog.locator('[name=options]').fill('Sáng\nChiều');
