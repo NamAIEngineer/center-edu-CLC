@@ -17,8 +17,11 @@ body { margin: 0; padding: 40px 16px; }
 .form-image { display: block; max-width: 100%; max-height: 220px; object-fit: contain; margin: 0 auto 20px; }
 .form-image[hidden] { display: none; }
 .registration-header { display: flex; align-items: center; gap: 20px; border-bottom: 1px solid #e2e7ef; padding-bottom: 18px; }
-.brand { color: #1e70b4; font-size: 20px; line-height: .9; font-weight: 800; letter-spacing: -1px; }
-h1 { font-size: 27px; margin: 0; }
+.center-brand { display: flex; align-items: center; gap: 10px; flex: 0 1 42%; min-width: 0; color: #202b49; }
+#center-brand-logo { display: block; width: 44px; height: 44px; flex: none; object-fit: contain; }
+#center-brand-logo[hidden] { display: none; }
+.center-brand-name { min-width: 0; color: #202b49; font-size: 15px; line-height: 1.25; font-weight: 700; overflow-wrap: anywhere; }
+h1 { flex: 1 1 auto; min-width: 0; font-size: 27px; line-height: 1.2; margin: 0; }
 h2 { font-size: 20px; margin: 26px 0 20px; color: #1e70b4; }
 .description { white-space: pre-wrap; line-height: 1.5; }
 .center-name { color: #1e70b4; font-weight: 600; }
@@ -56,5 +59,7 @@ button[aria-busy="true"] { display: inline-flex; align-items: center; gap: 8px; 
   body { padding: 12px; }
   .registration-card { padding: 18px; }
   h1 { font-size: 21px; }
-  .registration-header { gap: 12px; }
+  .registration-header { align-items: flex-start; flex-direction: column; gap: 12px; }
+  .center-brand { flex-basis: auto; max-width: 100%; }
+  #center-brand-logo { width: 40px; height: 40px; }
 }

@@ -3775,10 +3775,11 @@ class CenterEduService:
             "SELECT id,name FROM courses WHERE active=1 ORDER BY name"
         ).fetchall())
         branch = self.db.execute(
-            "SELECT name FROM bm_branches WHERE id=? AND status='active'", (data.get("branch_id"),)
+            "SELECT tenant_id,name FROM bm_branches WHERE id=? AND status='active'", (data.get("branch_id"),)
         ).fetchone()
         if branch is None and not closed_reason:
             closed_reason = "Form chưa có chi nhánh nhận đăng ký"
+        center_brand = self.branch_store.public_brand(int(branch["tenant_id"])) if branch else {}
         return {
             "id": parsed_id,
             "title": str(data.get("fullname") or data.get("title") or "Form đăng ký"),
@@ -3789,6 +3790,7 @@ class CenterEduService:
             "full": bool(limit and count >= limit),
             "closed_reason": closed_reason,
             "center_name": str(branch["name"]) if branch else "",
+            "center_brand": center_brand,
             "courses": courses,
         }
 

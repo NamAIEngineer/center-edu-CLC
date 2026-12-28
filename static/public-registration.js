@@ -7,6 +7,8 @@
   const title = document.getElementById('form-title');
   const description = document.getElementById('form-description');
   const content = document.getElementById('form-content');
+  const centerBrandName = document.getElementById('center-brand-name');
+  const centerBrandLogo = document.getElementById('center-brand-logo');
   const endpoint = `/api/public/registration-forms/${encodeURIComponent(id)}`;
   const request = async (url, options) => {
     const response = await fetch(url, options);
@@ -19,9 +21,22 @@
     document.title = data.title;
     description.textContent = data.description;
     content.innerHTML = sanitizeHtml(data.content);
+    const centerBrand = data.center_brand || {};
+    centerBrandName.textContent = centerBrand.name || data.center_name || 'Center EDU';
+    const logoData = typeof centerBrand.logo_data === 'string' &&
+      /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/i.test(centerBrand.logo_data)
+      ? centerBrand.logo_data
+      : '';
+    if (logoData) {
+      centerBrandLogo.src = logoData;
+      centerBrandLogo.hidden = false;
+    } else {
+      centerBrandLogo.removeAttribute('src');
+      centerBrandLogo.hidden = true;
+    }
     if (data.center_name) {
       const center = document.getElementById('center-name');
-      center.textContent = `Trung tâm: ${data.center_name}`;
+      center.textContent = `Chi nhánh: ${data.center_name}`;
       center.hidden = false;
     }
     if (data.image) {

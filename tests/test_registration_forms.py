@@ -12,6 +12,9 @@ from app import create_server
 from test_app import ApiClient
 
 
+PNG_1PX = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z/h8AAAAASUVORK5CYII="
+
+
 class RegistrationFormTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="center-edu-form-")
@@ -51,10 +54,20 @@ class RegistrationFormTests(unittest.TestCase):
 
     def test_public_form_accepts_once_creates_lead_and_server_count(self):
         form_id = self.create_form()
+        brand = {
+            "name": "Hệ thống anh ngữ Quốc tế EasyUp English",
+            "address": "175 Ngọc chi, Vĩnh Thanh, Hà Nội",
+            "hotline": "0867678896",
+            "website": "www.easyupenglish.edu.vn",
+            "logo_data": PNG_1PX,
+        }
+        self.assertEqual(self.admin.request("POST", "/api/brand", brand)[0], 200)
         view = self.public.request("GET", f"/api/public/registration-forms/{form_id}")
         self.assertEqual(view[0], 200, view)
         self.assertEqual(view[1]["data"]["courses"][0]["id"], self.course_id)
         self.assertEqual(view[1]["data"]["center_name"], "Form Center")
+        self.assertEqual(view[1]["data"]["center_brand"]["name"], brand["name"])
+        self.assertEqual(view[1]["data"]["center_brand"]["logo_data"], PNG_1PX)
         accepted = self.public.request("POST", f"/api/public/registration-forms/{form_id}/submissions", self.registration())
         self.assertEqual(accepted[0], 201, accepted)
         self.assertEqual(self.public.request("POST", f"/api/public/registration-forms/{form_id}/submissions", self.registration())[0], 409)

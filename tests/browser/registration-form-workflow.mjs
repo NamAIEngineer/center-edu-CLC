@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const require = createRequire(import.meta.url);
@@ -31,6 +31,18 @@ try {
   await page.reload();
   await page.locator('#main-view:not([hidden])').waitFor();
   await page.locator('#branch-manager-scope select').selectOption(String(branch.id));
+  const logoPath = process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH;
+  const logoData = logoPath
+    ? `data:image/png;base64,${readFileSync(logoPath).toString('base64')}`
+    : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z/h8AAAAASUVORK5CYII=';
+  const centerName = 'Hệ thống anh ngữ Quốc tế EasyUp English';
+  await page.evaluate(async ({centerName,logoData}) => api('/api/brand', {method:'POST', body:{
+    name:centerName,
+    address:'175 Ngọc chi, Vĩnh Thanh, Hà Nội',
+    hotline:'0867678896',
+    website:'www.easyupenglish.edu.vn',
+    logo_data:logoData,
+  }}), {centerName,logoData});
   const courseId = await page.evaluate(async suffix => (await api('/api/courses', {method:'POST', body:{code:`FORM-${suffix}`,name:`English Form ${suffix}`}})).data.id, suffix);
   await page.evaluate(() => navigate('/crm/event2/index'));
   await page.getByRole('button', {name:'Tạo Form'}).first().click();
@@ -61,8 +73,13 @@ try {
   publicPage.on('pageerror', error => pageErrors.push(error.message));
   await publicPage.goto(base+href);
   await publicPage.getByRole('heading', {name:`Form test ${suffix}`}).waitFor();
-  await publicPage.getByText('Trung tâm: Form Test Center').waitFor();
+  await publicPage.getByText('Chi nhánh: Form Test Center').waitFor();
+  await publicPage.locator('#center-brand-name').getByText(centerName).waitFor();
+  const centerLogo = publicPage.locator('#center-brand-logo');
+  await centerLogo.waitFor({state:'visible'});
+  await publicPage.waitForFunction(() => document.querySelector('#center-brand-logo')?.naturalWidth > 0);
   await publicPage.locator('#form-image').waitFor({state:'visible'});
+  await capture(publicPage, 'public-brand-desktop');
   await publicPage.locator('[name=fullname]').fill('Nguyễn An');
   await publicPage.locator('[name=phone]').fill('0901234567');
   await publicPage.locator('[name=email]').fill('an@example.test');
@@ -81,6 +98,9 @@ try {
   });
   await publicPage.setViewportSize({width:390,height:844});
   assert.ok(await publicPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), 'public form must not overflow the mobile viewport');
+  await publicPage.locator('#center-brand-name').waitFor();
+  assert.ok(await centerLogo.isVisible(), 'the configured EasyUp logo should remain visible on mobile');
+  await capture(publicPage, 'public-brand-mobile');
   for (const field of ['fullname', 'phone', 'email', 'course_id', 'address']) {
     const label = publicPage.locator(`label:has([name=${field}]) .registration-field-label`);
     const titleBounds = await label.boundingBox();
