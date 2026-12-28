@@ -465,3 +465,11 @@ The whole-app goal remains active.
 - **FACT (VISUAL):** Reviewed [unassigned-class recovery](screenshots/teacher-current-main-20261228/00c-teacher-cross-class-denied-vietnamese.png) and [390 px attendance after reload](screenshots/teacher-current-main-20261228/09-mobile-attendance-reloaded.png).
 - **DATA_BOUNDARY:** The runner used and removed its own temporary SQLite database and synthetic teacher/student/class records. No demo, workspace or production account/data was changed.
 - **OPEN:** Local role behavior only; the supplied reference teacher login remains unverified, and no release receipt or authenticated production teacher smoke has been observed.
+
+## 2026-12-28 continuation — parent multi-child portal on current main
+
+- **FACT (PARENT LOCAL_PASS):** `tests/browser/parent-portal.mjs` passed on the same current runtime source `11b577a`. The synthetic parent picker exposed exactly two linked children and excluded a third unlinked student. Switching between siblings loaded the matching dashboard API, class and schedule; each selected child saw only its own schedule. The test also exercised all four portal sections, published notice visibility, reload persistence, logout and the 390 px mobile layout with zero browser errors and no horizontal page overflow.
+- **FACT (BRAND):** The portal showed the configured EasyUp name, actual test logo, hotline `0867678896` and website.
+- **FACT (VISUAL):** Reviewed the [second-child overview](screenshots/parent-current-main-20261228/01b-parent-second-child-overview.png), [second-child schedule](screenshots/parent-current-main-20261228/02b-parent-second-child-schedule.png), [first-child schedule after switching back](screenshots/parent-current-main-20261228/02c-parent-first-child-schedule-after-switch-back.png), and [390 px mobile overview](screenshots/parent-current-main-20261228/05-parent-overview-mobile.png).
+- **DATA_BOUNDARY:** The browser runner removed its isolated temporary SQLite database and synthetic records. No demo, workspace or production account/data was changed.
+- **OPEN:** This is local product evidence only. The supplied parent demo login still has no valid authenticated reference evidence; deployment and live acceptance remain owned by the release worker.
