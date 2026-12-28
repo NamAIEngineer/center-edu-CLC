@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
@@ -18,6 +20,7 @@ try {
   await page.locator('#main-view:not([hidden])').waitFor();
   const suffix = Date.now();
   const branchId = await page.evaluate(async suffix => (await api('/api/branch-manager/branches', {method:'POST', body:{code:`XSS-BR-${suffix}`,name:'XSS Test Center'}})).data.id, suffix);
+  const courseId = await page.evaluate(async suffix => (await api('/api/courses', {method:'POST', body:{code:`XSS-${suffix}`,name:`English QA ${suffix}`}})).data.id, suffix);
 
   // Payload mirrors the Codex-reported bypass: an element outside the
   // allowlist (<foo>) wraps a disallowed element with an inline handler
@@ -35,20 +38,24 @@ try {
     branch_id: branchId,
     content: '<foo><img src=x onerror="window.__xss_img=true"></foo>' +
       '<bar><baz><svg onload="window.__xss_svg=true"></svg></baz></bar>' +
-      '<a href="javascript:window.__xss_js=true">js-link</a>' +
-      '<a href="&#9;javascript:window.__xss_js_tab=true">tab-bypass</a>' +
-      '<a href="JaVaScRiPt:window.__xss_js_case=true">case-bypass</a>' +
-      '<a href="data:text/html,bad">data-link</a>' +
-      '<a href="https://example.com">safe-link</a>' +
-      '<a href="/relative/path">relative-link</a>' +
+      '<p>Link labels: ' +
+      '<a href="javascript:window.__xss_js=true">js-link</a> ' +
+      '<a href="&#9;javascript:window.__xss_js_tab=true">tab-bypass</a> ' +
+      '<a href="JaVaScRiPt:window.__xss_js_case=true">case-bypass</a> ' +
+      '<a href="data:text/html,bad">data-link</a> ' +
+      '<a href="https://example.com">safe-link</a> ' +
+      '<a href="/relative/path">relative-link</a></p>' +
       '<script>window.__xss_script=true<\/script>',
   }}})).data.id, {suffix, branchId});
 
   const publicPage = await browser.newPage();
+  publicPage.setDefaultTimeout(10000);
   const xssFlags = [];
   publicPage.on('dialog', dialog => { xssFlags.push('dialog:'+dialog.message()); dialog.dismiss(); });
   await publicPage.goto(`${base}/get_form_register/${formId}`);
   await publicPage.getByRole('heading', {name:`XSS form ${suffix}`}).waitFor();
+  await publicPage.locator('#registration-form:not([hidden])').waitFor();
+  await publicPage.locator(`[name="course_id"] option[value="${courseId}"]`).waitFor({state:'attached'});
 
   const result = await publicPage.evaluate(() => ({
     xss_img: window.__xss_img, xss_svg: window.__xss_svg,
@@ -68,6 +75,11 @@ try {
   assert.ok(!/javascript:|data:/i.test(result.contentHtml), `sanitized output must not retain unsafe url schemes: ${result.contentHtml}`);
   assert.match(result.contentHtml, /href="https:\/\/example\.com"/, 'http(s) links must be preserved');
   assert.match(result.contentHtml, /href="\/relative\/path"/, 'relative links must be preserved');
+  const screenshotPath = process.env.CENTER_EDU_TEST_SCREENSHOT;
+  if (screenshotPath) {
+    mkdirSync(dirname(screenshotPath), { recursive: true });
+    await publicPage.screenshot({ path: screenshotPath, fullPage: true });
+  }
   console.log('PASS registration form content XSS: nested unwrap and href scheme bypasses are sanitized');
 } finally {
   await browser.close();
