@@ -210,7 +210,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
                 self.assertEqual(sale.request("GET", f"/api/screen-specs?route={route}")[0], 403)
         self.assertEqual(sale.request("GET", "/api/finance/bills")[0], 200)
         self.assertEqual(sale.request("GET", "/api/finance/bill-classes")[0], 200)
-        self.assertEqual(sale.request("POST", "/api/finance/bills", {})[0], 400)
+        self.assertEqual(sale.request("POST", "/api/finance/bills", {})[0], 403)
         self.assertEqual(sale.request("POST", "/api/finance/bills/1", {})[0], 403)
         self.assertEqual(sale.request("POST", "/api/finance/bills/1/confirm", {})[0], 403)
         self.assertEqual(sale.request("POST", "/api/finance/contracts", {})[0], 403)
@@ -278,7 +278,7 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "amount_vnd": 1, "payment_method": "cash",
         })[0], 403)
 
-    def test_sale_can_prepare_unpaid_invoice_but_cannot_record_or_approve_payment(self) -> None:
+    def test_sale_cannot_create_or_write_invoice_without_finance_group(self) -> None:
         status, sale_staff = self.admin.request("POST", "/api/staff", {
             "fullname": "Invoice Preparer QA", "username": "invoice_preparer_qa",
             "email": "invoice-preparer-qa@example.test", "password": "InvoicePreparerQA123",
@@ -301,11 +301,11 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "lines": [{"description": "Học phí khóa học", "quantity": 1, "unit_price": 1250000, "discount": 0}],
             "payments": [], "due_dates": [], "confirmation_status": "PENDING",
         })
-        self.assertEqual(status, 201, draft)
-        self.assertEqual(draft["data"]["confirmation_status"], "PENDING")
-        self.assertEqual(draft["data"]["payment_amount"], 0)
-        self.assertEqual(draft["data"]["total_amount"], 1250000)
-        self.assertEqual(sale.request("GET", f"/api/finance/bills/{draft['data']['id']}")[0], 200)
+        self.assertEqual(status, 403, draft)
+        self.assertEqual(sale.request("GET", "/api/finance/bills")[0], 200, "Sale retains authorized read access")
+        self.assertEqual(self.server.service.db.execute(
+            "SELECT COUNT(*) FROM finance_bills WHERE invoice_code='SALE-DRAFT-QA-1'"
+        ).fetchone()[0], 0, "denied Sale invoice creation must not persist a draft")
 
         status, paid_attempt = sale.request("POST", "/api/finance/bills", {
             "invoice_code": "SALE-PAID-QA-1", "invoice_date": "2026-12-24",
@@ -321,10 +321,9 @@ class StaffPermissionGroupTests(unittest.TestCase):
             "lines": [{"description": "Học phí khóa học", "quantity": 1, "unit_price": 1250000, "discount": 0}],
             "payments": [], "due_dates": [], "confirmation_status": "CONFIRMED",
         })
-        self.assertEqual(status, 400, confirmed_on_create)
-        self.assertEqual(confirmed_on_create["error"]["code"], "INVOICE_CONFIRMATION_REQUIRED")
-        self.assertEqual(sale.request("POST", f"/api/finance/bills/{draft['data']['id']}/confirm", {})[0], 403)
-        self.assertEqual(sale.request("POST", f"/api/finance/bills/{draft['data']['id']}", {
+        self.assertEqual(status, 403, confirmed_on_create)
+        self.assertEqual(sale.request("POST", "/api/finance/bills/1/confirm", {})[0], 403)
+        self.assertEqual(sale.request("POST", "/api/finance/bills/1", {
             "invoice_code": "SALE-EDIT-QA-1", "confirmation_status": "PENDING",
         })[0], 403)
 

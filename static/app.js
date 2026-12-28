@@ -4650,9 +4650,8 @@ function potentialActionMenu(trigger,customer){
   menu.setAttribute('aria-label',`Thao tác với ${customer.full_name}`);
   const permissionGroups=Array.isArray(state.user.permission_groups)?state.user.permission_groups:[];
   const canManageFinance=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&permissionGroups.includes('Quản lý tài chính'));
-  const canPrepareInvoice=canManageFinance||(state.user.role==='STAFF'&&permissionGroups.includes('Nhân viên sale'));
   const canCare=canCarePotentialCustomer(customer);
-  const actions=POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history')&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||action!=='contract')&&(canPrepareInvoice||action!=='bill'));
+  const actions=POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history')&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill'].includes(action)));
   menu.innerHTML=actions.map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
   document.body.append(menu);
   const rect=trigger.getBoundingClientRect();

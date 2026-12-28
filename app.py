@@ -10411,8 +10411,7 @@ class CenterEduService:
     ) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
         groups = set(staff_permission_groups(actor)) if actor["role"] == "STAFF" else set()
-        is_sale_preparer = "Nhân viên sale" in groups and "Quản lý tài chính" not in groups
-        if actor["role"] == "STAFF" and not ({"Nhân viên sale", "Quản lý tài chính"} & groups):
+        if actor["role"] == "STAFF" and "Quản lý tài chính" not in groups:
             raise AppError(403, "FORBIDDEN", "finance permission group is required")
         if "lines" not in payload and any(key in payload for key in ("payments", "due_dates", "customer_type", "customer_id")):
             raise AppError(400, "VALIDATION_ERROR", "invoice sections require lines")
@@ -10426,11 +10425,6 @@ class CenterEduService:
             raise AppError(400, "INVOICE_CONFIRMATION_REQUIRED", "New invoices must be saved as pending and confirmed through the approval action")
         sections = self._finance_bill_sections(actor, payload) if "lines" in payload else None
         amount = sections["payment_amount"] if sections else self._number(payload.get("payment_amount"), "payment_amount", minimum=0)
-        if is_sale_preparer and (
-            status != "PENDING" or amount != 0 or clean_text(payload.get("payment_method"), 80)
-            or (sections is not None and sections["payments"])
-        ):
-            raise AppError(403, "FORBIDDEN", "Sale chỉ được lập hóa đơn chờ chưa thu; Finance hoặc Admin ghi nhận khoản thu, Finance/Admin hoặc Giám đốc trung tâm duyệt hóa đơn")
         invoice_date = self._optional_date(payload.get("invoice_date"), "invoice_date")
         try:
             cur = self.db.execute(
@@ -14618,15 +14612,13 @@ def require_staff_group(user: sqlite3.Row, *groups: str) -> None:
 
 
 def require_staff_finance_api(user: sqlite3.Row, path: str, *, write: bool = False) -> None:
-    """Allow draft invoice preparation and approval through distinct staff groups."""
+    """Keep finance writes, invoice approval, and read access in separate groups."""
     if user["role"] != "STAFF":
         return
     groups = set(staff_permission_groups(user))
     if "Quản lý tài chính" in groups:
         return
     if path == "/api/finance/bill-classes" and not write and "Nhân viên sale" in groups:
-        return
-    if path == "/api/finance/bills" and write and "Nhân viên sale" in groups:
         return
     if re.fullmatch(r"/api/finance/bills/[0-9]+/confirm", path) and write and "Giám đốc trung tâm" in groups:
         return
@@ -14818,8 +14810,6 @@ def require_staff_write_api(user: sqlite3.Row, path: str) -> None:
     if user["role"] != "STAFF":
         return
     groups = set(staff_permission_groups(user))
-    if path == "/api/finance/bills" and "Nhân viên sale" in groups:
-        return
     if re.fullmatch(r"/api/finance/bills/[0-9]+/confirm", path) and groups & {"Quản lý tài chính", "Giám đốc trung tâm"}:
         return
     for prefix, groups in _STAFF_WRITE_GROUPS:
