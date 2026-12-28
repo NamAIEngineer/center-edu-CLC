@@ -255,3 +255,11 @@ The whole-app goal remains active.
 - **FACT (VISUAL):** Reviewed the teacher mobile attendance after reload, parent mobile overview and parent desktop schedule captures. The EasyUp logo and center identity loaded in both local role portals. Screenshots are retained in `/private/tmp/easyup-role-parity-qa-20261228/` (17 teacher and 8 parent PNGs); they use synthetic local data and were not added to the repository.
 - **DATA_BOUNDARY:** Both scripts create their own SQLite file under the OS temporary directory and remove it in `finally`. No workspace database, demo record or production record was written.
 - **LIMIT:** These are local web-role workflows, not the reference demo's teacher/parent accounts or native mobile apps. Exact demo login, role menus, messaging, leave and support request parity remain UNKNOWN.
+
+
+## 2026-12-28 continuation — branded invoice print replay
+
+- **FACT (FINANCE_LOCAL_PASS, runtime `46ec494`):** `CENTER_EDU_TEST_ARTIFACT_DIR=/private/tmp/easyup-invoice-print-current-main-20261228 CENTER_EDU_TEST_BRAND_LOGO_PATH=/private/tmp/easyup-live-brand-qa-logo.png python3 -m unittest tests.test_finance_bill_workflow -v` passed **10/10**.
+- **FACT (VISUAL):** Reviewed the synthetic invoice detail modal, A4 portrait, A4 landscape and split-copy rendering. The layouts show the EasyUp PNG logo, exact centre name, address, hotline and website, student and parent contact, class item, amount due schedule, totals, actual collected amount/debt, payment methods and all three signature roles. The workflow checks A5 landscape plus all three A4 print layouts and confirms each compact sample fits one page.
+- **DATA_BOUNDARY:** The focused Python suite starts its own local server with SQLite under a temporary directory and tears it down. Screenshots/PDFs remain in `/private/tmp/easyup-invoice-print-current-main-20261228/`; no live invoice, demo record or workspace database was written.
+- **LIMIT:** This establishes local print behavior at current main. It does not prove the current print runtime is deployed: public `/app.js` and `/app.css` still have different hashes, and no exact-SHA release receipt exists.
