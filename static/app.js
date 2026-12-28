@@ -4772,7 +4772,135 @@ function canManagePotentialCustomers(){
   return state.user?.role==='ADMIN'||(state.user?.role==='STAFF'&&Array.isArray(state.user.permission_groups)&&state.user.permission_groups.includes('Quản lý khách hàng tiềm năng'));
 }
 function potentialOwnerOptions(rows=[]){const counts=new Map();rows.forEach(row=>{const name=String(row.full_name||'').trim();counts.set(name,(counts.get(name)||0)+1);});return [{value:'',label:'Chưa phân công'},...rows.map(row=>{const name=String(row.full_name||row.username||`Tài khoản ${row.id}`).trim();return {value:String(row.id),label:counts.get(name)>1?`${name} · tài khoản #${row.id}`:name};})];}
-function potentialFields(x={}, branchOptions=[], ownerOptions=[]){const allowedBranchIds=new Set(branchOptions.map(branch=>String(branch.value)));const branchValue=[x.branch_id,currentBranchId()].find(value=>value!==undefined&&value!==null&&allowedBranchIds.has(String(value)))||(branchOptions.length===1?branchOptions[0].value:'');return [{name:'customer_code',label:'Mã khách hàng',value:x.customer_code||'',required:false},{name:'full_name',label:'Họ tên',value:x.full_name||''},{name:'date_of_birth',label:'Ngày sinh',value:x.date_of_birth||'',required:false,dateInput:true},{name:'phone',label:'Điện thoại',value:x.phone||'',required:false},{name:'email',label:'Email',type:'email',value:x.email||'',required:false},{name:'parent_name',label:'Tên phụ huynh',value:x.parent_name||'',required:false},{name:'parent_phone',label:'SĐT phụ huynh',value:x.parent_phone||'',required:false},{name:'parent_email',label:'Email phụ huynh',type:'email',value:x.parent_email||'',required:false},{name:'branch_id',label:'Chi nhánh',value:branchValue,required:true,disabled:branchOptions.length===1,options:branchOptions.length===1?branchOptions:[{value:'',label:'Chọn chi nhánh'},...branchOptions]},{name:'source',label:'Nguồn',value:x.source||'',required:false},{name:'sale_owner_user_id',label:'Nhân viên sale phụ trách',value:x.sale_owner_user_id??'',required:false,options:ownerOptions},{name:'sale_assistant',label:'Sale phụ',value:x.sale_assistant||'',required:false},{name:'tag',label:'Tag',value:x.tag||'',required:false},{name:'care_course',label:'Khóa học chăm sóc',value:x.care_course||'',required:false},{name:'interested_course',label:'Khóa học quan tâm',value:x.interested_course||x.interest||'',required:false},{name:'status',label:'Trạng thái',value:x.status||'NEW',options:['NEW','CONTACTED','QUALIFIED','CONVERTED','LOST'].map(s=>({value:s,label:statusLabel(s)}))},{name:'test_appointment',label:'Hẹn test',value:x.test_appointment||'',required:false,dateInput:true},{name:'test_score',label:'Điểm test',type:'number',value:x.test_score??'',required:false},{name:'trial_status',label:'Học thử',value:x.trial_status||'',required:false},{name:'care_progress',label:'Tiến độ chăm sóc',value:x.care_progress||'',required:false},{name:'next_follow_up_at',label:'Lịch chăm sóc tiếp theo',value:x.next_follow_up_at||'',required:false},{name:'note',label:'Ghi chú',value:x.note||'',required:false,wide:true}];}
+function potentialFields(x={}, branchOptions=[], ownerOptions=[], courseOptions=[]){
+  const allowedBranchIds=new Set(branchOptions.map(branch=>String(branch.value)));
+  const branchValue=[x.branch_id,currentBranchId()].find(value=>value!==undefined&&value!==null&&allowedBranchIds.has(String(value)))||(branchOptions.length===1?branchOptions[0].value:'');
+  const savedCourses=Array.isArray(x.interested_courses)?x.interested_courses:(x.interested_course?String(x.interested_course).split(/\n|;/).map(value=>value.trim()).filter(Boolean):[]);
+  const courseNames=new Set(courseOptions.map(course=>String(course.name||'').trim()).filter(Boolean));
+  const courseChoices=[...courseOptions.map(course=>({value:String(course.name||'').trim(),label:[course.code,course.name].filter(Boolean).join(' — ')})).filter(course=>course.value)];
+  for(const name of savedCourses)if(name&&!courseNames.has(name))courseChoices.push({value:name,label:name});
+  const savedPurposes=Array.isArray(x.study_purposes)?x.study_purposes:[];
+  const purposeChoices=[{value:'IELTS',label:'IELTS'},{value:'SAT',label:'SAT'}];
+  for(const value of savedPurposes)if(value&&!purposeChoices.some(option=>option.value===value))purposeChoices.push({value,label:value});
+  return [
+    {section:'Thông tin học viên tiềm năng'},
+    {name:'customer_code',label:'Mã khách hàng',value:x.customer_code||'',required:false},
+    {name:'full_name',label:'Họ tên',value:x.full_name||''},
+    {name:'english_name',label:'Họ tên tiếng Anh',value:x.english_name||'',required:false},
+    {name:'gender',label:'Giới tính',value:x.gender||'',required:false,options:[{value:'',label:'Chọn giới tính'},{value:'Nam',label:'Nam'},{value:'Nữ',label:'Nữ'},{value:'Khác',label:'Khác'}]},
+    {name:'date_of_birth',label:'Ngày sinh',value:x.date_of_birth||'',required:false,dateInput:true},
+    {name:'identity_code',label:'Mã định danh',value:x.identity_code||'',required:false},
+    {name:'phone',label:'Điện thoại',value:x.phone||'',required:false},
+    {name:'email',label:'Email',type:'email',value:x.email||'',required:false},
+    {name:'zalo',label:'Zalo',value:x.zalo||'',required:false},
+    {name:'facebook',label:'Facebook',value:x.facebook||'',required:false},
+    {name:'skype',label:'Skype',value:x.skype||'',required:false},
+    {section:'Địa chỉ và quá trình học'},
+    {name:'city',label:'Tỉnh/thành phố',value:x.city||'',required:false},
+    {name:'district',label:'Quận/huyện',value:x.district||'',required:false},
+    {name:'address',label:'Địa chỉ',value:x.address||'',required:false},
+    {name:'birth_place',label:'Nơi sinh',value:x.birth_place||'',required:false},
+    {name:'school',label:'Trường học',value:x.school||'',required:false},
+    {name:'class_learned',label:'Lớp hiện tại',value:x.class_learned||'',required:false},
+    {name:'center_learned',label:'Trung tâm đã học',value:x.center_learned||'',required:false},
+    {name:'interested_courses',label:'Khóa học quan tâm',choiceOptions:courseChoices,selectedValues:savedCourses},
+    {name:'custom_course_interest',label:'Khóa học khác (mỗi dòng một tên)',type:'textarea',value:savedCourses.filter(name=>!courseNames.has(name)).join('\n'),required:false,wide:true,rows:2},
+    {name:'study_purposes',label:'Mục đích học tập',choiceOptions:purposeChoices,selectedValues:savedPurposes},
+    {name:'study_purpose',label:'Mục tiêu học tập khác',value:x.study_purpose||'',required:false},
+    {name:'class_time_frame',label:'Khung giờ học mong muốn',value:x.class_time_frame||'',required:false},
+    {name:'source_type',label:'Nguồn giới thiệu',value:x.source_type||'',required:false},
+    {name:'source_id',label:'Mã nguồn/người giới thiệu',value:x.source_id||'',required:false},
+    {name:'referrer_membership_id',label:'Mã người giới thiệu',value:x.referrer_membership_id||'',required:false},
+    {section:'Phụ huynh 1'},
+    {name:'parent_name',label:'Họ tên phụ huynh',value:x.parent_name||'',required:false},
+    {name:'parent_phone',label:'Điện thoại phụ huynh',value:x.parent_phone||'',required:false},
+    {name:'parent_email',label:'Email phụ huynh',type:'email',value:x.parent_email||'',required:false},
+    {name:'parent_date_of_birth',label:'Ngày sinh phụ huynh',value:x.parent_date_of_birth||'',required:false,dateInput:true},
+    {name:'parent_job',label:'Công việc phụ huynh',value:x.parent_job||'',required:false},
+    {name:'parent_organization',label:'Nơi làm việc phụ huynh',value:x.parent_organization||'',required:false},
+    {name:'parent_position',label:'Vị trí công việc phụ huynh',value:x.parent_position||'',required:false},
+    {name:'parent_zalo',label:'Zalo phụ huynh',value:x.parent_zalo||'',required:false},
+    {name:'parent_facebook',label:'Facebook phụ huynh',value:x.parent_facebook||'',required:false},
+    {name:'parent_membership_id',label:'Mã thành viên phụ huynh',value:x.parent_membership_id||'',required:false},
+    {name:'parent_address',label:'Địa chỉ phụ huynh',type:'textarea',value:x.parent_address||'',required:false,wide:true,rows:2},
+    {section:'Phụ huynh 2'},
+    {name:'other_parent_name',label:'Họ tên phụ huynh 2',value:x.other_parent_name||'',required:false},
+    {name:'other_parent_phone',label:'Điện thoại phụ huynh 2',value:x.other_parent_phone||'',required:false},
+    {name:'other_parent_email',label:'Email phụ huynh 2',type:'email',value:x.other_parent_email||'',required:false},
+    {name:'other_parent_date_of_birth',label:'Ngày sinh phụ huynh 2',value:x.other_parent_date_of_birth||'',required:false,dateInput:true},
+    {name:'other_parent_job',label:'Công việc phụ huynh 2',value:x.other_parent_job||'',required:false},
+    {name:'other_parent_organization',label:'Nơi làm việc phụ huynh 2',value:x.other_parent_organization||'',required:false},
+    {name:'other_parent_position',label:'Vị trí công việc phụ huynh 2',value:x.other_parent_position||'',required:false},
+    {name:'other_parent_zalo',label:'Zalo phụ huynh 2',value:x.other_parent_zalo||'',required:false},
+    {name:'other_parent_facebook',label:'Facebook phụ huynh 2',value:x.other_parent_facebook||'',required:false},
+    {name:'other_parent_membership_id',label:'Mã thành viên phụ huynh 2',value:x.other_parent_membership_id||'',required:false},
+    {section:'Phân công và chăm sóc'},
+    {name:'branch_id',label:'Chi nhánh',value:branchValue,required:true,disabled:branchOptions.length===1,options:branchOptions.length===1?branchOptions:[{value:'',label:'Chọn chi nhánh'},...branchOptions]},
+    {name:'sale_owner_user_id',label:'Nhân viên sale phụ trách',value:x.sale_owner_user_id??'',required:false,options:ownerOptions},
+    {name:'sale_assistant',label:'Sale phụ',value:x.sale_assistant||'',required:false},
+    {name:'source',label:'Nguồn dữ liệu',value:x.source||'',required:false},
+    {name:'status',label:'Trạng thái',value:x.status||'NEW',options:['NEW','CONTACTED','QUALIFIED','CONVERTED','LOST'].map(s=>({value:s,label:statusLabel(s)}))},
+    {name:'test_status',label:'Tình trạng test',value:x.test_status||'',required:false},
+    {name:'test_appointment',label:'Hẹn test',value:x.test_appointment||'',required:false,dateInput:true},
+    {name:'test_score',label:'Điểm test',type:'number',value:x.test_score??'',required:false},
+    {name:'trial_status',label:'Học thử',value:x.trial_status||'',required:false},
+    {name:'tag',label:'Tag',value:x.tag||'',required:false},
+    {name:'care_course',label:'Khóa học chăm sóc',value:x.care_course||'',required:false},
+    {name:'care_progress',label:'Tiến độ chăm sóc',value:x.care_progress||'',required:false},
+    {name:'next_follow_up_at',label:'Lịch chăm sóc tiếp theo',value:x.next_follow_up_at||'',required:false},
+    {name:'note',label:'Ghi chú',value:x.note||'',required:false,wide:true},
+  ];
+}
+function potentialFieldsMarkup(fields){
+  return fields.map(field=>{
+    if(field.section)return `<h3 class="wide potential-form-section">${esc(field.section)}</h3>`;
+    if(field.choiceOptions){
+      const selected=new Set((field.selectedValues||[]).map(value=>String(value)));
+      const options=field.choiceOptions.map(option=>`<label class="potential-choice-option"><input type="checkbox" name="${esc(field.name)}" value="${esc(option.value)}"${selected.has(String(option.value))?' checked':''}><span>${esc(option.label||option.value)}</span></label>`).join('');
+      return `<fieldset class="wide potential-choice-set"><legend>${esc(field.label)}</legend><p class="muted">Bấm từng mục để chọn hoặc bỏ chọn.</p>${options?`<div class="potential-choice-list">${options}</div>`:'<p class="empty">Chưa có lựa chọn trong danh sách.</p>'}</fieldset>`;
+    }
+    return fieldHtml(field);
+  }).join('');
+}
+function potentialFormPayload(form){
+  const data=new FormData(form);
+  const payload=Object.fromEntries(data);
+  payload.interested_courses=data.getAll('interested_courses');
+  payload.study_purposes=data.getAll('study_purposes');
+  const customCourses=String(data.get('custom_course_interest')||'').split(/\r?\n|;/).map(value=>value.trim()).filter(Boolean);
+  payload.interested_courses=[...payload.interested_courses,...customCourses];
+  delete payload.custom_course_interest;
+  return payload;
+}
+function potentialCustomerFormModal(title, fields, record=null){
+  const wrap=document.createElement('div');
+  wrap.className='modal-backdrop';
+  wrap.innerHTML=`<div class="modal modal-wide potential-customer-form-modal" role="dialog" aria-modal="true" aria-labelledby="potential-customer-form-title"><h2 id="potential-customer-form-title">${esc(title)}</h2><form class="potential-customer-form"><div class="form-grid">${potentialFieldsMarkup(fields)}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+  document.body.append(wrap);
+  const form=wrap.querySelector('form');
+  wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+  form.onsubmit=async event=>{
+    event.preventDefault();
+    const submit=event.currentTarget.querySelector('.form-actions .primary');
+    if(submit.disabled)return;
+    const restore=startButtonLoading(submit,'Đang lưu…');
+    const payload=potentialFormPayload(event.currentTarget);
+    if(record)Object.assign(payload,{version:record.version,updated_at:record.updated_at,full_body:true});
+    try{
+      await api(record?`/api/potential-customers/${record.id}`:'/api/potential-customers',{method:'POST',body:payload});
+      wrap.remove();
+      toast(record?'Đã cập nhật khách hàng':'Đã tạo khách hàng');
+      render();
+    }catch(err){
+      if(!record||!conflictMessage(err,wrap,()=>potentialCustomerEditModal(record.id)))wrap.querySelector('.modal-error').textContent=err.message;
+    }finally{restore();}
+  };
+  return wrap;
+}
+async function potentialCourseOptions(){
+  const payload=await api('/api/crm/filter-options');
+  return Array.isArray(payload.data?.courses)?payload.data.courses:[];
+}
 async function potentialSaleOwnerOptions(){const payload=await api('/api/crm/sale-owners');return Array.isArray(payload.data)?payload.data:[];}
 function potentialFirstBranchSetup(customerModal){
   const branchSelect=customerModal.querySelector('select[name="branch_id"]');
@@ -4815,19 +4943,31 @@ function potentialFirstBranchSetup(customerModal){
   });
 }
 async function potentialCustomerModal(){
-  let branchOptions, ownerRows=[];
+  let branchOptions, ownerRows=[],courseRows=[];
   try { branchOptions=await potentialBranchOptions();if(state.user?.role==='ADMIN'||canManagePotentialCustomers()||state.user?.permission_groups?.includes('Nhân viên sale'))ownerRows=await potentialSaleOwnerOptions(); }
   catch (err) { toast('Không tải được danh sách chi nhánh hoặc nhân viên sale. Vui lòng thử lại.'); return; }
+  try { courseRows=await potentialCourseOptions(); } catch (err) { toast('Danh sách khóa học chưa tải được; vẫn có thể nhập khóa học quan tâm khác.'); }
   const canChooseOwner=state.user?.role==='ADMIN'||canManagePotentialCustomers();
   const currentOwner=state.user?.permission_groups?.includes('Nhân viên sale')?state.user.id:'';
   const ownerOptions=potentialOwnerOptions(ownerRows);
-  const fields=potentialFields({},branchOptions,ownerOptions).map(field=>field.name==='sale_owner_user_id'&&!canChooseOwner?{...field,value:currentOwner,disabled:true}:field);
-  const wrap=formModal('Tạo khách hàng tiềm năng','/api/potential-customers',fields,'Đã tạo khách hàng');
-  wrap.firstElementChild.classList.add('modal-wide');
+  const fields=potentialFields({},branchOptions,ownerOptions,courseRows).map(field=>field.name==='sale_owner_user_id'&&!canChooseOwner?{...field,value:currentOwner,disabled:true}:field);
+  const wrap=potentialCustomerFormModal('Tạo khách hàng tiềm năng',fields);
   if (!branchOptions.length) potentialFirstBranchSetup(wrap);
 }
-async function potentialCustomerEditModal(id){try{const [detail,branchOptions]=await Promise.all([api(`/api/potential-customers/${id}`),potentialBranchOptions()]);const x=detail.data,canReassign=canManagePotentialCustomers();const fields=potentialFields(x,branchOptions).map(field=>field.name==='sale_owner_user_id'?{name:'sale_owner_display',label:'Nhân viên sale phụ trách',value:x.sale_owner||'Chưa phân công',disabled:true}:!canReassign&&field.name==='branch_id'?{...field,disabled:true}:field);const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal modal-wide"><h2>Sửa khách hàng tiềm năng</h2><p class="muted">Chuyển hồ sơ sang Sale khác bằng nút “Chuyển khách hàng”; lịch sử chăm sóc sẽ được giữ nguyên.</p><form><div class="form-grid">${fields.map(fieldHtml).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api(`/api/potential-customers/${id}`,{method:'POST',body:{...Object.fromEntries(new FormData(e.currentTarget)),version:x.version,updated_at:x.updated_at,full_body:true}});wrap.remove();toast('Đã cập nhật khách hàng');render();}catch(err){if(!conflictMessage(err,wrap,()=>potentialCustomerEditModal(id))) wrap.querySelector('.modal-error').textContent=err.message;}};}catch(err){toast(err.message);}}
-async function potentialCustomerDetailModal(id){try{const x=(await api(`/api/potential-customers/${id}`)).data;const rows=x.followups||[];const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(x.full_name)}</h2><div class="detail-grid"><span>Mã khách hàng</span><b>${esc(x.customer_code)}</b><span>Điện thoại</span><b>${esc(x.phone||'—')}</b><span>Email</span><b>${esc(x.email||'—')}</b><span>Phụ huynh</span><b>${esc(x.parent_name||'—')} · ${esc(x.parent_phone||'—')} · ${esc(x.parent_email||'—')}</b><span>Nguồn</span><b>${esc(x.source||'—')}</b><span>Sale</span><b>${esc(x.sale_owner||'—')} · ${esc(x.sale_assistant||'—')}</b><span>Trạng thái</span><b>${esc(statusLabel(x.status))}</b><span>Nhu cầu</span><b>${esc(x.interest||'—')}</b></div><h3>Lịch sử chăm sóc</h3>${rows.length?`<div class="activity">${rows.map(r=>`<div class="activity-row"><span><b>${esc(r.action_type)}</b> · ${esc(r.note)}</span><small>${esc(r.outcome||'')} · ${fmt(r.created_at)}</small></div>`).join('')}</div>`:'<div class="empty">Chưa có lịch sử chăm sóc.</div>'}<div class="form-actions"><button class="ghost close-modal">Đóng</button></div></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();}catch(err){toast(err.message);}}
+async function potentialCustomerEditModal(id){try{const [detail,branchOptions]=await Promise.all([api(`/api/potential-customers/${id}`),potentialBranchOptions()]);let courseRows=[];try{courseRows=await potentialCourseOptions();}catch{}const x=detail.data,canReassign=canManagePotentialCustomers();const fields=potentialFields(x,branchOptions,[],courseRows).map(field=>field.name==='sale_owner_user_id'?{name:'sale_owner_display',label:'Nhân viên sale phụ trách',value:x.sale_owner||'Chưa phân công',disabled:true}:!canReassign&&field.name==='branch_id'?{...field,disabled:true}:field);const wrap=potentialCustomerFormModal('Sửa khách hàng tiềm năng',fields,x);wrap.querySelector('h2')?.insertAdjacentHTML('afterend','<p class="muted">Chuyển hồ sơ sang Sale khác bằng nút “Chuyển khách hàng”; lịch sử chăm sóc sẽ được giữ nguyên.</p>');}catch(err){toast(err.message);}}
+async function potentialCustomerDetailModal(id){
+  try{
+    const x=(await api(`/api/potential-customers/${id}`)).data;
+    const followups=x.followups||[];
+    const value=raw=>raw==null||raw===''?'—':String(raw);
+    const section=(title,items)=>`<h3>${esc(title)}</h3><div class="detail-grid">${items.map(([label,item])=>`<span>${esc(label)}</span><b>${esc(value(item))}</b>`).join('')}</div>`;
+    const wrap=document.createElement('div');
+    wrap.className='modal-backdrop';
+    wrap.innerHTML=`<div class="modal modal-wide potential-customer-detail-modal" role="dialog" aria-modal="true" aria-labelledby="potential-customer-detail-title"><h2 id="potential-customer-detail-title">${esc(x.full_name)}</h2>${section('Thông tin học viên',[['Mã khách hàng',x.customer_code],['Họ tên tiếng Anh',x.english_name],['Giới tính',x.gender],['Ngày sinh',formatDisplayDate(x.date_of_birth)],['Mã định danh',x.identity_code],['Điện thoại',x.phone],['Email',x.email],['Zalo',x.zalo],['Facebook',x.facebook],['Skype',x.skype]])}${section('Địa chỉ và học tập',[['Địa chỉ',x.address],['Tỉnh/thành phố',x.city],['Quận/huyện',x.district],['Nơi sinh',x.birth_place],['Trường học',x.school],['Lớp hiện tại',x.class_learned],['Trung tâm đã học',x.center_learned],['Khóa học quan tâm',(x.interested_courses||[]).join(', ')||x.interested_course],['Mục đích học tập',(x.study_purposes||[]).join(', ')],['Mục tiêu khác',x.study_purpose],['Khung giờ mong muốn',x.class_time_frame]])}${section('Phụ huynh 1',[['Họ tên',x.parent_name],['Điện thoại',x.parent_phone],['Email',x.parent_email],['Ngày sinh',formatDisplayDate(x.parent_date_of_birth)],['Công việc',x.parent_job],['Nơi làm việc',x.parent_organization],['Vị trí',x.parent_position],['Zalo',x.parent_zalo],['Facebook',x.parent_facebook],['Mã thành viên',x.parent_membership_id],['Địa chỉ',x.parent_address]])}${section('Phụ huynh 2',[['Họ tên',x.other_parent_name],['Điện thoại',x.other_parent_phone],['Email',x.other_parent_email],['Ngày sinh',formatDisplayDate(x.other_parent_date_of_birth)],['Công việc',x.other_parent_job],['Nơi làm việc',x.other_parent_organization],['Vị trí',x.other_parent_position],['Zalo',x.other_parent_zalo],['Facebook',x.other_parent_facebook],['Mã thành viên',x.other_parent_membership_id]])}${section('Phân công và chăm sóc',[['Nguồn dữ liệu',x.source],['Nguồn giới thiệu',x.source_type],['Mã nguồn/người giới thiệu',x.source_id],['Mã người giới thiệu',x.referrer_membership_id],['Nhân viên sale',x.sale_owner],['Sale phụ',x.sale_assistant],['Chi nhánh',x.branch],['Trạng thái',statusLabel(x.status)],['Tình trạng test',x.test_status],['Hẹn test',formatDisplayDate(x.test_appointment)],['Điểm test',x.test_score],['Học thử',x.trial_status],['Khóa học chăm sóc',x.care_course],['Tiến độ chăm sóc',x.care_progress],['Lịch chăm sóc tiếp theo',formatDisplayDate(x.next_follow_up_at)],['Ghi chú',x.note]])}<h3>Lịch sử chăm sóc</h3>${followups.length?`<div class="activity">${followups.map(row=>`<div class="activity-row"><span><b>${esc(row.action_type)}</b> · ${esc(row.note)}</span><small>${esc(row.outcome||'')} · ${fmt(row.created_at)}</small></div>`).join('')}</div>`:'<div class="empty">Chưa có lịch sử chăm sóc.</div>'}<div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button></div></div>`;
+    document.body.append(wrap);
+    wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+  }catch(err){toast(err.message);}
+}
 async function potentialFollowupModal(id){const wrap=document.createElement('div');wrap.className='modal-backdrop';wrap.innerHTML=`<div class="modal"><h2>Ghi nhận chăm sóc</h2><form><div class="form-grid"><label>Hình thức<select name="action_type"><option>CALL</option><option>MESSAGE</option><option>NOTE</option><option>APPOINTMENT</option></select></label><label>Kết quả<input name="outcome"></label><label>Lịch tiếp theo<input name="next_follow_up_at" placeholder="YYYY-MM-DD HH:MM"></label><label class="wide">Nội dung<textarea name="note" required rows="4"></textarea></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">Lưu</button></div><p class="error modal-error"></p></form></div>`;document.body.append(wrap);wrap.querySelector('.close-modal').onclick=()=>wrap.remove();wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();try{await api(`/api/potential-customers/${id}/followups`,{method:'POST',body:Object.fromEntries(new FormData(e.currentTarget))});wrap.remove();toast('Đã ghi nhận chăm sóc');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};}
 async function careAppointments(el){
   const saleRoute=state.route==='/sale/potential/appointment';

@@ -75,18 +75,32 @@ class R19cPeopleBranchTests(unittest.TestCase):
         body = {
             "fullname": "TEST R19C scoped parent", "username": "TEST_R19C_parent",
             "password": "test-r19c-parent", "email": "test-r19c-parent@example.test",
-            "code": "TEST-R19C-PARENT", "student_ids": [student_b["data"]["id"]], "branch_id": 2,
+            "code": "TEST-R19C-PARENT", "membership_id": "TEST-MEMBERSHIP-R19C",
+            "student_ids": [student_b["data"]["id"]], "branch_id": 2,
         }
         status, created = self.admin.request("POST", "/api/parents", body)
         self.assertEqual(status, 201, created)
         row = created["data"]
         self.assertEqual(row["branch_id"], 2)
+        self.assertEqual(row["membership_id"], "TEST-MEMBERSHIP-R19C")
+        status, rejected = self.admin.request("POST", f"/api/parents/{row['id']}", {
+            "version": row["version"], "username": "",
+        })
+        self.assertEqual(status, 400, rejected)
+        self.assertEqual(rejected["error"]["code"], "VALIDATION_ERROR")
+        stored = self.server.service.db.execute(
+            "SELECT username,membership_id,branch_id FROM parents WHERE id=?", (row["id"],)
+        ).fetchone()
+        self.assertEqual(stored["username"], "TEST_R19C_parent")
+        self.assertEqual(stored["membership_id"], "TEST-MEMBERSHIP-R19C")
+        self.assertEqual(stored["branch_id"], 2)
         status, moved = self.admin.request("POST", f"/api/parents/{row['id']}", {
             "version": row["version"], "branch_id": 1,
-            "student_ids": [student_a["data"]["id"]],
+            "student_ids": [student_a["data"]["id"]], "membership_id": "TEST-MEMBERSHIP-R19C-UPDATED",
         })
         self.assertEqual(status, 200, moved)
         self.assertEqual(moved["data"]["branch_id"], 1)
+        self.assertEqual(moved["data"]["membership_id"], "TEST-MEMBERSHIP-R19C-UPDATED")
 
     def test_parent_rejects_student_from_another_branch(self) -> None:
         status, student = self.admin.request("POST", "/api/students", {

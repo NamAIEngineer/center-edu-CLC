@@ -19,7 +19,7 @@ const captureDir = process.env.CENTER_EDU_VISUAL_CAPTURE_DIR;
 const shot = async (target, name) => {
   if (!captureDir) return;
   mkdirSync(captureDir, { recursive: true });
-  await target.screenshot({ path: join(captureDir, name), fullPage: true });
+  await target.screenshot({ path: join(captureDir, name), fullPage: true, animations: 'disabled' });
 };
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
@@ -27,7 +27,7 @@ const get = path => page.evaluate(async path => (await (await fetch(path)).json(
 const capture = async (target, name) => {
   await target.locator('#request-feedback').waitFor({ state: 'hidden' }).catch(() => {});
   await target.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 5000 }).catch(() => {});
-  await target.screenshot({ path: join(evidence, name), fullPage: true });
+  await target.screenshot({ path: join(evidence, name), fullPage: true, animations: 'disabled' });
 };
 const menu = async action => {
   const row = page.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).first();
@@ -111,10 +111,58 @@ try {
   assert.ok(createSaveBounds && createSaveBounds.y >= createDialogMetrics.bounds.top && createSaveBounds.y + createSaveBounds.height <= createDialogMetrics.bounds.bottom, 'the save action should be reachable inside the dialog');
   await capture(page, '00b-create-potential-save-visible.png');
   await create.locator('[name=full_name]').fill('Khách thử sau lưu');
+  await create.locator('[name=english_name]').fill('QA Learner');
+  await create.locator('[name=gender]').selectOption('Nữ');
+  await create.locator('[name=date_of_birth]').fill('2010-11-12');
+  await create.locator('[name=identity_code]').fill('QA-IDENTITY-POSTSAVE');
   await create.locator('[name=phone]').fill('0900000002');
+  await create.locator('[name=email]').fill('learner.postsave@example.test');
+  await create.locator('[name=zalo]').fill('learner-zalo-postsave');
+  await create.locator('[name=facebook]').fill('learner-facebook-postsave');
+  await create.locator('[name=skype]').fill('learner-skype-postsave');
+  await create.locator('[name=city]').fill('Hà Nội');
+  await create.locator('[name=district]').fill('Vĩnh Thanh');
+  await create.locator('[name=address]').fill('175 Ngọc chi');
+  await create.locator('[name=birth_place]').fill('Hà Nội');
+  await create.locator('[name=school]').fill('Trường QA EasyUp');
+  await create.locator('[name=class_learned]').fill('Lớp 7');
+  await create.locator('[name=center_learned]').fill('Trung tâm cũ QA');
+  await create.locator('input[name="interested_courses"][value="Khóa học thử sau lưu"]').check();
+  await create.locator('input[name="study_purposes"][value="IELTS"]').check();
+  await create.locator('input[name="study_purposes"][value="SAT"]').check();
+  await create.locator('[name=custom_course_interest]').fill('Giao tiếp QA');
+  await create.locator('[name=study_purpose]').fill('Giao tiếp học thuật');
+  await create.locator('[name=class_time_frame]').fill('Tối Thứ 2 và Thứ 5');
+  await create.locator('[name=source_type]').fill('Người thân giới thiệu');
+  await create.locator('[name=source_id]').fill('QA-REFERRAL-POSTSAVE');
+  await create.locator('[name=referrer_membership_id]').fill('QA-MEMBER-POSTSAVE');
   await create.locator('[name=parent_name]').fill('Phụ huynh thử sau lưu');
   await create.locator('[name=parent_phone]').fill('0900000004');
   await create.locator('[name=parent_email]').fill('parent.postsave@example.test');
+  await create.locator('[name=parent_date_of_birth]').fill('1985-02-03');
+  await create.locator('[name=parent_job]').fill('Kế toán QA');
+  await create.locator('[name=parent_organization]').fill('Công ty QA');
+  await create.locator('[name=parent_position]').fill('Quản lý');
+  await create.locator('[name=parent_zalo]').fill('guardian-one-zalo');
+  await create.locator('[name=parent_facebook]').fill('guardian-one-facebook');
+  await create.locator('[name=parent_membership_id]').fill('QA-GUARDIAN-POSTSAVE');
+  await create.locator('[name=parent_address]').fill('Địa chỉ gia đình QA');
+  await create.locator('[name=other_parent_name]').fill('Phụ huynh hai QA');
+  await create.locator('[name=other_parent_phone]').fill('0900000005');
+  await create.locator('[name=other_parent_email]').fill('parent.two.postsave@example.test');
+  await create.locator('[name=other_parent_date_of_birth]').fill('1983-07-08');
+  await create.locator('[name=other_parent_job]').fill('Kỹ sư QA');
+  await create.locator('[name=other_parent_organization]').fill('Nhà máy QA');
+  await create.locator('[name=other_parent_position]').fill('Trưởng nhóm');
+  await create.locator('[name=other_parent_zalo]').fill('guardian-two-zalo');
+  await create.locator('[name=other_parent_facebook]').fill('guardian-two-facebook');
+  await create.locator('[name=other_parent_membership_id]').fill('QA-GUARDIAN-TWO-POSTSAVE');
+  await create.locator('[name=test_status]').fill('Chưa kiểm tra');
+  await create.locator('[name=note]').fill('Hồ sơ tổng hợp QA');
+  await createDialog.evaluate(dialog => { dialog.scrollTop = 0; });
+  await capture(page, '00c-create-potential-filled-profile.png');
+  await createDialog.evaluate(dialog => { dialog.scrollTop = dialog.scrollHeight; });
+  await capture(page, '00c2-create-potential-filled-profile-guardians.png');
   await create.locator('.form-actions .primary').click();
   await create.waitFor({ state: 'detached' });
   await page.reload({ waitUntil: 'networkidle' });
@@ -125,6 +173,69 @@ try {
   await shot(page, 'lead-row-after-reload.png');
   const lead = (await get('/api/potential-customers')).find(x => x.full_name === 'Khách thử sau lưu');
   assert.ok(lead?.id);
+  const persistedProfile = await get(`/api/potential-customers/${lead.id}`);
+  for (const [field, expected] of Object.entries({
+    english_name: 'QA Learner', gender: 'Nữ', date_of_birth: '2010-11-12',
+    identity_code: 'QA-IDENTITY-POSTSAVE', email: 'learner.postsave@example.test',
+    zalo: 'learner-zalo-postsave', facebook: 'learner-facebook-postsave', skype: 'learner-skype-postsave',
+    city: 'Hà Nội', district: 'Vĩnh Thanh', address: '175 Ngọc chi', birth_place: 'Hà Nội',
+    school: 'Trường QA EasyUp', class_learned: 'Lớp 7', center_learned: 'Trung tâm cũ QA',
+    study_purpose: 'Giao tiếp học thuật', class_time_frame: 'Tối Thứ 2 và Thứ 5',
+    source_type: 'Người thân giới thiệu', source_id: 'QA-REFERRAL-POSTSAVE',
+    referrer_membership_id: 'QA-MEMBER-POSTSAVE', parent_name: 'Phụ huynh thử sau lưu',
+    parent_date_of_birth: '1985-02-03', parent_job: 'Kế toán QA',
+    parent_organization: 'Công ty QA', parent_position: 'Quản lý',
+    parent_zalo: 'guardian-one-zalo', parent_facebook: 'guardian-one-facebook',
+    parent_membership_id: 'QA-GUARDIAN-POSTSAVE', parent_address: 'Địa chỉ gia đình QA',
+    other_parent_name: 'Phụ huynh hai QA', other_parent_phone: '0900000005',
+    other_parent_email: 'parent.two.postsave@example.test', other_parent_date_of_birth: '1983-07-08',
+    other_parent_job: 'Kỹ sư QA', other_parent_organization: 'Nhà máy QA',
+    other_parent_position: 'Trưởng nhóm', other_parent_zalo: 'guardian-two-zalo',
+    other_parent_facebook: 'guardian-two-facebook', other_parent_membership_id: 'QA-GUARDIAN-TWO-POSTSAVE',
+    test_status: 'Chưa kiểm tra', note: 'Hồ sơ tổng hợp QA',
+  })) assert.equal(persistedProfile[field], expected, `${field} should persist after reload`);
+  assert.deepEqual(persistedProfile.interested_courses, ['Khóa học thử sau lưu', 'Giao tiếp QA']);
+  assert.deepEqual(persistedProfile.study_purposes, ['IELTS', 'SAT']);
+
+  await row.locator('.potential-detail').click();
+  const detailModal = page.getByRole('dialog', { name: 'Khách thử sau lưu' });
+  await detailModal.waitFor({ state: 'visible' });
+  await capture(page, '00d-potential-profile-detail.png');
+  assert.match(await detailModal.innerText(), /QA Learner/);
+  assert.match(await detailModal.innerText(), /Phụ huynh hai QA/);
+  await detailModal.locator('.close-modal').click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await menu('Sửa hồ sơ');
+  const editProfile = page.locator('.modal-backdrop').filter({ hasText: 'Sửa khách hàng tiềm năng' });
+  await editProfile.waitFor({ state: 'visible' });
+  const mobileProfileLayout = await editProfile.locator('.modal').evaluate(modal => {
+    modal.scrollTop = modal.scrollHeight;
+    const dialog = modal.getBoundingClientRect();
+    const save = modal.querySelector('.form-actions .primary').getBoundingClientRect();
+    const columns = getComputedStyle(modal.querySelector('.form-grid')).gridTemplateColumns.trim().split(/\s+/).length;
+    return { left: dialog.left, right: dialog.right, viewportWidth: innerWidth, columns,
+      saveTop: save.top, saveBottom: save.bottom, dialogTop: dialog.top, dialogBottom: dialog.bottom,
+      scrollTop: modal.scrollTop, scrollHeight: modal.scrollHeight, clientHeight: modal.clientHeight };
+  });
+  assert.ok(mobileProfileLayout.left >= 0 && mobileProfileLayout.right <= mobileProfileLayout.viewportWidth,
+    `mobile CRM edit should fit viewport: ${JSON.stringify(mobileProfileLayout)}`);
+  assert.equal(mobileProfileLayout.columns, 1, 'mobile CRM profile fields should use a single column');
+  assert.ok(mobileProfileLayout.scrollHeight > mobileProfileLayout.clientHeight && mobileProfileLayout.scrollTop > 0,
+    `mobile CRM edit should scroll through the long form: ${JSON.stringify(mobileProfileLayout)}`);
+  assert.ok(mobileProfileLayout.saveTop >= mobileProfileLayout.dialogTop && mobileProfileLayout.saveBottom <= mobileProfileLayout.dialogBottom,
+    `mobile CRM save action should remain reachable: ${JSON.stringify(mobileProfileLayout)}`);
+  await capture(page, '00f-mobile-potential-profile-edit.png');
+  assert.equal(await editProfile.locator('[name=english_name]').inputValue(), 'QA Learner');
+  assert.equal(await editProfile.locator('input[name="interested_courses"][value="Khóa học thử sau lưu"]').isChecked(), true);
+  await editProfile.locator('[name=other_parent_phone]').fill('0900000095');
+  await capture(page, '00e-edit-potential-filled-profile.png');
+  await editProfile.locator('.form-actions .primary').click();
+  await editProfile.waitFor({ state: 'detached' });
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.reload({ waitUntil: 'networkidle' });
+  const editedProfile = await get(`/api/potential-customers/${lead.id}`);
+  assert.equal(editedProfile.other_parent_phone, '0900000095', 'profile edit should persist after reload');
+  assert.deepEqual(editedProfile.interested_courses, ['Khóa học thử sau lưu', 'Giao tiếp QA']);
 
   await row.locator('.potential-action-inline').click();
   const actionLabels = await page.getByRole('menu', { name: 'Thao tác với Khách thử sau lưu' }).getByRole('menuitem').allTextContents();
@@ -212,9 +323,31 @@ try {
   const convertedStudent = (await get('/api/students')).find(student => student.id === savedContract.student_id);
   assert.equal(convertedStudent?.parent1_name, 'Phụ huynh thử sau lưu');
   assert.equal(convertedStudent?.parent1_phone, '0900000004');
-  const guardian = (await get('/api/parents')).find(parent => parent.student_id === savedContract.student_id);
+  assert.equal(convertedStudent?.english_name, 'QA Learner');
+  assert.equal(convertedStudent?.gender, 'Nữ');
+  assert.equal(convertedStudent?.date_of_birth, '2010-11-12');
+  assert.equal(convertedStudent?.identifier, 'QA-IDENTITY-POSTSAVE');
+  assert.equal(convertedStudent?.province, 'Hà Nội');
+  assert.equal(convertedStudent?.ward, 'Vĩnh Thanh');
+  assert.equal(convertedStudent?.address, '175 Ngọc chi');
+  assert.equal(convertedStudent?.school, 'Trường QA EasyUp');
+  assert.equal(convertedStudent?.class_name, 'Lớp 7');
+  assert.equal(convertedStudent?.parent2_name, 'Phụ huynh hai QA');
+  assert.equal(convertedStudent?.parent2_phone, '0900000095');
+  assert.equal(convertedStudent?.parent2_email, 'parent.two.postsave@example.test');
+  const convertedParents = (await get('/api/parents')).filter(parent => parent.student_id === savedContract.student_id);
+  assert.equal(convertedParents.length, 2, 'conversion should create both parent contact records');
+  const guardian = convertedParents.find(parent => parent.relationship === 'Phụ huynh 1');
+  const otherGuardian = convertedParents.find(parent => parent.relationship === 'Phụ huynh 2');
   assert.equal(guardian?.full_name, 'Phụ huynh thử sau lưu');
   assert.equal(guardian?.email, 'parent.postsave@example.test');
+  assert.equal(guardian?.job, 'Kế toán QA');
+  assert.equal(guardian?.membership_id, 'QA-GUARDIAN-POSTSAVE');
+  assert.equal(otherGuardian?.full_name, 'Phụ huynh hai QA');
+  assert.equal(otherGuardian?.phone, '0900000095');
+  assert.equal(otherGuardian?.email, 'parent.two.postsave@example.test');
+  assert.equal(otherGuardian?.job, 'Kỹ sư QA');
+  assert.equal(otherGuardian?.membership_id, 'QA-GUARDIAN-TWO-POSTSAVE');
   const confirmation = (await get('/api/enrollment-confirmations')).find(row => row.contract_code === 'POSTSAVE-CONTRACT-1');
   assert.equal(confirmation?.status, 'PENDING');
   const listedContract = (await get('/api/finance/contracts')).find(row => row.contract_code === 'POSTSAVE-CONTRACT-1');
@@ -244,6 +377,33 @@ try {
   await page.reload({ waitUntil: 'networkidle' });
   await page.locator('#screen table tbody tr', { hasText: 'Phụ huynh thử sau lưu' }).waitFor();
   await capture(page, '07cc-converted-parent-after-reload.png');
+  const parentContactRow = page.locator('#screen tr[data-record-id]', { hasText: 'Phụ huynh thử sau lưu' }).first();
+  await parentContactRow.locator('.row-action').click();
+  const parentContactForm = page.locator('#screen .w6-form-card');
+  await parentContactForm.waitFor({ state: 'visible' });
+  assert.equal(await parentContactForm.locator('[name=membership_id]').inputValue(), 'QA-GUARDIAN-POSTSAVE');
+  await parentContactForm.locator('[name=membership_id]').fill('QA-GUARDIAN-MANAGEMENT-EDIT');
+  const invalidParentFields = await parentContactForm.locator(':invalid').evaluateAll(nodes => nodes.map(node => ({
+    name: node.name, value: node.value, required: node.required,
+    label: node.closest('label')?.innerText || node.getAttribute('aria-label') || '',
+  })));
+  assert.deepEqual(invalidParentFields, [], `parent contact edit should be submittable without an account: ${JSON.stringify(invalidParentFields)}`);
+  await capture(page, '07cd-converted-parent-membership-edit.png');
+  const parentSaveResponsePromise = page.waitForResponse(response =>
+    new URL(response.url()).pathname === `/api/parents/${guardian.id}` && response.request().method() === 'POST',
+    { timeout: 8000 },
+  );
+  await parentContactForm.locator('[type=submit]').click();
+  const parentSaveResponse = await parentSaveResponsePromise;
+  const parentSaveBody = await parentSaveResponse.json();
+  assert.equal(parentSaveResponse.status(), 200, JSON.stringify(parentSaveBody));
+  const parentFormClosed = await parentContactForm.waitFor({ state: 'detached', timeout: 8000 }).then(() => true).catch(() => false);
+  if (!parentFormClosed) {
+    const formError = await parentContactForm.locator('.w6-form-error').innerText().catch(() => '');
+    throw new Error(`parent management save did not close the editor: ${formError || 'no form error was shown'}`);
+  }
+  const managedParent = (await get('/api/parents')).find(parent => parent.id === guardian.id);
+  assert.equal(managedParent?.membership_id, 'QA-GUARDIAN-MANAGEMENT-EDIT', 'parent management form should edit the converted membership id');
   await page.goto(`${base}/crm/potential/index`, { waitUntil: 'networkidle' });
   await page.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).waitFor();
 

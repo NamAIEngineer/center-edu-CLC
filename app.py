@@ -1020,6 +1020,7 @@ CREATE TABLE IF NOT EXISTS parents (
     job TEXT NOT NULL DEFAULT '',
     organization TEXT NOT NULL DEFAULT '',
     position TEXT NOT NULL DEFAULT '',
+    membership_id TEXT NOT NULL DEFAULT '',
     zalo TEXT NOT NULL DEFAULT '',
     facebook TEXT NOT NULL DEFAULT '',
     address TEXT NOT NULL DEFAULT '',
@@ -1131,6 +1132,45 @@ CREATE TABLE IF NOT EXISTS potential_customers (
     interest TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     date_of_birth TEXT,
+    english_name TEXT NOT NULL DEFAULT '',
+    gender TEXT NOT NULL DEFAULT '',
+    identity_code TEXT NOT NULL DEFAULT '',
+    zalo TEXT NOT NULL DEFAULT '',
+    facebook TEXT NOT NULL DEFAULT '',
+    skype TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    district TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    birth_place TEXT NOT NULL DEFAULT '',
+    school TEXT NOT NULL DEFAULT '',
+    class_learned TEXT NOT NULL DEFAULT '',
+    center_learned TEXT NOT NULL DEFAULT '',
+    referrer_membership_id TEXT NOT NULL DEFAULT '',
+    interested_courses_json TEXT NOT NULL DEFAULT '[]',
+    study_purposes_json TEXT NOT NULL DEFAULT '[]',
+    class_time_frame TEXT NOT NULL DEFAULT '',
+    source_type TEXT NOT NULL DEFAULT '',
+    source_id TEXT NOT NULL DEFAULT '',
+    test_status TEXT NOT NULL DEFAULT '',
+    parent_job TEXT NOT NULL DEFAULT '',
+    parent_organization TEXT NOT NULL DEFAULT '',
+    parent_position TEXT NOT NULL DEFAULT '',
+    parent_zalo TEXT NOT NULL DEFAULT '',
+    parent_facebook TEXT NOT NULL DEFAULT '',
+    parent_date_of_birth TEXT,
+    parent_membership_id TEXT NOT NULL DEFAULT '',
+    other_parent_name TEXT NOT NULL DEFAULT '',
+    other_parent_phone TEXT NOT NULL DEFAULT '',
+    other_parent_email TEXT NOT NULL DEFAULT '',
+    other_parent_job TEXT NOT NULL DEFAULT '',
+    other_parent_organization TEXT NOT NULL DEFAULT '',
+    other_parent_position TEXT NOT NULL DEFAULT '',
+    other_parent_zalo TEXT NOT NULL DEFAULT '',
+    other_parent_facebook TEXT NOT NULL DEFAULT '',
+    other_parent_date_of_birth TEXT,
+    other_parent_membership_id TEXT NOT NULL DEFAULT '',
+    parent_address TEXT NOT NULL DEFAULT '',
+    study_purpose TEXT NOT NULL DEFAULT '',
     branch TEXT NOT NULL DEFAULT '',
     tag TEXT NOT NULL DEFAULT '',
     care_course TEXT NOT NULL DEFAULT '',
@@ -1539,6 +1579,45 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "parent_phone": "TEXT NOT NULL DEFAULT ''",
             "parent_email": "TEXT NOT NULL DEFAULT ''",
             "date_of_birth": "TEXT",
+            "english_name": "TEXT NOT NULL DEFAULT ''",
+            "gender": "TEXT NOT NULL DEFAULT ''",
+            "identity_code": "TEXT NOT NULL DEFAULT ''",
+            "zalo": "TEXT NOT NULL DEFAULT ''",
+            "facebook": "TEXT NOT NULL DEFAULT ''",
+            "skype": "TEXT NOT NULL DEFAULT ''",
+            "city": "TEXT NOT NULL DEFAULT ''",
+            "district": "TEXT NOT NULL DEFAULT ''",
+            "address": "TEXT NOT NULL DEFAULT ''",
+            "birth_place": "TEXT NOT NULL DEFAULT ''",
+            "school": "TEXT NOT NULL DEFAULT ''",
+            "class_learned": "TEXT NOT NULL DEFAULT ''",
+            "center_learned": "TEXT NOT NULL DEFAULT ''",
+            "referrer_membership_id": "TEXT NOT NULL DEFAULT ''",
+            "interested_courses_json": "TEXT NOT NULL DEFAULT '[]'",
+            "study_purposes_json": "TEXT NOT NULL DEFAULT '[]'",
+            "class_time_frame": "TEXT NOT NULL DEFAULT ''",
+            "source_type": "TEXT NOT NULL DEFAULT ''",
+            "source_id": "TEXT NOT NULL DEFAULT ''",
+            "test_status": "TEXT NOT NULL DEFAULT ''",
+            "parent_job": "TEXT NOT NULL DEFAULT ''",
+            "parent_organization": "TEXT NOT NULL DEFAULT ''",
+            "parent_position": "TEXT NOT NULL DEFAULT ''",
+            "parent_zalo": "TEXT NOT NULL DEFAULT ''",
+            "parent_facebook": "TEXT NOT NULL DEFAULT ''",
+            "parent_date_of_birth": "TEXT",
+            "parent_membership_id": "TEXT NOT NULL DEFAULT ''",
+            "other_parent_name": "TEXT NOT NULL DEFAULT ''",
+            "other_parent_phone": "TEXT NOT NULL DEFAULT ''",
+            "other_parent_email": "TEXT NOT NULL DEFAULT ''",
+            "other_parent_job": "TEXT NOT NULL DEFAULT ''",
+            "other_parent_organization": "TEXT NOT NULL DEFAULT ''",
+            "other_parent_position": "TEXT NOT NULL DEFAULT ''",
+            "other_parent_zalo": "TEXT NOT NULL DEFAULT ''",
+            "other_parent_facebook": "TEXT NOT NULL DEFAULT ''",
+            "other_parent_date_of_birth": "TEXT",
+            "other_parent_membership_id": "TEXT NOT NULL DEFAULT ''",
+            "parent_address": "TEXT NOT NULL DEFAULT ''",
+            "study_purpose": "TEXT NOT NULL DEFAULT ''",
             "branch": "TEXT NOT NULL DEFAULT ''",
             "tag": "TEXT NOT NULL DEFAULT ''",
             "care_course": "TEXT NOT NULL DEFAULT ''",
@@ -1561,6 +1640,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "job": "TEXT NOT NULL DEFAULT ''",
             "organization": "TEXT NOT NULL DEFAULT ''",
             "position": "TEXT NOT NULL DEFAULT ''",
+            "membership_id": "TEXT NOT NULL DEFAULT ''",
             "zalo": "TEXT NOT NULL DEFAULT ''",
             "facebook": "TEXT NOT NULL DEFAULT ''",
             "address": "TEXT NOT NULL DEFAULT ''",
@@ -5770,8 +5850,8 @@ class CenterEduService:
         branch_label = clean_text(payload.get("branch"), 120) or (str(branch_row["name"]) if branch_row else "")
         status = "ACTIVE" if clean_text(payload.get("status", "Hoạt động"), 30) in {"ACTIVE", "Hoạt động"} else "INACTIVE"
         cur = self.db.execute(
-            "INSERT INTO parents(parent_code,full_name,phone,email,username,password_hash,date_of_birth,gender,image_data,job,organization,position,zalo,facebook,address,student_ids_json,source_type,source_id,branch_id,relationship,student_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-            (parent_code, full_name, clean_text(payload.get("phone"), 40), email, username, password_hash(password), self._optional_date(payload.get("dob"), "dob"), clean_text(payload.get("gender"), 16), clean_text(payload.get("image_data"), 800000), clean_text(payload.get("job"), 120), clean_text(payload.get("organization"), 160), clean_text(payload.get("position"), 120), clean_text(payload.get("zalo"), 120), clean_text(payload.get("facebook"), 240), clean_text(payload.get("address"), 500), json.dumps(student_ids), clean_text(payload.get("source_type"), 80), clean_text(payload.get("source_id"), 80), branch_id, clean_text(payload.get("relationship", "Phụ huynh"), 40), student_ids[0], status),
+            "INSERT INTO parents(parent_code,full_name,phone,email,username,password_hash,date_of_birth,gender,image_data,job,organization,position,membership_id,zalo,facebook,address,student_ids_json,source_type,source_id,branch_id,relationship,student_id,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (parent_code, full_name, clean_text(payload.get("phone"), 40), email, username, password_hash(password), self._optional_date(payload.get("dob"), "dob"), clean_text(payload.get("gender"), 16), clean_text(payload.get("image_data"), 800000), clean_text(payload.get("job"), 120), clean_text(payload.get("organization"), 160), clean_text(payload.get("position"), 120), clean_text(payload.get("membership_id"), 120), clean_text(payload.get("zalo"), 120), clean_text(payload.get("facebook"), 240), clean_text(payload.get("address"), 500), json.dumps(student_ids), clean_text(payload.get("source_type"), 80), clean_text(payload.get("source_id"), 80), branch_id, clean_text(payload.get("relationship", "Phụ huynh"), 40), student_ids[0], status),
         )
         if branch_id is not None:
             branch_actor = self.branch_actor(actor)
@@ -5802,8 +5882,13 @@ class CenterEduService:
         for student_id in student_ids:
             self.require_entity_scope(actor, "student", student_id)
         username = clean_text(payload.get("username", current.get("username")), 80)
+        if current.get("username") and not username:
+            raise AppError(400, "VALIDATION_ERROR", "username is required for an existing parent account")
         email = clean_text(payload.get("email", current.get("email")), 254).lower()
-        duplicate = self.db.execute("SELECT 1 FROM parents WHERE id<>? AND (username=? OR parent_code=? OR (email<>'' AND email=?))", (parsed, username, clean_text(payload.get("code", current.get("code")), 64).upper(), email)).fetchone()
+        duplicate = self.db.execute(
+            "SELECT 1 FROM parents WHERE id<>? AND ((?<>'' AND username=?) OR parent_code=? OR (email<>'' AND email=?))",
+            (parsed, username, username, clean_text(payload.get("code", current.get("code")), 64).upper(), email),
+        ).fetchone()
         if duplicate:
             raise AppError(409, "DUPLICATE_PARENT", "username, email or code already exists")
         next_branch_id = self.resolve_branch_id(actor, payload.get("branch_id", current.get("branch_id")))
@@ -5817,9 +5902,9 @@ class CenterEduService:
         password_hash_value = password_hash(raw_password) if password_changed else None
         status = "ACTIVE" if clean_text(payload.get("status", current.get("status")), 30) in {"ACTIVE", "Hoạt động"} else "INACTIVE"
         parent_code = clean_text(payload.get("code", current.get("code")), 64).upper()
-        values = (parent_code, clean_text(payload.get("fullname", current.get("fullname")), 120), clean_text(payload.get("phone", current.get("phone")), 40), email, username, self._optional_date(payload.get("dob", current.get("dob")), "dob"), clean_text(payload.get("gender", current.get("gender")), 16), clean_text(payload.get("image_data", current.get("image_data")), 800000), clean_text(payload.get("job", current.get("job")), 120), clean_text(payload.get("organization", current.get("organization")), 160), clean_text(payload.get("position", current.get("position")), 120), clean_text(payload.get("zalo", current.get("zalo")), 120), clean_text(payload.get("facebook", current.get("facebook")), 240), clean_text(payload.get("address", current.get("address")), 500), json.dumps(student_ids), clean_text(payload.get("source_type", current.get("source_type")), 80), clean_text(payload.get("source_id", current.get("source_id")), 80), next_branch_id, student_ids[0], password_hash_value, status)
+        values = (parent_code, clean_text(payload.get("fullname", current.get("fullname")), 120), clean_text(payload.get("phone", current.get("phone")), 40), email, username, self._optional_date(payload.get("dob", current.get("dob")), "dob"), clean_text(payload.get("gender", current.get("gender")), 16), clean_text(payload.get("image_data", current.get("image_data")), 800000), clean_text(payload.get("job", current.get("job")), 120), clean_text(payload.get("organization", current.get("organization")), 160), clean_text(payload.get("position", current.get("position")), 120), clean_text(payload.get("membership_id", current.get("membership_id")), 120), clean_text(payload.get("zalo", current.get("zalo")), 120), clean_text(payload.get("facebook", current.get("facebook")), 240), clean_text(payload.get("address", current.get("address")), 500), json.dumps(student_ids), clean_text(payload.get("source_type", current.get("source_type")), 80), clean_text(payload.get("source_id", current.get("source_id")), 80), next_branch_id, student_ids[0], password_hash_value, status)
         try:
-            cur = self.db.execute("UPDATE parents SET parent_code=?,full_name=?,phone=?,email=?,username=?,date_of_birth=?,gender=?,image_data=?,job=?,organization=?,position=?,zalo=?,facebook=?,address=?,student_ids_json=?,source_type=?,source_id=?,branch_id=?,student_id=?,password_hash=COALESCE(?,password_hash),status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version= ?", (*values, parsed, version))
+            cur = self.db.execute("UPDATE parents SET parent_code=?,full_name=?,phone=?,email=?,username=?,date_of_birth=?,gender=?,image_data=?,job=?,organization=?,position=?,membership_id=?,zalo=?,facebook=?,address=?,student_ids_json=?,source_type=?,source_id=?,branch_id=?,student_id=?,password_hash=COALESCE(?,password_hash),status=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version= ?", (*values, parsed, version))
         except sqlite3.IntegrityError as exc:
             self.db.rollback()
             raise AppError(409, "DUPLICATE_PARENT", "username, email or code already exists") from exc
@@ -11353,28 +11438,73 @@ class CenterEduService:
             suffix += 1
             code = f"CRM-{int(lead['id']):06d}-{suffix}"
 
-        parent_name = clean_text(lead["parent_name"], 120)
-        parent_phone = clean_text(lead["parent_phone"], 40)
-        parent_email = clean_text(lead["parent_email"], 254).lower()
-        parent_code = f"PH-{code}" if parent_name or parent_phone or parent_email else ""
-        if parent_code:
-            if self.db.execute("SELECT 1 FROM parents WHERE parent_code=?", (parent_code,)).fetchone():
-                parent_code = f"PH-CRM-{int(lead['id']):06d}"
+        parent_profiles = [
+            {
+                "name": clean_text(lead["parent_name"], 120),
+                "phone": clean_text(lead["parent_phone"], 40),
+                "email": clean_text(lead["parent_email"], 254).lower(),
+                "dob": lead["parent_date_of_birth"],
+                "job": clean_text(lead["parent_job"], 160),
+                "organization": clean_text(lead["parent_organization"], 180),
+                "position": clean_text(lead["parent_position"], 120),
+                "membership_id": clean_text(lead["parent_membership_id"], 120),
+                "zalo": clean_text(lead["parent_zalo"], 120),
+                "facebook": clean_text(lead["parent_facebook"], 240),
+                "address": clean_text(lead["parent_address"] or lead["address"], 500),
+                "relationship": "Phụ huynh 1",
+            },
+            {
+                "name": clean_text(lead["other_parent_name"], 120),
+                "phone": clean_text(lead["other_parent_phone"], 40),
+                "email": clean_text(lead["other_parent_email"], 254).lower(),
+                "dob": lead["other_parent_date_of_birth"],
+                "job": clean_text(lead["other_parent_job"], 160),
+                "organization": clean_text(lead["other_parent_organization"], 180),
+                "position": clean_text(lead["other_parent_position"], 120),
+                "membership_id": clean_text(lead["other_parent_membership_id"], 120),
+                "zalo": clean_text(lead["other_parent_zalo"], 120),
+                "facebook": clean_text(lead["other_parent_facebook"], 240),
+                "address": clean_text(lead["parent_address"] or lead["address"], 500),
+                "relationship": "Phụ huynh 2",
+            },
+        ]
+        parent_profiles = [
+            profile for profile in parent_profiles
+            if any(profile[key] for key in (
+                "name", "phone", "email", "dob", "job", "organization", "position",
+                "membership_id", "zalo", "facebook",
+            ))
+        ]
+
+        def unique_parent_code(base_code: str) -> str:
+            candidate = base_code
             suffix = 1
-            base_parent_code = parent_code
-            while self.db.execute("SELECT 1 FROM parents WHERE parent_code=?", (parent_code,)).fetchone():
+            while self.db.execute("SELECT 1 FROM parents WHERE parent_code=?", (candidate,)).fetchone():
                 suffix += 1
-                parent_code = f"{base_parent_code[:55]}-{suffix}"
+                candidate = f"{base_code[:55]}-{suffix}"
+            return candidate
+
+        for profile in parent_profiles:
+            prefix = "PH" if profile["relationship"] == "Phụ huynh 1" else "PH2"
+            profile["code"] = unique_parent_code(f"{prefix}-{code}")
+
+        parent1 = next((profile for profile in parent_profiles if profile["relationship"] == "Phụ huynh 1"), {})
+        parent2 = next((profile for profile in parent_profiles if profile["relationship"] == "Phụ huynh 2"), {})
 
         try:
             cur = self.db.execute(
-                "INSERT INTO students(potential_customer_id,student_code,full_name,email,phone,sales_rep,date_of_birth,"
-                "parent1_code,parent1_name,parent1_phone,parent1_email,referral_source,status) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')",
-                (lead["id"], code, clean_text(lead["full_name"], 120),
-                 clean_text(lead["email"], 254).lower(), clean_text(lead["phone"], 40),
-                 clean_text(lead["sale_owner"], 120), lead["date_of_birth"], parent_code,
-                 parent_name, parent_phone, parent_email, clean_text(lead["source"], 120)),
+                "INSERT INTO students(potential_customer_id,student_code,identifier,full_name,english_name,email,phone,sales_rep,date_of_birth,gender,"
+                "parent1_code,parent1_name,parent1_phone,parent1_email,parent2_code,parent2_name,parent2_phone,parent2_email,"
+                "province,ward,address,school,class_name,birth_place,referral_source,status) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')",
+                (lead["id"], code, clean_text(lead["identity_code"], 80), clean_text(lead["full_name"], 120),
+                 clean_text(lead["english_name"], 120), clean_text(lead["email"], 254).lower(), clean_text(lead["phone"], 40),
+                 clean_text(lead["sale_owner"], 120), lead["date_of_birth"], clean_text(lead["gender"], 16),
+                 parent1.get("code", ""), parent1.get("name", ""), parent1.get("phone", ""), parent1.get("email", ""),
+                 parent2.get("code", ""), parent2.get("name", ""), parent2.get("phone", ""), parent2.get("email", ""),
+                 clean_text(lead["city"], 120), clean_text(lead["district"], 120), clean_text(lead["address"], 500),
+                 clean_text(lead["school"], 180), clean_text(lead["class_learned"], 120), clean_text(lead["birth_place"], 160),
+                 clean_text(lead["source"], 120)),
             )
         except sqlite3.IntegrityError as exc:
             existing = self.db.execute(
@@ -11392,13 +11522,16 @@ class CenterEduService:
         )
         self.audit(actor["id"], "CREATE", "student", student_id,
                    {"student_code": code, "potential_customer_id": int(lead["id"])}, commit=False)
-        if parent_code:
-            guardian_name = parent_name or f"Phụ huynh của {clean_text(lead['full_name'], 120)}"
+        for index, profile in enumerate(parent_profiles, start=1):
+            guardian_name = profile["name"] or f"Người liên hệ {index} của {clean_text(lead['full_name'], 120)}"
             parent_cur = self.db.execute(
-                "INSERT INTO parents(parent_code,full_name,phone,email,student_ids_json,source_type,source_id,branch_id,"
-                "relationship,student_id,status) VALUES(?,?,?,?,?,?,?,?,?,?, 'ACTIVE')",
-                (parent_code, guardian_name, parent_phone, parent_email, json.dumps([student_id]),
-                 "CRM", str(lead["id"]), branch_id, "Phụ huynh", student_id),
+                "INSERT INTO parents(parent_code,full_name,phone,email,date_of_birth,job,organization,position,membership_id,zalo,facebook,address,"
+                "student_ids_json,source_type,source_id,branch_id,relationship,student_id,status) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?, 'ACTIVE')",
+                (profile["code"], guardian_name, profile["phone"], profile["email"], profile["dob"], profile["job"],
+                 profile["organization"], profile["position"], profile["membership_id"], profile["zalo"], profile["facebook"],
+                 profile["address"], json.dumps([student_id]), "CRM", str(lead["id"]), branch_id,
+                 profile["relationship"], student_id),
             )
             self.branch_store.map_entity(
                 entity="parent", entity_id=int(parent_cur.lastrowid), tenant_id=branch_actor.tenant_id,
@@ -12822,6 +12955,9 @@ class CenterEduService:
             sql += " WHERE " + " AND ".join(filters)
         sql += " ORDER BY id DESC"
         rows = rows_dict(self.db.execute(sql, params).fetchall())
+        for row in rows:
+            row.pop("interested_courses_json", None)
+            row.pop("study_purposes_json", None)
         legacy_owner_lookup = self._legacy_sale_owner_lookup(self._crm_tenant_id(actor))
         for row in rows:
             if row.get("sale_owner_user_id") in (None, "") and row.get("sale_owner"):
@@ -12882,6 +13018,70 @@ class CenterEduService:
             raise AppError(404, "POTENTIAL_CUSTOMER_NOT_FOUND", "potential customer not found")
         self.require_entity_scope(actor, "potential_customer", parsed_id)
         return row
+
+    @staticmethod
+    def _potential_choice_values(value: Any, field_name: str, *, max_items: int = 40) -> List[str]:
+        if value is None:
+            return []
+        if not isinstance(value, (list, tuple)):
+            raise AppError(400, "VALIDATION_ERROR", f"{field_name} must be a list")
+        if len(value) > max_items:
+            raise AppError(400, "VALIDATION_ERROR", f"{field_name} has too many selections")
+        result: List[str] = []
+        seen: set[str] = set()
+        for item in value:
+            label = clean_text(item, 160)
+            if not label:
+                continue
+            folded = label.casefold()
+            if folded in seen:
+                continue
+            seen.add(folded)
+            result.append(label)
+        return result
+
+    @staticmethod
+    def _decode_potential_choice_values(value: Any) -> List[str]:
+        try:
+            decoded = json.loads(str(value or "[]"))
+        except (TypeError, ValueError):
+            return []
+        return [clean_text(item, 160) for item in decoded if clean_text(item, 160)] if isinstance(decoded, list) else []
+
+    def _potential_profile_values(
+        self, payload: Mapping[str, Any], current: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        text_limits = {
+            "english_name": 120, "gender": 16, "identity_code": 80,
+            "zalo": 120, "facebook": 240, "skype": 120,
+            "city": 120, "district": 120, "address": 500, "birth_place": 160,
+            "school": 180, "class_learned": 120, "center_learned": 180,
+            "referrer_membership_id": 120, "class_time_frame": 160,
+            "source_type": 120, "source_id": 160, "test_status": 120,
+            "parent_job": 160, "parent_organization": 180, "parent_position": 120,
+            "parent_zalo": 120, "parent_facebook": 240, "parent_membership_id": 120,
+            "other_parent_name": 120, "other_parent_phone": 40, "other_parent_email": 254,
+            "other_parent_job": 160, "other_parent_organization": 180, "other_parent_position": 120,
+            "other_parent_zalo": 120, "other_parent_facebook": 240,
+            "other_parent_membership_id": 120, "parent_address": 500, "study_purpose": 500,
+        }
+        values: Dict[str, Any] = {}
+        for name, limit in text_limits.items():
+            fallback = current[name] if current is not None else ""
+            values[name] = clean_text(payload.get(name, fallback), limit)
+        if values["gender"] not in {"", "Nam", "Nữ", "Khác"}:
+            raise AppError(400, "VALIDATION_ERROR", "gender must be Nam, Nữ, Khác, or empty")
+        values["other_parent_email"] = values["other_parent_email"].lower()
+        for name in ("date_of_birth", "parent_date_of_birth", "other_parent_date_of_birth"):
+            fallback = current[name] if current is not None else ""
+            values[name] = self._optional_date(payload.get(name, fallback or ""), name)
+        return values
+
+    def _potential_customer_projection(self, row: Mapping[str, Any]) -> Dict[str, Any]:
+        result = dict(row)
+        result["interested_courses"] = self._decode_potential_choice_values(result.pop("interested_courses_json", "[]"))
+        result["study_purposes"] = self._decode_potential_choice_values(result.pop("study_purposes_json", "[]"))
+        return result
 
     @staticmethod
     def _crm_owner_token(value: Any) -> str:
@@ -12999,7 +13199,7 @@ class CenterEduService:
             "JOIN users u ON u.id=f.created_by WHERE f.potential_customer_id=? ORDER BY f.id DESC",
             (row["id"],),
         ).fetchall()
-        result = row_dict(row) or {}
+        result = self._potential_customer_projection(row_dict(row) or {})
         if result.get("sale_owner_user_id") in (None, "") and result.get("sale_owner"):
             result["sale_owner_user_id"] = self._legacy_sale_owner_user_id(
                 result["sale_owner"], tenant_id=self._crm_tenant_id(actor),
@@ -13022,9 +13222,16 @@ class CenterEduService:
             next_id = int(self.db.execute("SELECT COALESCE(MAX(id),0)+1 FROM potential_customers").fetchone()[0])
             code = f"KH-TIEM-{next_id:06d}"
         next_follow_up_at = follow_up_datetime(payload.get("next_follow_up_at"))
-        date_of_birth = self._optional_date(payload.get("date_of_birth"), "date_of_birth")
+        profile = self._potential_profile_values(payload)
         test_appointment = self._optional_date(payload.get("test_appointment"), "test_appointment")
         test_score = self._number(payload.get("test_score"), "test_score", minimum=0, maximum=10)
+        interested_courses = self._potential_choice_values(payload.get("interested_courses", []), "interested_courses")
+        study_purposes = self._potential_choice_values(payload.get("study_purposes", []), "study_purposes", max_items=20)
+        interested_course = (
+            ", ".join(interested_courses) if "interested_courses" in payload
+            else clean_text(payload.get("interested_course", payload.get("interest", "")), 500)
+        )
+        interest = clean_text(payload.get("interest", ""), 500) or interested_course
         sale_owner, sale_owner_user_id = self._potential_customer_owner_for_create(actor, payload)
         # CRM writes follow the selected branch contract. Never invent a
         # branch or silently fall back to the first branch in production.
@@ -13035,19 +13242,41 @@ class CenterEduService:
             "SELECT name FROM bm_branches WHERE id=? AND status='active'", (branch_id,)
         ).fetchone()
         branch_label = clean_text(payload.get("branch"), 120) or (str(branch_row["name"]) if branch_row else "")
+        values: Dict[str, Any] = {
+            "customer_code": code,
+            "full_name": full_name,
+            "phone": clean_text(payload.get("phone", ""), 40),
+            "email": clean_text(payload.get("email", ""), 254).lower(),
+            "parent_name": clean_text(payload.get("parent_name", ""), 120),
+            "parent_phone": clean_text(payload.get("parent_phone", ""), 40),
+            "parent_email": clean_text(payload.get("parent_email", ""), 254).lower(),
+            "source": clean_text(payload.get("source", ""), 120),
+            "status": status,
+            "sale_owner": sale_owner,
+            "sale_owner_user_id": sale_owner_user_id,
+            "sale_assistant": clean_text(payload.get("sale_assistant", ""), 120),
+            "interest": interest,
+            "note": clean_text(payload.get("note", ""), 1000),
+            **profile,
+            "interested_courses_json": json.dumps(interested_courses, ensure_ascii=False),
+            "study_purposes_json": json.dumps(study_purposes, ensure_ascii=False),
+            "branch": branch_label,
+            "tag": clean_text(payload.get("tag", ""), 120),
+            "care_course": clean_text(payload.get("care_course", ""), 160),
+            "interested_course": interested_course,
+            "test_appointment": test_appointment,
+            "test_score": test_score,
+            "trial_status": clean_text(payload.get("trial_status", ""), 80),
+            "care_progress": clean_text(payload.get("care_progress", ""), 80),
+            "last_contact_at": clean_text(payload.get("last_contact_at", ""), 40) or None,
+            "next_follow_up_at": next_follow_up_at,
+            "branch_id": branch_id,
+        }
         try:
+            columns = list(values)
             cur = self.db.execute(
-                "INSERT INTO potential_customers(customer_code,full_name,phone,email,parent_name,parent_phone,parent_email,source,status,sale_owner,sale_owner_user_id,sale_assistant,interest,note,date_of_birth,branch,tag,care_course,interested_course,test_appointment,test_score,trial_status,care_progress,last_contact_at,next_follow_up_at,branch_id) "
-                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                (code, full_name, clean_text(payload.get("phone", ""), 40), clean_text(payload.get("email", ""), 254).lower(),
-                 clean_text(payload.get("parent_name", ""), 120), clean_text(payload.get("parent_phone", ""), 40), clean_text(payload.get("parent_email", ""), 254).lower(),
-                 clean_text(payload.get("source", ""), 120), status, sale_owner, sale_owner_user_id,
-                 clean_text(payload.get("sale_assistant", ""), 120), clean_text(payload.get("interest", ""), 240),
-                 clean_text(payload.get("note", ""), 1000), date_of_birth,
-                 branch_label, clean_text(payload.get("tag", ""), 120),
-                 clean_text(payload.get("care_course", ""), 160), clean_text(payload.get("interested_course", payload.get("interest", "")), 160),
-                 test_appointment, test_score, clean_text(payload.get("trial_status", ""), 80), clean_text(payload.get("care_progress", ""), 80),
-                 clean_text(payload.get("last_contact_at", ""), 40) or None, next_follow_up_at, branch_id),
+                "INSERT INTO potential_customers(" + ",".join(columns) + ") VALUES(" + ",".join("?" for _ in columns) + ")",
+                [values[name] for name in columns],
             )
             self.db.commit()
         except sqlite3.IntegrityError as exc:
@@ -13096,9 +13325,26 @@ class CenterEduService:
         if not full_name or not code or status not in {"NEW", "CONTACTED", "QUALIFIED", "CONVERTED", "LOST"}:
             raise AppError(400, "VALIDATION_ERROR", "full_name, customer_code and a valid status are required")
         next_follow_up_at = follow_up_datetime(payload.get("next_follow_up_at", current["next_follow_up_at"] or ""))
-        date_of_birth = self._optional_date(payload.get("date_of_birth", current["date_of_birth"] or ""), "date_of_birth")
+        profile = self._potential_profile_values(payload, current)
         test_appointment = self._optional_date(payload.get("test_appointment", current["test_appointment"] or ""), "test_appointment")
         test_score = self._number(payload.get("test_score", current["test_score"]), "test_score", minimum=0, maximum=10)
+        interested_courses = (
+            self._potential_choice_values(payload.get("interested_courses"), "interested_courses")
+            if "interested_courses" in payload
+            else self._decode_potential_choice_values(current["interested_courses_json"])
+        )
+        study_purposes = (
+            self._potential_choice_values(payload.get("study_purposes"), "study_purposes", max_items=20)
+            if "study_purposes" in payload
+            else self._decode_potential_choice_values(current["study_purposes_json"])
+        )
+        interested_course = (
+            ", ".join(interested_courses) if "interested_courses" in payload
+            else clean_text(payload.get("interested_course", current["interested_course"] or current["interest"]), 500)
+        )
+        interest = clean_text(payload.get("interest", current["interest"]), 500)
+        if "interested_courses" in payload and "interest" not in payload:
+            interest = interested_course
         next_branch_id = self.resolve_branch_id(actor, payload.get("branch_id", current["branch_id"]))
         if next_branch_id is None:
             raise AppError(409, "BRANCH_REQUIRED", "select a branch before saving a potential customer")
@@ -13106,24 +13352,47 @@ class CenterEduService:
             "SELECT name FROM bm_branches WHERE id=? AND status='active'", (next_branch_id,)
         ).fetchone()
         branch_label = clean_text(payload.get("branch"), 120) or (str(branch_row["name"]) if branch_row else str(current["branch"] or ""))
+        values: Dict[str, Any] = {
+            "customer_code": code,
+            "full_name": full_name,
+            "phone": clean_text(payload.get("phone", current["phone"]), 40),
+            "email": clean_text(payload.get("email", current["email"]), 254).lower(),
+            "parent_name": clean_text(payload.get("parent_name", current["parent_name"]), 120),
+            "parent_phone": clean_text(payload.get("parent_phone", current["parent_phone"]), 40),
+            "parent_email": clean_text(payload.get("parent_email", current["parent_email"]), 254).lower(),
+            "source": clean_text(payload.get("source", current["source"]), 120),
+            "status": status,
+            "sale_owner": clean_text(payload.get("sale_owner", current["sale_owner"]), 120),
+            "sale_owner_user_id": current_owner_id,
+            "sale_assistant": clean_text(payload.get("sale_assistant", current["sale_assistant"]), 120),
+            "interest": interest,
+            "note": clean_text(payload.get("note", current["note"]), 1000),
+            **profile,
+            "interested_courses_json": json.dumps(interested_courses, ensure_ascii=False),
+            "study_purposes_json": json.dumps(study_purposes, ensure_ascii=False),
+            "branch": branch_label,
+            "tag": clean_text(payload.get("tag", current["tag"]), 120),
+            "care_course": clean_text(payload.get("care_course", current["care_course"]), 160),
+            "interested_course": interested_course,
+            "test_appointment": test_appointment,
+            "test_score": test_score,
+            "trial_status": clean_text(payload.get("trial_status", current["trial_status"]), 80),
+            "care_progress": clean_text(payload.get("care_progress", current["care_progress"]), 80),
+            "last_contact_at": clean_text(payload.get("last_contact_at", current["last_contact_at"] or ""), 40) or None,
+            "next_follow_up_at": next_follow_up_at,
+            "branch_id": next_branch_id,
+        }
         try:
-            params = [
-                code, full_name, clean_text(payload.get("phone", current["phone"]), 40), clean_text(payload.get("email", current["email"]), 254).lower(),
-                clean_text(payload.get("parent_name", current["parent_name"]), 120), clean_text(payload.get("parent_phone", current["parent_phone"]), 40), clean_text(payload.get("parent_email", current["parent_email"]), 254).lower(),
-                clean_text(payload.get("source", current["source"]), 120), status, clean_text(payload.get("sale_owner", current["sale_owner"]), 120),
-                clean_text(payload.get("sale_assistant", current["sale_assistant"]), 120), clean_text(payload.get("interest", current["interest"]), 240),
-                clean_text(payload.get("note", current["note"]), 1000), date_of_birth, branch_label, clean_text(payload.get("tag", current["tag"]), 120),
-                clean_text(payload.get("care_course", current["care_course"]), 160), clean_text(payload.get("interested_course", current["interested_course"] or current["interest"]), 160),
-                test_appointment, test_score, clean_text(payload.get("trial_status", current["trial_status"]), 80), clean_text(payload.get("care_progress", current["care_progress"]), 80),
-                clean_text(payload.get("last_contact_at", current["last_contact_at"] or ""), 40) or None, next_follow_up_at, next_branch_id, current["id"]
-            ]
+            columns = list(values)
+            params = [values[name] for name in columns]
             predicate = "id=?"
+            params.append(current["id"])
             if version_token is not None:
                 predicate += " AND version=?"; params.append(version_token)
             elif updated_token is not None:
                 predicate += " AND updated_at=?"; params.append(updated_token)
             cur = self.db.execute(
-                "UPDATE potential_customers SET customer_code=?,full_name=?,phone=?,email=?,parent_name=?,parent_phone=?,parent_email=?,source=?,status=?,sale_owner=?,sale_assistant=?,interest=?,note=?,date_of_birth=?,branch=?,tag=?,care_course=?,interested_course=?,test_appointment=?,test_score=?,trial_status=?,care_progress=?,last_contact_at=?,next_follow_up_at=?,branch_id=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate,
+                "UPDATE potential_customers SET " + ",".join(f"{name}=?" for name in columns) + ",version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate,
                 params,
             )
             if cur.rowcount != 1:

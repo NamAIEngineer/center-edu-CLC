@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
-from app import AppError, CenterEduService
+from app import AppError, CenterEduService, connect
 
 
 class CrmLeadContractConversionTests(unittest.TestCase):
@@ -185,6 +186,129 @@ class CrmLeadContractConversionTests(unittest.TestCase):
         self.assertIsNone(self.service.db.execute(
             "SELECT 1 FROM enrollments WHERE student_id=?", (student["id"],)
         ).fetchone(), "a student without a selected class must not be enrolled implicitly")
+
+    def test_demo_prospect_profile_survives_edit_and_converts_both_guardians(self) -> None:
+        lead = self.service.add_potential_customer(self.actor, {
+            "customer_code": "QA-LEAD-PROFILE-004",
+            "full_name": "QA Prospect Profile",
+            "english_name": "QA Learner",
+            "gender": "Nữ",
+            "identity_code": "QA-IDENTITY-004",
+            "phone": "0900000401",
+            "email": "qa.prospect@example.test",
+            "zalo": "qa-prospect-zalo",
+            "facebook": "qa-prospect-facebook",
+            "skype": "qa-prospect-skype",
+            "city": "Hà Nội",
+            "district": "Vĩnh Thanh",
+            "address": "175 Ngọc chi",
+            "birth_place": "Hà Nội",
+            "school": "Trường QA",
+            "class_learned": "Lớp 7",
+            "center_learned": "Trung tâm cũ QA",
+            "interested_courses": ["KIDS 2", "IELTS nền tảng", "KIDS 2"],
+            "study_purposes": ["IELTS", "SAT", "IELTS"],
+            "study_purpose": "Giao tiếp và học tập",
+            "class_time_frame": "Tối Thứ 2 và Thứ 5",
+            "source_type": "Người thân giới thiệu",
+            "source_id": "QA-REFERRAL-004",
+            "referrer_membership_id": "QA-MEMBER-004",
+            "test_status": "Chưa kiểm tra",
+            "parent_name": "QA Guardian One",
+            "parent_phone": "0900000402",
+            "parent_email": "guardian-one@example.test",
+            "parent_date_of_birth": "1985-02-03",
+            "parent_job": "Kế toán",
+            "parent_organization": "Công ty QA",
+            "parent_position": "Quản lý",
+            "parent_zalo": "guardian-one-zalo",
+            "parent_facebook": "guardian-one-facebook",
+            "parent_membership_id": "QA-GUARDIAN-ONE",
+            "parent_address": "Địa chỉ gia đình QA",
+            "other_parent_name": "QA Guardian Two",
+            "other_parent_phone": "0900000403",
+            "other_parent_email": "guardian-two@example.test",
+            "other_parent_date_of_birth": "1983-07-08",
+            "other_parent_job": "Kỹ sư",
+            "other_parent_organization": "Nhà máy QA",
+            "other_parent_position": "Trưởng nhóm",
+            "other_parent_zalo": "guardian-two-zalo",
+            "other_parent_facebook": "guardian-two-facebook",
+            "other_parent_membership_id": "QA-GUARDIAN-TWO",
+            "branch_id": self.branch_id,
+        })
+        self.assertEqual(lead["interested_courses"], ["KIDS 2", "IELTS nền tảng"])
+        self.assertEqual(lead["study_purposes"], ["IELTS", "SAT"])
+
+        updated = self.service.update_potential_customer(self.actor, lead["id"], {
+            "version": lead["version"],
+            "interested_courses": ["KIDS 2"],
+            "study_purposes": ["SAT"],
+            "other_parent_phone": "0900000499",
+            "full_body": False,
+        })
+        self.assertEqual(updated["interested_courses"], ["KIDS 2"])
+        self.assertEqual(updated["study_purposes"], ["SAT"])
+        self.assertEqual(updated["other_parent_phone"], "0900000499")
+        self.assertEqual(updated["parent_job"], "Kế toán")
+
+        with self.assertRaises(AppError) as invalid_date:
+            self.service.update_potential_customer(self.actor, lead["id"], {
+                "version": updated["version"], "parent_date_of_birth": "not-a-date",
+            })
+        self.assertEqual(invalid_date.exception.code, "VALIDATION_ERROR")
+
+        contract = self.service.add_finance_contract(
+            self.actor, self.contract_payload(int(lead["id"]), "QA-LEAD-PROFILE-CONTRACT-004", with_class=False)
+        )
+        student = self.service.db.execute(
+            "SELECT * FROM students WHERE potential_customer_id=?", (lead["id"],)
+        ).fetchone()
+        self.assertEqual(student["english_name"], "QA Learner")
+        self.assertEqual(student["identifier"], "QA-IDENTITY-004")
+        self.assertEqual(student["gender"], "Nữ")
+        self.assertEqual(student["province"], "Hà Nội")
+        self.assertEqual(student["ward"], "Vĩnh Thanh")
+        self.assertEqual(student["address"], "175 Ngọc chi")
+        self.assertEqual(student["school"], "Trường QA")
+        self.assertEqual(student["class_name"], "Lớp 7")
+        self.assertEqual(student["parent1_name"], "QA Guardian One")
+        self.assertEqual(student["parent2_name"], "QA Guardian Two")
+        self.assertEqual(contract["student_id"], student["id"])
+
+        parents = self.service.db.execute(
+            "SELECT relationship,full_name,job,membership_id,student_id FROM parents WHERE student_id=? ORDER BY id",
+            (student["id"],),
+        ).fetchall()
+        self.assertEqual(len(parents), 2)
+        self.assertEqual((parents[0]["relationship"], parents[0]["full_name"], parents[0]["job"], parents[0]["membership_id"]),
+                         ("Phụ huynh 1", "QA Guardian One", "Kế toán", "QA-GUARDIAN-ONE"))
+        self.assertEqual((parents[1]["relationship"], parents[1]["full_name"], parents[1]["job"], parents[1]["membership_id"]),
+                         ("Phụ huynh 2", "QA Guardian Two", "Kỹ sư", "QA-GUARDIAN-TWO"))
+
+    def test_legacy_potential_customer_table_gets_profile_columns_without_losing_rows(self) -> None:
+        legacy_path = Path(self.tmp.name) / "legacy.sqlite3"
+        legacy = sqlite3.connect(legacy_path)
+        legacy.execute(
+            "CREATE TABLE potential_customers (id INTEGER PRIMARY KEY AUTOINCREMENT, customer_code TEXT NOT NULL UNIQUE, full_name TEXT NOT NULL)"
+        )
+        legacy.execute(
+            "INSERT INTO potential_customers(customer_code,full_name) VALUES(?,?)",
+            ("QA-LEGACY-LEAD", "Legacy QA Prospect"),
+        )
+        legacy.commit()
+        legacy.close()
+
+        migrated = connect(legacy_path)
+        try:
+            row = migrated.execute("SELECT * FROM potential_customers WHERE customer_code=?", ("QA-LEGACY-LEAD",)).fetchone()
+            columns = {item[1] for item in migrated.execute("PRAGMA table_info(potential_customers)").fetchall()}
+            self.assertEqual(row["full_name"], "Legacy QA Prospect")
+            self.assertEqual(row["english_name"], "")
+            self.assertEqual(row["interested_courses_json"], "[]")
+            self.assertTrue({"other_parent_email", "study_purpose", "parent_membership_id"}.issubset(columns))
+        finally:
+            migrated.close()
 
 
 if __name__ == "__main__":

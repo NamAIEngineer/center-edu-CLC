@@ -52,9 +52,15 @@ class CrmPostSaveBrowserTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn('"status":"PASS"', result.stdout)
         for name in (
+            "00c-create-potential-filled-profile.png",
+            "00c2-create-potential-filled-profile-guardians.png",
+            "00d-potential-profile-detail.png",
+            "00e-edit-potential-filled-profile.png",
+            "00f-mobile-potential-profile-edit.png",
             "01-admin-post-save-actions.png",
             "07aa-contract-list-after-reload.png",
             "07cc-converted-parent-after-reload.png",
+            "07cd-converted-parent-membership-edit.png",
             "08-prepaid-invoice-form.png",
             "11-sale-created-customer-actions.png",
             "sale-invoice-draft-form.png",
