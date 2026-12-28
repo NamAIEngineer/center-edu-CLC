@@ -35,3 +35,15 @@
 
 - This was read-only inspection of explicitly marked synthetic QA records. No live EasyUp production invoice, contract or customer record was opened or changed.
 - Screenshot contains the QA invoice and synthetic QA identifiers only; it is evidence of the demo rendering, not an invoice to print or a customer-facing artifact.
+
+## 2026-12-28 unsaved multi-line form recheck
+
+- **FACT (DEMO_READ_ONLY):** In the existing authenticated demo invoice-create form, selected only the QA catalog items `Phí test` (`100,000 VND`) and `Phí ôn thi` (`500,000 VND`). The form showed two item rows totaling `600,000 VND`; its bank-transfer amount initially showed `600,000 VND`.
+- **FACT (UNSAVED_FORM):** Changed the transfer amount to `300,000 VND` without saving. The two item rows still showed `0` for `Đã trả trước`, `Phải trả` and `Còn nợ`. No student/customer was selected and no invoice was submitted, so this observation does **not** establish how the demo calculates persisted line allocations or whether the totals refresh after a customer is selected.
+- **DATA_BOUNDARY:** No demo invoice or payment was created or changed. The form was left unsaved. When continuing this audit, the browser access host reported unavailable; the unsaved dialog's current state could not be re-observed or confirmed closed.
+- **EVIDENCE_LIMIT:** No new screenshot could be captured during this recheck. Treat the values above as a transient UI observation only, not a stored invoice or payment rule.
+
+## Updated remaining finance gap
+
+- **UNKNOWN / OPEN:** The demo's multi-line allocation rules remain unverified because no owned QA student was selected and the form was not persisted. Confirm with a synthetic QA student and a separately labeled demo invoice only if the isolated fixture can be reliably removed; otherwise leave the rule unknown and do not change local finance semantics based on the unsaved form.
+- **UNKNOWN / OPEN:** The modal was not verified closed after the browser host became unavailable. No save was clicked, and there is no evidence that the demo database changed.
