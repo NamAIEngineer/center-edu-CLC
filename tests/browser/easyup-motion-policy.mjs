@@ -66,7 +66,21 @@ try {
       businessWrites.push(`${request.method()} ${new URL(request.url()).pathname}`);
     }
   });
-  await login(normal);
+  await normal.goto(base, { waitUntil: 'domcontentloaded' });
+  const emptyBrandLoginLogo = normal.locator('.login-logo');
+  assert.equal(await emptyBrandLoginLogo.getAttribute('hidden'), '', 'an empty center brand should hide the reference login logo wrapper');
+  assert.equal(await emptyBrandLoginLogo.locator('img').getAttribute('src'), null, 'an empty center brand should not retain the reference login image');
+  assert.equal((await normal.locator('#login-brand-name').innerText()).trim(), 'Center EDU');
+  if (process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) {
+    mkdirSync(captureDir, { recursive: true });
+    await normal.screenshot({ path: join(captureDir, '00-empty-tenant-login-desktop.png'), fullPage: true });
+  }
+  await normal.locator('[name=login]').fill('admin');
+  await normal.locator('[name=password]').fill(password);
+  await normal.locator('#login-form button[type=submit]').click();
+  await normal.locator('#main-view:not([hidden])').waitFor();
+  assert.equal(await normal.locator('.brand-mark').isVisible(), false, 'an empty center brand should not show the old reference shell logo');
+  assert.equal(await normal.locator('.brand-mark img').getAttribute('src'), null, 'an empty center brand should not retain the reference shell image');
   trackWrites = true;
   await normal.evaluate(() => {
     window.__routeMotionCalls = [];

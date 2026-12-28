@@ -79,7 +79,10 @@ try {
 
   const title = page.locator('#login-brand-name');
   assert.equal(await title.textContent(), 'Hệ thống anh ngữ Quốc tế EasyUp English', 'login heading should use the saved EasyUp center name');
-  if (logoData) assert.equal(await page.locator('.login-logo img').evaluate(image => image.complete && image.naturalWidth > 0), true, 'EasyUp logo should load on login');
+  if (logoData) {
+    assert.equal(await page.locator('.login-logo img').evaluate(image => image.complete && image.naturalWidth > 0), true, 'EasyUp logo should load on login');
+    assert.equal(await page.locator('.brand-mark img').evaluate(image => image.complete && image.naturalWidth > 0), true, 'EasyUp logo should load in the staff header');
+  }
   const desktopTitleSize = await title.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
   assert.ok(Math.abs(desktopTitleSize - 25.92) < 0.1, `desktop login heading should be about 26px, got ${desktopTitleSize}px`);
   await screenshot(page, '01-login-desktop.png');

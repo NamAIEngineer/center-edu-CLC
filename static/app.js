@@ -83,9 +83,14 @@ function applyBrand(brand = {}) {
   const logo = String(state.brand.logo_data || '');
   const loginImage = document.querySelector('.login-logo img');
   const shellImage = document.querySelector('.brand-mark img');
+  const loginLogo = document.querySelector('.login-logo');
+  const shellBrandMark = document.querySelector('.brand-mark');
+  if (loginLogo) loginLogo.hidden = !logo;
+  if (shellBrandMark) shellBrandMark.hidden = !logo;
   for (const image of [loginImage, shellImage]) {
     if (!image) continue;
     if (logo) image.src = logo;
+    else image.removeAttribute('src');
     image.alt = name;
   }
   document.querySelector('.login-logo')?.setAttribute('aria-label', name);
