@@ -20,6 +20,13 @@ The homework-by-session screen has eight data columns. On a 390 px phone viewpor
 - `https://demo.center.edu.vn/training/homework` was inspected read-only in an existing authenticated reference session. The demo exposes the same eight table columns and class/session filters. Its QA class `AUDIT-1208-REF-Class` had no students in the inspected session. The observed demo desktop viewport was 1346 px; no mobile teacher session was available, so this check does not establish mobile screenshot parity.
 - `tests/browser/all-route-responsive-smoke.mjs` against a separate disposable SQLite server — **PASS** across 137 registered routes at 1440, 768 and 390 px: **411 observations**, 0 route/API/browser errors, 0 px maximum horizontal overflow, and 411 visible screen containers. The script checks route rendering and viewport overflow; it does not capture screenshots or exercise each route's CRUD.
 
+## Post-push live check
+
+- `origin/main` is at tested code commit `46ec49499751fa692063c9839b5e5716c3d670f8`.
+- Public `/api/health` returned HTTP 200. Public `/app.js` SHA-256 was `b65531e2766a93c0768ab1730910b00ab9347e964376b729bb494b50484f3488`; public `/app.css` was `68a5481515a1aadcef719ec593282267cd66709cb149958e5def2110efea218b`.
+- At `46ec494`, local hashes are `7a98e54698c2073f296f9c87d1e659db567a1b63e6550f227b5c563ae73ba7d4` for `static/app.js` and `d43e7bab89e0400afea0ee9a48160a567c7b06b3cac84b9dd5b621c3732a8835` for `static/app.css`. The public assets do not byte-match this commit. Health exposes no source revision. The public JS already contains a mobile hint and the CSS contains scroll/focus styles, but those observations cannot attribute the running files to this commit.
+- **LIVE RELEASE UNKNOWN:** This check does not confirm the exact `46ec494` runtime is on the VPS. The release owner must return an exact-SHA deployment receipt and live smoke.
+
 ## Data and release boundary
 
-The local workflow used synthetic student, class, lesson and submission data in a disposable SQLite database. The demo check only changed page filters and made read requests; no demo record was written. This local fix has not been deployed to production. Teacher/parent demo login and native-app flows remain unverified, and the release owner still needs to deploy the tested main commit and return a release receipt.
+The local workflow used synthetic student, class, lesson and submission data in a disposable SQLite database. The demo check only changed page filters and made read requests; no demo record was written. Teacher/parent demo login and native-app flows remain unverified, and the release owner still needs to confirm deployment of the tested main commit.
