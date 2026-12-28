@@ -1,6 +1,7 @@
 """Training absence display and role scoping on a disposable SQLite server."""
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 import subprocess
@@ -32,7 +33,9 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
         self.assertEqual(branch[0], 201, branch)
         branch_id = branch[1]["data"]["id"]
         self.branch_id = branch_id
-        course_id = self.admin.request("GET", "/api/courses")[1]["data"][0]["id"]
+        course_row = self.admin.request("GET", "/api/courses")[1]["data"][0]
+        course_id = course_row["id"]
+        self.course_name = course_row["name"]
 
         staff = self.admin.request("POST", "/api/staff", {
             "fullname": "Absence Browser Sale Teacher", "username": "absence_browser_teacher_sale",
@@ -68,6 +71,17 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
             })
             self.assertEqual(result[0], 201, result)
             classes.append(result[1]["data"]["id"])
+
+        self.server.service.db.executemany(
+            "INSERT INTO timetable_sessions(class_id,session_date,start_time,end_time,room,teacher_id,status) VALUES(?,?,?,?,?,?,?)",
+            [
+                (classes[0], "2026-12-28", "18:00", "19:30", "QA Room", staff_id, "SCHEDULED"),
+                (classes[0], "2026-12-30", "18:00", "19:30", "QA Room", staff_id, "SCHEDULED"),
+                (classes[0], "2026-12-31", "18:00", "19:30", "QA Room", staff_id, "SCHEDULED"),
+                (classes[0], "2026-12-31", "20:00", "21:00", "QA Room", staff_id, "CANCELLED"),
+            ],
+        )
+        self.server.service.db.commit()
 
         self.assigned_student = "Absence Browser Assigned Student"
         self.other_student = "Absence Browser Other Student"
@@ -130,7 +144,8 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
         self.assertIn("PASS", result.stdout)
         for name in (
             "admin-absence-list-linked-labels.png", "admin-absence-create-form.png",
-            "admin-absence-after-save.png", "sale-teacher-mobile-scoped-list.png",
+            "admin-absence-after-save.png", "admin-absence-with-attachment.png",
+            "sale-teacher-mobile-scoped-list.png",
         ):
             self.assertTrue(capture_dir.joinpath(name).is_file(), name)
 
@@ -168,6 +183,22 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
             unchanged = next(row for row in after_update["data"]["records"] if row["id"] == existing["id"])
             self.assertEqual(unchanged["version"], existing["version"], field)
             self.assertEqual(unchanged["data"], existing_data, field)
+
+    def test_absence_projection_uses_real_sessions_and_creator_metadata(self) -> None:
+        status, listed = self.admin.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2")
+        self.assertEqual(status, 200, listed)
+        row = next(
+            item for item in listed["data"]["records"]
+            if item["data"].get("reason") == "Browser fixture 1"
+        )
+        display = row["display_data"]
+        self.assertIn(self.course_name, display["session_name"])
+        self.assertIn(self.assigned_class, display["session_name"])
+        self.assertIn("18:00 - 19:30", display["session_name"])
+        self.assertIn("Thứ Hai, 28/12/2026", display["session_name"])
+        self.assertNotIn("20:00 - 21:00", display["session_name"], "cancelled sessions are not absence occurrences")
+        self.assertTrue(display["created_by_name"])
+        self.assertTrue(display["created_at"])
 
     def test_absence_actions_are_authorized_audited_and_student_scoped(self) -> None:
         students = self.admin.request("GET", "/api/students")[1]["data"]
@@ -259,6 +290,8 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
         self.assertEqual(stale[0], 409, stale[1])
         comment = manager.request("POST", f"/api/training/absence/{first_absence['id']}/comment", {
             "comment": "Đã trao đổi với phụ huynh", "version": changed[1]["data"]["version"],
+            "attachment_name": "absence-note.pdf",
+            "attachment_base64": base64.b64encode(b"%PDF-1.4\nSynthetic local absence QA file\n").decode("ascii"),
         })
         self.assertEqual(comment[0], 200, comment[1])
         self.assertEqual(comment[1]["data"]["data"]["comment"], "Đã trao đổi với phụ huynh")
@@ -269,6 +302,54 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
         ])
         self.assertEqual(history[1]["data"][0]["details"]["to_status"], "Đồng ý")
         self.assertEqual(history[1]["data"][1]["details"]["comment"], "Đã trao đổi với phụ huynh")
+        attachment = history[1]["data"][1]["attachment"]
+        self.assertEqual(attachment["file_name"], "absence-note.pdf")
+        download = manager.request(
+            "GET", f"/api/training/absence/{first_absence['id']}/attachments/{attachment['id']}"
+        )
+        self.assertEqual(download[0], 200, download[1])
+        self.assertEqual(base64.b64decode(download[1]["data"]["file_base64"]), b"%PDF-1.4\nSynthetic local absence QA file\n")
+        own_student_attachment = student.request(
+            "GET", f"/api/training/absence/{first_absence['id']}/attachments/{attachment['id']}"
+        )
+        self.assertEqual(own_student_attachment[0], 200, own_student_attachment[1])
+        other_student_attachment = student.request(
+            "GET", f"/api/training/absence/{other_absence['id']}/attachments/{attachment['id']}"
+        )
+        self.assertEqual(other_student_attachment[0], 404, other_student_attachment[1])
+        listed_after_actions = self.admin.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2")[1]["data"]["records"]
+        display = next(item["display_data"] for item in listed_after_actions if item["id"] == first_absence["id"])
+        self.assertEqual(display["status_updated_by_name"], "Absence Training Manager QA")
+        self.assertTrue(display["status_updated_at"])
+        self.assertEqual(display["comment_updated_by_name"], "Absence Training Manager QA")
+        self.assertEqual(display["comment_attachment_name"], "absence-note.pdf")
+
+        invalid_attachment = manager.request("POST", f"/api/training/absence/{first_absence['id']}/comment", {
+            "comment": "Không được lưu nếu nội dung tệp sai", "version": comment[1]["data"]["version"],
+            "attachment_name": "fake.pdf", "attachment_base64": base64.b64encode(b"not a pdf").decode("ascii"),
+        })
+        self.assertEqual(invalid_attachment[0], 400, invalid_attachment[1])
+        still_one_comment = manager.request("GET", f"/api/training/absence/{first_absence['id']}/history")
+        self.assertEqual(len(still_one_comment[1]["data"]), 2)
+
+        db.execute(
+            "CREATE TRIGGER qa_fail_absence_attachment BEFORE INSERT ON training_absence_comment_attachments "
+            "BEGIN SELECT RAISE(ABORT,'synthetic attachment write failure'); END"
+        )
+        db.commit()
+        failed_upload = manager.request("POST", f"/api/training/absence/{first_absence['id']}/comment", {
+            "comment": "This update must roll back", "version": comment[1]["data"]["version"],
+            "attachment_name": "failure-check.pdf",
+            "attachment_base64": base64.b64encode(b"%PDF-1.4\nSynthetic rollback file\n").decode("ascii"),
+        })
+        self.assertEqual(failed_upload[0], 500, failed_upload[1])
+        unchanged_after_failed_upload = manager.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2")[1]["data"]["records"]
+        unchanged_row = next(item for item in unchanged_after_failed_upload if item["id"] == first_absence["id"])
+        self.assertEqual(unchanged_row["version"], comment[1]["data"]["version"])
+        self.assertEqual(unchanged_row["data"]["comment"], "Đã trao đổi với phụ huynh")
+        self.assertEqual(len(manager.request("GET", f"/api/training/absence/{first_absence['id']}/history")[1]["data"]), 2)
+        db.execute("DROP TRIGGER qa_fail_absence_attachment")
+        db.commit()
 
         teacher = ApiClient(self.server)
         self.assertEqual(teacher.request("POST", "/api/auth/login", {
@@ -278,6 +359,19 @@ class TrainingAbsenceRoleWorkflowTests(unittest.TestCase):
             "status": "Từ chối", "version": comment[1]["data"]["version"],
         })
         self.assertEqual(denied[0], 403, denied[1])
+        visible_file = teacher.request(
+            "GET", f"/api/training/absence/{first_absence['id']}/attachments/{attachment['id']}"
+        )
+        self.assertEqual(visible_file[0], 200, visible_file[1])
+
+        other_teacher = ApiClient(self.server)
+        self.assertEqual(other_teacher.request("POST", "/api/auth/login", {
+            "login": "absence_browser_other_teacher", "password": TEST_PASSWORD,
+        })[0], 200)
+        hidden_file = other_teacher.request(
+            "GET", f"/api/training/absence/{first_absence['id']}/attachments/{attachment['id']}"
+        )
+        self.assertIn(hidden_file[0], (403, 404), hidden_file[1])
 
 
 if __name__ == "__main__":

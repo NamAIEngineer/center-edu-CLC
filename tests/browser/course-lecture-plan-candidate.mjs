@@ -92,6 +92,7 @@ try {
   }
   await page.getByRole('button', { name: 'Chương trình học', exact: true }).click();
   await page.waitForURL(`**/training/course/curriculum/info/${courseId}`);
+  await page.getByRole('button', { name: 'Bài giảng', exact: true }).waitFor();
   assert.deepEqual(await page.locator('.course-drilldown-tabs button').allTextContents(), ['Chương trình học', 'Bài giảng']);
   assert.equal(await page.locator('.course-drilldown-header .course-drilldown-tabs').count(), 1, 'curriculum tabs should share the course header like the demo');
   assert.equal(await page.locator('.course-drilldown-tabs button[aria-current="page"]').innerText(), 'Chương trình học');

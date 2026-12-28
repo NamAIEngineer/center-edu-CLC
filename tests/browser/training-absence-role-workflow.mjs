@@ -46,7 +46,9 @@ try {
   assert.ok(adminTable.includes(assignedStudent), 'the saved absence row should display the linked student name');
   assert.ok(adminTable.includes(assignedClass), 'the saved absence row should display the linked class');
   assert.ok(adminTable.includes('Chưa phê duyệt'), 'new absence requests should show their pending status');
-  assert.ok(!adminTable.includes('14:15') && !adminTable.includes('Thứ 6'), 'the renderer must not invent a timetable slot');
+  assert.ok(adminTable.includes('18:00 - 19:30'), 'the absence row should show the real timetable time');
+  assert.ok(adminTable.includes('Thứ Hai, 28/12/2026'), 'the absence row should show the real weekday and date');
+  assert.ok(!adminTable.includes('20:00 - 21:00'), 'cancelled timetable rows must not appear as absence occurrences');
   await adminPage.screenshot({ path: join(evidence, 'admin-absence-list-linked-labels.png'), fullPage: true });
 
   await adminPage.getByRole('button', { name: 'Thêm mới' }).click();
@@ -67,7 +69,8 @@ try {
   await adminPage.getByText('Browser created QA absence', { exact: false }).waitFor();
   await adminPage.waitForTimeout(1050);
   const savedTable = await adminPage.locator('#screen .table-card table').innerText();
-  assert.ok(savedTable.includes('30/12/2026 - 31/12/2026') || savedTable.includes('2026-12-30 - 2026-12-31'));
+  assert.ok(savedTable.includes('Thứ Tư, 30/12/2026') && savedTable.includes('Thứ Năm, 31/12/2026'));
+  assert.ok(savedTable.includes('18:00 - 19:30'));
   await adminPage.screenshot({ path: join(evidence, 'admin-absence-after-save.png'), fullPage: true });
 
   const managerPage = await browser.newPage({ viewport: { width: 1440, height: 960 } });
@@ -90,6 +93,10 @@ try {
   await managerPage.screenshot({ path: join(evidence, 'manager-absence-approved.png'), fullPage: true });
 
   await approvedRow.locator('textarea[aria-label="Bình luận xin nghỉ"]').fill('Đã liên hệ gia đình học viên');
+  await approvedRow.locator('input[aria-label="Tệp đính kèm bình luận xin nghỉ"]').setInputFiles({
+    name: 'browser-absence-note.pdf', mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4\nSynthetic browser QA attachment\n'),
+  });
   const [commentResponse] = await Promise.all([
     managerPage.waitForResponse(response => /\/api\/training\/absence\/\d+\/comment$/.test(response.url())),
     approvedRow.getByRole('button', { name: 'Gửi bình luận' }).click(),
@@ -97,11 +104,21 @@ try {
   assert.equal(commentResponse.status(), 200, await commentResponse.text());
   const commentedRow = managerPage.locator('#screen .table-card tbody tr').filter({ hasText: 'Browser created QA absence' });
   await commentedRow.getByText('Đã liên hệ gia đình học viên', { exact: true }).waitFor();
+  await commentedRow.getByRole('button', { name: /Tải tệp: browser-absence-note\.pdf/ }).waitFor();
+  const [attachmentDownload] = await Promise.all([
+    managerPage.waitForEvent('download'),
+    commentedRow.getByRole('button', { name: /Tải tệp: browser-absence-note\.pdf/ }).click(),
+  ]);
+  assert.equal(attachmentDownload.suggestedFilename(), 'browser-absence-note.pdf');
+  await managerPage.waitForTimeout(1100);
+  await managerPage.screenshot({ path: join(evidence, 'admin-absence-with-attachment.png'), fullPage: true });
   await commentedRow.getByRole('button', { name: /Lịch sử xử lý xin nghỉ/ }).click();
   const historyDialog = managerPage.getByRole('dialog', { name: 'Lịch sử xử lý xin nghỉ' });
   await historyDialog.getByText('Đồng ý', { exact: false }).waitFor();
   await historyDialog.getByText('Đã liên hệ gia đình học viên', { exact: true }).waitFor();
+  await historyDialog.getByRole('button', { name: /Tải tệp: browser-absence-note\.pdf/ }).waitFor();
   await managerPage.locator('#request-feedback').waitFor({ state: 'hidden' });
+  await managerPage.waitForTimeout(300);
   await managerPage.screenshot({ path: join(evidence, 'manager-absence-history-modal.png'), fullPage: true });
   await historyDialog.getByRole('button', { name: 'Đóng' }).click();
 

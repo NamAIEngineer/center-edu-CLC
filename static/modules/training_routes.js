@@ -924,11 +924,47 @@ async function openTrainingAbsenceHistoryModal(api, row) {
         comment.textContent = String(details.comment);
         entry.append(comment);
       }
+      if (item.attachment?.id) {
+        const attachment = document.createElement('button');
+        attachment.type = 'button';
+        attachment.className = 'small-action training-absence-attachment-download';
+        attachment.textContent = `Tải tệp: ${item.attachment.file_name || 'Tệp đính kèm'}`;
+        attachment.addEventListener('click', () => downloadTrainingAbsenceAttachment(api, row.id, item.attachment.id, attachment));
+        entry.append(attachment);
+      }
       entries.append(entry);
     });
   } catch (error) {
     entries.setAttribute('role', 'alert');
     entries.textContent = error?.message || 'Không thể tải lịch sử xử lý.';
+  }
+}
+
+async function absenceAttachmentBase64(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let offset = 0; offset < bytes.length; offset += 32768) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+  }
+  return btoa(binary);
+}
+
+async function downloadTrainingAbsenceAttachment(api, recordId, attachmentId, button = null) {
+  const originalText = button?.textContent || '';
+  if (button) { button.disabled = true; button.textContent = 'Đang tải…'; }
+  try {
+    const file = (await api(`/api/training/absence/${encodeURIComponent(recordId)}/attachments/${encodeURIComponent(attachmentId)}`))?.data;
+    if (!file?.file_base64 || !file?.file_name) throw new Error('Không thể tải tệp đính kèm.');
+    const binary = atob(file.file_base64);
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const url = URL.createObjectURL(new Blob([bytes], { type: file.file_type || 'application/octet-stream' }));
+    const link = document.createElement('a'); link.href = url; link.download = file.file_name; link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (error) {
+    const feedback = document.querySelector('#screen .training-absence-feedback');
+    if (feedback) { feedback.textContent = error?.message || 'Không thể tải tệp đính kèm.'; feedback.hidden = false; feedback.setAttribute('role', 'alert'); feedback.classList.add('error'); }
+  } finally {
+    if (button) { button.disabled = false; button.textContent = originalText; }
   }
 }
 
@@ -3103,10 +3139,11 @@ function observedValue(route, key, row, index) {
     status: ['status', 'trang_thai', 'state'],
     comment: ['comment', 'binh_luan', 'comments'],
   };
+  const deferAbsenceReason = route === '/training/absent-v2' && key === 'reason';
   const projected = (displayAliases[key] || [displayKey]).map((candidate) => display[candidate]).find((value) => value !== undefined && value !== null && value !== '');
-  if (projected !== undefined && projected !== null && projected !== '') return projected;
+  if (!deferAbsenceReason && projected !== undefined && projected !== null && projected !== '') return projected;
   const persisted = (displayAliases[key] || [displayKey]).map((candidate) => source?.[candidate]).find((value) => value !== undefined && value !== null && value !== '');
-  if (persisted !== undefined && persisted !== null && persisted !== '') return persisted;
+  if (!deferAbsenceReason && persisted !== undefined && persisted !== null && persisted !== '') return persisted;
   // The home/training dashboard consumes `/api/dashboard`, whose persisted
   // fields intentionally differ from the reference projection keys. Keep the
   // mapping at the renderer boundary so real class/session data is visible
@@ -3175,7 +3212,7 @@ function observedValue(route, key, row, index) {
     }
     if (key === 'reason') {
       const reason = String(value.reason || value.ly_do || '');
-      const creator = String(value.created_by || value.created_by_name || '');
+      const creator = String(value.created_by_name || value.created_by || '');
       const created = String(value.created_at || value.updated_at || '');
       const metadata = [creator, created].filter(Boolean).join(' · ');
       return [reason, metadata].filter(Boolean).join('\n');
@@ -4297,6 +4334,10 @@ function observedTable(route, columns, rows, state = {}) {
         const status = value || '—';
         chip.className = `status-chip status-${status.replace(/\s+/g, '-').toLowerCase()}`;
         chip.textContent = statusLabel(status); td.append(chip);
+        if (route === '/training/absent-v2') {
+          const meta = [row.display_data?.status_updated_by_name, row.display_data?.status_updated_at].filter(Boolean).join(' · ');
+          if (meta) { const small = document.createElement('small'); small.className = 'training-status-meta'; small.textContent = meta; td.append(document.createElement('br'), small); }
+        }
         if (route === '/training/absent-v2' && canManageGeneratedTrainingRecords() && row?.id) {
           const actions = document.createElement('div');
           actions.className = 'training-absence-row-actions';
@@ -4334,9 +4375,30 @@ function observedTable(route, columns, rows, state = {}) {
           previous.textContent = value;
           box.append(previous);
         }
+        const display = row?.display_data || {};
+        const commentMeta = [display.comment_updated_by_name, display.comment_updated_at].filter(Boolean).join(' · ');
+        if (route === '/training/absent-v2' && commentMeta) {
+          const meta = document.createElement('small'); meta.className = 'training-comment-meta'; meta.textContent = commentMeta; box.append(meta);
+        }
+        if (route === '/training/absent-v2' && display.comment_attachment_id) {
+          const attachment = document.createElement('button'); attachment.type = 'button'; attachment.className = 'small-action training-absence-attachment-download';
+          attachment.dataset.action = 'absence-attachment'; attachment.dataset.recordId = String(row?.id || '');
+          attachment.dataset.attachmentId = String(display.comment_attachment_id);
+          attachment.textContent = `Tải tệp: ${display.comment_attachment_name || 'Tệp đính kèm'}`; box.append(attachment);
+        }
         if (route !== '/training/absent-v2' || canManageGeneratedTrainingRecords()) {
           const textarea = document.createElement('textarea'); textarea.placeholder = route === '/training/event' ? 'Viết bình luận...' : 'Viết'; textarea.rows = 1;
           textarea.setAttribute('aria-label', route === '/training/event' ? 'Bình luận sự kiện' : 'Bình luận xin nghỉ');
+          let fileInput = null;
+          if (route === '/training/absent-v2') {
+            fileInput = document.createElement('input'); fileInput.type = 'file'; fileInput.accept = '.pdf,.docx,.pptx,.xlsx,.png,.jpg,.jpeg,.webp';
+            fileInput.className = 'training-absence-file-input'; fileInput.hidden = true;
+            fileInput.setAttribute('aria-label', 'Tệp đính kèm bình luận xin nghỉ');
+            const picker = document.createElement('label'); picker.className = 'training-absence-file-picker';
+            const pickerText = document.createElement('span'); pickerText.textContent = 'Chọn tệp';
+            fileInput.addEventListener('change', () => { pickerText.textContent = fileInput.files?.[0]?.name || 'Chọn tệp'; });
+            picker.append(pickerText, fileInput); box.append(picker);
+          }
           const button = document.createElement('button'); button.type = 'button'; button.className = 'comment-submit'; button.title = 'Gửi bình luận'; button.setAttribute('aria-label', 'Gửi bình luận');
           if (route === '/training/absent-v2') { button.textContent = 'Gửi'; button.dataset.action = 'absence-comment'; }
           else button.innerHTML = '<span aria-hidden="true">📷</span>';
@@ -5859,6 +5921,8 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
       #screen.training-absence-screen .training-absence-row-actions button { min-height:28px; padding:3px 7px; font-size:11px; }
       #screen.training-absence-screen .training-comment-cell { display:grid; gap:5px; min-width:150px; }
       #screen.training-absence-screen .training-comment-current { display:block; color:#344054; overflow-wrap:anywhere; }
+      #screen.training-absence-screen .training-comment-meta { display:block; color:#657089; font-size:11px; }
+      #screen.training-absence-screen .training-absence-file-picker { display:inline-flex; align-items:center; max-width:100%; padding:4px 8px; border:1px solid #d8deea; border-radius:6px; color:#4763b4; font-size:11px; cursor:pointer; overflow-wrap:anywhere; }
       #screen.training-absence-screen .training-comment-cell textarea { min-height:34px; resize:vertical; }
       .training-absence-history-modal .training-absence-history-entries { display:grid; gap:12px; margin:12px 0 18px; }
       .training-absence-history-modal .training-absence-history-entry strong,
@@ -5888,12 +5952,12 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
     if (summary) target.append(summary);
     const table = observedTable(route, columns, rows); if (route === '/dashboard/training') table.classList.add('training-dashboard-table'); target.append(table);
     if (route === '/training/absent-v2') {
+      const feedback = document.createElement('p');
+      feedback.className = 'training-absence-feedback';
+      feedback.hidden = true;
+      feedback.setAttribute('role', 'status');
+      table.after(feedback);
       if (canManageGeneratedTrainingRecords()) {
-        const feedback = document.createElement('p');
-        feedback.className = 'training-absence-feedback';
-        feedback.hidden = true;
-        feedback.setAttribute('role', 'status');
-        table.after(feedback);
         table.querySelectorAll('tbody tr').forEach((tr, index) => {
           const row = rows[index];
           if (!row?.id) return;
@@ -5930,11 +5994,18 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
           });
           const commentButton = tr.querySelector('[data-action="absence-comment"]');
           const commentInput = tr.querySelector('textarea[aria-label="Bình luận xin nghỉ"]');
+          const attachmentInput = tr.querySelector('input[aria-label="Tệp đính kèm bình luận xin nghỉ"]');
           commentButton?.addEventListener('click', async () => {
             const comment = commentInput?.value || '';
-            if (!comment.trim()) {
-              setFeedback('Nhập nội dung bình luận trước khi gửi.', true);
+            const selectedFile = attachmentInput?.files?.[0] || null;
+            if (!comment.trim() && !selectedFile) {
+              setFeedback('Nhập bình luận hoặc chọn tệp đính kèm trước khi gửi.', true);
               commentInput?.focus();
+              return;
+            }
+            if (selectedFile && selectedFile.size > 5 * 1024 * 1024) {
+              setFeedback('Tệp đính kèm tối đa 5 MiB.', true);
+              attachmentInput?.focus();
               return;
             }
             const previousLabel = commentButton.textContent;
@@ -5944,8 +6015,10 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
             commentButton.setAttribute('aria-busy', 'true');
             setFeedback('Đang lưu bình luận…');
             try {
+              const body = { comment, version: row.version };
+              if (selectedFile) { body.attachment_name = selectedFile.name; body.attachment_base64 = await absenceAttachmentBase64(selectedFile); }
               await api(`/api/training/absence/${encodeURIComponent(row.id)}/comment`, {
-                method: 'POST', body: { comment, version: row.version },
+                method: 'POST', body,
               });
               await rerender();
             } catch (error) {
@@ -5958,6 +6031,13 @@ async function renderObservedTrainingRoute(target, { api, route } = {}) {
           });
         });
       }
+      table.querySelectorAll('[data-action="absence-attachment"]').forEach((button) => {
+        button.addEventListener('click', () => {
+          if (button.dataset.recordId && button.dataset.attachmentId) {
+            void downloadTrainingAbsenceAttachment(api, button.dataset.recordId, button.dataset.attachmentId, button);
+          }
+        });
+      });
       const scrollRegion = table.querySelector('.table-wrap');
       if (scrollRegion) {
         scrollRegion.setAttribute('role', 'region');

@@ -1167,6 +1167,8 @@ CREATE TABLE IF NOT EXISTS audit_events (
     metadata_json TEXT NOT NULL DEFAULT '{}',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE INDEX IF NOT EXISTS idx_audit_events_entity_action_id
+    ON audit_events(entity, entity_id, action, id);
 
 -- Class posts are durable class activity events.  The report must not infer
 -- posts from a class roster: only rows written here count as published
@@ -1202,6 +1204,20 @@ CREATE TABLE IF NOT EXISTS generated_screen_records (
 );
 CREATE INDEX IF NOT EXISTS idx_generated_screen_records_route
     ON generated_screen_records(route, id);
+
+CREATE TABLE IF NOT EXISTS training_absence_comment_attachments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    record_id INTEGER NOT NULL REFERENCES generated_screen_records(id) ON DELETE CASCADE,
+    audit_event_id INTEGER NOT NULL UNIQUE REFERENCES audit_events(id) ON DELETE CASCADE,
+    file_name TEXT NOT NULL,
+    mime_type TEXT NOT NULL,
+    file_size INTEGER NOT NULL CHECK (file_size BETWEEN 1 AND 5242880),
+    file_data BLOB NOT NULL,
+    uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_training_absence_attachments_record
+    ON training_absence_comment_attachments(record_id, id);
 
 CREATE TABLE IF NOT EXISTS registration_form_submissions (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3449,7 +3465,9 @@ class CenterEduService:
         data.update({"student_id": student_id, "class_id": class_id,
                      "from_date": from_date, "to_date": to_date})
 
-    def _generated_absence_display_data(self, data: Mapping[str, Any]) -> Dict[str, Any]:
+    def _generated_absence_display_data(
+        self, data: Mapping[str, Any], record: Optional[Mapping[str, Any]] = None,
+    ) -> Dict[str, Any]:
         """Resolve the IDs used by the absence form into safe table labels."""
         result = dict(data)
         student_id = self._generated_record_id(data.get("student_id"))
@@ -3484,12 +3502,70 @@ class CenterEduService:
         period = start_label if start and start == end else " - ".join(
             item for item in (start_label, end_label) if item
         )
-        result["session_name"] = data.get("session_name") or data.get("buoi_nghi") or "\n".join(
+        sessions: List[str] = []
+        if class_id is not None and start and end:
+            scheduled = self.db.execute(
+                "SELECT t.session_date,t.start_time,t.end_time,c.name AS class_name,c.code AS class_code,co.name AS course_name "
+                "FROM timetable_sessions t JOIN classes c ON c.id=t.class_id "
+                "JOIN courses co ON co.id=c.course_id "
+                "WHERE t.class_id=? AND t.session_date BETWEEN ? AND ? AND t.status<>'CANCELLED' "
+                "ORDER BY t.session_date,t.start_time,t.id",
+                (class_id, start, end),
+            ).fetchall()
+            weekdays = ("Thứ Hai", "Thứ Ba", "Thứ Tư", "Thứ Năm", "Thứ Sáu", "Thứ Bảy", "Chủ Nhật")
+            for session in scheduled:
+                session_date = str(session["session_date"] or "")
+                try:
+                    parsed_date = dt.date.fromisoformat(session_date)
+                    date_text = parsed_date.strftime("%d/%m/%Y")
+                    weekday = weekdays[parsed_date.weekday()]
+                except ValueError:
+                    date_text, weekday = session_date, ""
+                class_label = session["class_name"] or session["class_code"] or ""
+                course_label = session["course_name"] or ""
+                title = " · ".join(item for item in (course_label, class_label) if item)
+                hours = " - ".join(item for item in (session["start_time"], session["end_time"]) if item)
+                date_label = ", ".join(item for item in (weekday, date_text) if item)
+                sessions.append(" | ".join(item for item in (title, hours, date_label) if item))
+        result["session_name"] = "\n".join(sessions) or data.get("session_name") or data.get("buoi_nghi") or "\n".join(
             item for item in (result.get("class_name") or result.get("class_code") or "", period) if item
         )
         result["status"] = data.get("status") or data.get("trang_thai") or "Chưa phê duyệt"
         result["comment"] = data.get("comment") or data.get("binh_luan") or ""
         result["reason"] = data.get("reason") or data.get("ly_do") or ""
+        if record is not None:
+            creator_name = str(record["created_by_name"] or "")
+            result["created_by_name"] = creator_name
+            result["created_at"] = str(record["created_at"] or "")
+            record_id = self._generated_record_id(record["id"])
+            if record_id is not None:
+                status_event = self.db.execute(
+                    "SELECT u.full_name AS actor_name,a.created_at FROM audit_events a "
+                    "LEFT JOIN users u ON u.id=a.actor_id "
+                    "WHERE a.entity='generated_screen_record' AND a.entity_id=? AND a.action='ABSENCE_STATUS_CHANGED' "
+                    "ORDER BY a.id DESC LIMIT 1",
+                    (str(record_id),),
+                ).fetchone()
+                if status_event is not None:
+                    result["status_updated_by_name"] = status_event["actor_name"] or "Tài khoản đã xóa"
+                    result["status_updated_at"] = status_event["created_at"] or ""
+                else:
+                    result["status_updated_by_name"] = creator_name or "Tài khoản đã xóa"
+                    result["status_updated_at"] = str(record["created_at"] or "")
+                comment_event = self.db.execute(
+                    "SELECT a.id,a.created_at,u.full_name AS actor_name,x.id AS attachment_id,x.file_name AS attachment_name "
+                    "FROM audit_events a LEFT JOIN users u ON u.id=a.actor_id "
+                    "LEFT JOIN training_absence_comment_attachments x ON x.audit_event_id=a.id "
+                    "WHERE a.entity='generated_screen_record' AND a.entity_id=? AND a.action='ABSENCE_COMMENT_ADDED' "
+                    "ORDER BY a.id DESC LIMIT 1",
+                    (str(record_id),),
+                ).fetchone()
+                if comment_event is not None:
+                    result["comment_updated_by_name"] = comment_event["actor_name"] or "Tài khoản đã xóa"
+                    result["comment_updated_at"] = comment_event["created_at"] or ""
+                    if comment_event["attachment_id"] is not None:
+                        result["comment_attachment_id"] = comment_event["attachment_id"]
+                        result["comment_attachment_name"] = comment_event["attachment_name"] or "Tệp đính kèm"
         return result
 
     def _teacher_can_read_generated_absence(self, actor: sqlite3.Row, data: Mapping[str, Any]) -> bool:
@@ -3517,7 +3593,9 @@ class CenterEduService:
         spec = self._screen_spec(actor, route)
         query_text = clean_text(query, 160).lower()
         rows = self.db.execute(
-            "SELECT id,route,data_json,created_at,updated_at,version FROM generated_screen_records WHERE route=? AND deleted_at IS NULL ORDER BY id",
+            "SELECT g.id,g.route,g.data_json,g.created_by,g.created_at,g.updated_at,g.version,u.full_name AS created_by_name "
+            "FROM generated_screen_records g LEFT JOIN users u ON u.id=g.created_by "
+            "WHERE g.route=? AND g.deleted_at IS NULL ORDER BY g.id",
             (route,),
         ).fetchall()
         output: List[Dict[str, Any]] = []
@@ -3541,7 +3619,7 @@ class CenterEduService:
                     continue
             display_data = self._generated_display_data(spec, data)
             if route == "/training/absent-v2":
-                display_data.update(self._generated_absence_display_data(data))
+                display_data.update(self._generated_absence_display_data(data, row))
             if route == "/crm/event2/index":
                 count = self.db.execute(
                     "SELECT COUNT(*) FROM registration_form_submissions WHERE form_id=?", (row["id"],)
@@ -4022,8 +4100,15 @@ class CenterEduService:
             audit_action = "ABSENCE_STATUS_CHANGED"
         elif field == "comment":
             value = clean_text(payload.get("comment"), 2000)
-            if not value:
-                raise AppError(400, "VALIDATION_ERROR", "Nhập nội dung bình luận")
+            has_attachment = payload.get("attachment_name") not in (None, "") or payload.get("attachment_base64") not in (None, "")
+            attachment: Optional[Tuple[str, str, bytes]] = None
+            if has_attachment:
+                attachment = self._course_lecture_file_values(
+                    payload.get("attachment_name"), payload.get("attachment_base64"),
+                    file_label="Tệp đính kèm",
+                )
+            if not value and attachment is None:
+                raise AppError(400, "VALIDATION_ERROR", "Nhập nội dung bình luận hoặc chọn tệp đính kèm")
             audit_action = "ABSENCE_COMMENT_ADDED"
         else:
             raise AppError(500, "INTERNAL_ERROR", "Unsupported absence action")
@@ -4053,24 +4138,37 @@ class CenterEduService:
             if "binh_luan" in data:
                 data["binh_luan"] = value
             details = {"route": route, "comment": value}
+            if attachment is not None:
+                details["attachment_name"] = attachment[0]
         params: List[Any] = [json.dumps(data, ensure_ascii=False, sort_keys=True), parsed_id, route]
         predicate = "id=? AND route=? AND deleted_at IS NULL"
         if version_token is not None:
             predicate += " AND version=?"; params.append(version_token)
         elif updated_token is not None:
             predicate += " AND updated_at=?"; params.append(updated_token)
-        cursor = self.db.execute(
-            "UPDATE generated_screen_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate,
-            params,
-        )
-        if cursor.rowcount != 1:
-            fresh = self.db.execute(
-                "SELECT * FROM generated_screen_records WHERE id=? AND route=? AND deleted_at IS NULL",
-                (parsed_id, route),
-            ).fetchone()
-            raise concurrency_conflict(dict(fresh) if fresh else {"id": parsed_id, "route": route})
-        self.audit(actor["id"], audit_action, "generated_screen_record", parsed_id, details, commit=False)
-        self.db.commit()
+        try:
+            cursor = self.db.execute(
+                "UPDATE generated_screen_records SET data_json=?,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate,
+                params,
+            )
+            if cursor.rowcount != 1:
+                fresh = self.db.execute(
+                    "SELECT * FROM generated_screen_records WHERE id=? AND route=? AND deleted_at IS NULL",
+                    (parsed_id, route),
+                ).fetchone()
+                raise concurrency_conflict(dict(fresh) if fresh else {"id": parsed_id, "route": route})
+            self.audit(actor["id"], audit_action, "generated_screen_record", parsed_id, details, commit=False)
+            if field == "comment" and attachment is not None:
+                event_id = int(self.db.execute("SELECT last_insert_rowid()").fetchone()[0])
+                self.db.execute(
+                    "INSERT INTO training_absence_comment_attachments(record_id,audit_event_id,file_name,mime_type,file_size,file_data,uploaded_by) "
+                    "VALUES(?,?,?,?,?,?,?)",
+                    (parsed_id, event_id, attachment[0], attachment[1], len(attachment[2]), attachment[2], actor["id"]),
+                )
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
         row = self.db.execute(
             "SELECT id,route,data_json,created_at,updated_at,version FROM generated_screen_records WHERE id=?",
             (parsed_id,),
@@ -4089,8 +4187,10 @@ class CenterEduService:
         ).fetchone() is None:
             raise AppError(404, "RECORD_NOT_FOUND", "absence request not found")
         rows = self.db.execute(
-            "SELECT a.id,a.action,a.metadata_json,a.created_at,u.full_name AS actor_name "
+            "SELECT a.id,a.action,a.metadata_json,a.created_at,u.full_name AS actor_name,"
+            "x.id AS attachment_id,x.file_name AS attachment_name,x.mime_type AS attachment_type,x.file_size AS attachment_size "
             "FROM audit_events a LEFT JOIN users u ON u.id=a.actor_id "
+            "LEFT JOIN training_absence_comment_attachments x ON x.audit_event_id=a.id "
             "WHERE a.entity='generated_screen_record' AND a.entity_id=? "
             "AND a.action IN ('ABSENCE_STATUS_CHANGED','ABSENCE_COMMENT_ADDED') "
             "ORDER BY a.id DESC LIMIT 100",
@@ -4102,11 +4202,57 @@ class CenterEduService:
                 details = json.loads(row["metadata_json"] or "{}")
             except (TypeError, ValueError, json.JSONDecodeError):
                 details = {}
-            history.append({
+            event = {
                 "id": row["id"], "action": row["action"], "created_at": row["created_at"],
                 "actor_name": row["actor_name"] or "Tài khoản đã xóa", "details": details,
-            })
+            }
+            if row["attachment_id"] is not None:
+                event["attachment"] = {
+                    "id": row["attachment_id"], "file_name": row["attachment_name"],
+                    "mime_type": row["attachment_type"], "file_size": row["attachment_size"],
+                }
+            history.append(event)
         return history
+
+    def training_absence_attachment(self, actor: sqlite3.Row, record_id: Any, attachment_id: Any) -> Dict[str, Any]:
+        try:
+            parsed_record_id = int(record_id)
+            parsed_attachment_id = int(attachment_id)
+        except (TypeError, ValueError) as exc:
+            raise AppError(404, "RECORD_NOT_FOUND", "Tệp đính kèm không tồn tại") from exc
+        record = self.db.execute(
+            "SELECT id,data_json FROM generated_screen_records "
+            "WHERE id=? AND route='/training/absent-v2' AND deleted_at IS NULL",
+            (parsed_record_id,),
+        ).fetchone()
+        if record is None:
+            raise AppError(404, "RECORD_NOT_FOUND", "Tệp đính kèm không tồn tại")
+        try:
+            data = json.loads(record["data_json"] or "{}")
+        except (TypeError, ValueError, json.JSONDecodeError):
+            data = {}
+        if not isinstance(data, dict):
+            data = {}
+        visible = True
+        if self._teacher_scoped_generated_absence(actor):
+            visible = self._teacher_can_read_generated_absence(actor, data)
+        elif actor["role"] == "STUDENT":
+            student_id = self._generated_record_id(data.get("student_id"))
+            visible = student_id is not None and self.db.execute(
+                "SELECT 1 FROM students WHERE id=? AND user_id=? LIMIT 1", (student_id, actor["id"]),
+            ).fetchone() is not None
+        if not visible:
+            raise AppError(404, "RECORD_NOT_FOUND", "Tệp đính kèm không tồn tại")
+        file_row = self.db.execute(
+            "SELECT file_name,mime_type,file_data FROM training_absence_comment_attachments WHERE id=? AND record_id=?",
+            (parsed_attachment_id, parsed_record_id),
+        ).fetchone()
+        if file_row is None:
+            raise AppError(404, "RECORD_NOT_FOUND", "Tệp đính kèm không tồn tại")
+        return {
+            "file_name": str(file_row["file_name"]), "file_type": str(file_row["mime_type"]),
+            "file_base64": base64.b64encode(bytes(file_row["file_data"])).decode("ascii"),
+        }
 
     @staticmethod
     def _screen_allowed_fields(spec: Dict[str, Any]) -> set[str]:
@@ -6431,7 +6577,9 @@ class CenterEduService:
         return sanitized
 
     @staticmethod
-    def _course_lecture_file_values(raw_name: Any, encoded_file: Any) -> Tuple[str, str, bytes]:
+    def _course_lecture_file_values(
+        raw_name: Any, encoded_file: Any, *, file_label: str = "Tệp bài giảng",
+    ) -> Tuple[str, str, bytes]:
         allowed_types = {
             ".pdf": "application/pdf",
             ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -6440,17 +6588,25 @@ class CenterEduService:
             ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
         }
         if not isinstance(raw_name, str):
-            raise AppError(400, "VALIDATION_ERROR", "attachment_name is required")
+            message = (
+                "attachment_name is required" if file_label == "Tệp bài giảng"
+                else "Tên tệp đính kèm là bắt buộc"
+            )
+            raise AppError(400, "VALIDATION_ERROR", message)
         file_name = re.split(r"[\\/]", raw_name)[-1]
         file_name = re.sub(r"[\x00-\x1f\x7f]", "", file_name).strip()[:200]
         suffix = Path(file_name).suffix.casefold()
         detected_type = allowed_types.get(suffix)
         if not file_name or detected_type is None:
-            raise AppError(400, "VALIDATION_ERROR", "Tệp phải là PDF, DOCX, PPTX, XLSX, PNG, JPG hoặc WEBP")
+            message = (
+                "Tệp phải là PDF, DOCX, PPTX, XLSX, PNG, JPG hoặc WEBP" if file_label == "Tệp bài giảng"
+                else "Tệp đính kèm phải là PDF, DOCX, PPTX, XLSX, PNG, JPG hoặc WEBP"
+            )
+            raise AppError(400, "VALIDATION_ERROR", message)
         if not isinstance(encoded_file, str):
             raise AppError(400, "VALIDATION_ERROR", "attachment_base64 is invalid")
         if len(encoded_file) > 7_100_000:
-            raise AppError(413, "PAYLOAD_TOO_LARGE", "Tệp bài giảng tối đa 5 MiB")
+            raise AppError(413, "PAYLOAD_TOO_LARGE", f"{file_label} tối đa 5 MiB")
         try:
             decoded = base64.b64decode(encoded_file, validate=True)
         except (binascii.Error, ValueError) as exc:
@@ -6458,7 +6614,7 @@ class CenterEduService:
         if not decoded or len(decoded) > 5 * 1024 * 1024:
             status = 400 if not decoded else 413
             code = "VALIDATION_ERROR" if not decoded else "PAYLOAD_TOO_LARGE"
-            raise AppError(status, code, "Tệp bài giảng phải lớn hơn 0 và tối đa 5 MiB")
+            raise AppError(status, code, f"{file_label} phải lớn hơn 0 và tối đa 5 MiB")
         signatures = {
             ".pdf": decoded.startswith(b"%PDF-"),
             ".png": decoded.startswith(b"\x89PNG\r\n\x1a\n"),
@@ -14509,7 +14665,8 @@ class RequestHandler(BaseHTTPRequestHandler):
             bounded_course_lecture = re.fullmatch(r"/api/courses/[^/]+/lectures(?:/\d+|/import(?:/preview)?)?", request_path)
             bounded_course_file = bounded_course_lecture or re.fullmatch(r"/api/courses/[^/]+/syllabus/document", request_path)
             bounded_homework_file = request_path == "/api/homework/submit"
-            limit = 8_000_000 if bounded_course_lecture else 7_100_000 if bounded_course_file or bounded_homework_file else 1_000_000
+            bounded_absence_file = re.fullmatch(r"/api/training/absence/\d+/comment", request_path)
+            limit = 8_000_000 if bounded_course_lecture else 7_100_000 if bounded_course_file or bounded_homework_file or bounded_absence_file else 1_000_000
             if length > limit:
                 raise AppError(413, "PAYLOAD_TOO_LARGE", "request body is too large")
             raw = self.rfile.read(length) if length else b"{}"
@@ -14682,6 +14839,15 @@ class RequestHandler(BaseHTTPRequestHandler):
                 if not route_allowed(user["role"], "/training/absent-v2", staff_permission_groups(user)):
                     raise AppError(403, "FORBIDDEN", "route is not available")
                 self.send_json(200, {"ok": True, "data": self.service.training_absence_history(user, absence_history.group(1))})
+                return
+            absence_attachment = re.fullmatch(r"/api/training/absence/(\d+)/attachments/(\d+)", path)
+            if absence_attachment:
+                if not route_allowed(user["role"], "/training/absent-v2", staff_permission_groups(user)):
+                    raise AppError(403, "FORBIDDEN", "route is not available")
+                self.send_json(200, {
+                    "ok": True,
+                    "data": self.service.training_absence_attachment(user, *absence_attachment.groups()),
+                })
                 return
             if path == "/api/export/generated-screen":
                 export_params = parse_qs(parsed.query)
