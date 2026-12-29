@@ -21,6 +21,11 @@ const shot = async (target, name) => {
   mkdirSync(captureDir, { recursive: true });
   await target.screenshot({ path: join(captureDir, name), fullPage: true, animations: 'disabled' });
 };
+const shotDialog = async (target, name) => {
+  if (!captureDir) return;
+  mkdirSync(captureDir, { recursive: true });
+  await target.getByRole('dialog').last().screenshot({ path: join(captureDir, name), animations: 'disabled' });
+};
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
 const get = path => page.evaluate(async path => (await (await fetch(path)).json()).data, path);
@@ -239,7 +244,7 @@ try {
 
   await row.locator('.potential-action-inline').click();
   const actionLabels = await page.getByRole('menu', { name: 'Thao tác với Khách thử sau lưu' }).getByRole('menuitem').allTextContents();
-  for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Chuyển khách hàng','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Tạo hợp đồng','Đăng ký chờ lớp','Tạo hóa đơn đóng trước','Lịch sử cuộc gọi','Sửa thông tin','Xóa hồ sơ']) assert.ok(actionLabels.includes(expected), expected);
+  for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Chuyển khách hàng','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Tạo hợp đồng','Thêm lớp học','Đăng ký chờ lớp','Tạo hóa đơn đóng trước','Lịch sử cuộc gọi','Sửa thông tin','Xóa hồ sơ']) assert.ok(actionLabels.includes(expected), expected);
   await capture(page, '01-admin-post-save-actions.png');
   await shot(page, 'post-save-actions-desktop.png');
   await page.keyboard.press('Escape');
@@ -299,6 +304,14 @@ try {
   await pending.waitFor({ state: 'detached' });
   assert.ok((await get('/api/pending-enrollments')).some(x => x.customer_name === 'Khách thử sau lưu'));
 
+  await menu('Thêm lớp học');
+  const missingContract = page.locator('.modal-backdrop').filter({ hasText: 'Chưa có hợp đồng' });
+  await missingContract.waitFor();
+  assert.equal(await missingContract.getByRole('button', { name: 'Tạo hợp đồng' }).count(), 1, 'the no-contract state should offer the next CRM step');
+  await shotDialog(page, 'crm-add-class-no-contract.png');
+  await missingContract.getByRole('button', { name: 'Đóng' }).click();
+  await missingContract.waitFor({ state: 'detached' });
+
   await menu('Tạo hợp đồng');
   const contract = page.locator('.modal-backdrop').filter({ hasText: 'Tạo hợp đồng' });
   await shot(page, 'lead-contract-form.png');
@@ -307,7 +320,6 @@ try {
   await contract.locator('[name=contract_code]').fill('POSTSAVE-CONTRACT-1');
   await contract.locator('[name=created_date]').fill('01/12/2026');
   await contract.locator('.contract-line-item').selectOption(`COURSE:${course.id}`);
-  await contract.locator('.contract-line-class').selectOption(String(classroom.id));
   await capture(page, '07-contract-form.png');
   await contract.locator('.form-actions .primary').click();
   await contract.waitFor({ state: 'detached' });
@@ -316,10 +328,68 @@ try {
   assert.equal(savedContract?.account_id, lead.id);
   assert.equal(savedContract?.student_name, 'Khách thử sau lưu');
   assert.ok(savedContract?.student_id, 'saving a lead contract should create and link its student profile');
-  assert.equal(savedContract?.class_id, classroom.id);
-  assert.equal(savedContract?.status_learning, 7, 'a selected class should show the demo pending-approval course state');
+  assert.equal(savedContract?.class_id, null, 'a new lead contract may be saved before a class is assigned');
   assert.equal(savedContract?.total_amount, 8400000, '24 demo-style sessions at 350,000 VND should total 8,400,000 VND');
   assert.equal(savedContract?.debt_amount, 8400000, 'the unpaid contract debt should match its total');
+  const contractLookupRoute = url => {
+    const parsed = new URL(url);
+    return parsed.pathname === '/api/finance/contracts' && parsed.searchParams.has('q');
+  };
+  await page.route(contractLookupRoute, async route => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const leadContract = body.data.find(item => item.id === savedContract.id);
+    assert.ok(leadContract, 'the contract lookup should include the saved lead contract');
+    await route.fulfill({ response, body: JSON.stringify({ ...body, data: [leadContract, { ...leadContract, id: 999999, contract_code: 'POSTSAVE-CONTRACT-SECOND' }] }) });
+  });
+  await menu('Thêm lớp học');
+  const contractChooser = page.getByRole('dialog', { name: 'Chọn hợp đồng' });
+  await contractChooser.waitFor();
+  assert.equal(await contractChooser.locator('[name=contract_id] option').count(), 2, 'multiple eligible contracts should require an explicit selection');
+  await shotDialog(page, 'crm-add-class-contract-chooser.png');
+  await contractChooser.locator('[name=contract_id]').selectOption(String(savedContract.id));
+  await contractChooser.locator('form button[type=submit]').click();
+  await contractChooser.waitFor({ state: 'detached' });
+  await page.unroute(contractLookupRoute);
+  const addClass = page.getByRole('dialog', { name: 'Thêm lớp học' });
+  await addClass.waitFor();
+  await addClass.locator('[name=course_id]').selectOption(String(course.id));
+  await page.waitForFunction(id => [...document.querySelector('[role="dialog"] [name="class_id"]')?.options||[]].some(option => option.value === String(id)), classroom.id);
+  await addClass.locator('[name=class_id]').selectOption(String(classroom.id));
+  await addClass.locator('[name=start_date]').fill('2026-12-20');
+  await shotDialog(page, 'crm-add-class-form.png');
+  const addClassSave = addClass.locator('form button[type=submit]');
+  let addClassRequests = 0;
+  await page.route(`**/api/finance/contracts/${savedContract.id}/add-class`, async route => {
+    if (route.request().method() === 'POST') {
+      addClassRequests++;
+      await new Promise(resolve => setTimeout(resolve, 180));
+    }
+    await route.continue();
+  });
+  const addClassResponsePromise = page.waitForResponse(response => new URL(response.url()).pathname.endsWith(`/api/finance/contracts/${savedContract.id}/add-class`) && response.request().method() === 'POST');
+  await addClassSave.evaluate(button => { button.click(); button.click(); });
+  assert.equal(await addClassSave.getAttribute('aria-busy'), 'true', 'class assignment should show a pending state');
+  assert.match(await addClassSave.innerText(), /Đang thêm lớp/);
+  await shotDialog(page, 'crm-add-class-saving.png');
+  const addClassResponse = await addClassResponsePromise;
+  const addClassResponseBody = await addClassResponse.json();
+  assert.ok(addClassResponse.ok(), `class assignment should succeed, got HTTP ${addClassResponse.status()} ${addClassResponseBody.error?.code||''}: ${addClassResponseBody.error?.message||''}`);
+  await addClass.waitFor({ state: 'detached' });
+  await page.unroute(`**/api/finance/contracts/${savedContract.id}/add-class`);
+  assert.equal(addClassRequests, 1, 'rapid repeated clicks must submit class assignment only once');
+  const contractAfterClassAdd = await get(`/api/finance/contracts/${savedContract.id}`);
+  assert.equal(contractAfterClassAdd.class_id, classroom.id, 'the contract should point to the selected class');
+  assert.equal(contractAfterClassAdd.student_id, savedContract.student_id, 'adding a class must retain the converted student link');
+  assert.ok((await get(`/api/classes/${classroom.id}/students`)).rows.some(item => item.student_id === savedContract.student_id), 'the selected class should contain the converted student after reload');
+  await page.reload({ waitUntil: 'networkidle' });
+  assert.equal((await get(`/api/finance/contracts/${savedContract.id}`)).class_id, classroom.id, 'the added class should persist after reload');
+  await menu('Thêm lớp học');
+  const linkedContract = page.locator('.modal-backdrop').filter({ hasText: 'Hợp đồng đã có lớp học' });
+  await linkedContract.waitFor();
+  await shotDialog(page, 'crm-add-class-already-linked.png');
+  await linkedContract.getByRole('button', { name: 'Đóng' }).click();
+  await linkedContract.waitFor({ state: 'detached' });
   const convertedStudent = (await get('/api/students')).find(student => student.id === savedContract.student_id);
   assert.equal(convertedStudent?.parent1_name, 'Phụ huynh thử sau lưu');
   assert.equal(convertedStudent?.parent1_phone, '0900000004');
@@ -472,6 +542,7 @@ try {
   assert.ok(!saleActions.includes('Chuyển khách hàng'), 'Sale must not receive the manager-only transfer action');
   assert.equal(saleActions.includes('Tạo hợp đồng'), false, 'Sale cannot create contracts without a higher permission group');
   assert.equal(saleActions.includes('Tạo hóa đơn đóng trước'), false, 'Sale cannot create invoices without the finance permission group');
+  assert.equal(saleActions.includes('Thêm lớp học'), false, 'Sale cannot add a class without the finance permission group');
   await capture(salePage, '11-sale-created-customer-actions.png');
   await shot(salePage, 'sale-actions-menu.png');
 
@@ -541,6 +612,7 @@ try {
   const financeActionLabels = await financeSalePage.getByRole('menu', { name: 'Thao tác với Khách thử sau lưu' }).getByRole('menuitem').allTextContents();
   assert.ok(financeActionLabels.includes('Tạo hợp đồng'));
   assert.ok(financeActionLabels.includes('Tạo hóa đơn đóng trước'));
+  assert.ok(financeActionLabels.includes('Thêm lớp học'));
   await shot(financeSalePage, 'finance-authorized-actions-menu.png');
   await financeSalePage.close();
   await saleRow.locator('.potential-action-inline').click();
@@ -576,6 +648,7 @@ try {
   assert.equal((await get('/api/potential-customers')).some(x => x.id === lead.id), false);
   assert.equal((await get('/api/finance/contracts')).find(x => x.contract_code === 'POSTSAVE-CONTRACT-1')?.student_name, 'Khách thử sau lưu');
   assert.deepEqual(errors, []);
+  console.log(JSON.stringify({status:'PASS',scope:'CRM add-class follow-up',checks:['no-contract guidance','explicit selection when multiple contracts are returned','LEAD-to-student class enrollment through the existing versioned endpoint','reload persistence','already-linked class guard','finance permission gate','loading feedback and duplicate-submit prevention'],screenshots:['crm-add-class-no-contract.png','crm-add-class-contract-chooser.png','crm-add-class-form.png','crm-add-class-saving.png','crm-add-class-already-linked.png']}));
   console.log(JSON.stringify({status:'PASS',scope:'CRM lead post-save actions',checks:['selected branch defaults in the multi-branch create form','long create form scrolls to a reachable save action','lead contract creates a linked student and guardian','selected class enrollment and pending approval persist after reload','contract, student, parent and approval screens render saved records','Sale creates and reloads a lead, then performs care from its action menu','successful-care summary counts repeated persisted events after reload','contract and invoice actions are restricted from Sale','care, trial, test, score, pending and call persistence','lead deletion preserves independent contract history'],screenshots:['00-create-potential-selected-branch.png','00b-create-potential-save-visible.png','01-admin-post-save-actions.png','02-admin-care-form.png','03-trial-enrollment-form.png','04-test-appointment-form.png','05-test-score-form.png','06-pending-class-form.png','07-contract-form.png','07a-contract-list-after-save.png','07aa-contract-list-after-reload.png','07ab-enrollment-confirmation-after-save.png','07ac-enrollment-confirmation-after-reload.png','07b-converted-student-after-save.png','07bb-converted-student-after-reload.png','07c-converted-parent-after-save.png','07cc-converted-parent-after-reload.png','08-prepaid-invoice-form.png','09-admin-call-history.png','10-sale-create-customer-form.png','11-sale-created-customer-actions.png','12-sale-created-customer-care-form.png','12-delete-confirmation.png','sale-success-summary-after-reload.png']}));
 } finally {
   await browser.close();

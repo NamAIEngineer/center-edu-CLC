@@ -3553,21 +3553,37 @@ async function financeContractAddClassModal(id){
   try{
     const [x,courses]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),api('/api/courses').then(r=>r.data||[])]);
     const wrap=document.createElement('div');wrap.className='modal-backdrop';
-    wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="contract-add-class-title"><h2 id="contract-add-class-title">Thêm lớp học</h2><form><div class="form-grid"><label>Chọn khóa học *<select name="course_id" required><option value="">Chọn khóa học</option>${courses.map(c=>`<option value="${esc(c.id)}">${esc(c.name||c.code)}</option>`).join('')}</select></label><label>Chọn lớp học *<select name="class_id" required><option value="">Chọn lớp học</option></select></label><label>Ngày bắt đầu học (Dự kiến)<input name="start_date" data-date-input inputmode="numeric" placeholder="dd/mm/yyyy"></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+    wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="contract-add-class-title"><h2 id="contract-add-class-title">Thêm lớp học</h2><form><div class="form-grid"><label>Chọn khóa học *<select name="course_id" required><option value="">Chọn khóa học</option>${courses.map(c=>`<option value="${esc(c.id)}">${esc(c.name||c.code)}</option>`).join('')}</select></label><label>Chọn lớp học *<select name="class_id" required disabled><option value="">Chọn khóa học trước</option></select></label><label>Ngày bắt đầu học (Dự kiến)<input name="start_date" data-date-input inputmode="numeric" placeholder="dd/mm/yyyy"></label></div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
     document.body.append(wrap);wireDateInputs(wrap);
     const form=wrap.querySelector('form'),classSelect=form.elements.class_id;
     form.elements.course_id.onchange=async()=>{
-      classSelect.innerHTML='<option value="">Chọn lớp học</option>';
-      if(!form.elements.course_id.value)return;
-      const classes=(await api(`/api/classes?course_id=${encodeURIComponent(form.elements.course_id.value)}`)).data||[];
-      classSelect.innerHTML='<option value="">Chọn lớp học</option>'+classes.map(c=>`<option value="${esc(c.id)}">${esc(c.code)} — ${esc(c.name)}</option>`).join('');
+      const error=wrap.querySelector('.modal-error');
+      error.textContent='';
+      classSelect.disabled=true;
+      classSelect.innerHTML='<option value="">Đang tải lớp học…</option>';
+      if(!form.elements.course_id.value){classSelect.innerHTML='<option value="">Chọn khóa học trước</option>';return;}
+      try{
+        const classes=(await api(`/api/classes?course_id=${encodeURIComponent(form.elements.course_id.value)}`)).data||[];
+        classSelect.innerHTML=classes.length?'<option value="">Chọn lớp học</option>'+classes.map(c=>`<option value="${esc(c.id)}">${esc(c.code)} — ${esc(c.name)}</option>`).join(''):'<option value="">Khóa học chưa có lớp</option>';
+        classSelect.disabled=!classes.length;
+      }catch(err){
+        classSelect.innerHTML='<option value="">Không tải được danh sách lớp</option>';
+        error.textContent=err.message||'Không tải được danh sách lớp.';
+      }
     };
     wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
-    form.onsubmit=async e=>{e.preventDefault();try{
-      if(!form.elements.class_id.value)throw new Error('Vui lòng chọn lớp học');
-      await api(`/api/finance/contracts/${id}/add-class`,{method:'POST',body:{course_id:form.elements.course_id.value,class_id:form.elements.class_id.value,start_date:parseDisplayDate(form.elements.start_date.value),version:x.version,updated_at:x.updated_at}});
-      wrap.remove();toast('Đã thêm lớp học cho hợp đồng');render();
-    }catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};
+    form.onsubmit=async e=>{e.preventDefault();
+      const error=wrap.querySelector('.modal-error');
+      try{
+        if(!form.elements.class_id.value)throw new Error('Vui lòng chọn lớp học');
+        const submit=form.querySelector('[type="submit"]');
+        const restore=startButtonLoading(submit,'Đang thêm lớp…');
+        try{
+          await api(`/api/finance/contracts/${id}/add-class`,{method:'POST',body:{course_id:form.elements.course_id.value,class_id:form.elements.class_id.value,start_date:parseDisplayDate(form.elements.start_date.value),version:x.version,updated_at:x.updated_at}});
+          wrap.remove();toast('Đã thêm lớp học cho hợp đồng');render();
+        }catch(err){restore();throw err;}
+      }catch(err){error.textContent=err.message||'Không thể thêm lớp học. Vui lòng thử lại.';}
+    };
   }catch(err){toast(err.message);}
 }
 async function financeContractLinkClassModal(id){
@@ -4664,6 +4680,7 @@ const POTENTIAL_ACTIONS=[
   ['transfer','Chuyển khách hàng'],
   ['trial','Đăng ký học thử'],['appointment','Thêm lịch hẹn test'],
   ['score','Thêm điểm test'],['contract','Tạo hợp đồng','/finance/contract'],
+  ['class','Thêm lớp học','/finance/contract'],
   ['pending','Đăng ký chờ lớp'],['bill','Tạo hóa đơn đóng trước'],
   ['calls','Lịch sử cuộc gọi'],['edit','Sửa thông tin'],['delete','Xóa hồ sơ'],
 ];
@@ -4683,7 +4700,7 @@ function potentialActionMenu(trigger,customer,mode='actions'){
   const canTransfer=canManagePotentialCustomers();
   const actions=mode==='status'
     ? (canCare&&customer.status!=='LOST'?[['cancel','Đã hủy tư vấn']]:[])
-    : POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history'||(action==='transfer'&&canTransfer))&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill'].includes(action))&&(action!=='transfer'||canTransfer));
+    : POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history'||(action==='transfer'&&canTransfer))&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill','class'].includes(action))&&(action!=='transfer'||canTransfer));
   if(!actions.length)return;
   menu.innerHTML=actions.map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
   document.body.append(menu);
@@ -4724,6 +4741,46 @@ async function potentialCallHistoryModal(customer){
   wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
   wrap.querySelector('.potential-log-call').onclick=()=>{wrap.remove();callHistoryModal({...customer,potential_customer_id:customer.id});};
 }
+async function potentialAddClass(customer,trigger=null){
+  const restore=trigger?startButtonLoading(trigger,'Đang kiểm tra…'):()=>{};
+  let contracts=[];
+  try{
+    const query=String(customer.customer_code||customer.code||customer.full_name||'').trim();
+    if(!query)throw new Error('Không xác định được mã khách hàng để tìm hợp đồng.');
+    const result=await api(`/api/finance/contracts?q=${encodeURIComponent(query)}`);
+    contracts=(result.data||[]).filter(item=>item.customer_type==='LEAD'&&String(item.account_id)===String(customer.id));
+  }catch(err){
+    restore();
+    toast(err.message||'Không tải được hợp đồng của khách hàng.');
+    return;
+  }
+  restore();
+  if(!contracts.length){
+    const wrap=document.createElement('div');wrap.className='modal-backdrop';
+    wrap.innerHTML='<div class="modal" role="dialog" aria-modal="true" aria-labelledby="potential-add-class-empty-title"><h2 id="potential-add-class-empty-title">Chưa có hợp đồng</h2><p>Hãy tạo hợp đồng cho hồ sơ này trước. Sau khi lưu, bạn có thể mở lại Thao tác để thêm lớp học.</p><div class="form-actions"><button type="button" class="ghost close-modal">Đóng</button><button type="button" class="primary create-contract">Tạo hợp đồng</button></div></div>';
+    document.body.append(wrap);
+    wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+    wrap.querySelector('.create-contract').onclick=()=>{wrap.remove();financeContractModal({customer_type:'LEAD',account_id:customer.id,sales_owner:customer.sale_owner});};
+    return;
+  }
+  const unassignedContracts=contracts.filter(item=>item.class_id==null||item.class_id==='');
+  if(!unassignedContracts.length){
+    const wrap=document.createElement('div');wrap.className='modal-backdrop';
+    wrap.innerHTML='<div class="modal" role="dialog" aria-modal="true" aria-labelledby="potential-add-class-linked-title"><h2 id="potential-add-class-linked-title">Hợp đồng đã có lớp học</h2><p>Các hợp đồng của hồ sơ này đã được liên kết với lớp học. Xem lớp trong danh sách hợp đồng hoặc danh sách lớp.</p><div class="form-actions"><button type="button" class="primary close-modal">Đóng</button></div></div>';
+    document.body.append(wrap);
+    wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+    return;
+  }
+  if(unassignedContracts.length===1){
+    await financeContractAddClassModal(unassignedContracts[0].id);
+    return;
+  }
+  const wrap=document.createElement('div');wrap.className='modal-backdrop';
+  wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="potential-add-class-contract-title"><h2 id="potential-add-class-contract-title">Chọn hợp đồng</h2><form><label>Hợp đồng *<select name="contract_id" required>${unassignedContracts.map(item=>`<option value="${esc(item.id)}">${esc(item.contract_code||'Hợp đồng')} · ${esc(item.course_name||item.package_name||'Chưa chọn khóa học')}</option>`).join('')}</select></label><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Tiếp tục</button></div></form></div>`;
+  document.body.append(wrap);
+  wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+  wrap.querySelector('form').onsubmit=event=>{event.preventDefault();const id=event.currentTarget.elements.contract_id.value;wrap.remove();financeContractAddClassModal(id);};
+}
 function potentialScoreModal(customer){
   const wrap=document.createElement('div');
   wrap.className='modal-backdrop';
@@ -4753,6 +4810,7 @@ async function runPotentialAction(action,customer,trigger=null){
   if(action==='appointment')return customerTestModal(customer);
   if(action==='score')return potentialScoreModal(customer);
   if(action==='contract')return financeContractModal({customer_type:'LEAD',account_id:id,sales_owner:customer.sale_owner});
+  if(action==='class')return potentialAddClass(customer,trigger);
   if(action==='pending')return pendingModal(customer);
   if(action==='bill')return financeBillModal(null,{customer_type:'LEAD',customer_id:id,sales_owner:customer.sale_owner});
   if(action==='calls')return potentialCallHistoryModal(customer);
