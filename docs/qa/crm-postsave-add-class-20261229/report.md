@@ -17,9 +17,14 @@
 
 - The earlier read-only authenticated demo observation recorded `Thêm lớp học` in the prospect row menu: [`whole-app-recheck-20261227/report.md`](../whole-app-recheck-20261227/report.md#L919). This turn did not mutate or re-open the demo. It confirms the action label/menu gap that this local slice addresses, but does not verify the full contract-to-class workflow on demo.
 
+## FACT — release checkpoint
+
+- Tested runtime commit `ae467c2235ab01263886b54576eaccfd0e16ab48` was pushed to `origin/main`. A readback with `git ls-remote origin refs/heads/main` returned the same SHA.
+- Before release, public `GET https://easyupenglish.edu.vn/api/health` returned `ok: true`. Public `GET /app.js` and `/app.css` succeeded and their hashes matched the pre-release `origin/main` base (`aca305b`). These checks identify the release baseline; they do not verify the new CRM action in production.
+
 ## UNKNOWN / OPEN
 
-- This candidate is local and uncommitted; no production deployment or authenticated production UI check was performed for it.
+- The tested commit is on `main`; no production deployment or authenticated production UI check has been reported for it yet.
 - Exact demo behavior for no-contract leads, multiple eligible contracts, and an already-linked contract remains unverified. The implementation supplies explicit local guidance for those states.
 - Whole-app parity remains open, including B1–B6, CUST1–CUST4, A15–A19, C8, V11, all other route/role combinations, teacher/parent reference access, full finance/report workflows, mobile coverage, and app-wide motion.
 
