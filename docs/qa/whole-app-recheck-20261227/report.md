@@ -749,3 +749,9 @@ This checkpoint supersedes the earlier 2026-12-29 text that described commit `9d
 - **FACT (TEACHER SCREENSHOTS):** Reviewed the role/navigation, assigned-class roster, saved attendance, unassigned-date denial and mobile reload captures. All **16** step screenshots are stored under [`screenshots/teacher-portal-current-main-20261229/`](screenshots/teacher-portal-current-main-20261229/).
 - **DATA_BOUNDARY:** Browser writes used the disposable local SQLite DB; the script kills its server and removes the DB in `finally`. No workspace DB, demo or production data changed.
 - **OPEN (REFERENCE PARITY):** This does not test the customer's demo account `mrandy`, the CO Teacher mobile app, test grading/lesson content in that app, or its parent communication. Those remain unverified in the correct reference client; no production release is implied by this local pass.
+
+## 2026-12-29 continuation — production read-only probe status
+
+- **FACT (PROBE PROVIDER):** Public GET checks of `https://easyupenglish.edu.vn/api/health` and `/api/brand` were attempted. The public reader returned an internal access error, and ORCA Fast's HTTP adapter reported `UNAVAILABLE / fetch failed`; the browser access host had also reported unavailable. No response body or HTTP status from production was obtained.
+- **INTERPRETATION:** This is a probe-path failure, not evidence that EasyUp production is down or that its brand settings are missing. No further provider retry was made. The two commits pushed today change only QA documentation and screenshots, so neither requires a VPS runtime release.
+- **OPEN (LIVE):** Health, brand data and authenticated invoice print still need a successful read through the designated release owner's available production check.
