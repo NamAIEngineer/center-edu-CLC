@@ -56,6 +56,22 @@ try {
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
 
+  const brandLogo = process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH
+    ? `data:image/png;base64,${readFileSync(process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH).toString('base64')}`
+    : '';
+  if (!brandLogo) throw new Error('CENTER_EDU_TEST_BRAND_LOGO_PATH is required for the isolated receipt brand fixture');
+  const brand = await page.evaluate(async logo => (await CenterEdu.api('/api/brand', { method: 'POST', body: {
+    name: 'Hệ thống anh ngữ Quốc tế EasyUp English',
+    address: '175 Ngọc chi, Vĩnh Thanh, Hà Nội',
+    hotline: '0867678896',
+    website: 'www.easyupenglish.edu.vn',
+    logo_data: logo,
+  } })).data, brandLogo);
+  assert.equal(brand?.name, 'Hệ thống anh ngữ Quốc tế EasyUp English');
+  assert.equal(brand?.website, 'https://www.easyupenglish.edu.vn');
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.locator('#main-view:not([hidden])').waitFor();
+
   const suffix = String(Date.now());
   const fixture = await page.evaluate(async suffix => {
     const branch = (await CenterEdu.api('/api/branch-manager/branches')).data[0];
