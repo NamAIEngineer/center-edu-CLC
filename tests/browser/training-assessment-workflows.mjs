@@ -83,7 +83,7 @@ try {
     await page.waitForURL('**/training/course');
     const setup = await page.evaluate(async () => {
       const branch = (await CenterEdu.api('/api/branch-manager/branches', { method: 'POST', body: { code: 'ASSESSMENT-QA', name: 'Chi nhánh kiểm thử bài tập' } })).data;
-      const course = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'ASSESSMENT-QA', name: 'Khóa kiểm thử', sessions_count: 4, hours: 6, fee_method: 'BY_COURSE', fee: 0 } })).data;
+      const course = (await CenterEdu.api('/api/courses', { method: 'POST', body: { code: 'ASSESSMENT-QA', name: 'Khóa kiểm thử', sessions_count: 4, hours: 6, fee_method: 'BY_COURSE', fee: 0, daily_evaluation: 'Đánh giá hàng ngày' } })).data;
       const student = (await CenterEdu.api('/api/students', { method: 'POST', body: { student_code: 'ASSESSMENT-QA-01', full_name: 'Học viên kiểm thử bài tập', email: 'assessment@example.test', branch_id: branch.id } })).data;
       const classInfo = (await CenterEdu.api('/api/classes/workflow', { method: 'POST', body: {
         branch_id: branch.id, course_id: course.id, code: 'ASSESSMENT-QA-CLASS', name: 'Lớp kiểm thử bài tập',
