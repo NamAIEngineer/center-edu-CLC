@@ -62,6 +62,18 @@ try {
   await page.locator('#request-feedback').waitFor({ state: 'hidden' });
   const brandScreenshot = process.env.CENTER_EDU_BRAND_SCREENSHOT || `/tmp/center-edu-brand-settings-${Date.now()}.png`;
   await page.screenshot({ path: brandScreenshot, fullPage: true });
+  const suffix = String(Date.now());
+  const seedBillCode = `BILL-SUMMARY-SEED-${suffix}`;
+  const summarySeed = await page.evaluate(async code => {
+    const created = await api('/api/finance/bills', { method: 'POST', body: {
+      invoice_code: code, invoice_date: '2026-12-29', customer_name: 'AUDIT Summary Seed',
+      total_amount: 750000, payment_amount: 250000,
+    } });
+    const confirmed = await api(`/api/finance/bills/${created.data.id}/confirm`, { method: 'POST', body: {} });
+    return confirmed.data;
+  }, seedBillCode);
+  assert.equal(summarySeed.confirmation_status, 'CONFIRMED');
+  assert.equal(summarySeed.payment_amount, 250000);
   await page.evaluate(() => navigate('/finance/bill/index'));
   await page.setViewportSize({ width: 390, height: 844 });
   const normalMotionDurations = await page.evaluate(() => ({
@@ -122,13 +134,40 @@ try {
   assert.equal(await mobileBillFilters.evaluate(node => new Set([...node.querySelectorAll('label')].map(label => Math.round(label.getBoundingClientRect().left))).size), 4);
   const desktopBillListScreenshot = process.env.CENTER_EDU_BILL_LIST_DESKTOP_SCREENSHOT || `/tmp/center-edu-bill-list-desktop-${Date.now()}.png`;
   await page.screenshot({ path: desktopBillListScreenshot, fullPage: true });
+  const filteredEmptyScreenshot = process.env.CENTER_EDU_BILL_SUMMARY_EMPTY_SCREENSHOT || `/tmp/center-edu-invoice-summary-empty-${Date.now()}.png`;
+  const filteredResetScreenshot = process.env.CENTER_EDU_BILL_SUMMARY_RESET_SCREENSHOT || `/tmp/center-edu-invoice-summary-reset-${Date.now()}.png`;
+  const initialBillCount = Number(await page.locator('[data-finance-summary="count"]').innerText());
+  await page.locator('#finance-bill-query').fill('NO-MATCH');
+  await page.waitForFunction(() => {
+    const summary = name => document.querySelector(`[data-finance-summary="${name}"]`)?.textContent.trim();
+    return summary('count') === '0' && summary('collected') === '0 VND' && summary('items') === '0 VND'
+      && document.querySelector('.finance-page-count')?.textContent.includes('của 0 bản ghi')
+      && document.querySelector('.finance-owned-panel tbody .empty');
+  }).catch(async error => {
+    const observed = await page.evaluate(() => ({
+      summary: [...document.querySelectorAll('.finance-summary [data-finance-summary]')].map(node => node.textContent.trim()),
+      tableCount: document.querySelector('.finance-page-count')?.textContent.trim() || null,
+      query: document.querySelector('#finance-bill-query')?.value || '',
+    }));
+    throw new Error(`${error.message}; observed=${JSON.stringify(observed)}`);
+  });
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  assert.deepEqual(await page.locator('.finance-summary [data-finance-summary]').allTextContents(), ['0', '0 VND', '0 VND']);
+  await page.screenshot({ path: filteredEmptyScreenshot, fullPage: true });
+  await page.locator('#finance-bill-filter-clear').click();
+  await page.waitForFunction(expected => document.querySelector('[data-finance-summary="count"]')?.textContent.trim() === String(expected)
+    && document.querySelector('.finance-page-count')?.textContent.includes(`của ${expected} bản ghi`), initialBillCount);
+  assert.equal(Number(await page.locator('[data-finance-summary="count"]').innerText()), initialBillCount,
+    'clearing server filters should restore the unfiltered invoice summary');
+  assert.equal(Number((await page.locator('[data-finance-summary="collected"]').innerText()).replace(/[^\d]/g, '')), 250000,
+    'clearing server filters should restore the confirmed invoice collection total');
+  await page.screenshot({ path: filteredResetScreenshot, fullPage: true });
   await page.locator('#add-finance-bill').click();
   const emptyDialog = page.getByRole('dialog', { name: 'Tạo hóa đơn' });
   await emptyDialog.waitFor();
   const customerOptionCount = await emptyDialog.locator('[name=customer_id] option').count();
   assert.equal(await emptyDialog.locator('.finance-bill-onboarding').isVisible(), customerOptionCount <= 1);
   await emptyDialog.getByRole('button', { name: 'Hủy' }).click();
-  const suffix = String(Date.now());
   const printLayoutEvidencePrefix = process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX || `/tmp/center-edu-invoice-print-layout-${suffix}`;
   const branchId = await page.evaluate(async suffix =>
     (await api('/api/branch-manager/branches', { method: 'POST', body: { code: `BILL-${suffix}`, name: 'Billing Center' } })).data.id,
@@ -283,6 +322,18 @@ try {
   assert.equal(detail.due_dates[0].amount, 400000);
   await page.reload();
   await page.locator('#screen table tbody tr', { hasText: `BILL-UI-${suffix}` }).waitFor();
+  const filteredMatchScreenshot = process.env.CENTER_EDU_BILL_SUMMARY_MATCH_SCREENSHOT || `/tmp/center-edu-invoice-summary-match-${Date.now()}.png`;
+  await page.locator('#finance-bill-query').fill(`BILL-UI-${suffix}`);
+  await page.waitForFunction(() => document.querySelector('[data-finance-summary="count"]')?.textContent.trim() === '1'
+    && document.querySelector('.finance-page-count')?.textContent.includes('của 1 bản ghi'));
+  await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  const summaryMoney = value => Number(value.replace(/[^\d]/g, ''));
+  assert.equal(summaryMoney(await page.locator('[data-finance-summary="collected"]').innerText()),
+    created.confirmation_status === 'CONFIRMED' ? Number(created.payment_amount) || 0 : 0,
+    'filtered collected amount should retain the existing confirmed-invoice rule');
+  assert.equal(summaryMoney(await page.locator('[data-finance-summary="items"]').innerText()), Number(created.item_amount) || 0,
+    'filtered item amount should match the selected invoice');
+  await page.screenshot({ path: filteredMatchScreenshot, fullPage: true });
   await page.evaluate(() => {
     window.__billPrintCount = 0;
     window.__printedInvoice = null;
@@ -553,7 +604,7 @@ try {
   }, created.id);
   assert.deepEqual(afterPrintOnly, beforePrintOnly);
   if (process.env.CENTER_EDU_INVOICE_PDF) await page.pdf({ path: process.env.CENTER_EDU_INVOICE_PDF, format: 'A4', printBackground: true });
-  console.log(`PASS invoice UI: EasyUp brand settings; four print formats; A4 split duplicates two copies; Escape closes print options; print-only keeps the invoice unchanged and emits no bill write; class line, split payments, due dates, totals, create/edit/reload; screenshots=${brandScreenshot},${invoiceListScreenshot},${invoicePrintScreenshot},${printOnlyScreenshot},${printLayoutEvidencePrefix}`);
+  console.log(`PASS invoice UI: EasyUp brand settings; filtered invoice summary follows no-match, reset and matching server rows; four print formats; A4 split duplicates two copies; Escape closes print options; print-only keeps the invoice unchanged and emits no bill write; class line, split payments, due dates, totals, create/edit/reload; screenshots=${brandScreenshot},${invoiceListScreenshot},${filteredEmptyScreenshot},${filteredResetScreenshot},${filteredMatchScreenshot},${invoicePrintScreenshot},${printOnlyScreenshot},${printLayoutEvidencePrefix}`);
 } finally {
   await browser.close();
 }

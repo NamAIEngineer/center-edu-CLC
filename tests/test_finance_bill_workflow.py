@@ -312,6 +312,9 @@ class FinanceBillWorkflowTests(unittest.TestCase):
             "CENTER_EDU_TEST_BASE": f"http://127.0.0.1:{self.server.server_port}",
             "CENTER_EDU_TEST_PASSWORD": "test-invoice-admin-password",
             "CENTER_EDU_TEST_SCREENSHOT": str(screenshot),
+            "CENTER_EDU_BILL_SUMMARY_EMPTY_SCREENSHOT": str(artifact_dir / "invoice-summary-filter-empty.png"),
+            "CENTER_EDU_BILL_SUMMARY_RESET_SCREENSHOT": str(artifact_dir / "invoice-summary-filter-reset.png"),
+            "CENTER_EDU_BILL_SUMMARY_MATCH_SCREENSHOT": str(artifact_dir / "invoice-summary-filter-match.png"),
         })
         env.setdefault("CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX", str(artifact_dir / "invoice-layout"))
         result = subprocess.run(
@@ -319,8 +322,11 @@ class FinanceBillWorkflowTests(unittest.TestCase):
             env=env, text=True, capture_output=True, timeout=120,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("PASS invoice UI: EasyUp brand settings; four print formats", result.stdout)
+        self.assertIn("PASS invoice UI: EasyUp brand settings; filtered invoice summary follows no-match, reset and matching server rows", result.stdout)
         self.assertTrue(screenshot.is_file(), screenshot)
+        self.assertTrue(artifact_dir.joinpath("invoice-summary-filter-empty.png").is_file())
+        self.assertTrue(artifact_dir.joinpath("invoice-summary-filter-reset.png").is_file())
+        self.assertTrue(artifact_dir.joinpath("invoice-summary-filter-match.png").is_file())
         self.assertTrue(screenshot.with_name(f"{screenshot.stem}-view{screenshot.suffix}").is_file())
         for suffix in ("options-mobile.png", "a5-landscape.pdf", "a4-landscape.pdf", "a4-portrait.pdf", "a4-split.pdf"):
             self.assertTrue(artifact_dir.joinpath(f"invoice-layout-{suffix}").is_file(), suffix)
