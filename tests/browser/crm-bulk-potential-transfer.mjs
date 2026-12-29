@@ -87,11 +87,14 @@ try {
     await request(`/api/potential-customers/${rowLead.id}/followups`, { method: 'POST', body: {
       action_type: 'CALL', note: 'Lịch sử dòng cần giữ lại', outcome: 'Đã liên hệ',
     } });
+    const statusLead = await request('/api/potential-customers', { method: 'POST', body: {
+      full_name: 'Khách hủy tư vấn QA', phone: '0000000002', sale_owner_user_id: sale.id, branch_id: source.id,
+    } });
     const manager = await request('/api/staff', { method: 'POST', body: {
       fullname: 'CRM Manager Bulk QA', username: 'crm_bulk_manager_qa', email: 'crm-bulk-manager-qa@example.test',
       password: salePassword, branch_id: source.id, roles: ['Quản lý khách hàng tiềm năng'],
     } });
-    return { source, target, leads, rowLead, sale, targetSale, afterSale, manager };
+    return { source, target, leads, rowLead, statusLead, sale, targetSale, afterSale, manager };
   }, salePassword);
   assert.equal(fixture.leads.length, 2);
 
@@ -137,6 +140,38 @@ try {
   assert.equal(rowTransferred.followups.length, 1);
   await capture(adminPage, 'crm-row-transfer-after-save.png');
   await adminPage.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 5000 });
+
+  const rowStatus = rowLead.locator('.potential-status-toggle');
+  await rowStatus.waitFor();
+  await rowStatus.click();
+  const statusMenu = adminPage.getByRole('menu', { name: 'Đổi trạng thái Khách chuyển từng dòng QA' });
+  await statusMenu.waitFor();
+  assert.equal(await statusMenu.getByRole('menuitem', { name: 'Đã hủy tư vấn', exact: true }).count(), 1);
+  await capture(adminPage, 'crm-row-cancel-consultation-menu.png');
+  const statusUrl = `${base}/api/potential-customers/${fixture.rowLead.id}`;
+  await adminPage.route(statusUrl, async route => {
+    if (route.request().method() === 'POST') await new Promise(resolve => setTimeout(resolve, 250));
+    await route.continue();
+  });
+  const statusMutationResponse = adminPage.waitForResponse(response => response.url().endsWith(`/api/potential-customers/${fixture.rowLead.id}`) && response.request().method() === 'POST');
+  await statusMenu.getByRole('menuitem', { name: 'Đã hủy tư vấn', exact: true }).click();
+  await rowStatus.locator('.button-spinner').waitFor();
+  if (captureDir) {
+    mkdirSync(captureDir, { recursive: true });
+    await adminPage.screenshot({ path: join(captureDir, 'crm-row-cancel-consultation-saving.png'), fullPage: true, animations: 'disabled' });
+  }
+  const statusMutation = await statusMutationResponse;
+  await adminPage.unroute(statusUrl);
+  const statusMutationBody = await statusMutation.json();
+  assert.equal(statusMutationBody.ok, true, JSON.stringify(statusMutationBody));
+  assert.equal(statusMutationBody.data.status, 'LOST');
+  await adminPage.waitForFunction(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data.status === 'LOST', fixture.rowLead.id);
+  const cancelledRow = await adminPage.evaluate(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data, fixture.rowLead.id);
+  assert.equal(cancelledRow.status, 'LOST');
+  await rowLead.locator('.potential-status-toggle').waitFor({ state: 'detached' });
+  await adminPage.reload({ waitUntil: 'networkidle' });
+  assert.equal(await rowLead.getByText('Đã hủy tư vấn', { exact: true }).count(), 1, 'the cancelled status must persist after reload');
+  await capture(adminPage, 'crm-row-cancel-consultation-after-save.png');
 
   await adminPage.setViewportSize({ width: 390, height: 844 });
   await rowLead.locator('.potential-action-inline').click();
@@ -237,6 +272,7 @@ try {
   await managerPage.locator('#main-view:not([hidden])').waitFor();
   await managerPage.goto(`${base}/crm/potential/index`, { waitUntil: 'networkidle' });
   const managerRow = managerPage.locator('#screen table tbody tr').filter({ hasText: 'Khách chuyển từng dòng QA' });
+  assert.equal(await managerRow.locator('.potential-status-toggle').count(), 0, 'a CRM manager must not update another Sale owner status through the row shortcut');
   await managerRow.locator('.potential-action-inline').click();
   assert.equal(await managerPage.getByRole('menuitem', { name: 'Chuyển khách hàng', exact: true }).count(), 1);
   await managerPage.keyboard.press('Escape');
@@ -277,7 +313,24 @@ try {
   await saleRow.locator('.potential-action-inline').click();
   assert.equal(await salePage.getByRole('menuitem', { name: 'Sửa hồ sơ', exact: true }).count(), 0);
   assert.equal(await salePage.getByRole('menuitem', { name: 'Chuyển khách hàng', exact: true }).count(), 0);
+  assert.equal(await saleRow.locator('.potential-status-toggle').count(), 0, 'the previous Sale owner must not receive the status action after transfer');
   await capture(salePage, 'crm-bulk-transfer-sale-not-owner-actions.png');
+  const statusSaleRow = salePage.locator('#screen table tbody tr').filter({ hasText: fixture.statusLead.full_name });
+  await statusSaleRow.locator('.potential-status-toggle').waitFor();
+  await salePage.setViewportSize({ width: 390, height: 844 });
+  await statusSaleRow.locator('.potential-status-toggle').click();
+  const saleStatusMenu = salePage.getByRole('menu', { name: 'Đổi trạng thái Khách hủy tư vấn QA' });
+  await saleStatusMenu.waitFor();
+  const statusMenuBounds = await saleStatusMenu.boundingBox();
+  assert.ok(statusMenuBounds && statusMenuBounds.x >= 0 && statusMenuBounds.x + statusMenuBounds.width <= 390, `status menu fits mobile viewport: ${JSON.stringify(statusMenuBounds)}`);
+  await capture(salePage, 'crm-row-cancel-consultation-menu-mobile.png');
+  await saleStatusMenu.getByRole('menuitem', { name: 'Đã hủy tư vấn', exact: true }).click();
+  await salePage.waitForFunction(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data.status === 'LOST', fixture.statusLead.id);
+  const saleCancelled = await salePage.evaluate(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data, fixture.statusLead.id);
+  assert.equal(saleCancelled.status, 'LOST', 'the assigned Sale owner can cancel consultation for their own prospect');
+  await salePage.reload({ waitUntil: 'networkidle' });
+  assert.equal(await statusSaleRow.getByText('Đã hủy tư vấn', { exact: true }).count(), 1, 'Sale status change must persist after reload');
+  await capture(salePage, 'crm-row-cancel-consultation-after-save-mobile.png');
   const saleDenied = await salePage.evaluate(async id => {
     const results = [];
     for (const request of [
@@ -291,7 +344,7 @@ try {
   }, fixture.leads[0].id);
   assert.deepEqual(saleDenied, [403, 403, 403]);
   assert.deepEqual(errors, []);
-  console.log('PASS CRM/Sale prospect UI: row and bulk transfer, manager-only row action, Sale-scope CSV, old-owner care denial, mobile fit, loading, reload and retained care history');
+  console.log('PASS CRM/Sale prospect UI: row and bulk transfer, owner-scoped cancel-consultation status, manager-only transfer, Sale-scope CSV, old-owner care denial, mobile fit, loading, reload and retained care history');
   await saleContext.close();
 } finally {
   await browser?.close();

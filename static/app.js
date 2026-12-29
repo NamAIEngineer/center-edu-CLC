@@ -4669,19 +4669,22 @@ const POTENTIAL_ACTIONS=[
 ];
 let closeOpenPotentialActionMenu=()=>{};
 function canCarePotentialCustomer(customer){if(state.user?.role==='ADMIN')return true;if(customer?.sale_owner_user_id==null||customer?.sale_owner_user_id==='')return !String(customer?.sale_owner||'').trim();return String(customer.sale_owner_user_id)===String(state.user?.id);}
-function potentialActionMenu(trigger,customer){
+function potentialActionMenu(trigger,customer,mode='actions'){
   const wasOpen=trigger.getAttribute('aria-expanded')==='true';
   closeOpenPotentialActionMenu();
   if(wasOpen)return;
   const menu=document.createElement('div');
   menu.className='potential-action-menu';
   menu.setAttribute('role','menu');
-  menu.setAttribute('aria-label',`Thao tác với ${customer.full_name}`);
+  menu.setAttribute('aria-label',mode==='status'?`Đổi trạng thái ${customer.full_name}`:`Thao tác với ${customer.full_name}`);
   const permissionGroups=Array.isArray(state.user.permission_groups)?state.user.permission_groups:[];
   const canManageFinance=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&permissionGroups.includes('Quản lý tài chính'));
   const canCare=canCarePotentialCustomer(customer);
   const canTransfer=canManagePotentialCustomers();
-  const actions=POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history'||(action==='transfer'&&canTransfer))&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill'].includes(action))&&(action!=='transfer'||canTransfer));
+  const actions=mode==='status'
+    ? (canCare&&customer.status!=='LOST'?[['cancel','Đã hủy tư vấn']]:[])
+    : POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history'||(action==='transfer'&&canTransfer))&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill'].includes(action))&&(action!=='transfer'||canTransfer));
+  if(!actions.length)return;
   menu.innerHTML=actions.map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
   document.body.append(menu);
   const rect=trigger.getBoundingClientRect();
@@ -4707,7 +4710,7 @@ function potentialActionMenu(trigger,customer){
     const action=event.target.closest('[data-potential-action]')?.dataset.potentialAction;
     if(!action)return;
     close();
-    Promise.resolve(runPotentialAction(action,customer)).catch(err=>toast(err.message||'Không thể thực hiện thao tác.'));
+    Promise.resolve(runPotentialAction(action,customer,trigger)).catch(err=>toast(err.message||'Không thể thực hiện thao tác.'));
   });
   menu.querySelector('button')?.focus();
 }
@@ -4729,8 +4732,17 @@ function potentialScoreModal(customer){
   wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
   wrap.querySelector('form').onsubmit=async event=>{event.preventDefault();try{await api(`/api/potential-customers/${customer.id}`,{method:'POST',body:{test_score:event.currentTarget.elements.test_score.value,version:customer.version,updated_at:customer.updated_at}});wrap.remove();toast('Đã lưu điểm test');render();}catch(err){wrap.querySelector('.modal-error').textContent=err.message;}};
 }
-function runPotentialAction(action,customer){
+async function runPotentialAction(action,customer,trigger=null){
   const id=customer.id;
+  if(action==='cancel'){
+    const restore=trigger?startButtonLoading(trigger,'Đang cập nhật…'):()=>{};
+    try{
+      await api(`/api/potential-customers/${encodeURIComponent(id)}`,{method:'POST',body:{status:'LOST',version:customer.version,updated_at:customer.updated_at}});
+      toast('Đã hủy tư vấn');
+      render();
+    }finally{restore();}
+    return;
+  }
   if(action==='transfer'){
     document.dispatchEvent(new CustomEvent('center-edu:potential-transfer',{detail:{ids:[id]}}));
     return;
@@ -4766,7 +4778,7 @@ async function potentialCustomers(el){
     {label:'Tag',render:x=>`<span class="potential-tag">${esc(x.tag||'')}</span>`},
     {label:state.route==='/sale/potential/index'?'Khóa học Chăm sóc':'Khóa học chăm sóc',render:x=>esc(x.care_course||'0 Khóa học')},
     {label:'Khóa học quan tâm',render:x=>esc(x.interested_course||x.interest||'0 Khóa học')},
-    {label:'Trạng thái',render:x=>potentialStatusBadge(x.status,x.status==='CONVERTED'?'green':x.status==='LOST'?'red':x.status==='CONTACTED'?'orange':'')},
+    {label:'Trạng thái',render:x=>{const badge=potentialStatusBadge(x.status,x.status==='CONVERTED'?'green':x.status==='LOST'?'red':x.status==='CONTACTED'?'orange':'');return canEdit&&canCarePotentialCustomer(x)&&x.status!=='LOST'?`<button type="button" class="potential-status-toggle" data-id="${esc(x.id)}" aria-label="Trạng thái ${esc(x.full_name||'khách hàng')}: ${esc(potentialStatusLabel(x.status))}" aria-haspopup="menu" aria-expanded="false">${badge}<span aria-hidden="true" class="potential-status-caret">▾</span></button>`:badge;}},
     {label:'Hẹn test',render:x=>x.test_appointment?esc(formatDisplayDate(x.test_appointment)):'Chưa test'},
     {label:'Điểm test',render:x=>x.test_score==null?'Chưa test':esc(Number(x.test_score).toLocaleString('vi-VN'))},
     {label:'Học thử',render:x=>esc(x.trial_status||'Chưa đăng ký')},
@@ -4811,7 +4823,7 @@ async function potentialCustomers(el){
   };
   [500, 900, 1600].forEach((delay) => setTimeout(removeDuplicatePotentialPageSize, delay));
   attachServerTableFilters(el,tableId,['potential-query','potential-owner-filter','potential-assistant-filter','potential-filter-apply','potential-filter-clear'],'/api/potential-customers',v=>{const q=new URLSearchParams();if(saleRoute)q.set('scope','sale');if(v['potential-query'])q.set('q',v['potential-query']);if(v['potential-owner-filter'])q.set('sale_owner',v['potential-owner-filter']);if(v['potential-assistant-filter'])q.set('sale_assistant',v['potential-assistant-filter']);return q;},'potential-customers');
-  el.onclick=e=>{const toggle=e.target.closest('.potential-action-toggle'),detail=e.target.closest('.potential-detail');if(toggle){e.stopPropagation();const customer=list.find(row=>String(row.id)===toggle.dataset.id);if(customer)potentialActionMenu(toggle,customer);}else if(detail)potentialCustomerDetailModal(detail.dataset.id);};
+  el.onclick=e=>{const statusToggle=e.target.closest('.potential-status-toggle'),toggle=e.target.closest('.potential-action-toggle'),detail=e.target.closest('.potential-detail');if(statusToggle||toggle){e.stopPropagation();const trigger=statusToggle||toggle,customer=list.find(row=>String(row.id)===trigger.dataset.id);if(customer)potentialActionMenu(trigger,customer,statusToggle?'status':'actions');}else if(detail)potentialCustomerDetailModal(detail.dataset.id);};
 }
 async function potentialBranchOptions(){
   const scope=(await api('/api/branch-manager/scope')).data||{};
