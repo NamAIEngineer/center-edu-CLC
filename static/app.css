@@ -873,7 +873,7 @@ textarea {
 .material-toolbar input{flex:1;max-width:320px}
 .material-row-actions{white-space:nowrap}
 .material-row-actions button+button{margin-left:6px}
-.attendance-roster-card select{min-width:145px;max-width:230px}
+.attendance-roster-card select{min-width:145px;max-width:230px;min-height:40px;padding:8px 10px;border:1px solid #d9deea;border-radius:9px;background:#fff;color:var(--ink);font:inherit}
 .attendance-roster-card .table-wrap table{min-width:820px;table-layout:auto}
 .attendance-roster-card .table-wrap th:first-child,.attendance-roster-card .table-wrap td:first-child{min-width:145px;white-space:nowrap}
 @media(max-width:600px){
