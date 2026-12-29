@@ -1587,14 +1587,17 @@ async function crmDiscountModal(spec, record=null, onSaved){
       note:form.elements.note.value.trim(),apply_type:form.elements.apply_type.value,...(form.elements.field_8?{field_8:form.elements.field_8.value.trim()}:{}),center_name:selectedCenter,
       status:form.querySelector('[name="status"]:checked')?.value||'Hoạt động',
     };
+    if(giftPicker?.open)giftPicker.open=false;
     const submit=form.querySelector('[type="submit"]'),restore=startButtonLoading(submit,'Đang lưu…');
     errorNode.textContent='';
+    errorNode.dataset.localRequestFeedback='true';
     try{
       const url=record?`/api/generated/screens/${encodeURIComponent(record.id)}`:'/api/generated/screens';
       await api(url,{method:'POST',body:{route:spec.route,data:clean}});
       close();toast(record?'Đã cập nhật ưu đãi':'Đã tạo ưu đãi');
       if(onSaved)onSaved();else render();
     }catch(error){errorNode.textContent=error.message||'Không thể lưu ưu đãi.';restore();}
+    finally{delete errorNode.dataset.localRequestFeedback;}
   });
   queueMicrotask(()=>form.elements.code.focus());
 }

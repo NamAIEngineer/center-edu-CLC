@@ -20,7 +20,15 @@ page.setDefaultTimeout(10000);
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-const shot = name => page.screenshot({ path: path.join(evidence, name), fullPage: true });
+const settleModalMotion = () => page.waitForFunction(() => {
+  const layers = [...document.querySelectorAll('.modal-backdrop, .modal-backdrop .modal')];
+  return layers.every(layer => getComputedStyle(layer).opacity === '1'
+    && layer.getAnimations().every(animation => animation.playState === 'finished'));
+});
+const shot = async name => {
+  await settleModalMotion();
+  await page.screenshot({ path: path.join(evidence, name), fullPage: true });
+};
 const waitForFeedbackToSettle = () => page.locator('#request-feedback').waitFor({ state: 'hidden', timeout: 3000 });
 
 try {
@@ -124,19 +132,39 @@ try {
 
   let releaseRequest;
   let createPayload;
+  let createAttempt = 0;
   let requestStarted;
   const started = new Promise(resolve => { requestStarted = resolve; });
   const gate = new Promise(resolve => { releaseRequest = resolve; });
   await page.route('**/api/generated/screens', async route => {
-    if (route.request().method() === 'POST') { createPayload=route.request().postDataJSON(); requestStarted(); await gate; }
+    if (route.request().method() === 'POST') {
+      createAttempt += 1;
+      createPayload = route.request().postDataJSON();
+      if (createAttempt === 1) {
+        await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { message: 'Lỗi lưu QA có chủ ý.' } }) });
+        return;
+      }
+      requestStarted();
+      await gate;
+    }
     return route.continue();
   });
+  const submit = modal.getByRole('button', { name: 'Tạo mới' });
+  await submit.click();
+  await modal.locator('.crm-discount-error').getByText('Lỗi lưu QA có chủ ý.').waitFor();
+  assert.equal(await submit.isDisabled(), false, 'a failed save should restore the submit control');
+  assert.equal(await page.locator('#request-feedback').isVisible(), false, 'a locally rendered save error should not be duplicated by the global toast');
+  assert.equal(await modal.locator('.crm-discount-gift-picker').evaluate(node => node.open), false, 'the gift picker should remain closed after a failed save');
+  assert.equal(await modal.locator('[name="name"]').inputValue(), 'Ưu đãi kiểm thử giao diện', 'failed save should preserve form values');
+  assert.equal(await modal.locator('[name="item_detail"]:checked').count(), 2, 'failed save should preserve selected gifts');
+  await shot('05-save-error-retry.png');
   const responsePromise = page.waitForResponse(response => response.url().includes('/api/generated/screens') && response.request().method() === 'POST');
-  await modal.getByRole('button', { name: 'Tạo mới' }).click();
+  await submit.click();
   await started;
-  const submit = modal.getByRole('button', { name: /Đang lưu/ });
-  await submit.locator('.button-spinner').waitFor();
-  assert.equal(await submit.isDisabled(), true, 'save must prevent duplicate submissions while waiting');
+  const pendingSubmit = modal.getByRole('button', { name: /Đang lưu/ });
+  await pendingSubmit.locator('.button-spinner').waitFor();
+  assert.equal(await pendingSubmit.isDisabled(), true, 'save must prevent duplicate submissions while waiting');
+  assert.equal(await modal.locator('.crm-discount-gift-picker').evaluate(node => node.open), false, 'the gift picker should close while the save request is pending');
   await shot('05-saving.png');
   releaseRequest();
   const response = await responsePromise;
@@ -227,13 +255,14 @@ try {
   assert.ok(await mobileModal.getByRole('button', { name: 'Tạo mới' }).isVisible());
   await shot('11-create-form-mobile.png');
   const mobileSave = mobileModal.getByRole('button', { name: 'Tạo mới' });
-  const mobileScrollState = await mobileModal.evaluate(node => ({ scrollHeight: node.scrollHeight, clientHeight: node.clientHeight }));
+  const mobileScrollArea = mobileModal.locator('.crm-discount-body');
+  const mobileScrollState = await mobileScrollArea.evaluate(node => ({ scrollHeight: node.scrollHeight, clientHeight: node.clientHeight }));
   assert.ok(mobileScrollState.scrollHeight > mobileScrollState.clientHeight, 'the full mobile form should scroll inside the dialog');
-  await mobileModal.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  await mobileScrollArea.evaluate(node => { node.scrollTop = node.scrollHeight; });
   await mobileModal.getByRole('group', { name: 'Trạng thái' }).waitFor();
   const saveBox = await mobileSave.boundingBox();
   assert.ok(saveBox && saveBox.y >= 0 && saveBox.y + saveBox.height <= 844, 'mobile save action must be reachable inside the viewport');
-  assert.ok(await mobileModal.evaluate(node => node.scrollTop > 0), 'long mobile forms should scroll inside the dialog');
+  assert.ok(await mobileScrollArea.evaluate(node => node.scrollTop > 0), 'long mobile forms should scroll inside the dialog');
   await shot('12-create-form-mobile-bottom.png');
   await mobileModal.locator('.crm-discount-cancel').click();
 
@@ -241,7 +270,7 @@ try {
   console.log(JSON.stringify({
     status: 'PASS',
     route: '/crm/discount',
-    actions: ['single localized first-run create action', 'demo-matched create/edit fields with customer-facing labels', 'demo-format date fields and date-order validation', 'auto-generated promo code', 'gift selection and auto-calculated editable value', 'mode-specific status radios', 'loading state', 'create', 'reload persistence', 'Dùng chung and status persistence after reload', 'pause status update', 'mobile layout'],
+    actions: ['single localized first-run create action', 'demo-matched create/edit fields with customer-facing labels', 'demo-format date fields and date-order validation', 'auto-generated promo code', 'gift selection and auto-calculated editable value', 'mode-specific status radios', 'failed-save feedback and retry with values preserved', 'loading state and duplicate-submit protection', 'create', 'reload persistence', 'Dùng chung and status persistence after reload', 'pause status update', 'mobile layout'],
     screenshots: fs.readdirSync(evidence).filter(name => name.endsWith('.png')),
   }));
 } finally {
