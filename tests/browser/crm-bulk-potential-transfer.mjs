@@ -35,7 +35,7 @@ const capture = async (page, name) => {
     window.scrollTo(0, 0);
     requestAnimationFrame(() => requestAnimationFrame(resolve));
   }));
-  await page.screenshot({ path: join(captureDir, name), fullPage: true });
+  await page.screenshot({ path: join(captureDir, name), fullPage: true, animations: 'disabled' });
 };
 
 try {
@@ -81,11 +81,17 @@ try {
     for (const lead of leads) await request(`/api/potential-customers/${lead.id}/followups`, { method: 'POST', body: {
       action_type: 'CALL', note: 'Lịch sử chăm sóc cần giữ lại', outcome: 'Đã liên hệ',
     } });
+    const rowLead = await request('/api/potential-customers', { method: 'POST', body: {
+      full_name: 'Khách chuyển từng dòng QA', phone: '0000000001', sale_owner_user_id: sale.id, branch_id: source.id,
+    } });
+    await request(`/api/potential-customers/${rowLead.id}/followups`, { method: 'POST', body: {
+      action_type: 'CALL', note: 'Lịch sử dòng cần giữ lại', outcome: 'Đã liên hệ',
+    } });
     const manager = await request('/api/staff', { method: 'POST', body: {
       fullname: 'CRM Manager Bulk QA', username: 'crm_bulk_manager_qa', email: 'crm-bulk-manager-qa@example.test',
       password: salePassword, branch_id: source.id, roles: ['Quản lý khách hàng tiềm năng'],
     } });
-    return { source, target, leads, sale, targetSale, afterSale, manager };
+    return { source, target, leads, rowLead, sale, targetSale, afterSale, manager };
   }, salePassword);
   assert.equal(fixture.leads.length, 2);
 
@@ -107,6 +113,52 @@ try {
   await adminPage.goto(`${base}/crm/potential/index`, { waitUntil: 'networkidle' });
   const transferButton = adminPage.getByRole('button', { name: /Chuyển khách hàng/ });
   await transferButton.waitFor();
+  const rowLead = adminPage.locator('#screen table tbody tr').filter({ hasText: 'Khách chuyển từng dòng QA' });
+  await rowLead.locator('.potential-action-inline').click();
+  const rowMenu = adminPage.getByRole('menu', { name: /Khách chuyển từng dòng QA/ });
+  await rowMenu.waitFor();
+  const rowTransferAction = rowMenu.getByRole('menuitem', { name: 'Chuyển khách hàng', exact: true });
+  assert.equal(await rowTransferAction.count(), 1, 'CRM managers should have a row-level transfer action');
+  await capture(adminPage, 'crm-row-transfer-menu.png');
+  await rowTransferAction.click();
+  const rowTransferDialog = adminPage.getByRole('dialog', { name: 'Chuyển khách hàng' });
+  await rowTransferDialog.waitFor();
+  const preselected = rowTransferDialog.locator('[data-transfer-selected] option');
+  assert.equal(await preselected.count(), 1, 'the row action should preselect exactly one prospect');
+  assert.equal(await preselected.first().getAttribute('value'), String(fixture.rowLead.id));
+  await rowTransferDialog.locator('[name=sale_owner_user_id]').selectOption(String(fixture.targetSale.id));
+  await rowTransferDialog.locator('[name=branch_id]').selectOption(String(fixture.target.id));
+  await capture(adminPage, 'crm-row-transfer-prefilled.png');
+  await rowTransferDialog.getByRole('button', { name: 'Lưu' }).click();
+  await rowTransferDialog.waitFor({ state: 'detached' });
+  const rowTransferred = await adminPage.evaluate(async id => (await window.CenterEdu.api(`/api/potential-customers/${id}`)).data, fixture.rowLead.id);
+  assert.equal(rowTransferred.sale_owner_user_id, fixture.targetSale.id);
+  assert.equal(rowTransferred.branch_id, fixture.target.id);
+  assert.equal(rowTransferred.followups.length, 1);
+  await capture(adminPage, 'crm-row-transfer-after-save.png');
+  await adminPage.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 5000 });
+
+  await adminPage.setViewportSize({ width: 390, height: 844 });
+  await rowLead.locator('.potential-action-inline').click();
+  const mobileRowMenu = adminPage.getByRole('menu', { name: /Khách chuyển từng dòng QA/ });
+  const mobileRowTransfer = mobileRowMenu.getByRole('menuitem', { name: 'Chuyển khách hàng', exact: true });
+  await mobileRowTransfer.waitFor();
+  const mobileMenuBox = await adminPage.locator('.potential-action-menu').boundingBox();
+  assert.ok(mobileMenuBox && mobileMenuBox.x >= 0 && mobileMenuBox.x + mobileMenuBox.width <= 390, `row menu fits mobile viewport: ${JSON.stringify(mobileMenuBox)}`);
+  await capture(adminPage, 'crm-row-transfer-menu-mobile.png');
+  await mobileRowTransfer.click();
+  const mobileRowTransferDialog = adminPage.getByRole('dialog', { name: 'Chuyển khách hàng' });
+  await mobileRowTransferDialog.waitFor();
+  assert.equal(await mobileRowTransferDialog.locator('[data-transfer-selected] option').count(), 1);
+  const mobileDialogBounds = await mobileRowTransferDialog.boundingBox();
+  const mobileSaveBounds = await mobileRowTransferDialog.getByRole('button', { name: 'Lưu thay đổi' }).boundingBox();
+  assert.ok(mobileDialogBounds && mobileDialogBounds.width <= 390 && mobileDialogBounds.x >= 0, `transfer dialog fits mobile width: ${JSON.stringify(mobileDialogBounds)}`);
+  assert.ok(mobileSaveBounds && mobileSaveBounds.x + mobileSaveBounds.width <= 390, `mobile save action remains reachable: ${JSON.stringify(mobileSaveBounds)}`);
+  await capture(adminPage, 'crm-row-transfer-prefilled-mobile.png');
+  await mobileRowTransferDialog.getByRole('button', { name: 'Hủy' }).click();
+  await mobileRowTransferDialog.waitFor({ state: 'detached' });
+  await adminPage.setViewportSize({ width: 1440, height: 900 });
+
   await capture(adminPage, 'crm-bulk-transfer-list.png');
   await transferButton.click();
   const dialog = adminPage.getByRole('dialog', { name: 'Chuyển khách hàng' });
@@ -184,6 +236,10 @@ try {
   await managerPage.locator('button[type=submit]').click();
   await managerPage.locator('#main-view:not([hidden])').waitFor();
   await managerPage.goto(`${base}/crm/potential/index`, { waitUntil: 'networkidle' });
+  const managerRow = managerPage.locator('#screen table tbody tr').filter({ hasText: 'Khách chuyển từng dòng QA' });
+  await managerRow.locator('.potential-action-inline').click();
+  assert.equal(await managerPage.getByRole('menuitem', { name: 'Chuyển khách hàng', exact: true }).count(), 1);
+  await managerPage.keyboard.press('Escape');
   await managerPage.getByRole('button', { name: /Chuyển khách hàng/ }).click();
   const managerDialog = managerPage.getByRole('dialog', { name: 'Chuyển khách hàng' });
   await managerDialog.waitFor();
@@ -220,6 +276,7 @@ try {
   const saleRow = salePage.locator('#screen table tbody tr').filter({ hasText: fixture.leads[0].full_name });
   await saleRow.locator('.potential-action-inline').click();
   assert.equal(await salePage.getByRole('menuitem', { name: 'Sửa hồ sơ', exact: true }).count(), 0);
+  assert.equal(await salePage.getByRole('menuitem', { name: 'Chuyển khách hàng', exact: true }).count(), 0);
   await capture(salePage, 'crm-bulk-transfer-sale-not-owner-actions.png');
   const saleDenied = await salePage.evaluate(async id => {
     const results = [];
@@ -234,7 +291,7 @@ try {
   }, fixture.leads[0].id);
   assert.deepEqual(saleDenied, [403, 403, 403]);
   assert.deepEqual(errors, []);
-  console.log('PASS CRM/Sale prospect UI: ID-based transfer on both routes, Sale-scope CSV, old-owner care denial, mobile fit, loading, reload and retained care history');
+  console.log('PASS CRM/Sale prospect UI: row and bulk transfer, manager-only row action, Sale-scope CSV, old-owner care denial, mobile fit, loading, reload and retained care history');
   await saleContext.close();
 } finally {
   await browser?.close();

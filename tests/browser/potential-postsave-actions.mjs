@@ -205,7 +205,7 @@ try {
   assert.match(await detailModal.innerText(), /Phụ huynh hai QA/);
   await detailModal.locator('.close-modal').click();
   await page.setViewportSize({ width: 390, height: 844 });
-  await menu('Sửa hồ sơ');
+  await menu('Sửa thông tin');
   const editProfile = page.locator('.modal-backdrop').filter({ hasText: 'Sửa khách hàng tiềm năng' });
   await editProfile.waitFor({ state: 'visible' });
   const mobileProfileLayout = await editProfile.locator('.modal').evaluate(modal => {
@@ -239,7 +239,7 @@ try {
 
   await row.locator('.potential-action-inline').click();
   const actionLabels = await page.getByRole('menu', { name: 'Thao tác với Khách thử sau lưu' }).getByRole('menuitem').allTextContents();
-  for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Tạo hợp đồng','Đăng ký chờ lớp','Tạo hóa đơn đóng trước','Lịch sử cuộc gọi','Sửa hồ sơ','Xóa hồ sơ']) assert.ok(actionLabels.includes(expected), expected);
+  for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Chuyển khách hàng','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Tạo hợp đồng','Đăng ký chờ lớp','Tạo hóa đơn đóng trước','Lịch sử cuộc gọi','Sửa thông tin','Xóa hồ sơ']) assert.ok(actionLabels.includes(expected), expected);
   await capture(page, '01-admin-post-save-actions.png');
   await shot(page, 'post-save-actions-desktop.png');
   await page.keyboard.press('Escape');
@@ -433,7 +433,7 @@ try {
   assert.match(await page.locator('.modal-backdrop').last().innerText(), /Đã gọi xác nhận/);
   await close();
 
-  await menu('Sửa hồ sơ');
+  await menu('Sửa thông tin');
   await page.locator('.modal-backdrop').filter({ hasText: 'Sửa khách hàng tiềm năng' }).waitFor();
   await close();
   await page.evaluate(async branchId => window.CenterEdu.api('/api/staff', { method: 'POST', body: {
@@ -468,7 +468,8 @@ try {
   await saleRow.locator('.potential-action-inline').click();
   const saleMenu = salePage.getByRole('menu', { name: 'Thao tác với Khách Sale tự tạo' });
   const saleActions = await saleMenu.getByRole('menuitem').allTextContents();
-  for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Đăng ký chờ lớp','Lịch sử cuộc gọi','Sửa hồ sơ','Xóa hồ sơ']) assert.ok(saleActions.includes(expected), `Sale CRM action missing: ${expected}`);
+  for (const expected of ['Thêm lịch sử chăm sóc nhanh','Lịch sử chăm sóc','Đăng ký học thử','Thêm lịch hẹn test','Thêm điểm test','Đăng ký chờ lớp','Lịch sử cuộc gọi','Sửa thông tin','Xóa hồ sơ']) assert.ok(saleActions.includes(expected), `Sale CRM action missing: ${expected}`);
+  assert.ok(!saleActions.includes('Chuyển khách hàng'), 'Sale must not receive the manager-only transfer action');
   assert.equal(saleActions.includes('Tạo hợp đồng'), false, 'Sale cannot create contracts without a higher permission group');
   assert.equal(saleActions.includes('Tạo hóa đơn đóng trước'), false, 'Sale cannot create invoices without the finance permission group');
   await capture(salePage, '11-sale-created-customer-actions.png');

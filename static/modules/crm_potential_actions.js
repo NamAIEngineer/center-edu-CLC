@@ -11,7 +11,7 @@ function transferErrorMessage(error) {
   return 'Không thể kết nối để chuyển khách hàng. Kiểm tra mạng và thử lại.';
 }
 
-async function transferModal(centerEdu) {
+async function transferModal(centerEdu, initialIds = []) {
   const [customerPayload, staffPayload, scopePayload] = await Promise.all([
     centerEdu.api('/api/potential-customers'),
     centerEdu.api('/api/crm/sale-owners'),
@@ -57,6 +57,15 @@ async function transferModal(centerEdu) {
     wrap.querySelector('[data-transfer-count]').textContent = `${selected.options.length} / 900`;
     save.disabled = selected.options.length === 0;
   };
+  const requestedIds = new Set((Array.isArray(initialIds) ? initialIds : []).map(id => String(id)).filter(Boolean));
+  [...source.options].forEach(option => {
+    if (!requestedIds.has(String(option.value))) return;
+    option.selected = false;
+    selected.append(option);
+    requestedIds.delete(String(option.value));
+  });
+  updateCount();
+  if (requestedIds.size) error.textContent = 'Một số hồ sơ không còn khả dụng. Hãy tải lại danh sách rồi thử lại.';
   wrap.querySelector('[data-transfer-search]').addEventListener('input', event => {
     const needle = event.target.value.toLocaleLowerCase('vi');
     [...source.options].forEach(option => { option.hidden = !option.text.toLocaleLowerCase('vi').includes(needle); });
@@ -109,17 +118,25 @@ export function register(centerEdu = globalThis.CenterEdu) {
   if (!centerEdu || document.documentElement.dataset.crmPotentialActionsBound) return;
   document.documentElement.dataset.crmPotentialActionsBound = 'true';
   let openingTransfer = false;
+  const openTransfer = async (ids = [], trigger = null) => {
+    if (openingTransfer) return;
+    openingTransfer = true;
+    const button = trigger || document.querySelector('.transfer-potential');
+    const stopLoading = button ? setActionPending(button, button, 'Đang tải…') : () => {};
+    try { await transferModal(centerEdu, ids); }
+    catch (failure) { centerEdu.toast?.(transferErrorMessage(failure)); }
+    finally { stopLoading(); openingTransfer = false; }
+  };
+  document.addEventListener('center-edu:potential-transfer', event => {
+    if (!['/crm/potential/index', '/sale/potential/index'].includes(location.pathname)) return;
+    void openTransfer(event.detail?.ids || []);
+  });
   document.addEventListener('click', async event => {
     if (!['/crm/potential/index', '/sale/potential/index'].includes(location.pathname)) return;
     const button = event.target.closest('.transfer-potential');
     if (!button) return;
-    if (openingTransfer) return;
     event.preventDefault();
-    openingTransfer = true;
-    const stopLoading = setActionPending(button, button, 'Đang tải…');
-    try { await transferModal(centerEdu); }
-    catch (failure) { centerEdu.toast?.(transferErrorMessage(failure)); }
-    finally { stopLoading(); openingTransfer = false; }
+    void openTransfer([], button);
   });
   const style = document.createElement('style');
   style.textContent = '.potential-transfer-modal{display:flex;flex-direction:column;width:min(1050px,94vw);max-height:min(90vh,900px);overflow:hidden}.potential-transfer-modal form{display:flex;flex:1 1 auto;flex-direction:column;min-height:0}.potential-transfer-fields{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain}.potential-transfer-footer{flex:0 0 auto;padding-top:12px;margin-top:12px;border-top:1px solid #e8ebf2;background:#fff}.potential-transfer-footer .form-actions{margin-top:0}.potential-transfer-footer .modal-error:empty{display:none}.potential-transfer-lists{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:20px;margin-bottom:24px}.potential-transfer-lists select{width:100%;min-width:0;border:1px solid #ebedf2;border-radius:3px;padding:6px;background:white;color:#575962}.potential-transfer-lists input{height:35px;border-radius:4px}.potential-transfer-list-actions{display:flex;flex-direction:column;justify-content:center;gap:10px}.potential-transfer-lists label{min-width:0;font-weight:400}.potential-transfer-modal .form-grid select,.potential-transfer-modal .form-grid input{height:38px;border-radius:4px}.potential-transfer-modal .form-grid label{font-weight:400}@media(max-width:650px){.potential-transfer-modal{width:min(94vw,520px);padding:18px;max-height:92vh}.potential-transfer-lists{grid-template-columns:minmax(0,1fr);gap:10px}.potential-transfer-list-actions{flex-direction:row}.potential-transfer-lists select{height:140px}.potential-transfer-modal .form-actions{flex-wrap:wrap}}@media(prefers-reduced-motion:reduce){.potential-transfer-modal .button-spinner{animation:none}}';

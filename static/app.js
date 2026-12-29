@@ -4661,10 +4661,11 @@ function potentialInsightsMarkup(summary = {}) {
 
 const POTENTIAL_ACTIONS=[
   ['followup','Thêm lịch sử chăm sóc nhanh'],['history','Lịch sử chăm sóc'],
+  ['transfer','Chuyển khách hàng'],
   ['trial','Đăng ký học thử'],['appointment','Thêm lịch hẹn test'],
   ['score','Thêm điểm test'],['contract','Tạo hợp đồng','/finance/contract'],
   ['pending','Đăng ký chờ lớp'],['bill','Tạo hóa đơn đóng trước'],
-  ['calls','Lịch sử cuộc gọi'],['edit','Sửa hồ sơ'],['delete','Xóa hồ sơ'],
+  ['calls','Lịch sử cuộc gọi'],['edit','Sửa thông tin'],['delete','Xóa hồ sơ'],
 ];
 let closeOpenPotentialActionMenu=()=>{};
 function canCarePotentialCustomer(customer){if(state.user?.role==='ADMIN')return true;if(customer?.sale_owner_user_id==null||customer?.sale_owner_user_id==='')return !String(customer?.sale_owner||'').trim();return String(customer.sale_owner_user_id)===String(state.user?.id);}
@@ -4679,7 +4680,8 @@ function potentialActionMenu(trigger,customer){
   const permissionGroups=Array.isArray(state.user.permission_groups)?state.user.permission_groups:[];
   const canManageFinance=state.user.role==='ADMIN'||(state.user.role==='STAFF'&&permissionGroups.includes('Quản lý tài chính'));
   const canCare=canCarePotentialCustomer(customer);
-  const actions=POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history')&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill'].includes(action)));
+  const canTransfer=canManagePotentialCustomers();
+  const actions=POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history'||(action==='transfer'&&canTransfer))&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill'].includes(action))&&(action!=='transfer'||canTransfer));
   menu.innerHTML=actions.map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
   document.body.append(menu);
   const rect=trigger.getBoundingClientRect();
@@ -4729,6 +4731,10 @@ function potentialScoreModal(customer){
 }
 function runPotentialAction(action,customer){
   const id=customer.id;
+  if(action==='transfer'){
+    document.dispatchEvent(new CustomEvent('center-edu:potential-transfer',{detail:{ids:[id]}}));
+    return;
+  }
   if(action==='followup')return potentialFollowupModal(id);
   if(action==='history')return potentialCustomerDetailModal(id);
   if(action==='trial')return trialModal(customer);
