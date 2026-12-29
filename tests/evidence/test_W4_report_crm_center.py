@@ -61,12 +61,20 @@ class W4ReportCrmCenterTest(unittest.TestCase):
 
     def test_finance_backed_rows_use_vietnamese_customer_labels(self) -> None:
         contract = self.service.report_engine_v2.run("/report/crm/contract/index", limit=1)
-        bill = self.service.report_engine_v2.run("/report/crm/bill/index", limit=1)
+        bill = self.service.report_engine_v2.run(
+            "/report/crm/bill/index", filters={"q": "HD-005"}, limit=1,
+        )
+        unlinked_bill = self.service.report_engine_v2.run(
+            "/report/crm/bill/index", filters={"q": "Fixture tổng hợp"}, limit=1,
+        )
         self.assertTrue(contract["rows"])
         self.assertTrue(bill["rows"])
+        self.assertTrue(unlinked_bill["rows"])
         self.assertIn(contract["rows"][0]["o_tuong_kh"], {"Học viên đang học", "Khách hàng tiềm năng"})
         self.assertNotIn(contract["rows"][0]["ma_hop_ong"], {"DEMO-CONTRACT-005"})
+        self.assertEqual(bill["rows"][0]["ma_hop_ong"], "HD-005")
         self.assertEqual(bill["rows"][0]["khach_hang"], "Võ Ngọc Mai")
+        self.assertEqual(unlinked_bill["rows"][0]["khach_hang"], "Fixture tổng hợp")
         self.assertNotIn("Demo Customer", json.dumps(bill, ensure_ascii=False))
         self.assertNotIn("Academic Team", json.dumps(bill, ensure_ascii=False))
         self.assertNotIn("Center Administrator", json.dumps(contract, ensure_ascii=False))

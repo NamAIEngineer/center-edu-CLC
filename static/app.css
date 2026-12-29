@@ -350,14 +350,122 @@ textarea {
   .filter-strip { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
 
-/* Finance student filters carry long date/status names; give each control a
-   full-width row on phones so its visible placeholder stays distinguishable. */
+/* Finance student/debt filters keep their desktop grid, but collapse the long
+   mobile filter set into one native, keyboard-accessible disclosure. */
+#screen [data-report-debt-layout] [data-finance-filter-disclosure] {
+  display: block;
+  grid-column: 1 / -1;
+  width: 100%;
+}
+#screen [data-report-debt-layout] [data-finance-filter-disclosure] > summary {
+  display: none;
+}
+#screen [data-report-debt-layout] .finance-report-filter-fields {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 9px;
+  align-items: center;
+}
+#screen [data-report-debt-layout] .finance-report-filter-fields > label {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0;
+  font-size: 0;
+}
+#screen [data-report-debt-layout] .finance-report-filter-fields > label :is(input, select) {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: 36px;
+  box-sizing: border-box;
+  font-size: 12px;
+  color: #56657d;
+  border: 1px solid #dfe5ee;
+  border-radius: 4px;
+  background: #fff;
+}
+@media (min-width: 901px) and (max-width: 1150px) {
+  #screen [data-report-debt-layout] .finance-report-filter-fields {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 651px) and (max-width: 900px) {
+  #screen [data-report-debt-layout] .finance-report-filter-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 @media (max-width: 480px) {
   #screen [data-report-debt-layout] > [data-report-filter-shell] {
     grid-template-columns: minmax(0, 1fr);
   }
   #screen [data-report-debt-layout] [data-report-filter-actions] {
     grid-column: 1 / -1 !important;
+  }
+}
+@media (max-width: 650px) {
+  #screen [data-report-debt-layout] [data-finance-filter-disclosure] {
+    display: block;
+    grid-column: 1 / -1;
+    width: 100%;
+    border: 1px solid #dfe6f1;
+    border-radius: 8px;
+    background: #fff;
+    overflow: clip;
+  }
+  #screen [data-report-debt-layout] [data-finance-filter-disclosure] > summary {
+    display: flex;
+    min-height: 46px;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    color: #24334c;
+    cursor: pointer;
+    list-style: none;
+  }
+  #screen [data-report-debt-layout] [data-finance-filter-disclosure] > summary::-webkit-details-marker {
+    display: none;
+  }
+  #screen [data-report-debt-layout] .finance-report-filter-title {
+    font-weight: 600;
+  }
+  #screen [data-report-debt-layout] .finance-report-filter-count {
+    flex: 1 1 auto;
+    color: #75839a;
+    font-size: 12px;
+  }
+  #screen [data-report-debt-layout] .finance-report-filter-chevron {
+    color: #64748b;
+    transition: transform .16s ease;
+  }
+  #screen [data-report-debt-layout] [data-finance-filter-disclosure][open] .finance-report-filter-chevron {
+    transform: rotate(180deg);
+  }
+  #screen [data-report-debt-layout] .finance-report-filter-fields {
+    display: none;
+  }
+  #screen [data-report-debt-layout] [data-finance-filter-disclosure][open] .finance-report-filter-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 9px;
+    padding: 0 10px 10px;
+  }
+  #screen [data-report-debt-layout] .finance-report-filter-fields > label {
+    font-size: 12px;
+    line-height: 1.35;
+    color: #334155;
+  }
+  #screen [data-report-debt-layout] .finance-report-filter-fields > label :is(input, select) {
+    margin-top: 5px;
+    font-size: 14px;
+  }
+  #screen [data-report-debt-layout] [data-finance-filter-disclosure]:not([open]) .finance-report-filter-fields {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #screen [data-report-debt-layout] .finance-report-filter-chevron {
+    transition: none;
   }
 }
 

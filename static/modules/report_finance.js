@@ -44,6 +44,7 @@ export const financeReportScope = {
 // 51 learners, revenue tracking '‹ 1 2 ›' with 10 body rows -> 10 rows per page.
 // Routes whose reference form shows a "Lọc" button (reference-inventory.json buttons).
 const FINANCE_FILTER_BUTTON_ROUTES = new Set(['/report/finance/payment/index']);
+const COMPACT_FINANCE_FILTER_ROUTES = new Set(['/report/finance/debt', '/report/finance/student_finance']);
 const REVENUE_CENTER_MONTH_ROUTES = new Set([
   '/report/finance/revenue_center/by_month/center/index',
   '/report/finance/revenue_center/by_month/sale_team/index',
@@ -501,11 +502,44 @@ function repairFinanceControls(screen, filterDefs, activeFilters = {}, route = '
     return wrapper;
   });
   const before = filterControlSignature(strip);
+  let controlHost = strip;
+  if (COMPACT_FINANCE_FILTER_ROUTES.has(route) && filterDefs.length >= 10) {
+    let disclosure = strip.querySelector(':scope > [data-finance-filter-disclosure]');
+    if (!disclosure) {
+      disclosure = document.createElement('details');
+      disclosure.className = 'finance-report-filter-disclosure';
+      disclosure.dataset.financeFilterDisclosure = '';
+      const summary = document.createElement('summary');
+      summary.innerHTML = '<span class="finance-report-filter-title">Bộ lọc</span><span class="finance-report-filter-count" data-finance-filter-count></span><span class="finance-report-filter-chevron" aria-hidden="true">⌄</span>';
+      const fields = document.createElement('div');
+      fields.className = 'finance-report-filter-fields';
+      disclosure.append(summary, fields);
+      const anchor = strip.querySelector('[data-report-filter-actions]') || strip.querySelector(':scope > button');
+      disclosure.open = screen._financeReportRoute === route && typeof screen._financeFilterDisclosureOpen === 'boolean'
+        ? screen._financeFilterDisclosureOpen
+        : !window.matchMedia('(max-width: 650px)').matches;
+      disclosure.addEventListener('toggle', () => { screen._financeFilterDisclosureOpen = disclosure.open; });
+      strip.insertBefore(disclosure, anchor);
+    }
+    controlHost = disclosure.querySelector('.finance-report-filter-fields') || disclosure;
+  }
   strip.querySelectorAll('input,select,textarea').forEach(control => (control.closest('label') || control).remove());
-  const actionAnchor = strip.querySelector('[data-report-filter-actions]') || strip.querySelector(':scope > button');
-  controls.forEach(wrapper => strip.insertBefore(wrapper, actionAnchor));
+  controls.forEach(wrapper => controlHost.append(wrapper));
   const after = filterControlSignature(strip);
   if (before !== after) strip.dataset.financeControls = after;
+  const disclosure = strip.querySelector(':scope > [data-finance-filter-disclosure]');
+  if (disclosure) {
+    const activeCount = filterDefs.reduce((total, filter, index) => {
+      const name = String(filter.name || `filter_${index + 1}`).replace(/[^A-Za-z0-9_-]/g, '_');
+      const value = String(activeFilters[name] ?? '').trim();
+      const options = Array.isArray(filter.options) ? filter.options : [];
+      const firstOption = options.length ? String(options[0]) : '';
+      const defaultValue = String(filter.default ?? filter.default_value ?? firstOption).trim();
+      return value && value !== defaultValue ? total + 1 : total;
+    }, 0);
+    const count = disclosure.querySelector('[data-finance-filter-count]');
+    if (count) count.textContent = `${filterDefs.length} tiêu chí · ${activeCount} đang dùng`;
+  }
   financeMatrixPresentation(screen, route);
 }
 
