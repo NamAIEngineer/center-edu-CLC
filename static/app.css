@@ -1301,7 +1301,9 @@ body.parent-app #main-view #screen.parent-portal-root{min-height:100vh;backgroun
 .staff-permission-options input[type=checkbox]:focus-visible{outline:3px solid rgba(67,97,238,.35);outline-offset:2px}
 @media(max-width:600px){.staff-permission-options{grid-template-columns:minmax(0,1fr)}}
 
-.finance-bill-print-options{width:min(460px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.finance-bill-print-options{width:min(680px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.modal-backdrop{z-index:70}
+.finance-bill-print-settings{display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.8fr);gap:12px;align-items:start}
 .finance-bill-print-layouts{display:grid;gap:8px;margin:14px 0 10px;padding:12px;border:1px solid var(--line);border-radius:10px}
 .finance-bill-print-layouts legend{padding:0 5px;font-size:13px;font-weight:700}
 .finance-bill-print-layouts label{display:flex;align-items:flex-start;gap:10px;min-width:0;padding:10px;border:1px solid var(--line);border-radius:8px;background:#fff;cursor:pointer}
@@ -1309,8 +1311,17 @@ body.parent-app #main-view #screen.parent-portal-root{min-height:100vh;backgroun
 .finance-bill-print-layouts input[type=radio]{width:auto;flex:none;margin:2px 0 0}
 .finance-bill-print-layouts span{display:grid;gap:2px;min-width:0}
 .finance-bill-print-layouts small{color:var(--muted);font-size:12px;font-weight:400;line-height:1.4}
+.finance-bill-print-language{display:grid;gap:6px;min-width:0;margin:14px 0 10px}
+.finance-bill-print-choices{min-width:0;margin:0 0 10px;padding:12px;border:1px solid var(--line);border-radius:10px}
+.finance-bill-print-choices legend{padding:0 5px;font-size:13px;font-weight:700}
+.finance-bill-print-checkboxes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 10px}
+.finance-bill-print-checkboxes label,.finance-bill-print-maker-name{display:flex;align-items:flex-start;gap:8px;min-width:0;margin:0;padding:5px 0;cursor:pointer;line-height:1.4}
+.finance-bill-print-checkboxes input[type=checkbox],.finance-bill-print-maker-name input[type=checkbox]{width:17px;height:17px;flex:none;margin:1px 0 0;accent-color:var(--primary)}
+.finance-bill-print-checkboxes span,.finance-bill-print-maker-name span{min-width:0}
+.finance-bill-print-maker-name{margin-top:8px;padding-top:9px;border-top:1px solid var(--line)}
 .finance-bill-print-hint{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.45}
-@media(max-width:700px){.finance-bill-print-options{width:100%;padding:18px}.finance-bill-print-options .form-actions{flex-direction:column-reverse}.finance-bill-print-options .form-actions button{width:100%}}
+@media(max-width:700px){.finance-bill-print-options{width:100%;padding:18px}.finance-bill-print-settings{grid-template-columns:minmax(0,1fr)}.finance-bill-print-options .form-actions{flex-direction:column-reverse}.finance-bill-print-options .form-actions button{width:100%}}
+@media(max-width:420px){.finance-bill-print-checkboxes{grid-template-columns:minmax(0,1fr)}}
 
 .potential-customer-form-modal{width:min(900px,100%)}
 .potential-customer-form-modal .potential-form-section{grid-column:1/-1;margin:16px 0 0;padding:12px 0 7px;border-top:1px solid var(--line);font-size:15px;line-height:1.35}

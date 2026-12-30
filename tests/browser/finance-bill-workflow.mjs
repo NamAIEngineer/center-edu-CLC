@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const base = process.env.CENTER_EDU_TEST_BASE;
 const password = process.env.CENTER_EDU_TEST_PASSWORD;
+const brandLogoPath = process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH || fileURLToPath(new URL('../fixtures/easyup-center-brand-logo.png', import.meta.url));
 if (!base || !password || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) throw new Error('Use a disposable local production database');
 const assertSinglePagePdf = (pdf, layout) => {
   const pageCount = [...pdf.toString('latin1').matchAll(/\/Type\s*\/Page\b/g)].length;
@@ -35,14 +37,7 @@ try {
   await brandForm.locator('[name=address]').fill('175 Ngọc chi, Vĩnh Thanh, Hà Nội');
   await brandForm.locator('[name=hotline]').fill('0867678896');
   await brandForm.locator('[name=website]').fill('www.easyupenglish.edu.vn');
-  if (process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH) {
-    await brandForm.locator('[name=logo_file]').setInputFiles(process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH);
-  } else {
-    await brandForm.locator('[name=logo_file]').setInputFiles({
-      name: 'center-logo.png', mimeType: 'image/png',
-      buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z/h8AAAAASUVORK5CYII=', 'base64'),
-    });
-  }
+  await brandForm.locator('[name=logo_file]').setInputFiles(brandLogoPath);
   await brandForm.locator('[data-brand-logo-preview] img').waitFor();
   await brandForm.getByRole('button', { name: 'Lưu thông tin' }).click();
   await page.waitForFunction(() => document.querySelector('.w6-center-brand-status')?.textContent.includes('Đã lưu thông tin trung tâm.'));
@@ -188,6 +183,7 @@ try {
     } })).data;
     const classroom = (await api('/api/classes', { method: 'POST', body: {
       course_id: course.id, code: `BILL-CLASS-${suffix}`, name: 'AUDIT Invoice Class', status: 'OPEN', branch_id: document.querySelector('#branch-manager-scope select').value,
+      sessions_count: 8, start_date: '2026-12-01', end_date: '2027-02-01',
     } })).data;
     return { studentId: student.id, courseId: course.id, classId: classroom.id, classCode: classroom.code };
   }, suffix);
@@ -248,27 +244,60 @@ try {
         format: sheet.dataset.printFormat,
         copyCount: sheet.querySelectorAll('.finance-bill-print-copy').length,
         pageStyle: document.querySelector('#finance-bill-print-layout')?.textContent || '',
+        language: sheet.dataset.printLanguage,
+        fields: sheet.dataset.printFields?.split(',').filter(Boolean) || [],
+        signatures: sheet.dataset.printSignatures?.split(',').filter(Boolean) || [],
       } : null;
     };
   });
   await dialog.getByRole('button', { name: 'Tạo & In hóa đơn' }).click();
   await dialog.waitFor({ state: 'detached' });
-  const printOptions = page.getByRole('dialog', { name: 'Chọn khổ in hóa đơn' });
+  const printOptions = page.getByRole('dialog', { name: 'Tùy chọn in hóa đơn' });
   await printOptions.waitFor();
+  assert.equal(await page.locator('#toast').evaluate(node => node.classList.contains('show')), false,
+    'the previous create toast must not cover invoice print options');
   const printRadios = printOptions.getByRole('radio');
   assert.equal(await printRadios.count(), 4);
   assert.equal(await printOptions.getByRole('radio', { name: /A5 - Khổ ngang/ }).isChecked(), true);
+  assert.equal(await printOptions.getByLabel('Ngôn ngữ bản in').inputValue(), 'vi');
+  assert.equal(await printOptions.getByLabel('Khóa học').isChecked(), true);
+  assert.equal(await printOptions.getByLabel('Thông tin liên hệ và phụ huynh').isChecked(), true);
+  assert.equal(await printOptions.getByLabel('Số buổi / Số tháng').isChecked(), true);
+  assert.equal(await printOptions.getByLabel('Ngày bắt đầu').isChecked(), true);
+  assert.equal(await printOptions.getByLabel('Ngày kết thúc').isChecked(), true);
+  assert.equal(await printOptions.getByLabel('Lịch hẹn đóng tiền').isChecked(), true);
+  assert.equal(await printOptions.getByLabel('Giám đốc trung tâm').isChecked(), true);
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await printOptions.evaluate(node => node.getBoundingClientRect().width <= 390));
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
   await printOptions.evaluate(node => Promise.all(node.getAnimations().map(animation => animation.finished)));
   await printOptions.screenshot({ path: `${printLayoutEvidencePrefix}-options-mobile.png` });
+  await printOptions.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  const mobilePrintAction = printOptions.getByRole('button', { name: 'In hóa đơn' });
+  assert.equal(await mobilePrintAction.isVisible(), true);
+  await printOptions.screenshot({ path: `${printLayoutEvidencePrefix}-options-mobile-bottom.png` });
   await printOptions.getByRole('radio', { name: /A5 - Khổ ngang/ }).check();
   await printOptions.getByRole('button', { name: 'In hóa đơn' }).click();
   assert.equal(await page.evaluate(() => window.__billPrintCount), 1);
   const printedInvoice = await page.evaluate(() => window.__printedInvoice);
   assert.equal(printedInvoice?.format, 'a5-landscape');
+  assert.equal(printedInvoice?.language, 'vi');
   assert.equal(printedInvoice?.copyCount, 1);
+  const savedInvoiceDetail = await page.evaluate(async code => {
+    const row = (await api('/api/finance/bills')).data.find(bill => bill.invoice_code === code);
+    return row ? (await api(`/api/finance/bills/${row.id}`)).data : null;
+  }, `BILL-UI-${suffix}`);
+  const expectedCreatorName = savedInvoiceDetail?.created_by_name || '';
+  assert.ok(expectedCreatorName, 'invoice detail should provide the creator display name');
+  assert.equal(savedInvoiceDetail?.lines?.[0]?.course_name, 'AUDIT Invoice Course');
+  assert.equal(savedInvoiceDetail?.lines?.[0]?.sessions_count, 8);
+  assert.equal(savedInvoiceDetail?.lines?.[0]?.class_start_date, '2026-12-01');
+  assert.equal(savedInvoiceDetail?.lines?.[0]?.class_end_date, '2027-02-01');
+  assert.ok(printedInvoice?.text.includes(`Người lập phiếu: ${expectedCreatorName}`));
+  assert.ok(printedInvoice?.text.includes('AUDIT Invoice Course'));
+  assert.ok(printedInvoice?.text.includes('Số buổi / Số tháng'));
+  assert.ok(printedInvoice?.text.includes('01/12/2026'));
+  assert.ok(printedInvoice?.text.includes('01/02/2027'));
   assert.match(printedInvoice?.pageStyle || '', /@page\{size:A5 landscape;margin:7mm\}/);
   assertInvoiceSignatures(printedInvoice);
   assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures div').count(), 3);
@@ -280,6 +309,13 @@ try {
     'Một nghìn không trăm lẻ năm Việt Nam Đồng',
     'Chín trăm nghìn Việt Nam Đồng',
     'Hai triệu năm trăm chín mươi hai nghìn Việt Nam Đồng',
+  ]);
+  assert.deepEqual(await page.evaluate(() => [0, 1, 21, 1005, 2592000].map(value => vndAmountInWords(value, 'en'))), [
+    'Zero Vietnamese dong',
+    'one Vietnamese dong',
+    'twenty one Vietnamese dong',
+    'one thousand and five Vietnamese dong',
+    'two million five hundred and ninety two thousand Vietnamese dong',
   ]);
   assert.ok(printedInvoice?.text.includes('Hệ thống anh ngữ Quốc tế EasyUp English'));
   assert.ok(printedInvoice.text.includes('175 Ngọc chi, Vĩnh Thanh, Hà Nội'));
@@ -302,6 +338,19 @@ try {
   assert.match(printedInvoice.logo, /^data:image\/(png|jpeg|webp);base64,/);
   const invoicePrintScreenshot = process.env.CENTER_EDU_INVOICE_PRINT_SCREENSHOT || screenshotPath.replace('.png', '-print.png');
   await page.emulateMedia({ media: 'print' });
+  const renderedBrandLogo = await page.locator('#finance-bill-print .finance-bill-brand-logo').evaluate(async image => {
+    await image.decode();
+    const bounds = image.getBoundingClientRect();
+    return { complete: image.complete, naturalWidth: image.naturalWidth, naturalHeight: image.naturalHeight,
+      width: bounds.width, height: bounds.height };
+  });
+  assert.equal(renderedBrandLogo.complete, true);
+  assert.ok(renderedBrandLogo.naturalWidth >= 100 && renderedBrandLogo.naturalHeight >= 100,
+    `the printed center logo must be a real image, received ${JSON.stringify(renderedBrandLogo)}`);
+  assert.ok(renderedBrandLogo.width >= 20 && renderedBrandLogo.height >= 20,
+    `the printed center logo must be visible, received ${JSON.stringify(renderedBrandLogo)}`);
+  const a5HeaderOverflow = await page.locator('.finance-bill-print-line-table thead th').evaluateAll(cells => cells.some(cell => cell.scrollWidth > cell.clientWidth + 1));
+  assert.equal(a5HeaderOverflow, false, 'A5 invoice column labels must stay inside their cells');
   assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures').evaluate(node => getComputedStyle(node).display), 'grid');
   assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures').evaluate(node => getComputedStyle(node).gridTemplateColumns.split(/\s+/).length), 3);
   await page.locator('#finance-bill-print').screenshot({ path: invoicePrintScreenshot });
@@ -346,6 +395,9 @@ try {
         format: sheet.dataset.printFormat,
         copyCount: sheet.querySelectorAll('.finance-bill-print-copy').length,
         pageStyle: document.querySelector('#finance-bill-print-layout')?.textContent || '',
+        language: sheet.dataset.printLanguage,
+        fields: sheet.dataset.printFields?.split(',').filter(Boolean) || [],
+        signatures: sheet.dataset.printSignatures?.split(',').filter(Boolean) || [],
       } : null;
     };
   });
@@ -438,7 +490,7 @@ try {
   await page.screenshot({ path: screenshotPath.replace('.png', '-view.png'), fullPage: true });
   const viewPrintButton = page.getByRole('button', { name: 'In', exact: true });
   await viewPrintButton.click();
-  const viewPrintOptions = page.getByRole('dialog', { name: 'Chọn khổ in hóa đơn' });
+  const viewPrintOptions = page.getByRole('dialog', { name: 'Tùy chọn in hóa đơn' });
   await viewPrintOptions.waitFor();
   await page.keyboard.press('Escape');
   await viewPrintOptions.waitFor({ state: 'detached' });
@@ -476,6 +528,9 @@ try {
         format: sheet.dataset.printFormat,
         copyCount: sheet.querySelectorAll('.finance-bill-print-copy').length,
         pageStyle: document.querySelector('#finance-bill-print-layout')?.textContent || '',
+        language: sheet.dataset.printLanguage,
+        fields: sheet.dataset.printFields?.split(',').filter(Boolean) || [],
+        signatures: sheet.dataset.printSignatures?.split(',').filter(Boolean) || [],
       } : null;
     };
   });
@@ -561,16 +616,36 @@ try {
   };
   page.on('request', observeInvoiceWrite);
   await printOnlyButton.click();
-  const listPrintOptions = page.getByRole('dialog', { name: 'Chọn khổ in hóa đơn' });
+  const listPrintOptions = page.getByRole('dialog', { name: 'Tùy chọn in hóa đơn' });
   await listPrintOptions.waitFor();
+  await listPrintOptions.getByLabel('Ngôn ngữ bản in').selectOption('en');
+  await listPrintOptions.getByLabel('Thông tin liên hệ và phụ huynh').uncheck();
+  await listPrintOptions.getByLabel('Lịch hẹn đóng tiền').uncheck();
+  await listPrintOptions.getByLabel('Phương thức đã thu').uncheck();
+  await listPrintOptions.getByLabel('Còn nợ').uncheck();
+  await listPrintOptions.getByLabel('Hiển thị tên người lập phiếu').uncheck();
+  await listPrintOptions.getByLabel('Kế toán').check();
+  await listPrintOptions.getByLabel('Giám đốc trung tâm').uncheck();
   await listPrintOptions.getByRole('radio', { name: /A4 - Khổ dọc/ }).check();
   await listPrintOptions.getByRole('button', { name: 'In hóa đơn' }).click();
   await page.waitForFunction(() => window.__billPrintOnlyCount === 1);
   const portraitInvoice = await page.evaluate(() => window.__printedInvoice);
   assert.equal(portraitInvoice?.format, 'a4-portrait');
+  assert.equal(portraitInvoice?.language, 'en');
   assert.equal(portraitInvoice?.copyCount, 1);
+  assert.ok(portraitInvoice?.text.includes('PAYMENT RECEIPT'));
+  assert.ok(portraitInvoice?.text.includes('Invoice code:'));
+  assert.ok(portraitInvoice?.text.includes('Accountant'));
+  assert.ok(!portraitInvoice?.text.includes('Parent/guardian:'));
+  assert.ok(!portraitInvoice?.text.includes('Payment schedule'));
+  assert.ok(!portraitInvoice?.text.includes('Bank transfer:'));
+  assert.ok(!portraitInvoice?.text.includes('Outstanding balance:'));
+  assert.ok(!portraitInvoice?.text.includes('AUDIT Invoice Guardian'));
+  assert.ok(!portraitInvoice?.text.includes('Prepared by:'));
+  assert.deepEqual(portraitInvoice?.signatures, ['accountant']);
   assert.match(portraitInvoice?.pageStyle || '', /@page\{size:A4 portrait;margin:12mm\}/);
-  assertInvoiceSignatures(portraitInvoice);
+  assert.equal((portraitInvoice?.text.match(/Payer/g) || []).length, 1);
+  assert.equal((portraitInvoice?.text.match(/Prepared by/g) || []).length, 1);
   await page.emulateMedia({ media: 'print' });
   await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-portrait.png` });
   if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a4-portrait.pdf`, preferCSSPageSize: true, printBackground: true }), 'A4 portrait');

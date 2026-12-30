@@ -12,6 +12,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app import connect, create_server
+from modules.seed_quality import sanitize_payload
 from test_app import ApiClient
 
 
@@ -68,6 +69,15 @@ class FinanceBillWorkflowTests(unittest.TestCase):
         bill = response["data"]
         self.assertEqual((bill["customer_name"], bill["total_amount"], bill["payment_amount"], bill["payment_method"]),
                          ("Invoice Student", 950000, 500000, "MIXED"))
+        creator_value = str(bill.get("created_by") or "").strip()
+        if creator_value.isdigit():
+            expected_creator = self.server.service.db.execute(
+                "SELECT full_name FROM users WHERE id=?", (int(creator_value),)
+            ).fetchone()["full_name"]
+        else:
+            expected_creator = creator_value
+        expected_creator = sanitize_payload({"full_name": expected_creator}).get("full_name", expected_creator)
+        self.assertEqual(bill["created_by_name"], expected_creator)
         self.assertEqual(bill["customer_contact"], {
             "phone": "0912345678", "email": "invoice-student@example.test",
             "parents": [

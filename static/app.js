@@ -4195,9 +4195,31 @@ async function financeWallets(el){
   const tableId=el.querySelector('[data-table-card]')?.dataset.tableCard;
   attachServerTableFilters(el,tableId,['finance-wallet-query','finance-wallet-status','finance-wallet-filter-clear'],'/api/finance/wallets',build,'finance-wallets');
 }
-function vndAmountInWords(value){
+function vndAmountInWords(value,language='vi'){
   const amount=Math.trunc(Number(value||0));
-  if(!Number.isSafeInteger(amount))return 'Số tiền ngoài phạm vi';
+  const english=language==='en';
+  if(!Number.isSafeInteger(amount))return english?'Amount out of range':'Số tiền ngoài phạm vi';
+  if(english){
+    if(amount===0)return 'Zero Vietnamese dong';
+    const ones=['zero','one','two','three','four','five','six','seven','eight','nine'];
+    const teens=['ten','eleven','twelve','thirteen','fourteen','fifteen','sixteen','seventeen','eighteen','nineteen'];
+    const tens=['','','twenty','thirty','forty','fifty','sixty','seventy','eighty','ninety'];
+    const groupNames=['','thousand','million','billion','trillion','quadrillion'];
+    const readGroup=group=>{
+      const words=[];let remainder=group;
+      if(remainder>=100){words.push(`${ones[Math.floor(remainder/100)]} hundred`);remainder%=100;if(remainder)words.push('and');}
+      if(remainder>=20){words.push(tens[Math.floor(remainder/10)]);if(remainder%10)words.push(ones[remainder%10]);}
+      else if(remainder>=10)words.push(teens[remainder-10]);
+      else if(remainder)words.push(ones[remainder]);
+      return words.join(' ');
+    };
+    let remaining=Math.abs(amount),groups=[];
+    while(remaining>0){groups.push(remaining%1000);remaining=Math.floor(remaining/1000);}
+    if(groups.length>groupNames.length)return 'Amount out of range';
+    const parts=[],highest=groups.length-1,lowest=groups.findIndex(group=>group>0);
+    for(let index=highest;index>=0;index--){if(!groups[index])continue;if(index===lowest&&index<highest&&groups[index]<100)parts.push('and');parts.push(readGroup(groups[index]));if(groupNames[index])parts.push(groupNames[index]);}
+    return `${amount<0?'minus ':''}${parts.join(' ')} Vietnamese dong`;
+  }
   if(amount===0)return 'Không đồng';
   const digits=['không','một','hai','ba','bốn','năm','sáu','bảy','tám','chín'];
   const groupNames=['','nghìn','triệu','tỷ','nghìn tỷ','triệu tỷ'];
@@ -4217,7 +4239,7 @@ function vndAmountInWords(value){
   const text=`${amount<0?'âm ':''}${parts.join(' ')} Việt Nam Đồng`;
   return text.charAt(0).toLocaleUpperCase('vi-VN')+text.slice(1);
 }
-function printFinanceBill(bill,{format='a5-landscape',restoreFocus=null}={}){
+function printFinanceBill(bill,{format='a5-landscape',language='vi',fields={},signatures=['director'],showCreatorName=true,restoreFocus=null}={}){
   const layouts={
     'a5-landscape':{pageSize:'A5 landscape',margin:'7mm',copies:1},
     'a4-landscape':{pageSize:'A4 landscape',margin:'10mm',copies:1},
@@ -4229,16 +4251,47 @@ function printFinanceBill(bill,{format='a5-landscape',restoreFocus=null}={}){
   document.querySelector('#finance-bill-print-layout')?.remove();
   const sheet=document.createElement('section');sheet.id='finance-bill-print';
   sheet.dataset.printFormat=layouts[format]?format:'a5-landscape';
-  const money=value=>`${Number(value||0).toLocaleString('vi-VN')} VND`;
+  const locale=language==='en'?'en':'vi';
+  sheet.dataset.printLanguage=locale;
+  sheet.dataset.printFields=Object.keys(fields).filter(key=>fields[key]).join(',');
+  sheet.dataset.printSignatures=[...new Set(signatures)].join(',');
+  const money=value=>`${Number(value||0).toLocaleString(locale==='en'?'en-US':'vi-VN')} VND`;
   const brand=state.brand||{}, logo=brand.logo_data?`<img class="finance-bill-brand-logo" src="${esc(brand.logo_data)}" alt="Logo ${esc(brand.name||'trung tâm')}">`:'';
-  const paymentLabels={wallet:'Ví CO',cash:'Tiền mặt',bank_transfer:'Chuyển khoản',vnpay:'VNPAY',card:'Quẹt thẻ',installment:'Trả góp'};
+  const rawCreator=String(bill.created_by||'').trim();
+  const creatorName=String(bill.created_by_name||'').trim()||(/^\d+$/.test(rawCreator)?'':rawCreator);
+  const copy={
+    vi:{title:'HÓA ĐƠN THU TIỀN',invoice:'Mã hóa đơn',contract:'Mã hợp đồng',date:'Ngày tạo',customer:'Khách hàng',phone:'Điện thoại',email:'Email',parent:'Phụ huynh',description:'Nội dung',course:'Khóa học',class:'Lớp học',sessions:'Số buổi / Số tháng',startDate:'Bắt đầu',endDate:'Kết thúc',quantity:'Số lượng',quantityShort:'SL',unitPrice:'Đơn giá',discount:'Giảm giá',amount:'Thành tiền',schedule:'Lịch hẹn đóng tiền',dueDate:'Ngày hẹn',note:'Ghi chú',total:'Tổng tiền',paid:'Đã thu',debt:'Còn nợ',words:'Bằng chữ',payments:'Thanh toán bằng',hotline:'Hotline',website:'Web',payer:'Người nộp',maker:'Người lập phiếu',accountant:'Kế toán',cashier:'Thủ quỹ',manager:'Quản lý',director:'Giám đốc trung tâm',signatureHint:'(Ký, ghi rõ họ tên)',empty:'—'},
+    en:{title:'PAYMENT RECEIPT',invoice:'Invoice code',contract:'Contract code',date:'Created on',customer:'Customer',phone:'Phone',email:'Email',parent:'Parent/guardian',description:'Description',course:'Course',class:'Class',sessions:'Sessions / months',startDate:'Start',endDate:'End',quantity:'Quantity',quantityShort:'Qty.',unitPrice:'Unit price',discount:'Discount',amount:'Amount',schedule:'Payment schedule',dueDate:'Due date',note:'Note',total:'Total amount',paid:'Amount received',debt:'Outstanding balance',words:'Amount in words',payments:'Payment methods',hotline:'Hotline',website:'Website',payer:'Payer',maker:'Prepared by',accountant:'Accountant',cashier:'Cashier',manager:'Manager',director:'Center director',signatureHint:'(Signature and full name)',empty:'—'},
+  }[locale];
+  const paymentLabels=locale==='en'?{wallet:'CO Wallet',cash:'Cash',bank_transfer:'Bank transfer',vnpay:'VNPAY',card:'Card',installment:'Installment'}:{wallet:'Ví CO',cash:'Tiền mặt',bank_transfer:'Chuyển khoản',vnpay:'VNPAY',card:'Quẹt thẻ',installment:'Trả góp'};
   const payments=(bill.payments||[]).filter(payment=>Number(payment.amount)>0).map(payment=>`<p>${esc(paymentLabels[payment.method]||payment.method)}: ${money(payment.amount)}</p>`).join('');
   const dueDates=(bill.due_dates||[]).map(due=>`<tr><td>${esc(formatDateValue(due.due_date)||'—')}</td><td>${money(due.amount)}</td><td>${esc(due.note||'')}</td></tr>`).join('');
-  const dueSchedule=dueDates?`<section class="finance-bill-schedule"><h2>Lịch hẹn đóng tiền</h2><table class="finance-bill-due-print"><thead><tr><th>Ngày hẹn</th><th>Số tiền</th><th>Ghi chú</th></tr></thead><tbody>${dueDates}</tbody></table></section>`:'';
+  const dueSchedule=fields.dueSchedule&&dueDates?`<section class="finance-bill-schedule"><h2>${copy.schedule}</h2><table class="finance-bill-due-print"><thead><tr><th>${copy.dueDate}</th><th>${copy.amount}</th><th>${copy.note}</th></tr></thead><tbody>${dueDates}</tbody></table></section>`:'';
   const contact=bill.customer_contact||{};
-  const contactRows=[contact.phone?`<p><b>Điện thoại:</b> ${esc(contact.phone)}</p>`:'',contact.email?`<p><b>Email:</b> ${esc(contact.email)}</p>`:'',...(Array.isArray(contact.parents)?contact.parents:[]).map((parent,index)=>{const details=[parent.phone,parent.email].filter(Boolean).map(esc).join(' · ');return `<p><b>Phụ huynh:</b> ${esc(parent.name||`Phụ huynh ${index+1}`)}${details?` · ${details}`:''}</p>`;})].join('');
+  const contactRows=fields.contact?[contact.phone?`<p><b>${copy.phone}:</b> ${esc(contact.phone)}</p>`:'',contact.email?`<p><b>${copy.email}:</b> ${esc(contact.email)}</p>`:'',...(Array.isArray(contact.parents)?contact.parents:[]).map((parent,index)=>{const details=[parent.phone,parent.email].filter(Boolean).map(esc).join(' · ');return `<p><b>${copy.parent}:</b> ${esc(parent.name||`${copy.parent} ${index+1}`)}${details?` · ${details}`:''}</p>`;})].join(''):'';
   const customerContact=contactRows?`<div class="finance-bill-contact">${contactRows}</div>`:'';
-  const content=`<header class="finance-bill-brand">${logo}<div><h2>${esc(brand.name||'Center EDU')}</h2><p>${esc(brand.address||'')}</p><p>${brand.hotline?`Hotline: ${esc(brand.hotline)}`:''}${brand.hotline&&brand.website?' · ':''}${brand.website?`Web: ${esc(brand.website)}`:''}</p></div></header><div class="finance-bill-heading"><h1>HÓA ĐƠN THU TIỀN</h1><p><b>Mã hóa đơn:</b> ${esc(bill.invoice_code)}</p><p><b>Mã hợp đồng:</b> ${esc(bill.contract_code||'—')}</p><p><b>Ngày tạo:</b> ${esc(formatDateValue(bill.invoice_date)||'—')}</p><p><b>Khách hàng:</b> ${esc(bill.customer_name||'—')}</p>${customerContact}</div><table><thead><tr><th>Nội dung</th><th>Lớp học</th><th>Số lượng</th><th>Đơn giá</th><th>Ưu đãi</th><th>Thành tiền</th></tr></thead><tbody>${(bill.lines||[]).map(line=>`<tr><td>${esc(line.description)}</td><td>${esc(line.class_name||line.class_code||'—')}</td><td>${esc(line.quantity)}</td><td>${money(line.unit_price)}</td><td>${money(line.discount)}</td><td>${money(line.amount)}</td></tr>`).join('')}</tbody></table>${dueSchedule}<section class="finance-bill-totals"><p><b>Tổng tiền: ${money(bill.total_amount)}</b></p><p>Đã thu: ${money(bill.payment_amount)}</p><p>Còn nợ: ${money(Number(bill.total_amount||0)-Number(bill.payment_amount||0))}</p><p class="finance-bill-amount-words"><b>Bằng chữ:</b> ${esc(vndAmountInWords(bill.total_amount))}</p>${payments?`<div class="finance-bill-payment-print"><b>Thanh toán bằng</b>${payments}</div>`:''}</section><section class="finance-bill-signatures" aria-label="Ký nhận hóa đơn"><div><b>Người nộp</b><span>(Ký, ghi rõ họ tên)</span></div><div><b>Người lập phiếu</b><span>(Ký, ghi rõ họ tên)</span></div><div><b>Giám đốc trung tâm</b><span>(Ký, ghi rõ họ tên)</span></div></section>`;
+  const lineColumns=[
+    {key:'description',label:copy.description,weight:2.7,always:true,render:line=>esc(line.description)},
+    {key:'course',label:copy.course,weight:1.65,render:line=>esc(line.course_name||copy.empty)},
+    {key:'class',label:copy.class,weight:2,render:line=>esc(line.class_name||line.class_code||copy.empty)},
+    {key:'sessions',label:copy.sessions,weight:.9,render:line=>line.sessions_count==null?copy.empty:esc(line.sessions_count)},
+    {key:'startDate',label:copy.startDate,weight:1.15,render:line=>esc(formatDateValue(line.class_start_date)||copy.empty)},
+    {key:'endDate',label:copy.endDate,weight:1.15,render:line=>esc(formatDateValue(line.class_end_date)||copy.empty)},
+    {key:'quantity',label:copy.quantity,weight:.8,render:line=>esc(line.quantity)},
+    {key:'unitPrice',label:copy.unitPrice,weight:1.5,render:line=>money(line.unit_price)},
+    {key:'discount',label:copy.discount,weight:1.5,render:line=>money(line.discount)},
+    {key:'amount',label:copy.amount,weight:1.5,always:true,render:line=>money(line.amount)},
+  ].filter(column=>column.always||fields[column.key]);
+  const lineColumnWeight=lineColumns.reduce((sum,column)=>sum+column.weight,0);
+  const lineTable=`<table class="finance-bill-print-line-table"><colgroup>${lineColumns.map(column=>`<col data-col="${column.key}" style="width:${(column.weight/lineColumnWeight*100).toFixed(2)}%">`).join('')}</colgroup><thead><tr>${lineColumns.map(column=>`<th data-col="${column.key}">${column.key==='quantity'&&sheet.dataset.printFormat==='a5-landscape'?copy.quantityShort:column.label}</th>`).join('')}</tr></thead><tbody>${(bill.lines||[]).map(line=>`<tr>${lineColumns.map(column=>`<td data-col="${column.key}">${column.render(line)}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const totals=[`<p><b>${copy.total}: ${money(bill.total_amount)}</b></p>`,`<p>${copy.paid}: ${money(bill.payment_amount)}</p>`];
+  if(fields.debt)totals.push(`<p>${copy.debt}: ${money(Number(bill.total_amount||0)-Number(bill.payment_amount||0))}</p>`);
+  if(fields.amountWords)totals.push(`<p class="finance-bill-amount-words"><b>${copy.words}:</b> ${esc(vndAmountInWords(bill.total_amount,locale))}</p>`);
+  const paymentMarkup=fields.payments&&payments?`<div class="finance-bill-payment-print"><b>${copy.payments}</b>${payments}</div>`:'';
+  const signatureNames={accountant:copy.accountant,cashier:copy.cashier,manager:copy.manager,director:copy.director};
+  const signatureBlocks=[{label:copy.payer},{label:copy.maker,name:showCreatorName?creatorName:''},...([...new Set(signatures)].filter(key=>signatureNames[key]).map(key=>({label:signatureNames[key]})))];
+  const signatureMarkup=signatureBlocks.map(item=>`<div><b>${esc(item.label)}${item.name?`: ${esc(item.name)}`:''}</b><span>${copy.signatureHint}</span></div>`).join('');
+  const content=`<header class="finance-bill-brand">${logo}<div><h2>${esc(brand.name||'Center EDU')}</h2><p>${esc(brand.address||'')}</p><p>${brand.hotline?`${copy.hotline}: ${esc(brand.hotline)}`:''}${brand.hotline&&brand.website?' · ':''}${brand.website?`${copy.website}: ${esc(brand.website)}`:''}</p></div></header><div class="finance-bill-heading"><h1>${copy.title}</h1><p><b>${copy.invoice}:</b> ${esc(bill.invoice_code)}</p>${fields.contractCode?`<p><b>${copy.contract}:</b> ${esc(bill.contract_code||copy.empty)}</p>`:''}<p><b>${copy.date}:</b> ${esc(formatDateValue(bill.invoice_date)||copy.empty)}</p><p><b>${copy.customer}:</b> ${esc(bill.customer_name||copy.empty)}</p>${customerContact}</div>${lineTable}${dueSchedule}<section class="finance-bill-totals">${totals.join('')}${paymentMarkup}</section><section class="finance-bill-signatures" aria-label="${locale==='en'?'Invoice signatures':'Ký nhận hóa đơn'}">${signatureMarkup}</section>`;
   sheet.innerHTML=Array.from({length:layout.copies},(_,index)=>`<div class="finance-bill-print-copy" data-copy="${index+1}">${content}</div>`).join('');
   const style=document.createElement('style');style.id='finance-bill-print-layout';
   style.textContent=`@page{size:${layout.pageSize};margin:${layout.margin}}
@@ -4254,6 +4307,8 @@ function printFinanceBill(bill,{format='a5-landscape',restoreFocus=null}={}){
   #finance-bill-print[data-print-format="a5-landscape"] .finance-bill-heading p{margin:1px 0}
   #finance-bill-print[data-print-format="a5-landscape"] table{font-size:6.5pt}
   #finance-bill-print[data-print-format="a5-landscape"] th,#finance-bill-print[data-print-format="a5-landscape"] td{padding:2px 3px}
+  #finance-bill-print[data-print-format="a5-landscape"] .finance-bill-print-line-table{table-layout:fixed;font-size:5.8pt}
+  #finance-bill-print[data-print-format="a5-landscape"] .finance-bill-print-line-table th,#finance-bill-print[data-print-format="a5-landscape"] .finance-bill-print-line-table td{padding:2px;white-space:normal;overflow-wrap:anywhere}
   #finance-bill-print[data-print-format="a5-landscape"] .finance-bill-schedule{margin-top:4px}
   #finance-bill-print[data-print-format="a5-landscape"] .finance-bill-schedule h2{margin-bottom:2px;font-size:7.5pt}
   #finance-bill-print[data-print-format="a5-landscape"] .finance-bill-totals{margin-top:5px}
@@ -4284,8 +4339,11 @@ function printFinanceBill(bill,{format='a5-landscape',restoreFocus=null}={}){
   window.addEventListener('afterprint',()=>{sheet.remove();style.remove();requestAnimationFrame(()=>restoreFocus?.focus?.());},{once:true});window.print();
 }
 function financeBillPrintOptionsModal(bill,returnFocus=document.activeElement){
+  document.querySelector('#toast')?.classList.remove('show');
   const wrap=document.createElement('div');wrap.className='modal-backdrop finance-bill-print-options-backdrop';
-  wrap.innerHTML=`<div class="modal finance-bill-print-options" role="dialog" aria-modal="true" aria-labelledby="finance-bill-print-options-title" aria-describedby="finance-bill-print-options-hint"><h2 id="finance-bill-print-options-title">Chọn khổ in hóa đơn</h2><p>Chọn khổ giấy trước khi mở hộp thoại in. Lựa chọn này không thay đổi hóa đơn.</p><fieldset class="finance-bill-print-layouts"><legend>Khổ giấy</legend><label><input type="radio" name="finance_bill_print_format" value="a5-landscape" checked><span><b>A5 - Khổ ngang</b><small>Khổ mặc định của mẫu tham khảo</small></span></label><label><input type="radio" name="finance_bill_print_format" value="a4-landscape"><span><b>A4 - Khổ ngang</b><small>Một bản trên trang A4 ngang</small></span></label><label><input type="radio" name="finance_bill_print_format" value="a4-portrait"><span><b>A4 - Khổ dọc</b><small>Một bản trên trang A4 dọc</small></span></label><label><input type="radio" name="finance_bill_print_format" value="a4-split"><span><b>A4 - Chia đôi</b><small>In hai bản trên một trang A4 dọc</small></span></label></fieldset><p id="finance-bill-print-options-hint" class="finance-bill-print-hint" role="status">Với hóa đơn có nhiều nội dung, A4 dọc giúp giữ chữ lớn và dễ đọc.</p><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="button" class="primary finance-bill-print-confirm">In hóa đơn</button></div></div>`;
+  const printFields=[['contractCode','Mã hợp đồng'],['course','Khóa học'],['class','Lớp học'],['sessions','Số buổi / Số tháng'],['startDate','Ngày bắt đầu'],['endDate','Ngày kết thúc'],['quantity','Số lượng'],['unitPrice','Đơn giá'],['discount','Giảm giá theo khoản'],['contact','Thông tin liên hệ và phụ huynh'],['dueSchedule','Lịch hẹn đóng tiền'],['payments','Phương thức đã thu'],['debt','Còn nợ'],['amountWords','Số tiền bằng chữ']];
+  const signers=[['accountant','Kế toán'],['cashier','Thủ quỹ'],['manager','Quản lý'],['director','Giám đốc trung tâm']];
+  wrap.innerHTML=`<div class="modal finance-bill-print-options" role="dialog" aria-modal="true" aria-labelledby="finance-bill-print-options-title" aria-describedby="finance-bill-print-options-hint"><h2 id="finance-bill-print-options-title">Tùy chọn in hóa đơn</h2><p>Chọn nội dung và cách trình bày. Các lựa chọn này chỉ áp dụng cho bản in, không thay đổi hóa đơn.</p><div class="finance-bill-print-settings"><fieldset class="finance-bill-print-layouts"><legend>Khổ giấy</legend><label><input type="radio" name="finance_bill_print_format" value="a5-landscape" checked><span><b>A5 - Khổ ngang</b><small>Khổ mặc định của mẫu tham khảo</small></span></label><label><input type="radio" name="finance_bill_print_format" value="a4-landscape"><span><b>A4 - Khổ ngang</b><small>Một bản trên trang A4 ngang</small></span></label><label><input type="radio" name="finance_bill_print_format" value="a4-portrait"><span><b>A4 - Khổ dọc</b><small>Một bản trên trang A4 dọc</small></span></label><label><input type="radio" name="finance_bill_print_format" value="a4-split"><span><b>A4 - Chia đôi</b><small>In hai bản trên một trang A4 dọc</small></span></label></fieldset><label class="finance-bill-print-language">Ngôn ngữ bản in<select name="finance_bill_print_language"><option value="vi">Tiếng Việt</option><option value="en">English</option></select></label><fieldset class="finance-bill-print-choices"><legend>Thông tin hiển thị</legend><div class="finance-bill-print-checkboxes">${printFields.map(([key,label])=>`<label><input type="checkbox" name="finance_bill_print_field" value="${key}" checked><span>${label}</span></label>`).join('')}</div></fieldset><fieldset class="finance-bill-print-choices"><legend>Chữ ký</legend><div class="finance-bill-print-checkboxes">${signers.map(([key,label])=>`<label><input type="checkbox" name="finance_bill_print_signer" value="${key}"${key==='director'?' checked':''}><span>${label}</span></label>`).join('')}</div><label class="finance-bill-print-maker-name"><input type="checkbox" name="finance_bill_print_creator_name" checked><span>Hiển thị tên người lập phiếu</span></label></fieldset></div><p id="finance-bill-print-options-hint" class="finance-bill-print-hint" role="status">Mã hóa đơn, khách hàng, tổng tiền và số tiền đã thu luôn được giữ trên bản in.</p><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="button" class="primary finance-bill-print-confirm">In hóa đơn</button></div></div>`;
   document.body.append(wrap);
   const close=()=>{wrap.remove();returnFocus?.focus?.();};
   wrap.addEventListener('click',event=>{if(event.target===wrap)close();});
@@ -4293,7 +4351,11 @@ function financeBillPrintOptionsModal(bill,returnFocus=document.activeElement){
   wrap.querySelector('.close-modal').onclick=close;
   wrap.querySelector('.finance-bill-print-confirm').onclick=()=>{
     const format=wrap.querySelector('[name="finance_bill_print_format"]:checked')?.value||'a5-landscape';
-    wrap.remove();printFinanceBill(bill,{format,restoreFocus:returnFocus});
+    const language=wrap.querySelector('[name="finance_bill_print_language"]')?.value||'vi';
+    const fields=Object.fromEntries([...wrap.querySelectorAll('[name="finance_bill_print_field"]')].map(input=>[input.value,input.checked]));
+    const signatures=[...wrap.querySelectorAll('[name="finance_bill_print_signer"]:checked')].map(input=>input.value);
+    const showCreatorName=!!wrap.querySelector('[name="finance_bill_print_creator_name"]')?.checked;
+    wrap.remove();printFinanceBill(bill,{format,language,fields,signatures,showCreatorName,restoreFocus:returnFocus});
   };
   wrap.querySelector('[name="finance_bill_print_format"]:checked')?.focus();
 }

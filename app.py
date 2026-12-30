@@ -10278,11 +10278,24 @@ class CenterEduService:
 
     def finance_bill_detail(self, actor: sqlite3.Row, bill_id: Any) -> Dict[str, Any]:
         bill = dict(self._finance_bill(actor, bill_id))
+        creator = self.db.execute(
+            "SELECT full_name FROM users WHERE id=?", (bill.get("created_by"),)
+        ).fetchone()
+        creator_name = str(creator["full_name"] or "").strip() if creator else ""
+        if not creator_name:
+            legacy_creator = str(bill.get("created_by") or "").strip()
+            if legacy_creator and not legacy_creator.isdigit():
+                creator_name = legacy_creator
+        bill["created_by_name"] = creator_name
         bill["lines"] = rows_dict(self.db.execute(
             "SELECT line.catalog_item_id,line.course_id,line.inventory_item_id,line.class_id,"
-            "class.code AS class_code,class.name AS class_name,line.description,line.quantity,"
+            "class.code AS class_code,class.name AS class_name,course.name AS course_name,"
+            "COALESCE(class.sessions_count,course.sessions_count) AS sessions_count,"
+            "class.start_date AS class_start_date,class.end_date AS class_end_date,"
+            "line.description,line.quantity,"
             "line.unit_price,line.discount,line.amount "
             "FROM finance_bill_lines line LEFT JOIN classes class ON class.id=line.class_id "
+            "LEFT JOIN courses course ON course.id=COALESCE(line.course_id,class.course_id) "
             "WHERE line.bill_id=? ORDER BY line.position", (bill["id"],)
         ).fetchall())
         bill["due_dates"] = rows_dict(self.db.execute(
