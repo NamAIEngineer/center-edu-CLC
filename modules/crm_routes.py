@@ -737,16 +737,21 @@ def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
 
         def history_rows(actor: Any, query: str = "") -> list[dict[str, Any]]:
             _role(str(actor["role"]))
-            sql = """SELECT f.id, p.id AS potential_customer_id, p.full_name AS customer_name, f.created_at AS care_date,
+            sql = """SELECT f.id, p.id AS potential_customer_id, p.full_name AS customer_name,
+                COALESCE(NULLIF(f.action_at,''),f.created_at) AS care_date,
                 (SELECT COUNT(*) FROM potential_customer_followups older WHERE older.potential_customer_id=f.potential_customer_id AND (older.created_at<f.created_at OR (older.created_at=f.created_at AND older.id<=f.id))) AS care_number,
                 p.branch AS center, p.customer_code, p.date_of_birth, p.phone, p.email,
-                p.source AS customer_source, p.sale_owner, p.sale_assistant, u.full_name AS performed_by, f.action_type,
-                f.outcome, p.tag AS customer_type,
-                p.interested_course, p.care_course, f.note, f.next_follow_up_at,
+                p.source AS customer_source, COALESCE(care_owner.full_name,p.sale_owner) AS sale_owner,
+                p.sale_assistant, u.full_name AS performed_by, f.action_type,
+                f.outcome, COALESCE(NULLIF(f.classification,''),p.tag) AS customer_type,
+                p.interested_course, COALESCE(NULLIF(f.course_name,''),p.care_course) AS care_course,
+                f.satisfaction AS satisfaction_rating, f.care_chain_id, f.action_at,
+                f.note, f.next_follow_up_at,
                 f.next_follow_up_at AS appointment_date, '' AS appointment_note
                 FROM potential_customer_followups f
                 JOIN potential_customers p ON p.id=f.potential_customer_id
                 JOIN users u ON u.id=f.created_by
+                LEFT JOIN users care_owner ON care_owner.id=f.sale_owner_user_id
                 WHERE p.deleted_at IS NULL"""
             params: list[Any] = []
             if str(query).strip():

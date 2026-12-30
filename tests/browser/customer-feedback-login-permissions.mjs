@@ -400,15 +400,25 @@ try {
   await page.locator('#add-staff').waitFor();
   await page.locator('#add-staff').click();
   const managerDialog = page.locator('.modal-backdrop');
+  await managerDialog.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => {
+    const dialog = document.querySelector('.modal-backdrop .modal');
+    return dialog && Number.parseFloat(getComputedStyle(dialog).opacity) >= 0.99;
+  });
+  assert.equal(await managerDialog.locator('h2').innerText(), 'Thêm nhân viên', 'the mobile capture must show the staff form, not a denied route behind an overlay');
   const managerOptions = managerDialog.locator('.staff-permission-options input[type=checkbox]');
   const managerGroups = await managerOptions.evaluateAll(items => items.map(item => item.value));
   assert.deepEqual(managerGroups, remainingRolesAfterRevocation, 'staff managers should only receive groups they currently hold');
   assert.ok(!managerGroups.includes('Giám đốc trung tâm'), 'staff managers must not be offered the admin-only director group');
   await managerDialog.getByLabel('Quản lý trung tâm').check();
-  assert.equal(await managerDialog.locator('[name=roles]:checked').count(), 1, 'staff managers should not regain a permission group revoked during the active session');
+  assert.deepEqual(
+    await managerDialog.locator('[name=roles]:checked').evaluateAll(items => items.map(item => item.value)),
+    remainingRolesAfterRevocation,
+    'staff managers should not regain a permission group revoked during the active session',
+  );
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390, 'mobile permission form should not overflow horizontally');
-  await screenshot(page, '03-staff-create-multi-permission-mobile.png');
+  await screenshot(page, '13-manager-create-one-authorized-group-mobile.png');
   await page.setViewportSize({ width: 1440, height: 1000 });
   const employeeUsername = `QA-STAFF-${suffix}`;
   await managerDialog.locator('[name=fullname]').fill('Nhân viên tổng hợp kiểm thử');

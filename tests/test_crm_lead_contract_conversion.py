@@ -307,6 +307,14 @@ class CrmLeadContractConversionTests(unittest.TestCase):
             self.assertEqual(row["english_name"], "")
             self.assertEqual(row["interested_courses_json"], "[]")
             self.assertTrue({"other_parent_email", "study_purpose", "parent_membership_id"}.issubset(columns))
+            default_chain = migrated.execute(
+                "SELECT status,created_at,created_by FROM potential_customer_care_chains WHERE potential_customer_id=?",
+                (row["id"],),
+            ).fetchone()
+            self.assertIsNotNone(default_chain)
+            self.assertEqual(default_chain["status"], "ACTIVE")
+            self.assertTrue(default_chain["created_at"])
+            self.assertIsNone(default_chain["created_by"], "a migration must not invent the original prospect creator")
         finally:
             migrated.close()
 

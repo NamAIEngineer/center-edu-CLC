@@ -1375,3 +1375,11 @@ button.primary.is-disabled-by-guard:disabled,button.primary.is-disabled-by-guard
 #screen .finance-revenue-scroll table{min-width:1120px;table-layout:auto}
 #screen .finance-revenue-scroll-hint{display:none;margin:-6px 0 8px;color:var(--muted);font-size:12px;line-height:1.45}
 @media(max-width:900px){#screen .finance-revenue-scroll-hint{display:block}}
+.potential-care-chain{border-bottom:1px solid var(--line);padding:0 0 8px;margin:0 0 8px}
+.potential-care-chain:last-child{border-bottom:0;margin-bottom:0}
+.potential-care-chain-heading{font-size:13px;color:var(--primary);margin:12px 0 2px}
+.potential-care-chain-modal .potential-new-chain-choice{display:flex;align-items:center;gap:9px;font-size:14px}
+.potential-care-chain-modal .potential-new-chain-choice input{width:18px;height:18px;margin:0;accent-color:var(--primary)}
+.potential-care-chain-modal label small{color:var(--muted);font-size:11px;font-weight:500;line-height:1.45}
+.potential-care-chain-modal label select,.potential-care-chain-modal label textarea{font:inherit}
+@media(max-width:480px){.potential-care-chain-modal{padding:18px}.potential-care-chain-modal .form-actions{position:sticky;bottom:-18px;background:#fff;padding:10px 0 4px}}

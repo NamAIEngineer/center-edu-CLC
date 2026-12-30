@@ -1187,6 +1187,17 @@ CREATE TABLE IF NOT EXISTS potential_customers (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS potential_customer_care_chains (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    potential_customer_id INTEGER NOT NULL REFERENCES potential_customers(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE','CANCELLED')),
+    sale_owner_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_by INTEGER REFERENCES users(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    cancelled_at TEXT,
+    legacy_key TEXT UNIQUE
+);
+
 CREATE TABLE IF NOT EXISTS potential_customer_followups (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     potential_customer_id INTEGER NOT NULL REFERENCES potential_customers(id) ON DELETE CASCADE,
@@ -1195,7 +1206,8 @@ CREATE TABLE IF NOT EXISTS potential_customer_followups (
     note TEXT NOT NULL DEFAULT '',
     next_follow_up_at TEXT,
     created_by INTEGER NOT NULL REFERENCES users(id),
-    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    care_chain_record_id INTEGER REFERENCES potential_customer_care_chains(id) ON DELETE SET NULL
 );
 
 CREATE TABLE IF NOT EXISTS audit_events (
@@ -1681,12 +1693,113 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "note": "TEXT NOT NULL DEFAULT ''",
         },
         "customer_tests": {"confirmation_status": "TEXT NOT NULL DEFAULT '' CHECK (confirmation_status IN ('','CONFIRMED'))"},
+        "potential_customer_followups": {
+            "care_chain_id": "INTEGER REFERENCES potential_customer_followups(id) ON DELETE SET NULL",
+            "care_chain_record_id": "INTEGER REFERENCES potential_customer_care_chains(id) ON DELETE SET NULL",
+            "action_at": "TEXT",
+            "sale_owner_user_id": "INTEGER REFERENCES users(id) ON DELETE SET NULL",
+            "course_id": "INTEGER REFERENCES courses(id) ON DELETE SET NULL",
+            "course_name": "TEXT NOT NULL DEFAULT ''",
+            "classification": "TEXT NOT NULL DEFAULT ''",
+            "satisfaction": "INTEGER",
+        },
     }
     for table, columns in migrations.items():
         existing = {row[1] for row in db.execute(f"PRAGMA table_info({table})").fetchall()}
         for name, declaration in columns.items():
             if name not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {name} {declaration}")
+    potential_customer_columns = {
+        row[1] for row in db.execute("PRAGMA table_info(potential_customers)").fetchall()
+    }
+    customer_status_sql = (
+        "COALESCE(NULLIF(p.status,''),'NEW')" if "status" in potential_customer_columns else "'NEW'"
+    )
+    customer_created_at_sql = (
+        "COALESCE(NULLIF(p.created_at,''),CURRENT_TIMESTAMP)"
+        if "created_at" in potential_customer_columns else "CURRENT_TIMESTAMP"
+    )
+    customer_updated_at_sql = (
+        f"COALESCE(NULLIF(p.updated_at,''),{customer_created_at_sql})"
+        if "updated_at" in potential_customer_columns else customer_created_at_sql
+    )
+    db.execute("BEGIN IMMEDIATE")
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS potential_customer_followups_chain_idx "
+        "ON potential_customer_followups(potential_customer_id,care_chain_record_id,id)"
+    )
+    # Move the earlier activity-root representation into explicit chain rows.
+    # Legacy ungrouped follow-ups for one prospect remain together as one
+    # history chain; existing explicit roots retain their own chain grouping.
+    legacy_groups = db.execute(
+        "SELECT f.potential_customer_id, "
+        "CASE WHEN f.care_chain_id IS NULL THEN 'legacy' ELSE CAST(f.care_chain_id AS TEXT) END AS legacy_root, "
+        "MIN(f.id) AS first_id, MAX(f.id) AS last_id, MIN(f.created_by) AS created_by, "
+        f"MIN(f.created_at) AS created_at, MAX({customer_status_sql}) AS customer_status, "
+        "MIN(COALESCE(f.sale_owner_user_id,p.sale_owner_user_id)) AS sale_owner_user_id "
+        "FROM potential_customer_followups f JOIN potential_customers p ON p.id=f.potential_customer_id "
+        "WHERE f.care_chain_record_id IS NULL "
+        "GROUP BY f.potential_customer_id, CASE WHEN f.care_chain_id IS NULL THEN 'legacy' ELSE CAST(f.care_chain_id AS TEXT) END "
+        "ORDER BY f.potential_customer_id, MAX(f.id)"
+    ).fetchall()
+    latest_legacy_group: Dict[int, int] = {}
+    for group in legacy_groups:
+        customer_id = int(group["potential_customer_id"])
+        latest_legacy_group[customer_id] = max(latest_legacy_group.get(customer_id, 0), int(group["last_id"]))
+    for group in legacy_groups:
+        customer_id = int(group["potential_customer_id"])
+        legacy_root = str(group["legacy_root"])
+        legacy_key = f"{customer_id}:{legacy_root}"
+        existing_chain = db.execute(
+            "SELECT id FROM potential_customer_care_chains WHERE legacy_key=?", (legacy_key,)
+        ).fetchone()
+        if existing_chain is None:
+            active_legacy = (
+                str(group["customer_status"] or "").upper() != "LOST"
+                and int(group["last_id"]) == latest_legacy_group[customer_id]
+            )
+            db.execute(
+                "INSERT INTO potential_customer_care_chains "
+                "(potential_customer_id,status,sale_owner_user_id,created_by,created_at,cancelled_at,legacy_key) "
+                "VALUES(?,?,?,?,?,?,?)",
+                (customer_id, "ACTIVE" if active_legacy else "CANCELLED", group["sale_owner_user_id"],
+                 group["created_by"], group["created_at"], None if active_legacy else group["created_at"], legacy_key),
+            )
+            chain_id = int(db.execute("SELECT last_insert_rowid()").fetchone()[0])
+        else:
+            chain_id = int(existing_chain["id"])
+        if legacy_root == "legacy":
+            db.execute(
+                "UPDATE potential_customer_followups SET care_chain_record_id=? "
+                "WHERE potential_customer_id=? AND care_chain_id IS NULL AND care_chain_record_id IS NULL",
+                (chain_id, customer_id),
+            )
+        else:
+            db.execute(
+                "UPDATE potential_customer_followups SET care_chain_record_id=? "
+                "WHERE potential_customer_id=? AND care_chain_id=? AND care_chain_record_id IS NULL",
+                (chain_id, customer_id, int(legacy_root)),
+            )
+    # A prospect starts with one empty care chain in the reference workflow.
+    # Preserve that invariant for older local records that have no history yet.
+    # Their original creator was not stored, so leave created_by NULL instead
+    # of attributing a migration-created row to an unrelated administrator.
+    db.execute(
+        "INSERT INTO potential_customer_care_chains "
+        "(potential_customer_id,status,sale_owner_user_id,created_by,created_at,cancelled_at,legacy_key) "
+        f"SELECT p.id,CASE WHEN UPPER({customer_status_sql})='LOST' THEN 'CANCELLED' ELSE 'ACTIVE' END,"
+        f"p.sale_owner_user_id,NULL,{customer_created_at_sql},"
+        f"CASE WHEN UPPER({customer_status_sql})='LOST' THEN {customer_updated_at_sql} ELSE NULL END,"
+        "'default:' || p.id "
+        "FROM potential_customers p "
+        "WHERE NOT EXISTS (SELECT 1 FROM potential_customer_care_chains chain "
+        "WHERE chain.potential_customer_id=p.id)"
+    )
+    db.execute(
+        "CREATE INDEX IF NOT EXISTS potential_customer_care_chains_customer_idx "
+        "ON potential_customer_care_chains(potential_customer_id,status,id)"
+    )
+    db.commit()
     # The legacy columns remain a projection for older clients. Copy their
     # assignments into the normalized session-teacher store once so new
     # interval and per-teacher notes have one durable source of truth.
@@ -13190,9 +13303,21 @@ class CenterEduService:
 
     def potential_customer_detail(self, actor: sqlite3.Row, customer_id: Any) -> Dict[str, Any]:
         row = self._potential_customer(actor, customer_id)
+        chains = self.db.execute(
+            "SELECT chain.*,owner.full_name AS sale_owner_name,creator.full_name AS created_by_name "
+            "FROM potential_customer_care_chains chain "
+            "LEFT JOIN users owner ON owner.id=chain.sale_owner_user_id "
+            "LEFT JOIN users creator ON creator.id=chain.created_by "
+            "WHERE chain.potential_customer_id=? ORDER BY chain.id DESC",
+            (row["id"],),
+        ).fetchall()
         followups = self.db.execute(
-            "SELECT f.*,u.full_name AS created_by_name FROM potential_customer_followups f "
-            "JOIN users u ON u.id=f.created_by WHERE f.potential_customer_id=? ORDER BY f.id DESC",
+            "SELECT f.*,u.full_name AS created_by_name,care_owner.full_name AS sale_owner_name, "
+            "course.code AS course_code FROM potential_customer_followups f "
+            "JOIN users u ON u.id=f.created_by "
+            "LEFT JOIN users care_owner ON care_owner.id=f.sale_owner_user_id "
+            "LEFT JOIN courses course ON course.id=f.course_id "
+            "WHERE f.potential_customer_id=? ORDER BY f.id DESC",
             (row["id"],),
         ).fetchall()
         result = self._potential_customer_projection(row_dict(row) or {})
@@ -13200,8 +13325,71 @@ class CenterEduService:
             result["sale_owner_user_id"] = self._legacy_sale_owner_user_id(
                 result["sale_owner"], tenant_id=self._crm_tenant_id(actor),
             )
-        result["followups"] = rows_dict(followups)
+        followup_rows = rows_dict(followups)
+        chain_rows = rows_dict(chains)
+        chains_by_id = {int(chain["id"]): chain for chain in chain_rows}
+        for chain in chain_rows:
+            chain["followups"] = []
+        legacy_chains: Dict[str, Dict[str, Any]] = {}
+        for followup in followup_rows:
+            chain_id = followup.get("care_chain_record_id")
+            chain = chains_by_id.get(int(chain_id)) if chain_id not in (None, "") else None
+            if chain is None:
+                legacy_root = followup.get("care_chain_id") or followup.get("id")
+                key = f"legacy:{legacy_root}"
+                chain = legacy_chains.get(key)
+                if chain is None:
+                    chain = {
+                        "id": None, "potential_customer_id": int(row["id"]), "status": "LEGACY",
+                        "sale_owner_user_id": followup.get("sale_owner_user_id"),
+                        "sale_owner_name": followup.get("sale_owner_name"),
+                        "created_by": followup.get("created_by"),
+                        "created_by_name": followup.get("created_by_name"),
+                        "created_at": followup.get("created_at"), "legacy_key": key, "followups": [],
+                    }
+                    legacy_chains[key] = chain
+            chain["followups"].append(followup)
+        result["care_chains"] = chain_rows + list(legacy_chains.values())
+        result["followups"] = followup_rows
         return result
+
+    def create_potential_care_chain(self, actor: sqlite3.Row, customer_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        current = self._potential_customer(actor, customer_id)
+        self._require_potential_customer_owner(actor, current)
+        raw_create_follow_up = payload.get("create_follow_up", False)
+        if raw_create_follow_up in (True, 1, "1", "true", "True", "on"):
+            return self.add_potential_followup(actor, customer_id, {**payload, "new_chain": True})
+        if raw_create_follow_up not in (None, False, 0, "", "0", "false", "False", "off"):
+            raise AppError(400, "VALIDATION_ERROR", "create_follow_up must be a boolean")
+
+        current_owner_id = current["sale_owner_user_id"]
+        if current_owner_id in (None, "") and current["sale_owner"]:
+            current_owner_id = self._legacy_sale_owner_user_id(
+                current["sale_owner"], tenant_id=self._crm_tenant_id(actor),
+            )
+        owner_id = int(current_owner_id) if current_owner_id not in (None, "") else None
+        if "sale_owner_user_id" in payload:
+            owner = self._sale_owner_user(payload.get("sale_owner_user_id"), actor)
+            requested_owner_id = int(owner["id"]) if owner is not None else None
+            if actor["role"] == "STAFF" and requested_owner_id != owner_id:
+                raise AppError(403, "PROSPECT_NOT_ASSIGNED", "Nhân viên không thể thay đổi Sale phụ trách trong chuỗi chăm sóc")
+            owner_id = requested_owner_id
+
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            cur = self.db.execute(
+                "INSERT INTO potential_customer_care_chains(potential_customer_id,status,sale_owner_user_id,created_by) "
+                "VALUES(?,'ACTIVE',?,?)",
+                (current["id"], owner_id, actor["id"]),
+            )
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.audit(actor["id"], "CREATE", "potential_customer_care_chain", cur.lastrowid, {
+            "potential_customer_id": current["id"], "sale_owner_user_id": owner_id, "has_initial_followup": False,
+        })
+        return self.potential_customer_detail(actor, current["id"])
 
     def add_potential_customer(self, actor: sqlite3.Row, payload: Dict[str, Any]) -> Dict[str, Any]:
         require_role(actor, "ADMIN", "STAFF")
@@ -13269,19 +13457,35 @@ class CenterEduService:
             "branch_id": branch_id,
         }
         try:
+            self.db.execute("BEGIN IMMEDIATE")
             columns = list(values)
-            cur = self.db.execute(
-                "INSERT INTO potential_customers(" + ",".join(columns) + ") VALUES(" + ",".join("?" for _ in columns) + ")",
-                [values[name] for name in columns],
+            try:
+                cur = self.db.execute(
+                    "INSERT INTO potential_customers(" + ",".join(columns) + ") VALUES(" + ",".join("?" for _ in columns) + ")",
+                    [values[name] for name in columns],
+                )
+            except sqlite3.IntegrityError as exc:
+                raise AppError(409, "DUPLICATE_POTENTIAL_CUSTOMER", "customer code must be unique") from exc
+            chain_status = "CANCELLED" if status == "LOST" else "ACTIVE"
+            self.db.execute(
+                "INSERT INTO potential_customer_care_chains "
+                "(potential_customer_id,status,sale_owner_user_id,created_by,cancelled_at) "
+                "VALUES(?,?,?,?,CASE WHEN ?='CANCELLED' THEN CURRENT_TIMESTAMP ELSE NULL END)",
+                (cur.lastrowid, chain_status, sale_owner_user_id, actor["id"], chain_status),
             )
+            if branch_id is not None:
+                branch_actor = self.branch_actor(actor)
+                self.branch_store.map_entity(
+                    entity="potential_customer", entity_id=int(cur.lastrowid),
+                    tenant_id=branch_actor.tenant_id, branch_id=branch_id, commit=False,
+                )
+            self.audit(actor["id"], "CREATE", "potential_customer", cur.lastrowid, {
+                "customer_code": code, "status": status, "initial_care_chain": True,
+            }, commit=False)
             self.db.commit()
-        except sqlite3.IntegrityError as exc:
-            raise AppError(409, "DUPLICATE_POTENTIAL_CUSTOMER", "customer code must be unique") from exc
-        if branch_id is not None:
-            branch_actor = self.branch_actor(actor)
-            self.branch_store.map_entity(entity="potential_customer", entity_id=int(cur.lastrowid), tenant_id=branch_actor.tenant_id, branch_id=branch_id, commit=False)
-        self.audit(actor["id"], "CREATE", "potential_customer", cur.lastrowid, {"customer_code": code, "status": status})
-        self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
         return self.potential_customer_detail(actor, cur.lastrowid)
 
     def update_potential_customer(self, actor: sqlite3.Row, customer_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -13555,17 +13759,132 @@ class CenterEduService:
         if not note:
             raise AppError(400, "VALIDATION_ERROR", "follow-up note is required")
         next_follow_up_at = follow_up_datetime(payload.get("next_follow_up_at"))
-        cur = self.db.execute(
-            "INSERT INTO potential_customer_followups(potential_customer_id,action_type,outcome,note,next_follow_up_at,created_by) VALUES(?,?,?,?,?,?)",
-            (current["id"], action_type, clean_text(payload.get("outcome", ""), 240), note,
-             next_follow_up_at, actor["id"]),
-        )
-        self.db.execute(
-            "UPDATE potential_customers SET last_contact_at=CURRENT_TIMESTAMP,next_follow_up_at=?,status=CASE WHEN status='NEW' THEN 'CONTACTED' ELSE status END,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-            (next_follow_up_at, current["id"]),
-        )
-        self.db.commit()
-        self.audit(actor["id"], "FOLLOW_UP", "potential_customer", current["id"], {"action_type": action_type, "followup_id": cur.lastrowid})
+        action_at = clean_text(payload.get("action_at"), 10) or dt.date.today().isoformat()
+        try:
+            action_at = dt.date.fromisoformat(action_at).isoformat()
+        except ValueError as exc:
+            raise AppError(400, "VALIDATION_ERROR", "action_at must be a valid YYYY-MM-DD date") from exc
+
+        classification = clean_text(payload.get("classification", ""), 32)
+        if classification not in {"", "KH tiềm năng", "Ít tiềm năng", "VIP"}:
+            raise AppError(400, "VALIDATION_ERROR", "classification is invalid")
+        raw_satisfaction = payload.get("satisfaction")
+        if raw_satisfaction in (None, ""):
+            satisfaction = None
+        else:
+            try:
+                satisfaction = int(raw_satisfaction)
+            except (TypeError, ValueError) as exc:
+                raise AppError(400, "VALIDATION_ERROR", "satisfaction must be an integer from 1 to 5") from exc
+            if satisfaction < 1 or satisfaction > 5:
+                raise AppError(400, "VALIDATION_ERROR", "satisfaction must be an integer from 1 to 5")
+
+        course_id = None
+        course_name = clean_text(payload.get("course_name", ""), 160)
+        if payload.get("course_id") not in (None, ""):
+            try:
+                course_id = int(payload["course_id"])
+            except (TypeError, ValueError) as exc:
+                raise AppError(400, "VALIDATION_ERROR", "course_id must identify an active course") from exc
+            course = next((row for row in self.courses(user=actor) if int(row["id"]) == course_id), None)
+            if course is None:
+                raise AppError(400, "VALIDATION_ERROR", "course_id must identify an active course")
+            course_name = clean_text(course.get("name"), 160)
+
+        if "sale_owner_user_id" in payload:
+            sale_owner = self._sale_owner_user(payload.get("sale_owner_user_id"), actor)
+            sale_owner_id = int(sale_owner["id"]) if sale_owner is not None else None
+        else:
+            sale_owner_id = current["sale_owner_user_id"]
+            if sale_owner_id in (None, "") and current["sale_owner"]:
+                sale_owner_id = self._legacy_sale_owner_user_id(
+                    current["sale_owner"], tenant_id=self._crm_tenant_id(actor),
+                )
+            sale_owner = self._sale_owner_user(sale_owner_id, actor) if sale_owner_id not in (None, "") else None
+            sale_owner_id = int(sale_owner["id"]) if sale_owner is not None else None
+        current_owner_id = current["sale_owner_user_id"]
+        if current_owner_id in (None, "") and current["sale_owner"]:
+            current_owner_id = self._legacy_sale_owner_user_id(
+                current["sale_owner"], tenant_id=self._crm_tenant_id(actor),
+            )
+        if actor["role"] == "STAFF" and sale_owner_id != (int(current_owner_id) if current_owner_id not in (None, "") else None):
+            raise AppError(403, "PROSPECT_NOT_ASSIGNED", "Nhân viên không thể thay đổi Sale phụ trách trong lịch sử chăm sóc")
+
+        raw_new_chain = payload.get("new_chain", False)
+        if raw_new_chain in (True, 1, "1", "true", "True", "on"):
+            new_chain = True
+        elif raw_new_chain in (None, False, 0, "", "0", "false", "False", "off"):
+            new_chain = False
+        else:
+            raise AppError(400, "VALIDATION_ERROR", "new_chain must be a boolean")
+
+        try:
+            self.db.execute("BEGIN IMMEDIATE")
+            if new_chain:
+                chain_cur = self.db.execute(
+                    "INSERT INTO potential_customer_care_chains(potential_customer_id,status,sale_owner_user_id,created_by) "
+                    "VALUES(?,'ACTIVE',?,?)",
+                    (current["id"], sale_owner_id, actor["id"]),
+                )
+                care_chain_record_id = int(chain_cur.lastrowid)
+            else:
+                active_chain = self.db.execute(
+                    "SELECT id FROM potential_customer_care_chains "
+                    "WHERE potential_customer_id=? AND status='ACTIVE' ORDER BY id DESC LIMIT 1",
+                    (current["id"],),
+                ).fetchone()
+                if active_chain is None:
+                    chain_cur = self.db.execute(
+                        "INSERT INTO potential_customer_care_chains(potential_customer_id,status,sale_owner_user_id,created_by) "
+                        "VALUES(?,'ACTIVE',?,?)",
+                        (current["id"], sale_owner_id, actor["id"]),
+                    )
+                    care_chain_record_id = int(chain_cur.lastrowid)
+                else:
+                    care_chain_record_id = int(active_chain["id"])
+
+            latest_followup = self.db.execute(
+                "SELECT care_chain_id FROM potential_customer_followups "
+                "WHERE potential_customer_id=? AND care_chain_record_id=? ORDER BY id DESC LIMIT 1",
+                (current["id"], care_chain_record_id),
+            ).fetchone()
+            root_followup_id = (
+                int(latest_followup["care_chain_id"])
+                if latest_followup is not None and latest_followup["care_chain_id"] not in (None, "")
+                else None
+            )
+            cur = self.db.execute(
+                "INSERT INTO potential_customer_followups(potential_customer_id,action_type,outcome,note,next_follow_up_at,created_by,action_at,sale_owner_user_id,course_id,course_name,classification,satisfaction,care_chain_id,care_chain_record_id) "
+                "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (current["id"], action_type, clean_text(payload.get("outcome", ""), 240), note,
+                 next_follow_up_at, actor["id"], action_at, sale_owner_id, course_id, course_name,
+                 classification, satisfaction, root_followup_id, care_chain_record_id),
+            )
+            if root_followup_id is None:
+                root_followup_id = int(cur.lastrowid)
+                self.db.execute(
+                    "UPDATE potential_customer_followups SET care_chain_id=? WHERE id=?",
+                    (root_followup_id, cur.lastrowid),
+                )
+            if "next_follow_up_at" in payload:
+                self.db.execute(
+                    "UPDATE potential_customers SET last_contact_at=CURRENT_TIMESTAMP,next_follow_up_at=?,status=CASE WHEN status='NEW' THEN 'CONTACTED' ELSE status END,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (next_follow_up_at, current["id"]),
+                )
+            else:
+                self.db.execute(
+                    "UPDATE potential_customers SET last_contact_at=CURRENT_TIMESTAMP,status=CASE WHEN status='NEW' THEN 'CONTACTED' ELSE status END,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+                    (current["id"],),
+                )
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        self.audit(actor["id"], "FOLLOW_UP", "potential_customer", current["id"], {
+            "action_type": action_type, "followup_id": cur.lastrowid,
+            "care_chain_id": root_followup_id, "care_chain_record_id": care_chain_record_id,
+            "new_chain": new_chain,
+        })
         return self.potential_customer_detail(actor, current["id"])
 
     def care_appointments(
@@ -16414,6 +16733,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.bulk_transfer_potential_customers(user, payload)})
             elif path == "/api/potential-customers":
                 self.send_json(201, {"ok": True, "data": self.service.add_potential_customer(user, payload)})
+            elif path.startswith("/api/potential-customers/") and path.endswith("/care-chains"):
+                self.send_json(201, {"ok": True, "data": self.service.create_potential_care_chain(user, path.split("/")[-2], payload)})
             elif path.startswith("/api/potential-customers/") and path.endswith("/followups"):
                 self.send_json(201, {"ok": True, "data": self.service.add_potential_followup(user, path.split("/")[-2], payload)})
             elif path.startswith("/api/potential-customers/"):
