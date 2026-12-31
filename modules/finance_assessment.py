@@ -13,6 +13,7 @@ import sqlite3
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Mapping
+from modules.business_time import center_today
 
 from modules.finance import _attach_store, _register_metadata
 
@@ -51,7 +52,7 @@ class FinanceAssessment:
     def __init__(self, db: sqlite3.Connection, *, now: date | None = None):
         self.db = db
         self.db.row_factory = sqlite3.Row
-        self.now = now or date.today()
+        self.now = now or center_today()
         self.ensure_schema()
 
     def ensure_schema(self) -> None:

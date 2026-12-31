@@ -1,6 +1,6 @@
 """The schedule report must follow the current week instead of its old capture date."""
 import unittest
-from datetime import datetime
+from datetime import date
 from unittest.mock import patch
 
 from modules.report_engine import ReportEngine, schedule_week_dates
@@ -14,17 +14,14 @@ class EmptyProvider:
 
 class ReportScheduleWeekTests(unittest.TestCase):
     def test_teacher_default_range_is_current_month_to_date(self):
-        with patch("modules.report_teacher.datetime") as fake_datetime:
-            fake_datetime.now.return_value = datetime(2026, 11, 28, 23, 30)
-            fake_datetime.strptime.side_effect = datetime.strptime
+        with patch("modules.report_teacher.center_today", return_value=date(2026, 11, 28)):
             filters = normalize_teacher_hours_filters({})
             self.assertEqual((filters["from_date"], filters["to_date"]), ("2026-11-01", "2026-11-28"))
             self.assertEqual(teacher_hours_columns({})[-1], ("28_11_2026", "28/11/2026"))
 
     def test_schedule_columns_and_csv_follow_vietnam_current_week(self):
         engine = ReportEngine(EmptyProvider())
-        with patch("modules.report_engine.datetime") as fake_datetime:
-            fake_datetime.now.return_value = datetime(2026, 11, 28, 23, 30)
+        with patch("modules.report_engine.center_today", return_value=date(2026, 11, 28)):
             dates = schedule_week_dates()
             self.assertEqual([item[1] for item in dates], [
                 "23-11-2026", "24-11-2026", "25-11-2026", "26-11-2026",

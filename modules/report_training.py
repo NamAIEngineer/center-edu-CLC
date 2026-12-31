@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from typing import Any, Iterable, Mapping
+from modules.business_time import center_today
 from .report_engine import schedule_week_dates
 
 
@@ -711,9 +712,9 @@ def training_report_rows(db: Any, entity: str, filters: Mapping[str, Any] | None
         return _with_index([{"ma_hoc_vien":r["student_code"],"ho_ten":r["full_name"],"ngay_sinh":r["date_of_birth"],"truong_hoc":r["school"],"gioi_tinh":_gender_vi(r["gender"]),"trang_thai":_vi_status(r["status"])} for r in rows])
     if kind.endswith("enroll_index") or kind.endswith("allocation_student_index") or kind.endswith("allocation_hours_index") or kind.endswith("due_date_student"):
         if kind.endswith(("allocation_student_index", "allocation_hours_index")):
-            from datetime import date
-            raw_year = str(filters.get("year") or date.today().year).removeprefix("Năm ")
-            if not raw_year.isdigit() or not 2000 <= int(raw_year) <= date.today().year + 5:
+            current_year = center_today().year
+            raw_year = str(filters.get("year") or current_year).removeprefix("Năm ")
+            if not raw_year.isdigit() or not 2000 <= int(raw_year) <= current_year + 5:
                 raise ValueError("Năm phân bổ không hợp lệ")
             filters["_allocation_year"] = raw_year
         return _enrollment_rows(db, filters)

@@ -15,6 +15,7 @@ import sqlite3
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Mapping
+from modules.business_time import center_today
 
 READ_ROLES = frozenset({"ADMIN", "STAFF"})
 WRITE_ROLES = frozenset({"ADMIN", "STAFF"})
@@ -475,7 +476,7 @@ class CRMRoutesStore:
     def next_raw_customer_code(self) -> str:
         """Suggest a CRM code without reusing any code already issued by this app."""
         used: set[str] = set()
-        stamp = datetime.now().strftime("%Y%m%d")
+        stamp = center_today().strftime("%Y%m%d")
         prefix = f"KH-TIEM-{stamp}-"
         highest_sequence = 0
         potential_rows = self.db.execute(

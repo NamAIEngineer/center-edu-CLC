@@ -37,6 +37,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Sequence, Tuple
 from urllib.parse import parse_qs, urlparse
+from modules.business_time import center_now, center_today
 from modules.html_sanitizer import sanitize_rich_text
 from modules.course_lecture_import import LessonWorkbookError, parse_lesson_workbook
 
@@ -3891,7 +3892,7 @@ class CenterEduService:
         except (TypeError, ValueError):
             limit = 0
         closed_reason = ""
-        today = dt.date.today()
+        today = center_today()
         for key, before, reason in (
             ("register_open_at", True, "Chưa đến thời gian đăng ký"),
             ("register_closed_at", False, "Đã hết thời gian đăng ký"),
@@ -4826,7 +4827,7 @@ class CenterEduService:
             return
         if registration["deleted_at"] is not None:
             raise AppError(403, "APP_ACCESS_LOCKED", "Đăng ký app đã được gỡ; vui lòng liên hệ trung tâm")
-        today = dt.date.today()
+        today = center_today()
         try:
             start_date = dt.date.fromisoformat(str(registration["start_date"]))
             end_date = dt.date.fromisoformat(str(registration["end_date"]))
@@ -4906,7 +4907,7 @@ class CenterEduService:
             return None
         if registration["deleted_at"] is not None:
             return "Đăng ký app của học viên đã bị hủy. Vui lòng liên hệ trung tâm."
-        today = dt.date.today().isoformat()
+        today = center_today().isoformat()
         if registration["status"] != "ACTIVE":
             return "Tài khoản app của học viên chưa được kích hoạt. Vui lòng liên hệ trung tâm."
         if registration["start_date"] > today:
@@ -5367,7 +5368,7 @@ class CenterEduService:
             raise AppError(400, "APP_FEE_REQUIRED", "Nhập phí app lớn hơn 0 trước khi tạo hóa đơn")
         if current.get("fee_status") != "PENDING":
             raise AppError(409, "APP_FEE_RECONCILIATION_REQUIRED", "Đăng ký có trạng thái thu phí cũ chưa liên kết hóa đơn; cần đối soát trước khi lập hóa đơn mới")
-        invoice_date = self._optional_date(payload.get("invoice_date") or dt.date.today().isoformat(), "invoice_date")
+        invoice_date = self._optional_date(payload.get("invoice_date") or center_today().isoformat(), "invoice_date")
         due_dates = []
         if current.get("fee_due_date"):
             due_dates.append({"due_date": current["fee_due_date"], "amount": fee_amount, "note": "Phí đăng ký app"})
@@ -5379,7 +5380,7 @@ class CenterEduService:
             "due_dates": due_dates,
         })
         invoice_code = "APP-{}-{}".format(
-            int(current["id"]), dt.datetime.now().strftime("%Y%m%d%H%M%S%f")
+            int(current["id"]), center_now().strftime("%Y%m%d%H%M%S%f")
         ).upper()
         try:
             self.db.execute("BEGIN IMMEDIATE")
@@ -8584,7 +8585,7 @@ class CenterEduService:
         effective_from = self._date(payload.get("effective_from"), "effective_from")
         # The customer-facing date picker uses local Vietnam dates; a VPS in
         # UTC must not reject the current Vietnam day around midnight.
-        vietnam_today = dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).date().isoformat()
+        vietnam_today = center_today().isoformat()
         all_rows = self.db.execute(
             "SELECT * FROM timetable_sessions WHERE class_id=? ORDER BY COALESCE(session_number,999999),session_date,id",
             (current["id"],),
@@ -10766,7 +10767,7 @@ class CenterEduService:
         if debt_amount <= 0:
             return "PAID" if total_amount > 0 else "PENDING"
         due = str(due_date or "").strip()
-        if due and due < (today or dt.date.today().isoformat()):
+        if due and due < (today or center_today().isoformat()):
             return "OVERDUE"
         return "PARTIAL" if paid_amount > 0 else "PENDING"
 
@@ -10815,7 +10816,7 @@ class CenterEduService:
         if payment_values:
             if any(value not in {"PENDING", "PARTIAL", "PAID", "OVERDUE"} for value in payment_values):
                 raise AppError(400, "VALIDATION_ERROR", "payment_status is invalid")
-            today = dt.date.today().isoformat()
+            today = center_today().isoformat()
             derived_payment_status = (
                 "CASE WHEN f.debt_amount<=0 THEN CASE WHEN f.total_amount>0 THEN 'PAID' ELSE 'PENDING' END "
                 "WHEN f.payment_due_date IS NOT NULL AND f.payment_due_date<? THEN 'OVERDUE' "
@@ -10880,17 +10881,17 @@ class CenterEduService:
             params.extend(int(value) for value in discount_ids)
         if expired_date_status:
             normalized = clean_text(expired_date_status, 32).lower()
-            today = dt.date.today().isoformat()
+            today = center_today().isoformat()
             if normalized in {"hợp đồng hết hạn", "expired"}:
                 filters.append("f.expiry_date IS NOT NULL AND f.expiry_date<?"); params.append(today)
             elif normalized in {"hợp đồng sắp hết hạn", "expiring"}:
                 filters.append("f.expiry_date IS NOT NULL AND f.expiry_date>=? AND f.expiry_date<=?")
-                params.extend([today, (dt.date.today() + dt.timedelta(days=30)).isoformat()])
+                params.extend([today, (center_today() + dt.timedelta(days=30)).isoformat()])
         if filters:
             sql += " WHERE " + " AND ".join(filters)
         sql += " ORDER BY f.created_date DESC, f.id DESC"
         rows = rows_dict(self.db.execute(sql, params).fetchall())
-        today = dt.date.today().isoformat()
+        today = center_today().isoformat()
         for row in rows:
             row["payment_status"] = self._contract_payment_status(
                 row.get("total_amount"), row.get("paid_amount"), row.get("debt_amount"),
@@ -10970,7 +10971,7 @@ class CenterEduService:
     def finance_contract_discounts(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
         """Return promotion terms and current eligibility for the contract builder."""
         require_role(actor, "ADMIN", "STAFF")
-        today = dt.date.today().isoformat()
+        today = center_today().isoformat()
         rows = self.db.execute(
             "SELECT id,data_json FROM generated_screen_records WHERE route='/crm/discount' AND deleted_at IS NULL ORDER BY id"
         ).fetchall()
@@ -11209,7 +11210,7 @@ class CenterEduService:
         customer_type = clean_text(value("customer_type") or "STUDENT", 16).upper()
         if customer_type not in {"LEAD", "STUDENT"}:
             raise AppError(400, "VALIDATION_ERROR", "customer_type is invalid")
-        created_date = self._optional_date(value("created_date") or dt.date.today().isoformat(), "created_date")
+        created_date = self._optional_date(value("created_date") or center_today().isoformat(), "created_date")
         expiry_date = self._optional_date(value("expiry_date"), "expiry_date")
         if expiry_date and created_date and expiry_date < created_date:
             raise AppError(400, "VALIDATION_ERROR", "expiry_date must not precede created_date")
@@ -11492,7 +11493,7 @@ class CenterEduService:
 
         promotion_rows: List[Tuple[Any, ...]] = []
         promotion_discount = 0
-        today = dt.date.today().isoformat()
+        today = center_today().isoformat()
         for position, (promotion_id, saved) in enumerate(selected_promotions):
             if saved is not None:
                 code = str(saved["promotion_code"] or "")
@@ -14018,7 +14019,7 @@ class CenterEduService:
                 "source_group": clean_text(current["source_type"], 120),
                 "source": clean_text(current["source"], 120),
                 "status": "Bị trả lại",
-                "abandoned_at": dt.date.today().isoformat(),
+                "abandoned_at": center_today().isoformat(),
                 "performed_by": clean_text(actor["full_name"] or actor["username"], 160),
                 "conversion_note": note,
                 "note": clean_text(current["note"], 1000),
@@ -14109,7 +14110,7 @@ class CenterEduService:
         if not note:
             raise AppError(400, "VALIDATION_ERROR", "follow-up note is required")
         next_follow_up_at = follow_up_datetime(payload.get("next_follow_up_at"))
-        action_at = clean_text(payload.get("action_at"), 10) or dt.date.today().isoformat()
+        action_at = clean_text(payload.get("action_at"), 10) or center_today().isoformat()
         try:
             action_at = dt.date.fromisoformat(action_at).isoformat()
         except ValueError as exc:

@@ -11,6 +11,7 @@ import io
 import sqlite3
 from datetime import datetime
 from typing import Any
+from modules.business_time import center_today
 
 PROSPECT_ROUTES = ("/crm/potential/index", "/sale/potential/index")
 APPOINTMENT_ROUTES = ("/crm/potential/appointment", "/sale/potential/appointment")
@@ -103,7 +104,7 @@ class CRMStore:
         self.db.commit()
 
     def _next_code(self) -> str:
-        stamp = datetime.now().strftime("%Y%m%d")
+        stamp = center_today().strftime("%Y%m%d")
         count = self.db.execute("SELECT COUNT(*) FROM crm_prospects WHERE customer_code LIKE ?", (f"KH-TIEM-{stamp}-%",)).fetchone()[0]
         return f"KH-TIEM-{stamp}-{int(count) + 1:04d}"
 

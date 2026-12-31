@@ -6,8 +6,7 @@ import sqlite3
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from typing import Any
-from zoneinfo import ZoneInfo
-
+from modules.business_time import center_today
 from modules.finance import _attach_store, _register_metadata
 
 ROUTE = "/dashboard/finance"
@@ -205,9 +204,7 @@ class FinanceDashboard:
 
     def summary(self, *, role: str = "ADMIN") -> dict[str, Any]:
         self._check(role)
-        # Dashboard date buckets must follow the center's Vietnam calendar,
-        # independent of the host process timezone (often UTC in production).
-        today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+        today = center_today()
         contract_count, contract_amount = self._today_contract_summary(today)
         bill_count = self._today_bill_count(today)
         promotions = self._active_promotions(today)

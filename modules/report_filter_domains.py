@@ -1,10 +1,11 @@
 """Runtime domains for observed calendar filters; inventories remain historical."""
-from datetime import date
 import re
+
+from modules.business_time import center_today
 
 
 def current_year_filters(filters, *, today=None):
-    today = today or date.today()
+    today = today or center_today()
     result = []
     for raw in filters:
         item = dict(raw)

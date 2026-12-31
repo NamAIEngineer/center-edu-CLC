@@ -12,6 +12,7 @@ import sqlite3
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any, Iterable, Mapping
+from modules.business_time import center_today
 
 SPEND_ROUTE = "/finance/spend/index"
 SPEND_COLUMNS = (
@@ -104,7 +105,7 @@ class FinanceSpend:
     def __init__(self, db: sqlite3.Connection, *, now: date | None = None):
         self.db = db
         self.db.row_factory = sqlite3.Row
-        self.now = now or date.today()
+        self.now = now or center_today()
         self.ensure_schema()
 
     def ensure_schema(self) -> None:

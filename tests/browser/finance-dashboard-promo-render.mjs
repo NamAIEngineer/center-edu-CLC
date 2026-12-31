@@ -49,6 +49,7 @@ try {
   await page.locator('.finance-dashboard-promotions').getByText(displayName, { exact: false }).waitFor();
   const totalText = await page.locator('.finance-dashboard-promo-summary').locator('strong').first().innerText();
   assert.ok(Number(totalText) >= 1, 'active promotion summary should include the new offer');
+  await page.locator('.finance-dashboard-chart [data-month]').nth(2).waitFor();
   await page.locator('.finance-dashboard-chart rect[data-chart-series="collected_vnd"]').first().waitFor();
   assert.equal(await page.locator('.finance-dashboard-chart [data-month]').count(), 3, 'chart should use the three recent calendar months');
   assert.equal(await page.locator('.finance-dashboard-chart rect[data-chart-series="estimated_revenue_vnd"]').count(), 1);

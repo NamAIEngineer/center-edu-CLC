@@ -5,7 +5,7 @@ import csv
 import io
 import sqlite3
 import unittest
-from datetime import date, datetime as real_datetime, timedelta, timezone
+from datetime import date, timedelta
 from unittest.mock import patch
 
 from modules.finance_appointment import FinanceAppointment, route_contract as appointment_contract
@@ -58,25 +58,7 @@ class W2FinanceLaneContractTests(unittest.TestCase):
             VALUES ('2027-01-01', 900000, 200000, 'ACTIVE');
         ''')
 
-        class UtcDate:
-            @staticmethod
-            def today():
-                return date(2026, 12, 31)
-
-        class FixedDateTime:
-            @staticmethod
-            def now(tz):
-                self.assertEqual(tz.key, "Asia/Ho_Chi_Minh")
-                # 17:30 UTC on Dec 31 is 00:30 on Jan 1 in Vietnam.
-                return real_datetime(2026, 12, 31, 17, 30, tzinfo=timezone.utc).astimezone(tz)
-
-            @staticmethod
-            def strptime(value, pattern):
-                return real_datetime.strptime(value, pattern)
-
-        with patch("modules.finance_dashboard.date", UtcDate), patch(
-            "modules.finance_dashboard.datetime", FixedDateTime,
-        ):
+        with patch("modules.finance_dashboard.center_today", return_value=date(2027, 1, 1)):
             summary = FinanceDashboard(self.db).summary(role="ADMIN")
 
         self.assertEqual(summary["today_contract_count"], 1)

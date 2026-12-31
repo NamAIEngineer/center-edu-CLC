@@ -17,7 +17,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable, Iterable, Mapping, Protocol
-from zoneinfo import ZoneInfo
+from modules.business_time import center_today
 
 DEFAULT_SPEC_PATH = Path(__file__).resolve().parents[1] / "screen_specs" / "reference-screen-specs.json"
 
@@ -39,7 +39,7 @@ MONTHLY_REVENUE_METRIC_COUNTS = {
 
 def schedule_week_dates() -> tuple[tuple[str, str, str], ...]:
     """Current Monday–Sunday in the center's local time, for report headers and rows."""
-    today = datetime.now(ZoneInfo("Asia/Ho_Chi_Minh")).date()
+    today = center_today()
     monday = today - timedelta(days=today.weekday())
     return tuple((day.strftime("%d_%m_%Y"), day.strftime("%d-%m-%Y"), day.isoformat())
                  for day in (monday + timedelta(days=offset) for offset in range(7)))
@@ -283,7 +283,7 @@ class ReportEngine:
         except ImportError:
             from report_filter_domains import current_year_filters
         definition = ReportDefinition(slug=definition.slug, route=definition.route, title=definition.title, entity=definition.entity,
-            columns=definition.columns, filters=current_year_filters(definition.filters), tabs=definition.tabs, buttons=definition.buttons)
+            columns=definition.columns, filters=current_year_filters(definition.filters, today=center_today()), tabs=definition.tabs, buttons=definition.buttons)
         if route == "/report/center/birth_day/index" and str(filters.get("birthday_type") or "student").lower() == "staff":
             definition = ReportDefinition(slug=definition.slug, route=definition.route, title="Báo cáo sinh nhật nhân viên - giáo viên", entity=definition.entity,
                 columns=tuple({"key": key, "label": label} for key, label in (("no", "No."), ("ho_ten", "Họ tên"), ("ngay_sinh", "Ngày sinh"), ("chuc_danh", "Chức danh"), ("phong_ban", "Phòng ban"), ("qua_tang", "Quà tặng"), ("ngay_tang", "Ngày tặng"), ("trang_thai", "Trạng thái"), ("hanh_ong", "Hành động"))),
