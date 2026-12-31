@@ -116,9 +116,13 @@ try {
   await roster.getByLabel('Ngày').fill('2026-12-03');
   const homework = roster.locator('select[data-homework-index="0"]');
   await homework.waitFor();
+  const attendance = roster.locator('select[data-roster-index="0"]');
+  assert.equal(await roster.getByRole('button', { name: 'Lưu điểm danh' }).isDisabled(), true, 'an unmarked class starts without a saveable attendance record');
+  await attendance.selectOption('PRESENT');
   await homework.selectOption('PARTIAL');
   await roster.getByRole('button', { name: 'Lưu điểm danh' }).click();
   await roster.getByText('Đã lưu điểm danh.').waitFor();
+  assert.equal(await attendance.inputValue(), 'PRESENT');
   assert.equal(await roster.locator('select[data-homework-index="0"]').inputValue(), 'PARTIAL');
   assert.match(await page.locator('.attendance-log-card').innerText(), /Hoàn thành một phần/);
   await page.reload();
@@ -126,6 +130,7 @@ try {
   await reloaded.getByRole('combobox', { name: 'Lớp' }).selectOption(classId);
   await reloaded.getByLabel('Ngày').fill('2026-12-03');
   await reloaded.locator('select[data-homework-index="0"]').waitFor();
+  assert.equal(await reloaded.locator('select[data-roster-index="0"]').inputValue(), 'PRESENT');
   assert.equal(await reloaded.locator('select[data-homework-index="0"]').inputValue(), 'PARTIAL');
   assert.deepEqual(errors, []);
   console.log('PASS menu navigation to daily evaluation, homework, and daily evaluation report; material CRUD/reload/delete; attendance completion save/reload; no console or page errors');

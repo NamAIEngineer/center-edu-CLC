@@ -4241,8 +4241,29 @@ async function attendanceRosterCard(api, onSaved = async () => {}, classes = [])
   };
   let roster = [];
   let rosterRequest = 0;
+  const readRosterChanges = () => roster.map((row, index) => ({
+    row,
+    status: rosterTable.querySelector(`select[data-roster-index="${index}"]`)?.value,
+    homeworkStatus: rosterTable.querySelector(`select[data-homework-index="${index}"]`)?.value,
+    note: rosterTable.querySelector(`input[data-roster-index="${index}"]`)?.value,
+  })).filter(({ row, status, homeworkStatus, note }) => (
+    status !== undefined && homeworkStatus !== undefined && note !== undefined && (
+      status !== row.status || homeworkStatus !== row.homework_status || note !== row.note
+    )
+  ));
+  const syncSaveButton = () => {
+    const changes = readRosterChanges();
+    saveButton.disabled = !changes.length;
+    if (rosterStatus.dataset.validation === 'attendance-status' && !changes.some(({ status }) => !status)) {
+      delete rosterStatus.dataset.validation;
+      rosterStatus.textContent = '';
+      rosterStatus.className = 'training-route-status';
+      rosterStatus.setAttribute('role', 'status');
+    }
+  };
   const loadRoster = async () => {
     const request = ++rosterRequest;
+    delete rosterStatus.dataset.validation;
     saveButton.disabled = true; rosterTable.replaceChildren(); rosterStatus.setAttribute('role', 'status');
     if (!classSelect.value || !dateInput.value) { rosterStatus.textContent = 'Chọn lớp và ngày để hiển thị danh sách học viên.'; rosterStatus.className = 'training-route-status'; return; }
     rosterStatus.textContent = 'Đang tải danh sách học viên…'; rosterStatus.className = 'training-route-status';
@@ -4255,7 +4276,7 @@ async function attendanceRosterCard(api, onSaved = async () => {}, classes = [])
       const marks = new Map(observedRows(marksPayload).map((row) => [String(row.student_id), row]));
       roster = observedRows(studentsPayload).map((row) => ({
         student_id: row.student_id, student_code: row.student_code, full_name: row.full_name,
-        status: marks.get(String(row.student_id))?.status || 'PRESENT', note: marks.get(String(row.student_id))?.note || '',
+        status: marks.get(String(row.student_id))?.status || '', note: marks.get(String(row.student_id))?.note || '',
         homework_status: marks.get(String(row.student_id))?.homework_status || 'NOT_MARKED',
       }));
       if (!roster.length) { rosterStatus.textContent = 'Lớp chưa có học viên đang học.'; return; }
@@ -4270,39 +4291,62 @@ async function attendanceRosterCard(api, onSaved = async () => {}, classes = [])
         const codeTd = document.createElement('td'); codeTd.dataset.label = 'Mã'; const codeText = document.createElement('span'); codeText.textContent = row.student_code; codeTd.append(codeText); tr.append(codeTd);
         const nameTd = document.createElement('td'); nameTd.dataset.label = 'Học viên'; const nameText = document.createElement('span'); nameText.textContent = row.full_name; nameTd.append(nameText); tr.append(nameTd);
         const statusTd = document.createElement('td'); statusTd.dataset.label = 'Trạng thái'; const statusSelect = document.createElement('select'); statusSelect.dataset.rosterIndex = String(index);
+        statusSelect.setAttribute('aria-label', `Trạng thái điểm danh ${row.full_name}`);
+        if (!row.status) statusSelect.append(new Option('Chưa điểm danh', ''));
         ATTENDANCE_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.status; statusSelect.append(option); });
+        statusSelect.addEventListener('change', syncSaveButton);
         statusTd.append(statusSelect); tr.append(statusTd);
         const homeworkTd = document.createElement('td'); homeworkTd.dataset.label = 'Bài tập về nhà'; const homeworkSelect = document.createElement('select'); homeworkSelect.dataset.homeworkIndex = String(index);
+        homeworkSelect.setAttribute('aria-label', `Bài tập về nhà ${row.full_name}`);
         HOMEWORK_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.homework_status; homeworkSelect.append(option); });
+        homeworkSelect.addEventListener('change', syncSaveButton);
         homeworkTd.append(homeworkSelect); tr.append(homeworkTd);
         const noteTd = document.createElement('td'); noteTd.dataset.label = 'Ghi chú'; const noteInput = document.createElement('input'); noteInput.value = row.note; noteInput.dataset.rosterIndex = String(index);
+        noteInput.setAttribute('aria-label', `Ghi chú điểm danh ${row.full_name}`);
+        noteInput.addEventListener('input', syncSaveButton);
         noteTd.append(noteInput); tr.append(noteTd);
         tbody.append(tr);
       });
       table.append(tbody);
       const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table);
       rosterTable.append(wrap);
-      saveButton.disabled = false;
+      syncSaveButton();
     } catch (error) { if (request !== rosterRequest) return; rosterStatus.textContent = error?.message || 'Không thể tải danh sách học viên.'; rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert'); }
   };
   classSelect.addEventListener('change', loadRoster);
   dateInput.addEventListener('change', loadRoster);
   saveButton.addEventListener('click', async () => {
+    const changes = readRosterChanges();
+    if (changes.some(({ status }) => !status)) {
+      rosterStatus.dataset.validation = 'attendance-status';
+      rosterStatus.textContent = 'Chọn trạng thái điểm danh cho học viên cần lưu bài tập hoặc ghi chú.';
+      rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert');
+      syncSaveButton();
+      return;
+    }
     saveButton.disabled = true;
+    saveButton.setAttribute('aria-busy', 'true');
+    const spinner = document.createElement('span'); spinner.className = 'homework-spinner homework-spinner-light'; spinner.setAttribute('aria-hidden', 'true');
+    saveButton.replaceChildren(spinner, document.createTextNode('Đang lưu…'));
     rosterStatus.setAttribute('role', 'status');
     rosterStatus.textContent = 'Đang lưu điểm danh…'; rosterStatus.className = 'training-route-status';
     try {
-      await Promise.all(roster.map((row, index) => api('/api/attendance', { method: 'POST', body: {
+      await Promise.all(changes.map(({ row, status, homeworkStatus, note }) => api('/api/attendance', { method: 'POST', body: {
         class_id: classSelect.value, student_id: row.student_id, session_date: dateInput.value,
-        status: rosterTable.querySelector(`select[data-roster-index="${index}"]`).value,
-        homework_status: rosterTable.querySelector(`select[data-homework-index="${index}"]`).value,
-        note: rosterTable.querySelector(`input[data-roster-index="${index}"]`).value,
+        status, homework_status: homeworkStatus, note,
       } })));
       await loadRoster();
       await onSaved();
+      delete rosterStatus.dataset.validation;
       rosterStatus.textContent = 'Đã lưu điểm danh.'; rosterStatus.className = 'training-route-status';
-    } catch (error) { rosterStatus.textContent = error?.message || 'Không thể lưu điểm danh.'; rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert'); }
-    finally { saveButton.disabled = false; }
+    } catch (error) {
+      delete rosterStatus.dataset.validation;
+      rosterStatus.textContent = error?.message || 'Không thể lưu điểm danh.'; rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert');
+    } finally {
+      saveButton.removeAttribute('aria-busy');
+      saveButton.textContent = 'Lưu điểm danh';
+      syncSaveButton();
+    }
   });
   await setClassStatus('OPEN');
   return {
