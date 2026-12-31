@@ -9,7 +9,7 @@ import net from 'node:net';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.CENTER_EDU_TEST_BROWSER_MODULE || '/Users/nam/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright');
 const dir = mkdtempSync(join(tmpdir(), 'center-edu-item-category-'));
-const evidence = join(process.cwd(), 'docs/qa/finance-item-category-crud-20261207/screenshots');
+const evidence = process.env.CENTER_EDU_EVIDENCE_DIR || join(process.cwd(), 'docs/qa/finance-item-category-crud-20261207/screenshots');
 const password = 'item-category-disposable-test';
 mkdirSync(evidence, { recursive: true });
 const probe = net.createServer();
@@ -46,6 +46,11 @@ try {
       await page.locator('#request-feedback').waitFor({ state: 'hidden', timeout: 5000 });
       await page.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 5000 });
     }
+    await page.evaluate(() => Promise.all(
+      document.getAnimations({ subtree: true })
+        .filter(animation => animation.animationName?.startsWith('easyup-'))
+        .map(animation => animation.finished.catch(() => undefined)),
+    ));
     await page.screenshot({ path: join(evidence, name), fullPage: true });
   };
 
