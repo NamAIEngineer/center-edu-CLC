@@ -1260,6 +1260,27 @@ body.parent-app #main-view #screen.parent-portal-root{min-height:100vh;backgroun
 .parent-post>div{display:flex;justify-content:space-between;gap:14px;color:#293249;font-size:13px}
 .parent-post time{color:#8991a2;font-size:12px}
 .parent-post p{margin:11px 0 0;color:#566176;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.parent-absence-help{margin:-4px 0 0;color:#6d788d;line-height:1.55}
+.parent-absence-form{display:grid;gap:14px;padding:20px;border:1px solid #e7eaf1;border-radius:14px;background:#fff;box-shadow:0 4px 16px rgba(26,39,71,.035)}
+.parent-absence-form label{display:grid;gap:7px;color:#4e5a70;font-size:13px;font-weight:650}
+.parent-absence-form input,.parent-absence-form select,.parent-absence-form textarea{width:100%;min-height:42px;padding:10px 12px;border:1px solid #d9deea;border-radius:9px;background:#fff;color:#172033;font:inherit}
+.parent-absence-form textarea{min-height:88px;resize:vertical}
+.parent-absence-form input:focus,.parent-absence-form select:focus,.parent-absence-form textarea:focus{outline:0;border-color:#555be2;box-shadow:0 0 0 3px rgba(85,91,226,.12)}
+.parent-absence-dates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.parent-absence-form .primary{justify-self:start;min-height:42px}
+.parent-absence-form .primary:disabled{cursor:wait;opacity:.76}
+.parent-absence-feedback{min-height:0;margin:0;color:#16805c;font-size:13px;line-height:1.45}
+.parent-absence-feedback:empty{display:none}
+.parent-absence-feedback[role="alert"]{color:#b42318}
+.parent-absence-feedback .parent-spinner{display:inline-block;width:16px;height:16px;vertical-align:middle}
+.parent-absence-list{display:grid}
+.parent-absence-item{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:14px 0;border-bottom:1px solid #eef0f5}
+.parent-absence-item:last-child{padding-bottom:0;border-bottom:0}
+.parent-absence-item>div{min-width:0;flex:1}
+.parent-absence-item strong,.parent-absence-item small{display:block}
+.parent-absence-item strong{color:#293249;font-size:13px}
+.parent-absence-item small{margin-top:4px;color:#788196;font-size:12px}
+.parent-absence-item p{margin:7px 0 0;color:#566176;font-size:13px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
 .parent-empty{display:grid;place-content:center;justify-items:center;min-height:115px;padding:15px;text-align:center;color:#8790a1}
 .parent-empty span{color:#c0c6d3;font-size:25px}
 .parent-empty p{margin:7px 0 0;font-size:13px}
@@ -1269,8 +1290,8 @@ body.parent-app #main-view #screen.parent-portal-root{min-height:100vh;backgroun
 .parent-spinner{width:26px;height:26px;border:3px solid #e0e3f3;border-top-color:#555be2;border-radius:50%;animation:parent-spin .8s linear infinite}
 @keyframes parent-spin{to{transform:rotate(360deg)}}
 .parent-footer{padding:24px 4px;color:#959cad;font-size:12px;text-align:center}
-@media(max-width:760px){.parent-app-header{height:auto;min-height:64px;padding:12px 17px;align-items:flex-start}.parent-brand{max-width:60%;font-size:13px}.parent-brand img{max-width:110px;height:34px}.parent-account{align-items:flex-end;flex-direction:column;gap:2px;font-size:11px}.parent-account button{padding:5px}.parent-app-main{width:calc(100% - 28px);padding-top:23px}.parent-page-title{align-items:flex-start;flex-direction:column}.parent-contact{display:flex;align-items:center;gap:8px}.parent-child-control{align-items:stretch;flex-direction:column;gap:8px;margin-top:18px}.parent-child-control>div{align-items:flex-start;flex-direction:column;gap:7px}.parent-child-control select{width:100%}.parent-tabs button{padding:11px 10px;font-size:12px}.parent-welcome{align-items:flex-start;flex-direction:column;padding:21px}.parent-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.parent-metrics article{padding:14px}.parent-metrics strong{font-size:22px}.parent-dashboard-grid,.parent-progress-grid{grid-template-columns:1fr}.parent-panel{padding:16px}.parent-row{align-items:flex-start;gap:9px;flex-wrap:wrap}.parent-row-date{min-width:80px}.parent-row-main{min-width:calc(100% - 105px)}.parent-status{margin-left:auto}.parent-section-head{align-items:flex-start}}
-@media(prefers-reduced-motion:reduce){.parent-spinner{animation-duration:2s}}
+@media(max-width:760px){.parent-app-header{height:auto;min-height:64px;padding:12px 17px;align-items:flex-start}.parent-brand{max-width:60%;font-size:13px}.parent-brand img{max-width:110px;height:34px}.parent-account{align-items:flex-end;flex-direction:column;gap:2px;font-size:11px}.parent-account button{padding:5px}.parent-app-main{width:calc(100% - 28px);padding-top:23px}.parent-page-title{align-items:flex-start;flex-direction:column}.parent-contact{display:flex;align-items:center;gap:8px}.parent-child-control{align-items:stretch;flex-direction:column;gap:8px;margin-top:18px}.parent-child-control>div{align-items:flex-start;flex-direction:column;gap:7px}.parent-child-control select{width:100%}.parent-tabs button{padding:11px 10px;font-size:12px}.parent-welcome{align-items:flex-start;flex-direction:column;padding:21px}.parent-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.parent-metrics article{padding:14px}.parent-metrics strong{font-size:22px}.parent-dashboard-grid,.parent-progress-grid{grid-template-columns:1fr}.parent-panel{padding:16px}.parent-row{align-items:flex-start;gap:9px;flex-wrap:wrap}.parent-row-date{min-width:80px}.parent-row-main{min-width:calc(100% - 105px)}.parent-status{margin-left:auto}.parent-section-head{align-items:flex-start}.parent-absence-dates{grid-template-columns:1fr}.parent-absence-form{padding:16px}.parent-absence-item{flex-direction:column}.parent-absence-item .parent-status{margin-left:0}}
+@media(prefers-reduced-motion:reduce){.parent-spinner{animation:none;border-top-color:#555be2}}
 @media(max-width:760px){.parent-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));overflow:visible}.parent-tabs button{white-space:normal;text-align:center;border:1px solid #e5e8f0;border-radius:9px;padding:10px 7px;line-height:1.25}.parent-tabs button[aria-selected="true"]{border-color:#d5d8fa;background:#eeefff}}
 
 /* Keep the center's login title within the compact card on desktop and mobile. */

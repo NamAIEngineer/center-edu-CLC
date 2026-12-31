@@ -317,20 +317,50 @@ db.close()
   assert.equal(await page.getByText('QA draft must stay hidden').count(), 0, 'draft class notices are hidden from parents');
   await screenshot(page, '04-parent-updates-desktop.png');
 
+  await page.getByRole('tab', { name: 'Xin nghỉ' }).click();
+  await page.getByRole('heading', { name: 'Xin nghỉ' }).waitFor();
+  const absenceForm = page.locator('[data-parent-absence-form]');
+  await absenceForm.locator('select[name=class_id]').selectOption(String(learningFixture.classId));
+  await absenceForm.locator('input[name=from_date]').fill(learningFixture.sessionDate);
+  await absenceForm.locator('input[name=to_date]').fill(learningFixture.sessionDate);
+  await absenceForm.locator('textarea[name=reason]').fill('QA parent mobile absence request');
+  await screenshot(page, '06-parent-absence-request-filled.png');
+  const absenceResponsePromise = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === `/api/parent/children/${created.studentId}/absence-requests` && response.request().method() === 'POST';
+  });
+  await absenceForm.getByRole('button', { name: 'Gửi yêu cầu xin nghỉ' }).click();
+  const absenceResponse = await absenceResponsePromise;
+  assert.equal(absenceResponse.status(), 201, 'linked parent should submit an absence request');
+  await page.getByText('Đã gửi yêu cầu xin nghỉ. Trung tâm sẽ cập nhật trạng thái tại đây.').waitFor();
+  await page.getByText('QA parent mobile absence request').waitFor();
+  await page.getByText('Chưa phê duyệt', { exact: true }).waitFor();
+  await screenshot(page, '07-parent-absence-request-after-submit.png');
+  await switchChild(created.secondStudentId);
+  assert.equal(await page.getByText('QA parent mobile absence request').count(), 0, 'absence requests must stay scoped to the selected linked child');
+  await switchChild(created.studentId);
+  await page.getByText('QA parent mobile absence request').waitFor();
+
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('.parent-welcome').waitFor();
   assert.equal(await page.locator('#login-view').isVisible(), false, 'parent session should survive a page reload');
+  await switchChild(created.studentId);
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('tab', { name: 'Tổng quan' }).click();
   await page.locator('.parent-welcome').waitFor();
-  const widths = await page.evaluate(() => ({ viewport: window.innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth }));
-  assert.ok(widths.document <= widths.viewport && widths.body <= widths.viewport, `parent mobile portal overflows horizontally: ${JSON.stringify(widths)}`);
+  const overviewWidths = await page.evaluate(() => ({ viewport: window.innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth }));
+  assert.ok(overviewWidths.document <= overviewWidths.viewport && overviewWidths.body <= overviewWidths.viewport, `parent mobile overview overflows horizontally: ${JSON.stringify(overviewWidths)}`);
   await screenshot(page, '05-parent-overview-mobile.png');
+  await page.getByRole('tab', { name: 'Xin nghỉ' }).click();
+  await page.getByRole('heading', { name: 'Xin nghỉ' }).waitFor();
+  const widths = await page.evaluate(() => ({ viewport: window.innerWidth, document: document.documentElement.scrollWidth, body: document.body.scrollWidth }));
+  assert.ok(widths.document <= widths.viewport && widths.body <= widths.viewport, `parent mobile absence request view overflows horizontally: ${JSON.stringify(widths)}`);
+  await screenshot(page, '08-parent-absence-request-mobile.png');
 
   await page.getByRole('button', { name: 'Đăng xuất' }).click();
   await page.locator('#login-view:not([hidden])').waitFor();
   assert.equal(errors.length, 0, `browser errors: ${errors.join('; ')}`);
-  console.log(`Parent portal browser flow PASS: linked child ${created.studentName}; reload persistence, four sections, logout and 390px mobile layout verified. Screenshots: ${evidence}`);
+  console.log(`Parent portal browser flow PASS: linked child ${created.studentName}; reload persistence, five sections, scoped absence request submit/status, logout and 390px mobile layout verified. Screenshots: ${evidence}`);
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');

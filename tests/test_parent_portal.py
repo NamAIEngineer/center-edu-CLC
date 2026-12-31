@@ -170,6 +170,62 @@ class ParentPortalApiTests(unittest.TestCase):
         self.assertEqual(status, 403)
         self.assertEqual(parent.request("GET", "/api/parent/children")[0], 200)
 
+    def test_parent_can_submit_and_track_absence_for_linked_enrollment_only(self) -> None:
+        parent = self._parent_login()
+        from_date = (date.today() + timedelta(days=2)).isoformat()
+        to_date = (date.today() + timedelta(days=3)).isoformat()
+        status, created = parent.request("POST", f"/api/parent/children/{self.student_id}/absence-requests", {
+            "class_id": self.class_id, "from_date": from_date, "to_date": to_date,
+            "reason": "QA parent absence request",
+        })
+        self.assertEqual(status, 201, created)
+        request_id = created["data"]["id"]
+        self.assertEqual(created["data"]["status"], "Chưa phê duyệt")
+        self.assertEqual(created["data"]["reason"], "QA parent absence request")
+        self.assertEqual(created["data"]["class_name"], "QA Parent Portal Class")
+        self.assertEqual(created["data"]["from_date"], from_date)
+        self.assertEqual(created["data"]["to_date"], to_date)
+
+        status, dashboard = parent.request("GET", f"/api/parent/children/{self.student_id}/dashboard")
+        self.assertEqual(status, 200, dashboard)
+        self.assertEqual([row["id"] for row in dashboard["data"]["absence_requests"]], [request_id])
+
+        status, staff_records = self.admin.request("GET", "/api/generated/screens?route=%2Ftraining%2Fabsent-v2")
+        self.assertEqual(status, 200, staff_records)
+        staff_row = next(row for row in staff_records["data"]["records"] if row["id"] == request_id)
+        self.assertEqual(staff_row["data"]["student_id"], self.student_id)
+        self.assertEqual(staff_row["data"]["status"], "Chưa phê duyệt")
+        status, reviewed = self.admin.request("POST", f"/api/training/absence/{request_id}/status", {
+            "status": "Đồng ý", "version": staff_row["version"],
+        })
+        self.assertEqual(status, 200, reviewed)
+        status, dashboard = parent.request("GET", f"/api/parent/children/{self.student_id}/dashboard")
+        self.assertEqual(status, 200, dashboard)
+        self.assertEqual(dashboard["data"]["absence_requests"][0]["status"], "Đồng ý")
+
+        count_before = self.server.service.db.execute(
+            "SELECT COUNT(*) FROM generated_screen_records WHERE route='/training/absent-v2'"
+        ).fetchone()[0]
+        status, denied = parent.request("POST", f"/api/parent/children/{self.other_student_id}/absence-requests", {
+            "class_id": self.class_id, "from_date": from_date, "to_date": to_date, "reason": "QA unauthorized child",
+        })
+        self.assertEqual(status, 404, denied)
+        self.assertEqual(denied["error"]["code"], "STUDENT_NOT_FOUND")
+        status, injected = parent.request("POST", f"/api/parent/children/{self.student_id}/absence-requests", {
+            "class_id": self.class_id, "from_date": from_date, "to_date": to_date,
+            "reason": "QA injected student", "student_id": self.other_student_id,
+        })
+        self.assertEqual(status, 400, injected)
+        status, invalid_range = parent.request("POST", f"/api/parent/children/{self.student_id}/absence-requests", {
+            "class_id": self.class_id, "from_date": to_date, "to_date": from_date,
+            "reason": "QA invalid date range",
+        })
+        self.assertEqual(status, 400, invalid_range)
+        count_after = self.server.service.db.execute(
+            "SELECT COUNT(*) FROM generated_screen_records WHERE route='/training/absent-v2'"
+        ).fetchone()[0]
+        self.assertEqual(count_after, count_before, "denied or invalid parent requests must not create records")
+
     def test_phone_alias_login_is_supported_and_logout_clears_parent_session(self) -> None:
         parent = ApiClient(self.server)
         status, payload = parent.request("POST", "/api/auth/login", {"login": "0340000001", "password": "parent-portal-test-password"})

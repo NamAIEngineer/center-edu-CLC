@@ -5827,11 +5827,75 @@ class CenterEduService:
             })
         return result
 
+    def parent_absence_requests(self, actor: sqlite3.Row, student_id: Any) -> List[Dict[str, Any]]:
+        student = self._parent_student(actor, student_id)
+        target_id = int(student["id"])
+        rows = self.db.execute(
+            "SELECT id,data_json,created_at,updated_at,version FROM generated_screen_records "
+            "WHERE route='/training/absent-v2' AND deleted_at IS NULL ORDER BY id DESC"
+        ).fetchall()
+        result: List[Dict[str, Any]] = []
+        for row in rows:
+            try:
+                data = json.loads(row["data_json"] or "{}")
+            except (TypeError, ValueError, json.JSONDecodeError):
+                continue
+            if not isinstance(data, dict) or self._generated_record_id(data.get("student_id")) != target_id:
+                continue
+            display = self._generated_absence_display_data(data)
+            result.append({
+                "id": int(row["id"]),
+                "class_id": self._generated_record_id(data.get("class_id")),
+                "class_name": display.get("class_name") or display.get("class_code") or "",
+                "from_date": data.get("from_date") or "",
+                "to_date": data.get("to_date") or "",
+                "reason": display.get("reason") or "",
+                "status": display.get("status") or "Chưa phê duyệt",
+                "created_at": row["created_at"] or "",
+                "updated_at": row["updated_at"] or "",
+                "version": int(row["version"]),
+            })
+            if len(result) >= 100:
+                break
+        return result
+
+    def create_parent_absence_request(
+        self, actor: sqlite3.Row, student_id: Any, payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        student = self._parent_student(actor, student_id)
+        allowed = {"class_id", "from_date", "to_date", "reason"}
+        unknown = sorted(set(payload) - allowed)
+        if unknown:
+            raise AppError(400, "VALIDATION_ERROR", "unknown fields: " + ", ".join(unknown))
+        reason = clean_text(payload.get("reason"), 2000)
+        if not reason:
+            raise AppError(400, "VALIDATION_ERROR", "Nhập lý do xin nghỉ")
+        data: Dict[str, Any] = {
+            "student_id": int(student["id"]),
+            "class_id": payload.get("class_id"),
+            "from_date": payload.get("from_date"),
+            "to_date": payload.get("to_date"),
+            "reason": reason,
+            "status": "Chưa phê duyệt",
+        }
+        self._validate_generated_absence(data, require_active_enrollment=True)
+        cursor = self.db.execute(
+            "INSERT INTO generated_screen_records(route,data_json,created_by) VALUES(?,?,NULL)",
+            ("/training/absent-v2", json.dumps(data, ensure_ascii=False, sort_keys=True)),
+        )
+        record_id = int(cursor.lastrowid)
+        self.audit(None, "CREATE", "generated_screen_record", record_id, {
+            "route": "/training/absent-v2", "parent_id": int(actor["parent_id"]),
+            "student_id": int(student["id"]),
+        })
+        self.db.commit()
+        return next(item for item in self.parent_absence_requests(actor, student["id"]) if item["id"] == record_id)
+
     def parent_child_dashboard(self, actor: sqlite3.Row, student_id: Any) -> Dict[str, Any]:
         student = self._parent_student(actor, student_id)
         parsed_id = int(student["id"])
         classes = self.db.execute(
-            "SELECT c.id,c.code,c.name,c.status,c.start_date,c.end_date,co.name AS course_name "
+            "SELECT c.id,c.code,c.name,c.status,c.start_date,c.end_date,e.status AS enrollment_status,co.name AS course_name "
             "FROM enrollments e JOIN classes c ON c.id=e.class_id JOIN courses co ON co.id=c.course_id "
             "WHERE e.student_id=? AND e.status IN ('ENROLLED','COMPLETED') ORDER BY c.name,c.code",
             (parsed_id,),
@@ -5901,6 +5965,7 @@ class CenterEduService:
             "sessions": rows_dict(sessions), "attendance": rows_dict(attendance),
             "evaluations": evaluations, "tests": rows_dict(tests),
             "homework": rows_dict(homework), "submissions": rows_dict(submissions),
+            "absence_requests": self.parent_absence_requests(actor, parsed_id),
             "class_posts": rows_dict(posts),
         }
 
@@ -16405,6 +16470,10 @@ class RequestHandler(BaseHTTPRequestHandler):
             self.check_csrf(session)
             user = _effective_teacher_api_user(user, "POST", path)
             if user["role"] == "PARENT":
+                match = re.fullmatch(r"/api/parent/children/(\d+)/absence-requests", path)
+                if match:
+                    self.send_json(201, {"ok": True, "data": self.service.create_parent_absence_request(user, match.group(1), payload)})
+                    return
                 raise AppError(403, "FORBIDDEN", "This account is read-only")
             require_staff_finance_api(user, path, write=True)
             require_staff_write_api(user, path)

@@ -6,7 +6,7 @@
 
 **Base:** d0009b449782f81e29fd19f5b7bfeb9345df5d1f (HEAD and origin/main at audit start)
 
-**Latest release:** 184cd9b52e9ecba3b0bfe4f4eda416e437203099 (published to `main` and deployed by the designated release owner on 2026-12-30)
+**Latest release:** aacae1914cbd799e77a4aa9900af73a65a34ced8 (published to `main` and deployed by the designated release owner on 2026-12-30)
 
 ## Scope completed in this slice
 
@@ -59,6 +59,17 @@
 - A read-only demo print check confirmed A5/A4 layouts, Vietnamese/English, configurable fields/signers/creator, and displayed class, sessions, dates, discounts, payment schedule, debt, 8% VAT and amount-in-words. The local invoice schema does not store the VAT breakdown or a durable contract relation for promotions; these exact fields remain open rather than guessed.
 - Local invoice print settings now cover supported layouts and fields, English output, signer selection and creator display. The test now uses the public EasyUp PNG as a repeatable fixture and verifies its natural and rendered print dimensions; local A5/A4 screenshot/PDF evidence is in `docs/qa/invoice-print-options-20261230/`.
 - `python3 test_all.py` passed 501 tests (110 root, 363 `tests/`, 28 `modules/tests`) against test-owned temporary databases. No demo or production DB writes occurred.
-- After fetching, `origin/main` was still `142974aed5e0f8c9119790cd601b99083c736160`. Public health returned `ok:true`; public `/app.js` SHA `14668df4bff62f4549fc2259ca1c0612d1a113962c33092b26d6a0e560217db0` differs from tested local SHA `896f512f1521db7d0b26299ede7d7e441133db474bf2d4614e04c705c63a41b9`; public `/app.css` SHA `efb90b6b106f67439a9ea97669079364300923dd2e6c7157181be478185e511f` differs from local `3c0129cd82159ccbd990bd20861bfd549b34d8b4e239183feaf7b1f5abbc80b5`. This batch is local-only until the tested commit is published and the release owner deploys it.
-- The full suite was rerun on the exact current source: 110 root tests, 363 tests under `tests/`, and 28 under `modules/tests/` passed (501 total; 2026-12-30).
-- Production branded invoice print, old/new/save-and-print/print-only live actions, exact demo tax/promotion fields, teacher/parent reference roles, and the remaining whole-app menus/roles/responsive/motion checks stay open. Do not close the goal from this local pass.
+- Release owner receipt now confirms exact `aacae1914cbd799e77a4aa9900af73a65a34ced8` deployed after previous live `184cd9b52e9ecba3b0bfe4f4eda416e437203099`; service and internal/public health passed, public `/app.js` and `/app.css` hashes matched the candidate, and production DB path/owner/mode/size/integrity remained unchanged. The existing backup passed `PRAGMA integrity_check=ok`; rollback release `184cd9b` remains available. No production row was written by the release.
+- Independent visual read after the receipt: an authenticated EasyUp admin landing page loaded in the ORCA headless browser. Screenshot: `teacher-parent/easyup-live-admin-home-after-aacae19.png`. This verifies a live page and brand rendering; it does not independently reproduce invoice actions or hash the assets.
+- The invoice-only candidate report before the parent absence slice showed 501 passing tests (110 root, 363 `tests/`, 28 `modules/tests`) and finance browser PASS on disposable SQLite. The release owner did not rerun those tests during deployment.
+- The full suite was rerun after the parent absence slice: 110 root tests, 364 tests under `tests/`, and 28 under `modules/tests/` passed (502 total; 2026-12-30).
+- Production branded invoice print, old/new/save-and-print/print-only live actions, exact demo tax/promotion fields, teacher/parent reference-role comparison, two-way support/messages, and the remaining whole-app menus/roles/responsive/motion checks stay open. Do not close the goal from this local pass.
+
+## Parent absence request follow-through — 2026-12-30
+
+- Official public CenterOnline role documentation lists parent/student absence requests. Local parent portal previously had only overview, schedule, progress and class updates; its parent API was read-only.
+- Added a fifth parent tab for absence requests. A parent submits class, date range and reason for a linked child with an active enrollment. The existing staff `/training/absent-v2` queue receives the same record; its current staff status action updates the request status shown back to the parent. The API rejects unknown/injected fields, unlinked children, invalid date ranges and non-enrolled classes. No new database table or migration was added.
+- `python3 -m unittest tests.test_parent_portal tests.test_training_absence_role_workflow -v` passed 11 tests. Parent API test covers create, child isolation, staff visibility, status round-trip and invalid payloads.
+- The complete suite passed 502 tests (110 root, 364 `tests/`, 28 `modules/tests`) after this slice; the focused 11 parent/absence tests were rerun separately before the release handoff.
+- `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-parent-absence-final-20261230 node tests/browser/parent-portal.mjs` passed with an isolated temporary SQLite database. It verified the five parent sections, submission, status display, linked-child switching, reload, logout and 390px layout with no horizontal overflow. Screenshots: `teacher-parent/06-parent-absence-request-filled.png`, `07-parent-absence-request-after-submit.png`, `08-parent-absence-request-mobile.png`.
+- This parent absence slice is tested locally and is not yet published or deployed. Exact demo role sign-in and detailed parent/teacher navigation remain UNKNOWN because the supplied demo accounts previously returned the generic login error; this feature is based on official public role documentation and is not claimed as exact demo parity. Parent support/feedback, teacher-to-parent communication, teacher leave/substitute workflow, fees, media and notifications remain open for later evidence-led slices.

@@ -22,8 +22,16 @@ Representative mobile and navigation screenshots were visually reviewed. The loc
 
 - Prior fresh-profile attempts with the supplied demo teacher and parent accounts ended at the generic login error. Those credentials were not retried during this recheck.
 - The supplied Drive video opened to its player shell in this session and showed a 1:11:03 duration, but the video frame remained on the poster and the transcript control was disabled. It provided no teacher or parent workflow evidence.
-- Exact demo role navigation, permissions, messaging, absence/support requests and account/profile screens remain UNKNOWN. No new features were added for these unverified areas.
+- Exact demo role navigation, permissions, messaging, absence/support requests and account/profile screens remain UNKNOWN. The preceding recheck added no features based on those unknown demo flows.
 
 ## Release context
 
 These browser checks ran on the same source as deployed `184cd9b52e9ecba3b0bfe4f4eda416e437203099`. They are additional local role evidence after the release; they are not authenticated live teacher/parent evidence. The production authenticated smoke used the admin role only and remained read-only.
+
+## Parent absence request follow-through — 2026-12-30
+
+- Official public CenterOnline role documentation lists parents/students sending absence requests. The local parent portal previously had no write action. Added a fifth `Xin nghỉ` tab to submit the linked student's class, date range and reason, show saved requests, and display the current staff-reviewed status.
+- Requests use the existing `/training/absent-v2` record and staff review action. Parent APIs verify the child link, require an active class enrollment, validate the date range, and reject unknown fields. No new table or migration was added. Requests from one linked child do not appear under a sibling; staff can update status and the parent sees it after reload.
+- API proof: `python3 -m unittest tests.test_parent_portal tests.test_training_absence_role_workflow -v` — 11 passed. Browser proof: `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-parent-absence-final-20261230 node tests/browser/parent-portal.mjs` — PASS, including submit/status, child switching, reload/logout and 390px no-overflow check.
+- Evidence screenshots: [filled form](06-parent-absence-request-filled.png), [submitted request and status](07-parent-absence-request-after-submit.png), [mobile request view](08-parent-absence-request-mobile.png).
+- All created records were in a temporary SQLite database removed by test cleanup. This slice is local-only and not deployed. It is based on official public role documentation, not an exact observed demo flow. Demo sign-in, parent support/feedback, two-way teacher messaging, teacher leave/substitute requests, fees, media and notification behavior remain open.

@@ -39,6 +39,13 @@ function renderPanel(tab, data) {
   const homework = sortedByDate(data.homework);
   const submissions = sortedByDate(data.submissions);
   const posts = sortedByDate(data.class_posts);
+  const absenceRequests = sortedByDate(data.absence_requests);
+  if (tab === 'absence') {
+    const activeClasses = asArray(data.classes).filter(item => item.enrollment_status === 'ENROLLED');
+    const options = activeClasses.map(item => `<option value="${Number(item.id)}">${escapeHtml(item.name || item.code || 'Lớp học')}${item.course_name ? ` · ${escapeHtml(item.course_name)}` : ''}</option>`).join('');
+    const requests = absenceRequests.length ? `<div class="parent-absence-list">${absenceRequests.map(item => `<article class="parent-absence-item"><div><strong>${escapeHtml(item.class_name || 'Lớp học')}</strong><small>${escapeHtml(formatDate(item.from_date))}${item.to_date && item.to_date !== item.from_date ? ` – ${escapeHtml(formatDate(item.to_date))}` : ''}</small><p>${escapeHtml(item.reason || '')}</p></div>${statusBadge(item.status)}</article>`).join('')}</div>` : empty('Chưa có yêu cầu xin nghỉ cho hồ sơ này.');
+    return `<section class="parent-section"><div class="parent-section-head"><div><p class="parent-kicker">Hỗ trợ học viên</p><h2>Xin nghỉ</h2></div></div><p class="parent-absence-help">Gửi yêu cầu cho trung tâm. Trạng thái xử lý sẽ hiển thị trong danh sách bên dưới.</p>${activeClasses.length ? `<form class="parent-absence-form" data-parent-absence-form aria-busy="false"><label>Lớp học<select name="class_id" required>${options}</select></label><div class="parent-absence-dates"><label>Từ ngày<input name="from_date" type="date" required></label><label>Đến ngày<input name="to_date" type="date" required></label></div><label>Lý do xin nghỉ<textarea name="reason" rows="3" maxlength="2000" required></textarea></label><p class="parent-absence-feedback" data-parent-absence-feedback role="status" aria-live="polite"></p><button class="primary" type="submit" data-parent-absence-submit>Gửi yêu cầu xin nghỉ</button></form>` : `<div class="parent-empty"><span aria-hidden="true">◎</span><p>Học viên chưa có lớp đang ghi danh để gửi yêu cầu xin nghỉ.</p></div>`}<section class="parent-panel parent-panel-spaced"><div class="parent-section-head"><h3>Yêu cầu đã gửi</h3><span>${absenceRequests.length}</span></div>${requests}</section></section>`;
+  }
   if (tab === 'schedule') {
     return `<section class="parent-section"><div class="parent-section-head"><div><p class="parent-kicker">Lịch học</p><h2>Các buổi học</h2></div><span>${sessions.length} buổi gần đây</span></div>${sessions.length ? `<div class="parent-list">${[...sessions].reverse().map(sessionCard).join('')}</div>` : empty('Chưa có lịch học được ghi nhận cho học viên này.')}</section>`;
   }
@@ -57,7 +64,7 @@ function renderShell(root, brand, user) {
   const logo = String(brand?.logo_data || '');
   const hotline = String(brand?.hotline || '').trim();
   const phone = hotline.replace(/[^\d+]/g, '');
-  root.innerHTML = `<div class="parent-app-shell"><header class="parent-app-header"><a class="parent-brand" href="/" aria-label="Trang chủ ${escapeHtml(brand?.name || 'Center EDU')}">${logo ? `<img src="${escapeHtml(logo)}" alt="">` : '<span class="parent-brand-mark" aria-hidden="true">E</span>'}<span>${escapeHtml(brand?.name || 'Center EDU')}</span></a><div class="parent-account"><span>Xin chào, <b>${escapeHtml(user?.full_name || 'Phụ huynh')}</b></span><button type="button" data-parent-logout>Đăng xuất</button></div></header><main class="parent-app-main"><section class="parent-page-title"><div><p class="parent-kicker">Cổng gia đình</p><h1>Thông tin học tập</h1></div>${hotline ? `<a class="parent-contact" href="tel:${escapeHtml(phone)}">Liên hệ trung tâm <b>${escapeHtml(hotline)}</b></a>` : ''}</section><section class="parent-child-control" aria-label="Chọn học viên"><label for="parent-child-select">Hồ sơ học viên</label><div><select id="parent-child-select" aria-label="Chọn hồ sơ học viên"></select><span class="parent-child-caption">Chỉ hiển thị hồ sơ được liên kết với tài khoản này.</span></div></section><nav class="parent-tabs" aria-label="Mục phụ huynh" role="tablist"><button type="button" role="tab" data-parent-tab="home">Tổng quan</button><button type="button" role="tab" data-parent-tab="schedule">Lịch học</button><button type="button" role="tab" data-parent-tab="progress">Kết quả học tập</button><button type="button" role="tab" data-parent-tab="updates">Thông báo lớp</button></nav><div class="parent-portal-content" aria-live="polite" aria-busy="true"></div><footer class="parent-footer">${escapeHtml(brand?.website || '')}${hotline ? ` · Hotline: ${escapeHtml(hotline)}` : ''}</footer></main></div>`;
+  root.innerHTML = `<div class="parent-app-shell"><header class="parent-app-header"><a class="parent-brand" href="/" aria-label="Trang chủ ${escapeHtml(brand?.name || 'Center EDU')}">${logo ? `<img src="${escapeHtml(logo)}" alt="">` : '<span class="parent-brand-mark" aria-hidden="true">E</span>'}<span>${escapeHtml(brand?.name || 'Center EDU')}</span></a><div class="parent-account"><span>Xin chào, <b>${escapeHtml(user?.full_name || 'Phụ huynh')}</b></span><button type="button" data-parent-logout>Đăng xuất</button></div></header><main class="parent-app-main"><section class="parent-page-title"><div><p class="parent-kicker">Cổng gia đình</p><h1>Thông tin học tập</h1></div>${hotline ? `<a class="parent-contact" href="tel:${escapeHtml(phone)}">Liên hệ trung tâm <b>${escapeHtml(hotline)}</b></a>` : ''}</section><section class="parent-child-control" aria-label="Chọn học viên"><label for="parent-child-select">Hồ sơ học viên</label><div><select id="parent-child-select" aria-label="Chọn hồ sơ học viên"></select><span class="parent-child-caption">Chỉ hiển thị hồ sơ được liên kết với tài khoản này.</span></div></section><nav class="parent-tabs" aria-label="Mục phụ huynh" role="tablist"><button type="button" role="tab" data-parent-tab="home">Tổng quan</button><button type="button" role="tab" data-parent-tab="schedule">Lịch học</button><button type="button" role="tab" data-parent-tab="progress">Kết quả học tập</button><button type="button" role="tab" data-parent-tab="updates">Thông báo lớp</button><button type="button" role="tab" data-parent-tab="absence">Xin nghỉ</button></nav><div class="parent-portal-content" aria-live="polite" aria-busy="true"></div><footer class="parent-footer">${escapeHtml(brand?.website || '')}${hotline ? ` · Hotline: ${escapeHtml(hotline)}` : ''}</footer></main></div>`;
 }
 
 async function mount(root, { api, user, brand, logout }) {
@@ -70,6 +77,10 @@ async function mount(root, { api, user, brand, logout }) {
   let loadToken = 0;
   let errorText = '';
   let isLoading = false;
+  let isSubmittingAbsence = false;
+  let absenceDraft = { class_id: '', from_date: '', to_date: '', reason: '' };
+  let absenceFeedback = '';
+  let absenceFeedbackError = false;
   root.querySelector('[data-parent-logout]')?.addEventListener('click', () => logout?.());
 
   const paint = () => {
@@ -102,6 +113,47 @@ async function mount(root, { api, user, brand, logout }) {
     content.setAttribute('aria-busy', 'false');
     content.innerHTML = renderPanel(activeTab, dashboard);
     content.querySelectorAll('[data-parent-tab]:not([role="tab"])').forEach(button => button.addEventListener('click', () => { activeTab = button.dataset.parentTab; paint(); }));
+    const absenceForm = content.querySelector('[data-parent-absence-form]');
+    if (absenceForm) {
+      for (const [name, value] of Object.entries(absenceDraft)) {
+        const field = absenceForm.elements.namedItem(name);
+        if (field && value) field.value = value;
+      }
+      const feedback = content.querySelector('[data-parent-absence-feedback]');
+      if (feedback) {
+        feedback.textContent = absenceFeedback;
+        if (absenceFeedbackError) feedback.setAttribute('role', 'alert');
+      }
+      const submit = content.querySelector('[data-parent-absence-submit]');
+      if (submit && isSubmittingAbsence) {
+        submit.disabled = true;
+        submit.innerHTML = '<span class="parent-spinner" aria-hidden="true"></span> Đang gửi…';
+        absenceForm.setAttribute('aria-busy', 'true');
+      }
+      absenceForm.addEventListener('input', () => {
+        absenceDraft = Object.fromEntries(new FormData(absenceForm));
+      });
+      absenceForm.addEventListener('submit', async event => {
+        event.preventDefault();
+        absenceDraft = Object.fromEntries(new FormData(absenceForm));
+        absenceFeedback = '';
+        absenceFeedbackError = false;
+        isSubmittingAbsence = true;
+        paint();
+        try {
+          await api(`/api/parent/children/${encodeURIComponent(activeId)}/absence-requests`, { method: 'POST', body: absenceDraft });
+          absenceDraft = { class_id: '', from_date: '', to_date: '', reason: '' };
+          absenceFeedback = 'Đã gửi yêu cầu xin nghỉ. Trung tâm sẽ cập nhật trạng thái tại đây.';
+          isSubmittingAbsence = false;
+          await load();
+        } catch (error) {
+          isSubmittingAbsence = false;
+          absenceFeedback = String(error?.message || 'Không gửi được yêu cầu. Hãy thử lại.');
+          absenceFeedbackError = true;
+          paint();
+        }
+      });
+    }
   };
 
   async function load() {
@@ -134,6 +186,9 @@ async function mount(root, { api, user, brand, logout }) {
 
   root.querySelector('#parent-child-select')?.addEventListener('change', event => {
     activeId = String(event.currentTarget.value || '');
+    absenceDraft = { class_id: '', from_date: '', to_date: '', reason: '' };
+    absenceFeedback = '';
+    absenceFeedbackError = false;
     load();
   });
   root.querySelectorAll('[data-parent-tab][role="tab"]').forEach(button => button.addEventListener('click', () => { activeTab = button.dataset.parentTab; paint(); }));
