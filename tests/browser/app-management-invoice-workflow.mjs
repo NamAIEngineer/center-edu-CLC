@@ -28,6 +28,11 @@ server.stdout.on('data', chunk => { serverOutput += String(chunk); });
 server.stderr.on('data', chunk => { serverOutput += String(chunk); });
 const save = async (page, name, fullPage = true) => {
   mkdirSync(captureDir, { recursive: true });
+  await page.evaluate(() => Promise.all(
+    document.getAnimations({ subtree: true })
+      .filter(animation => animation.animationName?.startsWith('easyup-'))
+      .map(animation => animation.finished.catch(() => undefined)),
+  ));
   await page.screenshot({ path: join(captureDir, name), fullPage });
 };
 const waitForToastToClose = page => page.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 6000 });
