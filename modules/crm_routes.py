@@ -12,6 +12,7 @@ import io
 import json
 import re
 import sqlite3
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Mapping
 
@@ -81,10 +82,22 @@ def _field(
 ROUTE_CONTRACTS: dict[str, dict[str, Any]] = {
     "/crm/customer/raw": {
         "title": "Khách hàng thô", "resource": "raw_potential_customers",
-        "columns": ["No.", "", "Họ và tên", "Nhân viên sale", "nhóm nguồn", "Nguồn dữ liệu", "Trạng thái", "Ngày từ bỏ", "Người thực hiện", "Ghi chú chuyển đổi", "Ghi chú", "Chăm sóc gần nhất", "Hành động"],
+        "columns": ["No.", "", "Họ và tên", "Điện thoại", "Email", "Ngày sinh", "Nhân viên sale", "nhóm nguồn", "Nguồn dữ liệu", "Trạng thái", "Ngày từ bỏ", "Người thực hiện", "Ghi chú chuyển đổi", "Ghi chú", "Chăm sóc gần nhất", "Hành động"],
         "filters": [_field("query", "Tìm kiếm..."), _field("page_size", "Số bản ghi", kind="select", options=("5", "10", "25", "50", "100", "200"))],
         "actions": ["Chuyển khách hàng", "Lọc", "Xóa", "Tải lên", "Tải xuống", "Tạo khách hàng"],
-        "fields": [_field("full_name", "Họ và tên", required=True), _field("sale_owner", "Nhân viên sale"), _field("source_group", "nhóm nguồn"), _field("source", "Nguồn dữ liệu"), _field("status", "Trạng thái"), _field("abandoned_at", "Ngày từ bỏ", kind="date"), _field("performed_by", "Người thực hiện"), _field("conversion_note", "Ghi chú chuyển đổi"), _field("note", "Ghi chú"), _field("last_care", "Chăm sóc gần nhất"), _field("import_key", "Import key")],
+        "fields": [
+            _field("customer_code", "Mã khách hàng"), _field("full_name", "Họ và tên", required=True),
+            _field("gender", "Giới tính", options=("Nam", "Nữ", "Khác")), _field("date_of_birth", "Ngày sinh", kind="date"),
+            _field("identity_code", "CMND/CCCD"), _field("phone", "Điện thoại"), _field("email", "Email"),
+            _field("zalo", "Zalo"), _field("facebook", "Facebook"), _field("skype", "Skype"),
+            _field("city", "Tỉnh/Thành phố"), _field("district", "Quận/Huyện"),
+            _field("address", "Địa chỉ"), _field("birth_place", "Nơi sinh"),
+            _field("sale_owner", "Nhân viên sale"), _field("source_group", "Nhóm nguồn"),
+            _field("source", "Nguồn dữ liệu"), _field("status", "Trạng thái"),
+            _field("abandoned_at", "Ngày từ bỏ", kind="date"), _field("performed_by", "Người thực hiện"),
+            _field("conversion_note", "Ghi chú chuyển đổi"), _field("note", "Ghi chú"),
+            _field("last_care", "Chăm sóc gần nhất"), _field("import_key", "Import key"),
+        ],
     },
     "/crm/opportunity_history": {
         "title": "Lịch sử chăm sóc", "resource": "potential_customer_followups",
@@ -274,12 +287,25 @@ CREATE TABLE IF NOT EXISTS crm_route_records (
   route TEXT NOT NULL,
   payload_json TEXT NOT NULL,
   created_by TEXT NOT NULL,
+  tenant_id INTEGER,
+  branch_id INTEGER,
   deleted_at TEXT,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 CREATE INDEX IF NOT EXISTS idx_crm_route_records_route ON crm_route_records(route, id);
 """
+
+
+@dataclass(frozen=True)
+class RouteRecordScope:
+    """Authenticated tenant and optional branch scope for CRM route records."""
+
+    tenant_id: int
+    branch_ids: frozenset[int] | None = None
+    include_unassigned: bool = True
+    include_legacy_tenant_one: bool = False
+    create_branch_id: int | None = None
 
 
 def _role(role: str, *, write: bool = False) -> None:
@@ -328,7 +354,43 @@ class CRMRoutesStore:
         self.db = connection
         self.db.row_factory = sqlite3.Row
         self.db.executescript(SCHEMA)
+        columns = {str(row[1]) for row in self.db.execute("PRAGMA table_info(crm_route_records)")}
+        if "tenant_id" not in columns:
+            self.db.execute("ALTER TABLE crm_route_records ADD COLUMN tenant_id INTEGER")
+        if "branch_id" not in columns:
+            self.db.execute("ALTER TABLE crm_route_records ADD COLUMN branch_id INTEGER")
+        self.db.execute(
+            "CREATE INDEX IF NOT EXISTS idx_crm_route_records_scope "
+            "ON crm_route_records(route,tenant_id,branch_id,id)"
+        )
         self.db.commit()
+
+    @staticmethod
+    def _scope_clause(route: str, scope: RouteRecordScope | None) -> tuple[str, list[Any]]:
+        if route != "/crm/customer/raw":
+            return "", []
+        if scope is None:
+            raise PermissionError("CRM raw records require an authenticated tenant scope")
+        if scope.include_legacy_tenant_one and int(scope.tenant_id) == 1:
+            clauses = ["(tenant_id=? OR (tenant_id IS NULL AND ?=1))"]
+            params: list[Any] = [int(scope.tenant_id), int(scope.tenant_id)]
+        else:
+            clauses = ["tenant_id=?"]
+            params = [int(scope.tenant_id)]
+        if scope.branch_ids is not None:
+            branch_ids = sorted(int(branch_id) for branch_id in scope.branch_ids)
+            if branch_ids:
+                marks = ",".join("?" for _ in branch_ids)
+                branch_clause = f"branch_id IN ({marks})"
+                if scope.include_unassigned:
+                    branch_clause = f"({branch_clause} OR branch_id IS NULL)"
+                clauses.append(branch_clause)
+                params.extend(branch_ids)
+            elif scope.include_unassigned:
+                clauses.append("branch_id IS NULL")
+            else:
+                clauses.append("1=0")
+        return " AND " + " AND ".join(clauses), params
 
     @staticmethod
     def contract(route: str) -> dict[str, Any]:
@@ -348,23 +410,55 @@ class CRMRoutesStore:
     def storage_route(cls, route: str) -> str:
         return cls.route_family(route)[0]
 
-    def _stored_record(self, route: str, record_id: int) -> sqlite3.Row | None:
+    def _stored_record(
+        self, route: str, record_id: int, *, scope: RouteRecordScope | None = None,
+    ) -> sqlite3.Row | None:
         family = self.route_family(route)
         marks = ",".join("?" for _ in family)
+        scope_sql, scope_params = self._scope_clause(route, scope)
         return self.db.execute(
-            f"SELECT * FROM crm_route_records WHERE route IN ({marks}) AND id=? AND deleted_at IS NULL",
-            (*family, int(record_id)),
+            f"SELECT * FROM crm_route_records WHERE route IN ({marks}) AND id=? AND deleted_at IS NULL{scope_sql}",
+            (*family, int(record_id), *scope_params),
         ).fetchone()
 
-    def create(self, route: str, *, role: str, created_by: str, data: Mapping[str, Any]) -> dict[str, Any]:
+    def create(
+        self,
+        route: str,
+        *,
+        role: str,
+        created_by: str,
+        data: Mapping[str, Any],
+        commit: bool = True,
+        scope: RouteRecordScope | None = None,
+    ) -> dict[str, Any]:
         _role(role, write=True)
         if route in READ_ONLY_ROUTES:
             raise PermissionError("Trang tổng quan chỉ cho phép xem dữ liệu")
+        if route == "/crm/customer/raw" and (scope is None or scope.create_branch_id is None):
+            raise PermissionError("CRM raw records require a resolved tenant branch for writes")
         contract = self.contract(route); normalized = self._validate(contract, data)
-        cur = self.db.execute("INSERT INTO crm_route_records(route,payload_json,created_by) VALUES(?,?,?)", (self.storage_route(route), json.dumps(normalized, ensure_ascii=False, sort_keys=True), str(created_by).strip() or "Quản trị viên trung tâm"))
-        self.db.commit(); return self.get(route, cur.lastrowid, role=role)  # type: ignore[return-value]
+        tenant_id = int(scope.tenant_id) if route == "/crm/customer/raw" else None
+        branch_id = scope.create_branch_id if route == "/crm/customer/raw" else None
+        cur = self.db.execute(
+            "INSERT INTO crm_route_records(route,payload_json,created_by,tenant_id,branch_id) VALUES(?,?,?,?,?)",
+            (self.storage_route(route), json.dumps(normalized, ensure_ascii=False, sort_keys=True),
+             str(created_by).strip() or "Quản trị viên trung tâm", tenant_id, branch_id),
+        )
+        if commit:
+            self.db.commit()
+        return self.get(route, cur.lastrowid, role=role, scope=scope)  # type: ignore[return-value]
 
-    def list(self, route: str, *, role: str, query: str = "", filters: Mapping[str, Any] | None = None, limit: int = 100, offset: int = 0) -> list[dict[str, Any]]:
+    def list(
+        self,
+        route: str,
+        *,
+        role: str,
+        query: str = "",
+        filters: Mapping[str, Any] | None = None,
+        limit: int = 100,
+        offset: int = 0,
+        scope: RouteRecordScope | None = None,
+    ) -> list[dict[str, Any]]:
         _role(role); contract = self.contract(route); filters = filters or {}
         date_from = _date(filters.get("date_from"), "Từ ngày") if str(filters.get("date_from") or "").strip() else None
         date_to = _date(filters.get("date_to"), "Đến ngày") if str(filters.get("date_to") or "").strip() else None
@@ -381,7 +475,11 @@ class CRMRoutesStore:
                 raise ValueError(f"{label} lọc không hợp lệ")
         family = self.route_family(route)
         marks = ",".join("?" for _ in family)
-        rows = self.db.execute(f"SELECT * FROM crm_route_records WHERE route IN ({marks}) AND deleted_at IS NULL ORDER BY id DESC", family).fetchall(); output = []
+        scope_sql, scope_params = self._scope_clause(route, scope)
+        rows = self.db.execute(
+            f"SELECT * FROM crm_route_records WHERE route IN ({marks}) AND deleted_at IS NULL{scope_sql} ORDER BY id DESC",
+            (*family, *scope_params),
+        ).fetchall(); output = []
         for row in rows:
             data = json.loads(row["payload_json"])
             haystack = json.dumps(data, ensure_ascii=False).lower()
@@ -408,24 +506,34 @@ class CRMRoutesStore:
             output.append({"id": row["id"], "route": route, **data, "record_created_by": row["created_by"], "created_at": row["created_at"], "updated_at": row["updated_at"]})
         return output[max(0, int(offset)):max(0, int(offset)) + max(1, min(int(limit), 500))]
 
-    def get(self, route: str, record_id: int, *, role: str) -> dict[str, Any] | None:
-        _role(role); self.contract(route); row = self._stored_record(route, record_id)
+    def get(
+        self, route: str, record_id: int, *, role: str, scope: RouteRecordScope | None = None,
+    ) -> dict[str, Any] | None:
+        _role(role); self.contract(route); row = self._stored_record(route, record_id, scope=scope)
         if row is None: return None
         payload = json.loads(row["payload_json"])
         result = {"id": row["id"], "route": route, **payload, "created_at": row["created_at"], "updated_at": row["updated_at"]}
         result["record_created_by"] = row["created_by"]
         return result
 
-    def update(self, route: str, record_id: int, *, role: str, data: Mapping[str, Any]) -> dict[str, Any]:
+    def update(
+        self,
+        route: str,
+        record_id: int,
+        *,
+        role: str,
+        data: Mapping[str, Any],
+        scope: RouteRecordScope | None = None,
+    ) -> dict[str, Any]:
         _role(role, write=True)
         if route in READ_ONLY_ROUTES:
             raise PermissionError("Trang tổng quan chỉ cho phép xem dữ liệu")
-        stored = self._stored_record(route, record_id)
+        stored = self._stored_record(route, record_id, scope=scope)
         if stored is None: raise KeyError("Không tìm thấy bản ghi")
-        current = self.get(route, record_id, role=role)
+        current = self.get(route, record_id, role=role, scope=scope)
         if current is None: raise KeyError("Không tìm thấy bản ghi")
         merged = {key: value for key, value in current.items() if key not in {"id", "route", "record_created_by", "created_at", "updated_at"}}; merged.update(data); normalized = self._validate(self.contract(route), merged)
-        self.db.execute("UPDATE crm_route_records SET payload_json=?,updated_at=CURRENT_TIMESTAMP WHERE route=? AND id=? AND deleted_at IS NULL", (json.dumps(normalized, ensure_ascii=False, sort_keys=True), str(stored["route"]), int(record_id))); self.db.commit(); return self.get(route, record_id, role=role)  # type: ignore[return-value]
+        self.db.execute("UPDATE crm_route_records SET payload_json=?,updated_at=CURRENT_TIMESTAMP WHERE route=? AND id=? AND deleted_at IS NULL", (json.dumps(normalized, ensure_ascii=False, sort_keys=True), str(stored["route"]), int(record_id))); self.db.commit(); return self.get(route, record_id, role=role, scope=scope)  # type: ignore[return-value]
 
     def delete(
         self,
@@ -435,11 +543,12 @@ class CRMRoutesStore:
         role: str,
         expected_version: Any = None,
         expected_updated_at: Any = None,
+        scope: RouteRecordScope | None = None,
     ) -> None:
         _role(role, write=True)
         if route in READ_ONLY_ROUTES:
             raise PermissionError("Trang tổng quan chỉ cho phép xem dữ liệu")
-        row = self._stored_record(route, record_id)
+        row = self._stored_record(route, record_id, scope=scope)
         if row is None:
             raise KeyError("Không tìm thấy bản ghi")
         # CRM route records expose updated_at (no version column). A delete
@@ -456,16 +565,18 @@ class CRMRoutesStore:
         if cur.rowcount != 1: raise KeyError("Không tìm thấy bản ghi")
         self.db.commit()
 
-    def summary(self, route: str, *, role: str) -> dict[str, Any]:
+    def summary(self, route: str, *, role: str, scope: RouteRecordScope | None = None) -> dict[str, Any]:
         """Compute persisted route metrics used by CRM/Sale dashboards."""
         _role(role)
         self.contract(route)
         family = self.route_family(route)
         marks = ",".join("?" for _ in family)
+        scope_sql, scope_params = self._scope_clause(route, scope)
         count = int(self.db.execute(
-            f"SELECT COUNT(*) FROM crm_route_records WHERE route IN ({marks}) AND deleted_at IS NULL", family
+            f"SELECT COUNT(*) FROM crm_route_records WHERE route IN ({marks}) AND deleted_at IS NULL{scope_sql}",
+            (*family, *scope_params),
         ).fetchone()[0])
-        rows = self.list(route, role=role, limit=500)
+        rows = self.list(route, role=role, limit=500, scope=scope)
         numeric_totals: dict[str, float | int] = {}
         for row in rows:
             for key, value in row.items():
@@ -475,8 +586,16 @@ class CRMRoutesStore:
                     numeric_totals[key] = numeric_totals.get(key, 0) + value
         return {"route": route, "record_count": count, "numeric_totals": numeric_totals}
 
-    def export_csv(self, route: str, *, role: str, query: str = "", filters: Mapping[str, Any] | None = None) -> str:
-        contract = self.contract(route); rows = self.list(route, role=role, query=query, filters=filters, limit=10000); output = io.StringIO(); writer = csv.writer(output); writer.writerow(contract["columns"])
+    def export_csv(
+        self,
+        route: str,
+        *,
+        role: str,
+        query: str = "",
+        filters: Mapping[str, Any] | None = None,
+        scope: RouteRecordScope | None = None,
+    ) -> str:
+        contract = self.contract(route); rows = self.list(route, role=role, query=query, filters=filters, limit=10000, scope=scope); output = io.StringIO(); writer = csv.writer(output); writer.writerow(contract["columns"])
         for index, row in enumerate(rows, 1):
             values = []
             for column in contract["columns"]:
@@ -667,7 +786,7 @@ def route_authority(route: str) -> dict[str, Any]:
         raise ValueError(f"Route chưa có metadata authority: {route}") from exc
 
 
-__all__ = ["CRMRoutesStore", "ROUTE_CONTRACTS", "CORE_ROUTE_METADATA", "ROUTE_MANIFEST_ORDER", "SCHEMA", "READ_ROLES", "WRITE_ROLES", "READ_ONLY_ROUTES", "SALE_ROUTE_AUTHORITY", "route_authority", "route_manifest"]
+__all__ = ["CRMRoutesStore", "RouteRecordScope", "ROUTE_CONTRACTS", "CORE_ROUTE_METADATA", "ROUTE_MANIFEST_ORDER", "SCHEMA", "READ_ROLES", "WRITE_ROLES", "READ_ONLY_ROUTES", "SALE_ROUTE_AUTHORITY", "route_authority", "route_manifest"]
 
 
 def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
@@ -773,7 +892,8 @@ def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
             if route not in owned:
                 result = original_generated(actor, route, query, filters=filters)
                 return _naturalize_generated(route, result) if route in ROUTE_MANIFEST_ORDER else result
-            rows = store.list(route, role=str(actor["role"]), query=query, limit=500)
+            scope = service._crm_raw_route_scope(actor) if route == "/crm/customer/raw" else None
+            rows = store.list(route, role=str(actor["role"]), query=query, limit=500, scope=scope)
             records = [{"id": row.pop("id"), "route": route, "data": row} for row in rows]
             return _naturalize_generated(route, {"spec": local_spec(route), "records": records,
                     "total": len(records), "contract_status": "LOCAL_PERSISTENT_CONTRACT"})
@@ -786,8 +906,11 @@ def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
             raw = payload.get("data", payload)
             if not isinstance(raw, dict):
                 raise ValueError("data phải là một đối tượng")
+            scope = service._crm_raw_route_scope(
+                actor, for_create=True, requested_branch_id=payload.get("branch_id"),
+            ) if route == "/crm/customer/raw" else None
             return store.create(route, role=str(actor["role"]),
-                                created_by=str(actor["full_name"]), data=raw)
+                                created_by=str(actor["full_name"]), data=raw, scope=scope)
 
         def update(actor: Any, route: str, record_id: Any, payload: dict[str, Any]) -> Any:
             if route == "/crm/opportunity_history":
@@ -797,7 +920,8 @@ def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
             raw = payload.get("data", payload)
             if not isinstance(raw, dict):
                 raise ValueError("data phải là một đối tượng")
-            return store.update(route, int(record_id), role=str(actor["role"]), data=raw)
+            scope = service._crm_raw_route_scope(actor) if route == "/crm/customer/raw" else None
+            return store.update(route, int(record_id), role=str(actor["role"]), data=raw, scope=scope)
 
         def delete(
             actor: Any,
@@ -820,12 +944,14 @@ def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
                     expected_version=expected_version,
                     expected_updated_at=expected_updated_at,
                 )
+            scope = service._crm_raw_route_scope(actor) if route == "/crm/customer/raw" else None
             store.delete(
                 route,
                 int(record_id),
                 role=str(actor["role"]),
                 expected_version=expected_version,
                 expected_updated_at=expected_updated_at,
+                scope=scope,
             )
             return {"id": int(record_id), "route": route, "deleted": True}
 
@@ -837,7 +963,8 @@ def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
             # ``RequestHandler.send_csv`` accepts row mappings.  Flatten the
             # persisted payload so exports contain Vietnamese field columns,
             # rather than a Python representation of a nested ``data`` object.
-            return store.list(route, role=str(actor["role"]), query=query, limit=10000)
+            scope = service._crm_raw_route_scope(actor) if route == "/crm/customer/raw" else None
+            return store.list(route, role=str(actor["role"]), query=query, limit=10000, scope=scope)
 
         service.generated_screen = generated
         service.add_generated_record = add

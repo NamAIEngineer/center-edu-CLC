@@ -206,7 +206,7 @@ async function api(path, options={}) {
 }
 window.CenterEdu.api = api;
 window.CenterEdu.state = state;
-window.CenterEdu.helpers = { esc, statusLabel, displayValue, formatDateValue, startButtonLoading };
+window.CenterEdu.helpers = { esc, statusLabel, displayValue, formatDateValue, startButtonLoading, appendBranchScope };
 window.CenterEdu.toast = toast;
 document.addEventListener('click', async (event) => {
   if (!state.route?.startsWith('/report/')) return;
@@ -4739,7 +4739,7 @@ function potentialInsightsMarkup(summary = {}) {
 
 const POTENTIAL_ACTIONS=[
   ['care-chain','Tạo chuỗi mới'],['followup','Thêm lịch sử chăm sóc nhanh'],['history','Lịch sử chăm sóc'],
-  ['transfer','Chuyển khách hàng'],
+  ['transfer','Chuyển khách hàng'],['return-to-raw','Từ bỏ khách'],
   ['trial','Đăng ký học thử'],['appointment','Thêm lịch hẹn test'],
   ['score','Thêm điểm test'],['contract','Tạo hợp đồng','/finance/contract'],
   ['class','Thêm lớp học','/finance/contract'],
@@ -4866,6 +4866,7 @@ async function runPotentialAction(action,customer,trigger=null){
     document.dispatchEvent(new CustomEvent('center-edu:potential-transfer',{detail:{ids:[id]}}));
     return;
   }
+  if(action==='return-to-raw')return potentialReturnToRawModal(customer);
   if(action==='followup')return potentialFollowupModal(id);
   if(action==='care-chain')return potentialCareChainModal(customer);
   if(action==='history')return potentialCustomerDetailModal(id);
@@ -4879,6 +4880,61 @@ async function runPotentialAction(action,customer,trigger=null){
   if(action==='calls')return potentialCallHistoryModal(customer);
   if(action==='edit')return potentialCustomerEditModal(id);
   if(action==='delete')return confirmDeleteModal({title:'Xác nhận xóa khách hàng tiềm năng',message:'Khách hàng sẽ được xóa khỏi danh sách hiện tại.',onConfirm:async()=>{await api(`/api/potential-customers/${encodeURIComponent(id)}`,{method:'DELETE'});toast('Đã xóa khách hàng');render();}});
+}
+function potentialReturnToRawModal(customer){
+  const wrap=document.createElement('div');
+  wrap.className='modal-backdrop';
+  const titleId=`potential-return-title-${Math.random().toString(36).slice(2)}`;
+  const messageId=`potential-return-message-${Math.random().toString(36).slice(2)}`;
+  wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="${titleId}" aria-describedby="${messageId}"><h2 id="${titleId}">Từ bỏ khách hàng tiềm năng?</h2><p id="${messageId}"><strong>${esc(customer.full_name)}</strong> sẽ được chuyển về danh sách khách hàng thô. Lịch sử chăm sóc được giữ nguyên.</p><form><label class="wide">Ghi chú (không bắt buộc)<textarea name="note" maxlength="1000" rows="3" placeholder="Lý do trả hồ sơ hoặc thông tin cần lưu"></textarea></label><div class="form-actions"><button type="button" class="ghost action-cancel">Hủy</button><button type="submit" class="primary">Trả về</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+  document.body.append(wrap);
+  const dialog=wrap.querySelector('[role="dialog"]');
+  const form=wrap.querySelector('form');
+  const cancel=wrap.querySelector('.action-cancel');
+  const submit=form.querySelector('[type="submit"]');
+  const errorNode=wrap.querySelector('.modal-error');
+  const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
+  let submitting=false;
+  const close=()=>{if(submitting)return;document.removeEventListener('keydown',trap);wrap.remove();previous?.focus?.();};
+  const focusables=()=>[...wrap.querySelectorAll('button:not([disabled]),textarea:not([disabled])')];
+  const trap=event=>{
+    if(event.key==='Escape'){event.preventDefault();close();return;}
+    if(event.key!=='Tab')return;
+    const items=focusables();if(!items.length)return;
+    const first=items[0],last=items.at(-1);
+    if(event.shiftKey&&document.activeElement===first){event.preventDefault();last.focus();}
+    else if(!event.shiftKey&&document.activeElement===last){event.preventDefault();first.focus();}
+  };
+  dialog.setAttribute('tabindex','-1');
+  document.addEventListener('keydown',trap);
+  cancel.addEventListener('click',close);
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(submitting)return;
+    submitting=true;
+    const restore=startButtonLoading(submit,'Đang trả về…');
+    cancel.disabled=true;
+    form.elements.note.disabled=true;
+    errorNode.textContent='';
+    try{
+      await api(`/api/potential-customers/${encodeURIComponent(customer.id)}/return-to-raw`,{method:'POST',body:appendBranchScope({note:form.elements.note.value.trim(),version:customer.version,updated_at:customer.updated_at})});
+    }catch(error){
+      errorNode.textContent=error.message||'Không thể trả hồ sơ về khách hàng thô.';
+      submitting=false;
+      form.elements.note.disabled=false;
+      cancel.disabled=false;
+      restore();
+      return;
+    }
+    submitting=false;
+    document.removeEventListener('keydown',trap);
+    wrap.remove();
+    restore();
+    await navigate('/crm/customer/raw');
+    toast('Đã trả khách về danh sách khách hàng thô');
+  });
+  queueMicrotask(()=>cancel.focus());
+  return wrap;
 }
 async function potentialCustomers(el){
   const saleRoute=state.route==='/sale/potential/index';

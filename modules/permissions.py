@@ -41,7 +41,10 @@ _TEACHER_READ_ROUTES = (
 _STAFF_COMMON = ("/", "/change_profile")
 _TRAINING_FINANCIAL_REPORTS = ("/report/training/tuition_class/index", "/report/training/reserve_training/index")
 _STAFF_GROUP_ROUTES = {
-    "Nhân viên sale": ("/sale/*", "/callcenter/*", "/dashboard/sale"),
+    # Sales can return a prospect to the raw-customer queue as part of the
+    # authorized CRM/care workflow. Keep the grant limited to that screen;
+    # it does not expose the rest of the CRM manager surface.
+    "Nhân viên sale": ("/sale/*", "/callcenter/*", "/dashboard/sale", "/crm/customer/raw"),
     "Quản lý tài chính": ("/finance/*", "/dashboard/finance", "/report/finance/*", "/crm/discount", "/crm/packet", *_TRAINING_FINANCIAL_REPORTS),
     "Quản lý đào tạo": (
         "/training/*", "/dashboard/training", "/report/training/*", "/report/teacher/*",

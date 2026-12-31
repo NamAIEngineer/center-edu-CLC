@@ -179,9 +179,10 @@ except ImportError:  # pragma: no cover - direct package invocation fallback
     AppointmentRepository = None  # type: ignore[assignment,misc]
 
 try:
-    from modules.crm_routes import CRMRoutesStore
+    from modules.crm_routes import CRMRoutesStore, RouteRecordScope
 except ImportError:  # pragma: no cover - direct package invocation fallback
     CRMRoutesStore = None  # type: ignore[assignment,misc]
+    RouteRecordScope = None  # type: ignore[assignment,misc]
 
 try:
     from modules.finance_assessment import FinanceAssessment
@@ -1256,6 +1257,17 @@ CREATE TABLE IF NOT EXISTS generated_screen_records (
 );
 CREATE INDEX IF NOT EXISTS idx_generated_screen_records_route
     ON generated_screen_records(route, id);
+
+-- A returned CRM prospect becomes a raw-customer record without destroying
+-- the source profile or its care history. This explicit link makes retries
+-- idempotent and keeps the source snapshot available for audit/recovery.
+CREATE TABLE IF NOT EXISTS crm_potential_customer_returns (
+    potential_customer_id INTEGER PRIMARY KEY REFERENCES potential_customers(id),
+    raw_record_id INTEGER NOT NULL UNIQUE REFERENCES crm_route_records(id),
+    returned_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
 
 CREATE TABLE IF NOT EXISTS training_absence_comment_attachments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -13292,6 +13304,78 @@ class CenterEduService:
         branch_actor = self.branch_actor(actor)
         return int(branch_actor.tenant_id) if branch_actor is not None else None
 
+    def _crm_raw_route_scope(
+        self, actor: sqlite3.Row, *, for_create: bool = False, requested_branch_id: Any = None,
+    ):
+        """Build CRM raw-queue scope from the authenticated tenant/branch role."""
+        if RouteRecordScope is None:
+            raise AppError(503, "MODULE_UNAVAILABLE", "CRM scope support is unavailable")
+        branch_actor = self.branch_actor(actor)
+        if branch_actor is None:
+            raise AppError(403, "SCOPE_DENIED", "CRM scope is unavailable")
+        tenant_id = int(branch_actor.tenant_id)
+        if self.is_branch_manager(actor):
+            branch_ids = frozenset(int(row["id"]) for row in self.branch_store.branches(branch_actor))
+            create_branch_id = None
+            if for_create:
+                create_branch_id = self.resolve_branch_id(actor, requested_branch_id)
+                if create_branch_id is None:
+                    raise AppError(409, "BRANCH_REQUIRED", "Chọn hoặc tạo chi nhánh trước khi tạo khách hàng thô")
+            return RouteRecordScope(
+                tenant_id=tenant_id,
+                branch_ids=branch_ids,
+                include_unassigned=False,
+                include_legacy_tenant_one=False,
+                create_branch_id=create_branch_id,
+            )
+        create_branch_id = None
+        if for_create:
+            create_branch_id = self.resolve_branch_id(actor, requested_branch_id)
+            if create_branch_id is None:
+                raise AppError(409, "BRANCH_REQUIRED", "Tạo hoặc chọn chi nhánh trước khi tạo khách hàng thô")
+        return RouteRecordScope(
+            tenant_id=tenant_id,
+            branch_ids=None,
+            include_unassigned=True,
+            include_legacy_tenant_one=(tenant_id == 1),
+            create_branch_id=create_branch_id,
+        )
+
+    def _potential_customer_scope(self, actor: sqlite3.Row, customer: Mapping[str, Any]) -> Tuple[int, Optional[int]]:
+        """Resolve and enforce the CRM source row's tenant and branch scope."""
+        branch_actor = self.branch_actor(actor)
+        if branch_actor is None:
+            raise AppError(404, "POTENTIAL_CUSTOMER_NOT_FOUND", "potential customer not found")
+        customer_id = int(customer["id"])
+        mapping = self.db.execute(
+            "SELECT tenant_id,branch_id FROM bm_entity_scopes WHERE entity='potential_customer' AND entity_id=?",
+            (customer_id,),
+        ).fetchone()
+        if mapping is not None:
+            if not self.branch_store.scope_entity(branch_actor, "potential_customer", customer_id):
+                raise AppError(404, "POTENTIAL_CUSTOMER_NOT_FOUND", "potential customer not found")
+            return int(mapping["tenant_id"]), int(mapping["branch_id"])
+
+        raw_branch_id = customer["branch_id"] if "branch_id" in customer.keys() else None
+        if raw_branch_id not in (None, ""):
+            try:
+                branch_id = int(raw_branch_id)
+            except (TypeError, ValueError):
+                raise AppError(404, "POTENTIAL_CUSTOMER_NOT_FOUND", "potential customer not found")
+            branch = self.db.execute(
+                "SELECT tenant_id FROM bm_branches WHERE id=? AND status='active'", (branch_id,),
+            ).fetchone()
+            allowed = {int(row["id"]) for row in self.branch_store.branches(branch_actor)}
+            if branch is None or int(branch["tenant_id"]) != int(branch_actor.tenant_id) or branch_id not in allowed:
+                raise AppError(404, "POTENTIAL_CUSTOMER_NOT_FOUND", "potential customer not found")
+            return int(branch_actor.tenant_id), branch_id
+
+        if not self.is_branch_manager(actor) and int(branch_actor.tenant_id) == 1:
+            # Preserve the legacy default-tenant path for older rows without
+            # a branch mapping; never apply this fallback to another tenant.
+            return int(branch_actor.tenant_id), None
+        raise AppError(404, "POTENTIAL_CUSTOMER_NOT_FOUND", "potential customer not found")
+
     def _active_sale_owner_users(self, tenant_id: Optional[int] = None) -> List[sqlite3.Row]:
         query = (
             "SELECT id,username,full_name,role,permissions_json FROM users "
@@ -13828,6 +13912,179 @@ class CenterEduService:
             "branch": branch_name,
             "care_history_retained": True,
         }
+
+    def return_potential_customer_to_raw(
+        self, actor: sqlite3.Row, customer_id: Any, payload: Dict[str, Any],
+    ) -> Dict[str, Any]:
+        """Return a prospect to the raw-customer queue while retaining its source and care history."""
+        require_role(actor, "ADMIN", "STAFF")
+        if not isinstance(payload, dict):
+            raise AppError(400, "VALIDATION_ERROR", "request body must be an object")
+        unknown = sorted(set(payload) - {"note", "version", "updated_at", "branch_id"})
+        if unknown:
+            raise AppError(400, "VALIDATION_ERROR", "unknown fields: " + ", ".join(unknown))
+        raw_note = payload.get("note", "")
+        if raw_note is not None and not isinstance(raw_note, str):
+            raise AppError(400, "VALIDATION_ERROR", "note must be text")
+        note = clean_text(raw_note, 1000)
+
+        try:
+            parsed_id = self._integer(customer_id, "potential customer id", minimum=1)
+        except (TypeError, ValueError) as exc:
+            raise AppError(400, "VALIDATION_ERROR", "potential customer id must be numeric") from exc
+        store = getattr(self, "crm_routes_store", None)
+        if CRMRoutesStore is None or not isinstance(store, CRMRoutesStore):
+            raise AppError(503, "MODULE_UNAVAILABLE", "CRM customer route storage is unavailable")
+
+        nested_transaction = self.db.in_transaction
+        savepoint = "return_potential_customer_to_raw"
+        if nested_transaction:
+            self.db.execute(f"SAVEPOINT {savepoint}")
+        else:
+            self.db.execute("BEGIN IMMEDIATE")
+        try:
+            current = self.db.execute(
+                "SELECT * FROM potential_customers WHERE id=?", (parsed_id,),
+            ).fetchone()
+            if current is None:
+                raise AppError(404, "POTENTIAL_CUSTOMER_NOT_FOUND", "potential customer not found")
+            tenant_id, branch_id = self._potential_customer_scope(actor, current)
+            self._require_potential_customer_owner(actor, current)
+
+            existing = self.db.execute(
+                "SELECT raw_record_id FROM crm_potential_customer_returns WHERE potential_customer_id=?",
+                (parsed_id,),
+            ).fetchone()
+            if existing is not None:
+                if current["deleted_at"] is None:
+                    raise AppError(409, "RETURN_STATE_CONFLICT", "Hồ sơ đã có liên kết trả về nhưng vẫn còn trong danh sách tiềm năng")
+                existing_raw_record = store.get(
+                    route="/crm/customer/raw",
+                    record_id=int(existing["raw_record_id"]),
+                    role=str(actor["role"]),
+                    scope=self._crm_raw_route_scope(actor),
+                )
+                if existing_raw_record is None:
+                    raise AppError(409, "RETURN_RECORD_MISSING", "Hồ sơ khách hàng thô liên kết không còn tồn tại")
+                result = {
+                    "id": parsed_id,
+                    "raw_record_id": int(existing["raw_record_id"]),
+                    "raw_record": existing_raw_record,
+                    "returned": True,
+                    "already_returned": True,
+                    "care_history_retained": True,
+                }
+                if nested_transaction:
+                    self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+                else:
+                    self.db.commit()
+                return result
+            if current["deleted_at"] is not None:
+                raise AppError(404, "POTENTIAL_CUSTOMER_NOT_FOUND", "potential customer not found")
+
+            if payload.get("version") in (None, "") and payload.get("updated_at") in (None, ""):
+                raise AppError(
+                    428, "CONCURRENCY_TOKEN_REQUIRED",
+                    "Trả hồ sơ phải gửi version hoặc updated_at. Hãy tải lại rồi thử lại.",
+                    {"current": dict(current), "retry": "reload"},
+                )
+            version_token, updated_token = check_optimistic_conflict(current, payload)
+
+            # Keep a known source branch. Legacy default-tenant prospects may
+            # have no branch mapping; resolve their destination using the same
+            # selected/single-branch rule as every other CRM write.
+            if branch_id is None:
+                branch_id = self.resolve_branch_id(actor, payload.get("branch_id"))
+                if branch_id is None:
+                    raise AppError(409, "BRANCH_REQUIRED", "Chọn hoặc tạo chi nhánh trước khi trả hồ sơ về khách hàng thô")
+
+            route = "/crm/customer/raw"
+            data = {
+                "customer_code": clean_text(current["customer_code"], 32),
+                "full_name": clean_text(current["full_name"], 160),
+                "gender": clean_text(current["gender"], 16),
+                "phone": clean_text(current["phone"], 40),
+                "email": clean_text(current["email"], 254),
+                "date_of_birth": clean_text(current["date_of_birth"], 10),
+                "identity_code": clean_text(current["identity_code"], 80),
+                "zalo": clean_text(current["zalo"], 120),
+                "facebook": clean_text(current["facebook"], 240),
+                "skype": clean_text(current["skype"], 120),
+                "city": clean_text(current["city"], 120),
+                "district": clean_text(current["district"], 120),
+                "address": clean_text(current["address"], 500),
+                "birth_place": clean_text(current["birth_place"], 160),
+                "sale_owner": clean_text(current["sale_owner"], 120),
+                "source_group": clean_text(current["source_type"], 120),
+                "source": clean_text(current["source"], 120),
+                "status": "Bị trả lại",
+                "abandoned_at": dt.date.today().isoformat(),
+                "performed_by": clean_text(actor["full_name"] or actor["username"], 160),
+                "conversion_note": note,
+                "note": clean_text(current["note"], 1000),
+                "last_care": clean_text(current["last_contact_at"], 40),
+            }
+            raw_record = store.create(
+                route,
+                role=str(actor["role"]),
+                created_by=str(actor["full_name"] or actor["username"]),
+                data=data,
+                commit=False,
+                scope=RouteRecordScope(
+                    tenant_id=tenant_id,
+                    branch_ids=None,
+                    include_unassigned=True,
+                    include_legacy_tenant_one=False,
+                    create_branch_id=branch_id,
+                ),
+            )
+            raw_id = int(raw_record["id"])
+            self.db.execute(
+                "INSERT INTO crm_potential_customer_returns(potential_customer_id,raw_record_id,returned_by,note) "
+                "VALUES(?,?,?,?)",
+                (parsed_id, raw_id, actor["id"], note),
+            )
+
+            predicate = "id=? AND deleted_at IS NULL"
+            params: List[Any] = [parsed_id]
+            if version_token is not None:
+                predicate += " AND version=?"
+                params.append(version_token)
+            if updated_token is not None:
+                predicate += " AND updated_at=?"
+                params.append(updated_token)
+            cursor = self.db.execute(
+                "UPDATE potential_customers SET deleted_at=CURRENT_TIMESTAMP,version=version+1,updated_at=CURRENT_TIMESTAMP WHERE " + predicate,
+                params,
+            )
+            if cursor.rowcount != 1:
+                raise concurrency_conflict(dict(current))
+
+            self.audit(actor["id"], "CREATE", "crm_route_record", raw_id, {"route": route}, commit=False)
+            self.audit(actor["id"], "RETURN_TO_RAW", "potential_customer", parsed_id, {
+                "raw_record_id": raw_id,
+                "care_history_retained": True,
+            }, commit=False)
+            result = {
+                "id": parsed_id,
+                "raw_record_id": raw_id,
+                "raw_record": raw_record,
+                "returned": True,
+                "already_returned": False,
+                "care_history_retained": True,
+            }
+            if nested_transaction:
+                self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            else:
+                self.db.commit()
+            return result
+        except Exception:
+            if nested_transaction:
+                self.db.execute(f"ROLLBACK TO SAVEPOINT {savepoint}")
+                self.db.execute(f"RELEASE SAVEPOINT {savepoint}")
+            else:
+                self.db.rollback()
+            raise
 
     def delete_potential_customer(self, actor: sqlite3.Row, customer_id: Any) -> Dict[str, Any]:
         """Soft-delete an active prospect while preserving its care history."""
@@ -16827,6 +17084,9 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.update_call_record(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/potential-customers/bulk-transfer":
                 self.send_json(200, {"ok": True, "data": self.service.bulk_transfer_potential_customers(user, payload)})
+            elif re.fullmatch(r"/api/potential-customers/[^/]+/return-to-raw", path):
+                customer_id = path.split("/")[-2]
+                self.send_json(200, {"ok": True, "data": self.service.return_potential_customer_to_raw(user, customer_id, payload)})
             elif path == "/api/potential-customers":
                 self.send_json(201, {"ok": True, "data": self.service.add_potential_customer(user, payload)})
             elif path.startswith("/api/potential-customers/") and path.endswith("/care-chains"):

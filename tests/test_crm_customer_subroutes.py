@@ -14,6 +14,15 @@ class Service:
         CREATE TABLE courses(id INTEGER PRIMARY KEY,code TEXT);
         CREATE TABLE potential_customer_followups(id INTEGER PRIMARY KEY,potential_customer_id INTEGER,action_type TEXT,outcome TEXT,note TEXT,next_follow_up_at TEXT,created_by INTEGER,created_at TEXT,care_chain_id INTEGER,action_at TEXT,sale_owner_user_id INTEGER,course_id INTEGER,course_name TEXT DEFAULT '',classification TEXT DEFAULT '',satisfaction INTEGER);
         """)
+
+    @staticmethod
+    def _crm_raw_route_scope(actor, *, for_create=False, requested_branch_id=None):
+        return crm_routes.RouteRecordScope(
+            tenant_id=1,
+            include_legacy_tenant_one=True,
+            create_branch_id=(int(requested_branch_id) if requested_branch_id else 1) if for_create else None,
+        )
+
     generated_screen = add_generated_record = update_generated_record = delete_generated_record = export_generated_screen = lambda *a, **k: {}
 
 
@@ -35,6 +44,16 @@ class CustomerSubrouteTests(unittest.TestCase):
             self.service.delete_generated_record(self.actor, "/crm/customer/raw", row["id"], expected_updated_at="stale")
         self.service.delete_generated_record(self.actor, "/crm/customer/raw", row["id"], expected_updated_at=current["updated_at"])
         self.assertEqual(self.service.generated_screen(self.actor, "/crm/customer/raw")["records"], [])
+
+    def test_raw_store_fails_closed_without_scope_or_resolved_branch(self):
+        store = crm_routes.CRMRoutesStore(self.service.db)
+        with self.assertRaisesRegex(PermissionError, "authenticated tenant scope"):
+            store.list("/crm/customer/raw", role="ADMIN")
+        with self.assertRaisesRegex(PermissionError, "resolved tenant branch"):
+            store.create(
+                "/crm/customer/raw", role="ADMIN", created_by="QA", data={"full_name": "Raw QA"},
+                scope=crm_routes.RouteRecordScope(tenant_id=1, include_legacy_tenant_one=True),
+            )
 
     def test_history_join_sequence_and_read_only(self):
         self.service.db.execute("INSERT INTO users VALUES(1,'Staff QA')")

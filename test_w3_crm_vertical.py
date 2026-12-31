@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 
 from modules.crm_domain import CRMStore
-from modules.crm_routes import CRMRoutesStore, READ_ONLY_ROUTES, ROUTE_CONTRACTS, route_manifest
+from modules.crm_routes import CRMRoutesStore, READ_ONLY_ROUTES, ROUTE_CONTRACTS, RouteRecordScope, route_manifest
 
 
 class W3CRMVerticalTests(unittest.TestCase):
@@ -114,12 +114,16 @@ class W3CRMVerticalTests(unittest.TestCase):
         }
         self.assertEqual(set(payloads), set(ROUTE_CONTRACTS) - READ_ONLY_ROUTES)
         for route, payload in payloads.items():
-            created = route_store.create(route, role="ADMIN", created_by="Quản trị viên", data=payload)
-            self.assertEqual(route_store.list(route, role="STAFF", query=str(next(iter(payload.values())))), [created])
-            exported = route_store.export_csv(route, role="STAFF")
+            scope = (
+                RouteRecordScope(tenant_id=1, include_legacy_tenant_one=True, create_branch_id=1)
+                if route == "/crm/customer/raw" else None
+            )
+            created = route_store.create(route, role="ADMIN", created_by="Quản trị viên", data=payload, scope=scope)
+            self.assertEqual(route_store.list(route, role="STAFF", query=str(next(iter(payload.values()))), scope=scope), [created])
+            exported = route_store.export_csv(route, role="STAFF", scope=scope)
             if ROUTE_CONTRACTS[route]["columns"]:
                 self.assertTrue(exported.splitlines()[0], route)
-            updated = route_store.update(route, created["id"], role="STAFF", data={next(iter(payload)): next(iter(payload.values()))})
+            updated = route_store.update(route, created["id"], role="STAFF", data={next(iter(payload)): next(iter(payload.values()))}, scope=scope)
             self.assertEqual(updated["id"], created["id"])
         with self.assertRaises(PermissionError):
             route_store.list("/sale/contract", role="TEACHER")
