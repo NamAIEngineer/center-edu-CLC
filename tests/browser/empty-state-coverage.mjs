@@ -136,9 +136,20 @@ try {
       assert.match(await guide.innerText(), /Tạo khóa học/);
       await capture(page, 'customer-empty-state-guide-modal.png');
       await guide.locator('[data-empty-source]').first().click();
-      await page.waitForFunction(() => location.pathname === '/training/course/create' && !!document.querySelector('#screen input[name="name"]'));
-      assert.equal(await page.locator('#screen h1, #screen h2').first().innerText(), 'Tạo khóa học', 'guided first action must reach the real course form');
-      assert.equal(await page.locator('#screen button').filter({ hasText: 'Lưu và tiếp tục' }).count(), 1, 'guided first action must expose the save action');
+      await page.waitForFunction(() => {
+        const visible = (node) => !!node && !!node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden';
+        const screen = document.querySelector('#screen');
+        const heading = screen?.querySelector('h1');
+        const form = screen?.querySelector('form.training-create-wizard');
+        const save = form?.querySelector('button[type="submit"]');
+        const feedback = document.querySelector('#request-feedback');
+        return location.pathname === '/training/course/create' && heading?.textContent === 'Tạo khóa học' &&
+          visible(heading) && visible(form) && visible(save) && (!feedback || feedback.hidden);
+      }, null, { timeout: 10000 });
+      assert.equal(await page.locator('#screen h1').innerText(), 'Tạo khóa học', 'guided first action must reach the visible course form');
+      await page.locator('#screen form.training-create-wizard').waitFor({ state: 'visible' });
+      await page.locator('#screen form.training-create-wizard button[type="submit"]').waitFor({ state: 'visible' });
+      assert.equal(await page.locator('#screen form.training-create-wizard button[type="submit"]').innerText(), 'Lưu và tiếp tục', 'guided first action must expose the visible save action');
       await capture(page, 'customer-empty-state-create-form.png');
       await page.evaluate(target => navigate(target), route);
       await page.waitForFunction(() => !/Đang tải dữ liệu…/.test(document.querySelector('#screen')?.innerText || ''));
@@ -206,10 +217,29 @@ try {
     assert.ok(guideBounds && guideBounds.x >= 0 && guideBounds.x + guideBounds.width <= 390 && guideBounds.y >= 0 && guideBounds.y + guideBounds.height <= 844, 'guide dialog must fit the mobile viewport');
     await capture(mobilePage, 'customer-empty-state-guide-mobile.png');
     await mobileGuide.locator('[data-empty-source]').first().click();
-    await mobilePage.waitForFunction(() => location.pathname === '/training/course/create' && !!document.querySelector('#screen input[name="name"]'));
-    await mobilePage.waitForFunction(() => !document.querySelector('#request-feedback') || document.querySelector('#request-feedback').hidden);
-    const mobileForm = await mobilePage.evaluate(() => ({ width: innerWidth, documentWidth: document.documentElement.scrollWidth, save: [...document.querySelectorAll('#screen button')].some(button => button.innerText.includes('Lưu và tiếp tục')) }));
+    await mobilePage.waitForFunction(() => {
+      const visible = (node) => !!node && !!node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden';
+      const screen = document.querySelector('#screen');
+      const heading = screen?.querySelector('h1');
+      const form = screen?.querySelector('form.training-create-wizard');
+      const save = form?.querySelector('button[type="submit"]');
+      const feedback = document.querySelector('#request-feedback');
+      return location.pathname === '/training/course/create' && heading?.textContent === 'Tạo khóa học' &&
+        visible(heading) && visible(form) && visible(save) && (!feedback || feedback.hidden);
+    }, null, { timeout: 10000 });
+    const mobileForm = await mobilePage.evaluate(() => {
+      const save = document.querySelector('#screen form.training-create-wizard button[type="submit"]');
+      return {
+        width: innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        heading: document.querySelector('#screen h1')?.innerText,
+        formVisible: !!document.querySelector('#screen form.training-create-wizard')?.getClientRects().length,
+        save: !!save && !!save.getClientRects().length && save.innerText.trim() === 'Lưu và tiếp tục',
+      };
+    });
     assert.ok(mobileForm.documentWidth <= mobileForm.width, 'course create form must not overflow the mobile viewport horizontally');
+    assert.equal(mobileForm.heading, 'Tạo khóa học', 'mobile course create heading must be visible');
+    assert.equal(mobileForm.formVisible, true, 'mobile course create form must be visible');
     assert.equal(mobileForm.save, true, 'mobile create form must expose its save action');
     await capture(mobilePage, 'customer-empty-state-create-form-mobile.png');
     assert.deepEqual(mobilePageErrors, [], 'mobile guided create flow must not produce browser errors');

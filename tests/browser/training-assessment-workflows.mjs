@@ -30,6 +30,14 @@ const save = async (page, name) => {
   mkdirSync(captureDir, { recursive: true });
   await page.screenshot({ path: join(captureDir, name), fullPage: true });
 };
+const settleMobileSidebar = async page => {
+  await page.waitForFunction(() => {
+    const sidebar = document.querySelector('#sidebar');
+    const toggle = document.querySelector('#sidebar-toggle');
+    return sidebar?.classList.contains('collapsed') && toggle?.getAttribute('aria-expanded') === 'false' &&
+      sidebar.getBoundingClientRect().right <= 1;
+  }, null, { timeout: 2000 });
+};
 const waitForToastToClose = page => page.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 5000 });
 let browser;
 
@@ -102,6 +110,7 @@ try {
     await save(page, 'test-empty-with-create-action.png');
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), 'test empty screen overflows on mobile');
+    await settleMobileSidebar(page);
     await save(page, 'test-empty-mobile.png');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('#add-test').click();
@@ -110,6 +119,7 @@ try {
     await save(page, 'test-create-form.png');
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), 'test create form overflows on mobile');
+    await settleMobileSidebar(page);
     await save(page, 'test-create-form-mobile.png');
     await page.setViewportSize({ width: 1440, height: 900 });
     await testForm.locator('[name=class_id]').selectOption(String(setup.classroom.id));
@@ -141,6 +151,7 @@ try {
     await save(page, 'test-results-form.png');
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), 'test result form overflows on mobile');
+    await settleMobileSidebar(page);
     await save(page, 'test-results-form-mobile.png');
     await page.setViewportSize({ width: 1440, height: 900 });
     await results.locator(`[name="score_${setup.student.id}"]`).fill('8.5');
@@ -161,6 +172,7 @@ try {
     await save(page, 'homework-create-form.png');
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth <= 1), 'homework create form overflows on mobile');
+    await settleMobileSidebar(page);
     await save(page, 'homework-create-form-mobile.png');
     await page.setViewportSize({ width: 1440, height: 900 });
     await homeworkForm.locator('[name=class_id]').selectOption(String(setup.classroom.id));

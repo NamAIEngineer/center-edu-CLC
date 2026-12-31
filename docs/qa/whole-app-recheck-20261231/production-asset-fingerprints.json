@@ -1,0 +1,184 @@
+{
+  "checked_at_local_date": "2026-12-31",
+  "release_sha": "86a609284c042ae02ab514b111459ec8b1abe6be",
+  "asset_count": 22,
+  "all_match": true,
+  "assets": [
+    {
+      "path": "/static/app.js",
+      "url": "https://easyupenglish.edu.vn/app.js",
+      "http_status": 200,
+      "local_sha256": "c66939bd8e8ff5ca8046b41147c97c23bf9869adb8e00560fcde46e33783998e",
+      "live_sha256": "c66939bd8e8ff5ca8046b41147c97c23bf9869adb8e00560fcde46e33783998e",
+      "match": true
+    },
+    {
+      "path": "/static/app.css",
+      "url": "https://easyupenglish.edu.vn/app.css",
+      "http_status": 200,
+      "local_sha256": "7aa6cd090296959b40dfc4a540b1769b87361e3d4e163bb3b261070acc2b6ae4",
+      "live_sha256": "7aa6cd090296959b40dfc4a540b1769b87361e3d4e163bb3b261070acc2b6ae4",
+      "match": true
+    },
+    {
+      "path": "/static/modules/crm_routes.js",
+      "url": "https://easyupenglish.edu.vn/modules/crm_routes.js",
+      "http_status": 200,
+      "local_sha256": "57b54b9b5bc6f8a4554b91f17522f68c7b56f3e8ba5dd855a26f72a36b0c61e1",
+      "live_sha256": "57b54b9b5bc6f8a4554b91f17522f68c7b56f3e8ba5dd855a26f72a36b0c61e1",
+      "match": true
+    },
+    {
+      "path": "/static/modules/crm_customer_views.js",
+      "url": "https://easyupenglish.edu.vn/modules/crm_customer_views.js",
+      "http_status": 200,
+      "local_sha256": "a7fdc2970d86ce66a0f259f5313acb45af127940d0b1adfc328efb6dd0b30ca8",
+      "live_sha256": "a7fdc2970d86ce66a0f259f5313acb45af127940d0b1adfc328efb6dd0b30ca8",
+      "match": true
+    },
+    {
+      "path": "/static/modules/crm_potential_actions.js",
+      "url": "https://easyupenglish.edu.vn/modules/crm_potential_actions.js",
+      "http_status": 200,
+      "local_sha256": "eea89acee452a629416728655dc7113670add4b0a0fdda62e668c45e58758705",
+      "live_sha256": "eea89acee452a629416728655dc7113670add4b0a0fdda62e668c45e58758705",
+      "match": true
+    },
+    {
+      "path": "/static/modules/parent_portal.js",
+      "url": "https://easyupenglish.edu.vn/modules/parent_portal.js",
+      "http_status": 200,
+      "local_sha256": "2ccca3fe84ce44532d1a540fc93075ec9605111b671451c8281af3b44d53d504",
+      "live_sha256": "2ccca3fe84ce44532d1a540fc93075ec9605111b671451c8281af3b44d53d504",
+      "match": true
+    },
+    {
+      "path": "/static/modules/training_routes.js",
+      "url": "https://easyupenglish.edu.vn/modules/training_routes.js",
+      "http_status": 200,
+      "local_sha256": "40e9d3f4466cb398efa077e4c1b23e8b428ac11fae30b434c5687958881a2433",
+      "live_sha256": "40e9d3f4466cb398efa077e4c1b23e8b428ac11fae30b434c5687958881a2433",
+      "match": true
+    },
+    {
+      "path": "/static/modules/action_feedback.js",
+      "url": "https://easyupenglish.edu.vn/modules/action_feedback.js",
+      "http_status": 200,
+      "local_sha256": "7fd0e12cb909345962882f14642f4043bb064cd1a150ec5d8dbc231fe50286fc",
+      "live_sha256": "7fd0e12cb909345962882f14642f4043bb064cd1a150ec5d8dbc231fe50286fc",
+      "match": true
+    },
+    {
+      "path": "/static/modules/finance.js",
+      "url": "https://easyupenglish.edu.vn/modules/finance.js",
+      "http_status": 200,
+      "local_sha256": "dd4a215b3a3e1227ab9383f83c4b2464c00a573ca17df02a2caea3d2a9abff0a",
+      "live_sha256": "dd4a215b3a3e1227ab9383f83c4b2464c00a573ca17df02a2caea3d2a9abff0a",
+      "match": true
+    },
+    {
+      "path": "/static/modules/finance_bill.js",
+      "url": "https://easyupenglish.edu.vn/modules/finance_bill.js",
+      "http_status": 200,
+      "local_sha256": "17a814dac1dd4b883b14e528f79c437ab7fa64fe64f9f7e12a5ade3a57564e23",
+      "live_sha256": "17a814dac1dd4b883b14e528f79c437ab7fa64fe64f9f7e12a5ade3a57564e23",
+      "match": true
+    },
+    {
+      "path": "/static/modules/finance_contract.js",
+      "url": "https://easyupenglish.edu.vn/modules/finance_contract.js",
+      "http_status": 200,
+      "local_sha256": "28ccc413c5638c9a3727027e6a61084a3b49c80c587b9d769923fd8dc5a6847e",
+      "live_sha256": "28ccc413c5638c9a3727027e6a61084a3b49c80c587b9d769923fd8dc5a6847e",
+      "match": true
+    },
+    {
+      "path": "/static/modules/finance_dashboard.js",
+      "url": "https://easyupenglish.edu.vn/modules/finance_dashboard.js",
+      "http_status": 200,
+      "local_sha256": "8ec05206687179a352543bdb4e352e96117c06ac7bfac330b7dcef98870c3d7b",
+      "live_sha256": "8ec05206687179a352543bdb4e352e96117c06ac7bfac330b7dcef98870c3d7b",
+      "match": true
+    },
+    {
+      "path": "/static/modules/finance_debit_item.js",
+      "url": "https://easyupenglish.edu.vn/modules/finance_debit_item.js",
+      "http_status": 200,
+      "local_sha256": "8baff1380d36ceb9ee866d32592e091de5cf4c171d179228c666e6639a4bf1f8",
+      "live_sha256": "8baff1380d36ceb9ee866d32592e091de5cf4c171d179228c666e6639a4bf1f8",
+      "match": true
+    },
+    {
+      "path": "/static/modules/finance_transfer.js",
+      "url": "https://easyupenglish.edu.vn/modules/finance_transfer.js",
+      "http_status": 200,
+      "local_sha256": "6c3a786da6bbca1a7402e450fb30b9ebbdead49f646d16b994dc10ac4b68c88d",
+      "live_sha256": "6c3a786da6bbca1a7402e450fb30b9ebbdead49f646d16b994dc10ac4b68c88d",
+      "match": true
+    },
+    {
+      "path": "/static/modules/report_engine.js",
+      "url": "https://easyupenglish.edu.vn/modules/report_engine.js",
+      "http_status": 200,
+      "local_sha256": "42f60321d39832b0072aa0a81c17ed6744c7a49b38a875b824807eeeffcabb82",
+      "live_sha256": "42f60321d39832b0072aa0a81c17ed6744c7a49b38a875b824807eeeffcabb82",
+      "match": true
+    },
+    {
+      "path": "/static/modules/report_finance.js",
+      "url": "https://easyupenglish.edu.vn/modules/report_finance.js",
+      "http_status": 200,
+      "local_sha256": "67a3d6a8e64361eba8bc400e13095edc0fed6a697a8020f277d58d96f5bdb94c",
+      "live_sha256": "67a3d6a8e64361eba8bc400e13095edc0fed6a697a8020f277d58d96f5bdb94c",
+      "match": true
+    },
+    {
+      "path": "/static/modules/report_finance_payment.js",
+      "url": "https://easyupenglish.edu.vn/modules/report_finance_payment.js",
+      "http_status": 200,
+      "local_sha256": "b5b39ae6f66c11e502bc394cb19aa1ca9fc7e928399b486a065701fc1c383564",
+      "live_sha256": "b5b39ae6f66c11e502bc394cb19aa1ca9fc7e928399b486a065701fc1c383564",
+      "match": true
+    },
+    {
+      "path": "/static/modules/report_teacher.js",
+      "url": "https://easyupenglish.edu.vn/modules/report_teacher.js",
+      "http_status": 200,
+      "local_sha256": "9c10c569289105b7f4d2d9fef984b2099c2e06d9e252b72f335d2acdc53acfde",
+      "live_sha256": "9c10c569289105b7f4d2d9fef984b2099c2e06d9e252b72f335d2acdc53acfde",
+      "match": true
+    },
+    {
+      "path": "/static/modules/report_training.js",
+      "url": "https://easyupenglish.edu.vn/modules/report_training.js",
+      "http_status": 200,
+      "local_sha256": "8474eac8a2fb5c93dd66a7bb2e91851ee18ca10be64a42f62ee4af1b08aa397f",
+      "live_sha256": "8474eac8a2fb5c93dd66a7bb2e91851ee18ca10be64a42f62ee4af1b08aa397f",
+      "match": true
+    },
+    {
+      "path": "/static/modules/center_lane.js",
+      "url": "https://easyupenglish.edu.vn/modules/center_lane.js",
+      "http_status": 200,
+      "local_sha256": "e0376537d9fdb22bb4d5424200243a1b72c5268d445086e5f9512cfd82e27d2b",
+      "live_sha256": "e0376537d9fdb22bb4d5424200243a1b72c5268d445086e5f9512cfd82e27d2b",
+      "match": true
+    },
+    {
+      "path": "/static/modules/tenant_lane.js",
+      "url": "https://easyupenglish.edu.vn/modules/tenant_lane.js",
+      "http_status": 200,
+      "local_sha256": "958b9655b6d474cb7a46333009a5b4b9ff24cbe9743041dffd2fe16ebeca6b37",
+      "live_sha256": "958b9655b6d474cb7a46333009a5b4b9ff24cbe9743041dffd2fe16ebeca6b37",
+      "match": true
+    },
+    {
+      "path": "/static/data/vietnam-administrative-units.json",
+      "url": "https://easyupenglish.edu.vn/data/vietnam-administrative-units.json",
+      "http_status": 200,
+      "local_sha256": "2eff14353d2b12ae82515fa35d3abfeafa80140c2cb520615f0f178c417b0ffd",
+      "live_sha256": "2eff14353d2b12ae82515fa35d3abfeafa80140c2cb520615f0f178c417b0ffd",
+      "match": true
+    }
+  ]
+}
