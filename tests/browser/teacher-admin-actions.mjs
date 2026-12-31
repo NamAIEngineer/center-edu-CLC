@@ -13,13 +13,13 @@ const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
 page.setDefaultTimeout(10000);
 const evidenceDir = process.env.CENTER_EDU_VISUAL_CAPTURE_DIR;
-const capture = async name => {
+const capture = async (name, target = page) => {
   if (!evidenceDir) return;
-  await page.locator('#request-feedback').waitFor({ state: 'hidden', timeout: 4000 });
-  await page.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 4000 });
-  await page.waitForTimeout(250);
+  await target.locator('#request-feedback').waitFor({ state: 'hidden', timeout: 4000 });
+  await target.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 4000 });
+  await target.waitForTimeout(250);
   mkdirSync(evidenceDir, { recursive: true });
-  await page.screenshot({ path: join(evidenceDir, name), fullPage: true });
+  await target.screenshot({ path: join(evidenceDir, name), fullPage: true });
 };
 try {
   await page.goto(base);
@@ -34,7 +34,20 @@ try {
     const teacher = (await api('/api/teachers', { method: 'POST', body: {
       full_name: `AUDIT Teacher ${suffix}`, username: `audit_menu_${suffix}`, email: `audit_menu_${suffix}@example.test`, password: 'TemporaryTeacher_1129#', branch_id: first.id,
     } })).data;
-    return { id: teacher.id, branchId: second.id };
+    const staffTeacher = (await api('/api/staff', { method: 'POST', body: {
+      fullname: `AUDIT Staff Teacher ${suffix}`, username: `audit_staff_teacher_${suffix}`,
+      email: `audit_staff_teacher_${suffix}@example.test`, password: 'TemporaryStaffTeacher_1129#',
+      branch_id: first.id, roles: ['Giáo viên'],
+    } })).data;
+    const trainingManager = (await api('/api/staff', { method: 'POST', body: {
+      fullname: `AUDIT Training Manager ${suffix}`, username: `audit_training_manager_${suffix}`,
+      email: `audit_training_manager_${suffix}@example.test`, password: 'TemporaryTrainingManager_1129#',
+      branch_id: first.id, roles: ['Quản lý đào tạo'],
+    } })).data;
+    return {
+      id: teacher.id, branchId: second.id, staffTeacherId: staffTeacher.id,
+      staffTeacherUsername: staffTeacher.username, trainingManagerUsername: trainingManager.username,
+    };
   }, suffix);
   await page.evaluate(() => navigate('/center/teacher'));
   const row = page.locator(`#screen table tbody tr:has(.teacher-password[data-id="${fixture.id}"])`);
@@ -111,7 +124,30 @@ try {
   await page.reload();
   await page.locator(`#screen table tbody tr:has(.teacher-password[data-id="${fixture.id}"])`).waitFor();
   await capture('06-teacher-locked-after-reload.png');
-  console.log('PASS teacher admin menu: password, center transfer, related-class lock guard, reload');
+  const staffTeacherRow = page.locator(`#screen table tbody tr:has(.teacher-staff-manage[data-id="${fixture.staffTeacherId}"])`);
+  await staffTeacherRow.waitFor();
+  assert.equal(await staffTeacherRow.locator('.teacher-edit,.teacher-disable,.teacher-password,.teacher-move').count(), 0,
+    'staff teacher accounts must not expose teacher-only API actions');
+  await staffTeacherRow.getByRole('button', { name: 'Quản lý tài khoản nhân viên' }).click();
+  await page.locator('#staff-query').waitFor();
+  assert.equal(await page.locator('#staff-query').inputValue(), fixture.staffTeacherUsername);
+  await page.locator(`#screen table tbody tr:has(.staff-edit[data-id="${fixture.staffTeacherId}"])`).waitFor();
+  await capture('07-staff-teacher-managed-from-staff-page.png');
+
+  const trainingManagerPage = await browser.newPage();
+  trainingManagerPage.setDefaultTimeout(10000);
+  await trainingManagerPage.goto(base);
+  await trainingManagerPage.locator('[name=login]').fill(fixture.trainingManagerUsername);
+  await trainingManagerPage.locator('[name=password]').fill('TemporaryTrainingManager_1129#');
+  await trainingManagerPage.locator('button[type=submit]').click();
+  await trainingManagerPage.locator('#main-view:not([hidden])').waitFor();
+  await trainingManagerPage.evaluate(() => navigate('/center/teacher'));
+  const staffTeacherForManager = trainingManagerPage.locator(`#screen table tbody tr:has-text("${fixture.staffTeacherUsername}")`);
+  await staffTeacherForManager.waitFor();
+  assert.equal(await staffTeacherForManager.locator('.teacher-staff-manage,.teacher-edit,.teacher-disable,.teacher-password,.teacher-move').count(), 0,
+    'training-only staff must not receive staff-account management actions');
+  await capture('08-training-manager-cannot-manage-staff-teacher.png', trainingManagerPage);
+  console.log('PASS teacher admin menu: password, center transfer, lock guard, reload, staff-teacher handoff and role guard');
 } finally {
   await browser.close();
 }

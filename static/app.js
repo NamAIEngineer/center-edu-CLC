@@ -2042,6 +2042,8 @@ const TEACHER_POSITIONS = Object.freeze(['Quản lý trung tâm','Quản lý đ�
 const TEACHER_PERMISSIONS = Object.freeze(['Xem DS hẹn test','Teacher','Xem danh sách hẹn test']);
 async function teachers(el){
   const canEdit=['ADMIN','STAFF'].includes(state.user.role);
+  const ownGroups=Array.isArray(state.user.permission_groups)?state.user.permission_groups:[];
+  const canManageStaffTeacher=x=>state.user.role==='ADMIN'||(state.user.role==='STAFF'&&ownGroups.includes('Quản lý trung tâm')&&Array.isArray(x.permissions)&&x.permissions.length>0&&!x.permissions.includes('Giám đốc trung tâm')&&x.permissions.every(group=>ownGroups.includes(group)));
   const list=await load('/api/teachers','teachers');
   const columns=[
     {label:'No.',render:(_x,index)=>esc(index+1)},
@@ -2051,7 +2053,7 @@ async function teachers(el){
     {label:'Quốc tịch',render:x=>esc(x.nationality||'—')},
     {label:'Phân quyền',render:x=>esc(Array.isArray(x.permissions)&&x.permissions.length?x.permissions.join(', '):(x.permissions||'Teacher'))},
     {label:'Trạng thái',render:x=>statusBadge(x.active?'ACTIVE':'INACTIVE')},
-    {label:'',render:x=>canEdit?`<div class="teacher-row-actions"><details class="teacher-row-menu"><summary aria-label="Công cụ giáo viên ${esc(x.full_name)}">⋯</summary><div class="teacher-row-menu-list"><button type="button" class="teacher-edit" data-id="${esc(x.id)}">Sửa</button><button type="button" class="teacher-disable" data-id="${esc(x.id)}">${x.active?'Khóa tài khoản':'Mở lại tài khoản'}</button>${state.user.role==='ADMIN'?`<button type="button" class="teacher-password" data-id="${esc(x.id)}">Đổi mật khẩu</button><button type="button" class="teacher-move" data-id="${esc(x.id)}">Thêm trung tâm</button>`:''}</div></details><button type="button" class="small-action teacher-edit" data-id="${esc(x.id)}" aria-label="Sửa giáo viên ${esc(x.full_name)}" title="Sửa">✎</button></div>`:'—'}
+    {label:'',render:x=>{if(!canEdit)return '—';if(x.account_role==='STAFF')return canManageStaffTeacher(x)?`<button type="button" class="ghost small-action teacher-staff-manage" data-id="${esc(x.id)}" aria-label="Quản lý tài khoản nhân viên ${esc(x.full_name)}">Quản lý nhân viên</button>`:'—';return `<div class="teacher-row-actions"><details class="teacher-row-menu"><summary aria-label="Công cụ giáo viên ${esc(x.full_name)}">⋯</summary><div class="teacher-row-menu-list"><button type="button" class="teacher-edit" data-id="${esc(x.id)}">Sửa</button><button type="button" class="teacher-disable" data-id="${esc(x.id)}">${x.active?'Khóa tài khoản':'Mở lại tài khoản'}</button>${state.user.role==='ADMIN'?`<button type="button" class="teacher-password" data-id="${esc(x.id)}">Đổi mật khẩu</button><button type="button" class="teacher-move" data-id="${esc(x.id)}">Thêm trung tâm</button>`:''}</div></details><button type="button" class="small-action teacher-edit" data-id="${esc(x.id)}" aria-label="Sửa giáo viên ${esc(x.full_name)}" title="Sửa">✎</button></div>`;}}
   ];
   const actions=canEdit?'<button class="primary" id="add-teacher">Thêm giáo viên</button><button class="ghost" id="export-teachers">Excel</button>':'';
   el.innerHTML=head('Danh sách giáo viên','Thông tin giáo viên, tài khoản và phân quyền.',actions)+`<div class="filter-strip"><label><input id="teacher-query" placeholder="Tìm kiếm"></label><label><select id="teacher-nationality"><option value="">Chọn quốc tịch</option>${TEACHER_NATIONALITIES.map(x=>`<option>${x}</option>`).join('')}</select></label><label><select id="teacher-status"><option value="">Chọn trạng thái</option><option value="1">Kích hoạt</option><option value="0">Đang khóa</option></select></label><button class="ghost" id="teacher-filter-clear" type="button">Xóa lọc</button></div>`+dataTable('giáo viên',columns,list);
@@ -2082,11 +2084,12 @@ async function teachers(el){
   };
   $('#add-teacher')?.addEventListener('click',()=>modal()); $('#export-teachers')?.addEventListener('click',()=>{const q=branchQuery(teacherFilterQuery(Object.fromEntries(['teacher-query','teacher-nationality','teacher-status'].map(id=>[id,$(`#${id}`)?.value||'']))));downloadCsv('/api/export/teachers'+(q.toString()?`?${q}`:''),'teachers.csv');});
   el.onclick=async e=>{
-    const action=e.target.closest('.teacher-edit,.teacher-disable,.teacher-password,.teacher-move');
+    const action=e.target.closest('.teacher-edit,.teacher-disable,.teacher-password,.teacher-move,.teacher-staff-manage');
     if(!action)return;
     e.target.closest('details')?.removeAttribute('open');
     const row=list.find(x=>String(x.id)===String(action.dataset.id));if(!row)return;
-    if(action.classList.contains('teacher-edit'))modal(row);
+    if(action.classList.contains('teacher-staff-manage')){await navigate('/center/staff');const search=$('#staff-query');if(search){search.value=row.username||'';search.dispatchEvent(new Event('input',{bubbles:true}));search.focus();}}
+    else if(action.classList.contains('teacher-edit'))modal(row);
     else if(action.classList.contains('teacher-password')&&state.user.role==='ADMIN')passwordModal(row);
     else if(action.classList.contains('teacher-move')&&state.user.role==='ADMIN')await moveModal(row);
     else if(action.classList.contains('teacher-disable'))await lockModal(row);

@@ -80,6 +80,30 @@ class TeacherAdminActionsTests(unittest.TestCase):
                          ("Vietnamese", ["Teacher"], "Teacher", "Quản lý đào tạo", 0))
         self.assertEqual(self.admin.request("POST", "/api/teachers", {**body, "username": "catalog_bad", "email": "catalog-bad@example.test", "active": "unknown"})[0], 400)
 
+    def test_staff_teacher_is_identified_as_staff_and_keeps_staff_account_owner(self) -> None:
+        branch = self.admin.request("POST", "/api/branch-manager/branches", {
+            "code": "TEACH-STAFF-ROW", "name": "Staff Teacher Center",
+        })[1]["data"]
+        status, created = self.admin.request("POST", "/api/staff", {
+            "fullname": "Staff Teacher Row", "username": "staff_teacher_row",
+            "email": "staff-teacher-row@example.test", "password": "staff-teacher-row-password",
+            "branch_id": branch["id"], "roles": ["Giáo viên"],
+        })
+        self.assertEqual(status, 201, created)
+        staff_teacher = created["data"]
+        self.assertEqual(staff_teacher["role"], "STAFF")
+
+        status, teacher_rows = self.admin.request("GET", "/api/teachers")
+        self.assertEqual(status, 200, teacher_rows)
+        listed = next(row for row in teacher_rows["data"] if row["id"] == staff_teacher["id"])
+        self.assertEqual(listed["account_role"], "STAFF")
+        self.assertEqual(listed["permissions"], ["Giáo viên"])
+        self.assertEqual(self.admin.request("GET", f"/api/teachers/{staff_teacher['id']}")[0], 404,
+                         "staff-teacher account details stay owned by the staff API")
+        status, staff_detail = self.admin.request("GET", f"/api/staff/{staff_teacher['id']}")
+        self.assertEqual(status, 200, staff_detail)
+        self.assertEqual(staff_detail["data"]["roles"], ["Giáo viên"])
+
     def test_move_and_password_reset_require_admin_and_invalidate_old_sessions(self) -> None:
         branch_a = self.admin.request("POST", "/api/branch-manager/branches", {"code": "TEACH-A", "name": "Center A"})[1]["data"]
         branch_b = self.admin.request("POST", "/api/branch-manager/branches", {"code": "TEACH-B", "name": "Center B"})[1]["data"]

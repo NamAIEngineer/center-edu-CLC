@@ -5532,7 +5532,7 @@ class CenterEduService:
                 "WHERE added_teacher.session_id=assigned.id AND added_teacher.teacher_id=users.id)))))"
             )
             params.extend(sorted(scoped_class_ids))
-        sql = "SELECT id,username,full_name,email,phone,date_of_birth,gender,nationality,account_code,permissions_json,department,position,active,version,updated_at,(SELECT branch_id FROM bm_entity_scopes WHERE entity='teacher' AND entity_id=users.id) AS branch_id FROM users WHERE " + " AND ".join(filters) + " ORDER BY full_name,id"
+        sql = "SELECT id,role AS account_role,username,full_name,email,phone,date_of_birth,gender,nationality,account_code,permissions_json,department,position,active,version,updated_at,(SELECT branch_id FROM bm_entity_scopes WHERE entity='teacher' AND entity_id=users.id) AS branch_id FROM users WHERE " + " AND ".join(filters) + " ORDER BY full_name,id"
         rows = rows_dict(self.db.execute(sql, params).fetchall())
         for row in rows:
             try:
