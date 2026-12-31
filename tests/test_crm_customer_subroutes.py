@@ -45,6 +45,43 @@ class CustomerSubrouteTests(unittest.TestCase):
         self.service.delete_generated_record(self.actor, "/crm/customer/raw", row["id"], expected_updated_at=current["updated_at"])
         self.assertEqual(self.service.generated_screen(self.actor, "/crm/customer/raw")["records"], [])
 
+    def test_raw_intake_profile_round_trips_and_clears_multiselects(self):
+        row = self.service.add_generated_record(self.actor, "/crm/customer/raw", {"data": {
+            "full_name": "Synthetic raw intake QA", "english_name": "QA Learner",
+            "city": "Hà Nội", "district": "Phường Ba Đình", "school": "QA School",
+            "class_learned": "6A", "interested_courses": ["English Foundation", "IELTS QA"],
+            "study_purposes": ["IELTS", "SAT"], "source_type": "Referral QA", "source_id": "REF-QA-01",
+            "parent_name": "Synthetic Parent One", "parent_phone": "0900000001",
+            "parent_email": "parent1@example.test", "parent_address": "QA address",
+            "other_parent_name": "Synthetic Parent Two", "other_parent_email": "parent2@example.test",
+        }})
+        self.assertEqual(row["interested_courses"], ["English Foundation", "IELTS QA"])
+        self.assertEqual(row["study_purposes"], ["IELTS", "SAT"])
+        self.assertEqual(row["parent_name"], "Synthetic Parent One")
+        self.assertEqual(row["other_parent_name"], "Synthetic Parent Two")
+
+        updated = self.service.update_generated_record(self.actor, "/crm/customer/raw", row["id"], {"data": {
+            "interested_courses": [], "study_purposes": [], "parent_name": "", "parent_email": "",
+        }})
+        self.assertEqual(updated["interested_courses"], [])
+        self.assertEqual(updated["study_purposes"], [])
+        self.assertEqual(updated["parent_name"], "")
+        self.assertEqual(updated["parent_email"], "")
+
+    def test_raw_intake_multiselect_validation_is_bounded_and_typed(self):
+        with self.assertRaisesRegex(ValueError, "phải là một danh sách"):
+            self.service.add_generated_record(self.actor, "/crm/customer/raw", {"data": {
+                "full_name": "Synthetic invalid QA", "interested_courses": "English Foundation",
+            }})
+        with self.assertRaisesRegex(ValueError, "tối đa 20 mục"):
+            self.service.add_generated_record(self.actor, "/crm/customer/raw", {"data": {
+                "full_name": "Synthetic too many QA", "interested_courses": [f"Course {index}" for index in range(21)],
+            }})
+        with self.assertRaisesRegex(ValueError, "chỉ nhận văn bản"):
+            self.service.add_generated_record(self.actor, "/crm/customer/raw", {"data": {
+                "full_name": "Synthetic non-text QA", "study_purposes": ["IELTS", 5],
+            }})
+
     def test_raw_store_fails_closed_without_scope_or_resolved_branch(self):
         store = crm_routes.CRMRoutesStore(self.service.db)
         with self.assertRaisesRegex(PermissionError, "authenticated tenant scope"):

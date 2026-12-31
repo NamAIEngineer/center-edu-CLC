@@ -87,8 +87,8 @@ try {
   await rawCreate.locator('[name=zalo]').fill('qa-raw-zalo');
   await rawCreate.locator('[name=facebook]').fill('qa-raw-facebook');
   await rawCreate.locator('[name=skype]').fill('qa-raw-skype');
-  await rawCreate.locator('[name=city]').fill('Hà Nội');
-  await rawCreate.locator('[name=district]').fill('Long Biên');
+  await rawCreate.locator('[name=city]').selectOption('Hà Nội');
+  await rawCreate.locator('[name=district]').selectOption('Phường Long Biên');
   await rawCreate.locator('[name=address]').fill('Địa chỉ thử nghiệm trên raw form');
   await rawCreate.locator('[name=birth_place]').fill('Hà Nội');
   await rawCreate.locator('[name=source]').fill('QA website');
@@ -113,7 +113,7 @@ try {
   assert.equal(rawCreatePayload?.data?.facebook, 'qa-raw-facebook');
   assert.equal(rawCreatePayload?.data?.skype, 'qa-raw-skype');
   assert.equal(rawCreatePayload?.data?.city, 'Hà Nội');
-  assert.equal(rawCreatePayload?.data?.district, 'Long Biên');
+  assert.equal(rawCreatePayload?.data?.district, 'Phường Long Biên');
   assert.equal(rawCreatePayload?.data?.address, 'Địa chỉ thử nghiệm trên raw form');
   assert.equal(rawCreatePayload?.data?.birth_place, 'Hà Nội');
   await admin.locator('#screen tbody tr').filter({ hasText: 'QA direct raw create selected branch' }).waitFor();
@@ -123,6 +123,7 @@ try {
   const manualCreate = admin.getByRole('dialog', { name: 'Tạo khách hàng thô' });
   await manualCreate.locator('[name=customer_code]').fill('QA-MANUAL-RAW-CODE-001');
   await manualCreate.locator('[name=full_name]').fill('QA manual raw code preserved');
+  await manualCreate.locator('[name=source]').fill('QA manual source');
   await shot(admin, '13-admin-raw-manual-code-before-save-1440x1000.png');
   let manualCreatePayload;
   await admin.route('**/api/generated/screens', async route => {
@@ -275,6 +276,7 @@ try {
   const mobileFormGeometry = await mobileRawForm.boundingBox();
   assert.ok(mobileFormGeometry && mobileFormGeometry.x >= 0 && mobileFormGeometry.x + mobileFormGeometry.width <= 390 && mobileFormGeometry.y >= 0 && mobileFormGeometry.y + mobileFormGeometry.height <= 844, JSON.stringify(mobileFormGeometry));
   await mobileRawForm.locator('[name=full_name]').fill('QA Sale mobile raw profile');
+  await mobileRawForm.locator('[name=source]').fill('QA mobile source');
   await mobileRawForm.locator('[name=gender]').selectOption('Nam');
   await mobileRawForm.locator('[name=address]').fill('Mobile QA address');
   await mobileRawForm.evaluate(modal => modal.scrollTo(0, 0));

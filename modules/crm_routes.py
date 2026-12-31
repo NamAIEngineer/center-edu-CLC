@@ -66,6 +66,8 @@ def _field(
     hint: str = "",
     multiple: bool = False,
     wide: bool = False,
+    max_length: int | None = None,
+    max_items: int | None = None,
 ) -> dict[str, Any]:
     field = {"name": name, "label": label, "required": required, "kind": kind, "options": list(options)}
     if default_value is not None:
@@ -76,6 +78,10 @@ def _field(
         field["multiple"] = True
     if wide:
         field["wide"] = True
+    if max_length is not None:
+        field["max_length"] = int(max_length)
+    if max_items is not None:
+        field["max_items"] = int(max_items)
     return field
 
 
@@ -86,17 +92,62 @@ ROUTE_CONTRACTS: dict[str, dict[str, Any]] = {
         "filters": [_field("query", "Tìm kiếm..."), _field("page_size", "Số bản ghi", kind="select", options=("5", "10", "25", "50", "100", "200"))],
         "actions": ["Chuyển khách hàng", "Lọc", "Xóa", "Tải lên", "Tải xuống", "Tạo khách hàng"],
         "fields": [
-            _field("customer_code", "Mã khách hàng"), _field("full_name", "Họ và tên", required=True),
-            _field("gender", "Giới tính", options=("Nam", "Nữ", "Khác")), _field("date_of_birth", "Ngày sinh", kind="date"),
-            _field("identity_code", "CMND/CCCD"), _field("phone", "Điện thoại"), _field("email", "Email"),
-            _field("zalo", "Zalo"), _field("facebook", "Facebook"), _field("skype", "Skype"),
-            _field("city", "Tỉnh/Thành phố"), _field("district", "Quận/Huyện"),
-            _field("address", "Địa chỉ"), _field("birth_place", "Nơi sinh"),
-            _field("sale_owner", "Nhân viên sale"), _field("source_group", "Nhóm nguồn"),
-            _field("source", "Nguồn dữ liệu"), _field("status", "Trạng thái"),
-            _field("abandoned_at", "Ngày từ bỏ", kind="date"), _field("performed_by", "Người thực hiện"),
-            _field("conversion_note", "Ghi chú chuyển đổi"), _field("note", "Ghi chú"),
-            _field("last_care", "Chăm sóc gần nhất"), _field("import_key", "Import key"),
+            _field("customer_code", "Mã khách hàng"),
+            _field("full_name", "Họ và tên", required=True),
+            _field("english_name", "Họ tên tiếng Anh", max_length=120),
+            _field("gender", "Giới tính"),
+            _field("date_of_birth", "Ngày sinh", kind="date"),
+            _field("identity_code", "CMND/CCCD"),
+            _field("phone", "Điện thoại"),
+            _field("email", "Email"),
+            _field("zalo", "Zalo"), _field("facebook", "Facebook"),
+            _field("skype", "Skype"),
+            _field("city", "Tỉnh/Thành phố"),
+            _field("district", "Phường/xã"),
+            _field("address", "Địa chỉ", wide=True),
+            _field("birth_place", "Nơi sinh"),
+            _field("school", "Trường học", max_length=180),
+            _field("class_learned", "Lớp hiện tại", max_length=120),
+            _field("center_learned", "Trung tâm đã học", max_length=180),
+            _field("interested_courses", "Khóa học quan tâm", multiple=True, max_items=20, max_length=160),
+            _field("study_purposes", "Mục đích học tập", multiple=True, max_items=20, max_length=160),
+            _field("study_purpose", "Mục tiêu học tập khác", max_length=500),
+            _field("class_time_frame", "Khung giờ học mong muốn", max_length=160),
+            _field("source_type", "Nguồn giới thiệu", max_length=120),
+            _field("source_id", "Mã nguồn/người giới thiệu", max_length=160),
+            _field("referrer_membership_id", "Mã người giới thiệu", max_length=120),
+            _field("sale_owner", "Nhân viên sale"),
+            _field("sale_assistant", "Sale phụ", max_length=120),
+            _field("source_group", "Nhóm nguồn"),
+            _field("source", "Nguồn dữ liệu"),
+            _field("status", "Trạng thái"),
+            _field("abandoned_at", "Ngày từ bỏ", kind="date"),
+            _field("performed_by", "Người thực hiện"),
+            _field("conversion_note", "Ghi chú chuyển đổi", wide=True),
+            _field("last_care", "Chăm sóc gần nhất"),
+            _field("note", "Ghi chú", wide=True),
+            _field("parent_name", "Họ tên phụ huynh", max_length=120),
+            _field("parent_phone", "Điện thoại phụ huynh", max_length=40),
+            _field("parent_email", "Email phụ huynh", kind="email", max_length=254),
+            _field("parent_date_of_birth", "Ngày sinh phụ huynh", kind="date"),
+            _field("parent_job", "Công việc phụ huynh", max_length=160),
+            _field("parent_organization", "Nơi làm việc phụ huynh", max_length=180),
+            _field("parent_position", "Vị trí công việc phụ huynh", max_length=120),
+            _field("parent_zalo", "Zalo phụ huynh", max_length=120),
+            _field("parent_facebook", "Facebook phụ huynh", max_length=240),
+            _field("parent_membership_id", "Mã thành viên phụ huynh", max_length=120),
+            _field("parent_address", "Địa chỉ phụ huynh", max_length=500, wide=True),
+            _field("other_parent_name", "Họ tên phụ huynh 2", max_length=120),
+            _field("other_parent_phone", "Điện thoại phụ huynh 2", max_length=40),
+            _field("other_parent_email", "Email phụ huynh 2", kind="email", max_length=254),
+            _field("other_parent_date_of_birth", "Ngày sinh phụ huynh 2", kind="date"),
+            _field("other_parent_job", "Công việc phụ huynh 2", max_length=160),
+            _field("other_parent_organization", "Nơi làm việc phụ huynh 2", max_length=180),
+            _field("other_parent_position", "Vị trí công việc phụ huynh 2", max_length=120),
+            _field("other_parent_zalo", "Zalo phụ huynh 2", max_length=120),
+            _field("other_parent_facebook", "Facebook phụ huynh 2", max_length=240),
+            _field("other_parent_membership_id", "Mã thành viên phụ huynh 2", max_length=120),
+            _field("import_key", "Import key"),
         ],
     },
     "/crm/opportunity_history": {
@@ -748,12 +799,33 @@ class CRMRoutesStore:
         for name, spec in fields.items():
             value = values_in.get(name, "")
             if spec.get("required") and str(value).strip() == "": raise ValueError(f"{spec['label']} là bắt buộc")
-            if spec.get("kind") == "date": value = _date(value, spec["label"], required=bool(spec.get("required")))
+            if spec.get("multiple"):
+                if value in (None, ""):
+                    value = []
+                if not isinstance(value, list):
+                    raise ValueError(f"{spec['label']} phải là một danh sách")
+                max_items = int(spec.get("max_items", 20))
+                max_length = int(spec.get("max_length", 160))
+                if len(value) > max_items:
+                    raise ValueError(f"{spec['label']} tối đa {max_items} mục")
+                choices: list[str] = []
+                for item in value:
+                    if not isinstance(item, str):
+                        raise ValueError(f"{spec['label']} chỉ nhận văn bản")
+                    item = item.strip()
+                    if len(item) > max_length:
+                        raise ValueError(f"Mỗi mục {spec['label']} tối đa {max_length} ký tự")
+                    if item and item not in choices:
+                        choices.append(item)
+                value = choices
+            elif spec.get("kind") == "date": value = _date(value, spec["label"], required=bool(spec.get("required")))
             elif spec.get("kind") == "number": value = _number(value, spec["label"], required=bool(spec.get("required")))
             else: value = str(value or "").strip()
+            if spec.get("max_length") is not None and isinstance(value, str) and len(value) > int(spec["max_length"]):
+                raise ValueError(f"{spec['label']} tối đa {spec['max_length']} ký tự")
             options = spec.get("options") or []
-            if options and value not in (None, "") and value not in options: raise ValueError(f"{spec['label']} không hợp lệ")
-            if value not in (None, ""): normalized[name] = value
+            if options and not spec.get("multiple") and value not in (None, "", []) and value not in options: raise ValueError(f"{spec['label']} không hợp lệ")
+            if route == "/crm/customer/raw" or value not in (None, "", []): normalized[name] = value
         return normalized
 
 
