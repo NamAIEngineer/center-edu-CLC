@@ -6,7 +6,7 @@
 
 **Base:** d0009b449782f81e29fd19f5b7bfeb9345df5d1f (HEAD and origin/main at audit start)
 
-**Latest release:** aacae1914cbd799e77a4aa9900af73a65a34ced8 (published to `main` and deployed by the designated release owner on 2026-12-30)
+**Latest release:** d4ddd1af3da8c2237d926fe233c12fa94fa0fb02 (published to `main` and deployed by the designated release owner on 2026-12-31; see `live-20261231.md`)
 
 ## Scope completed in this slice
 
@@ -72,4 +72,6 @@
 - `python3 -m unittest tests.test_parent_portal tests.test_training_absence_role_workflow -v` passed 11 tests. Parent API test covers create, child isolation, staff visibility, status round-trip and invalid payloads.
 - The complete suite passed 502 tests (110 root, 364 `tests/`, 28 `modules/tests`) after this slice; the focused 11 parent/absence tests were rerun separately before the release handoff.
 - `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-parent-absence-final-20261230 node tests/browser/parent-portal.mjs` passed with an isolated temporary SQLite database. It verified the five parent sections, submission, status display, linked-child switching, reload, logout and 390px layout with no horizontal overflow. Screenshots: `teacher-parent/06-parent-absence-request-filled.png`, `07-parent-absence-request-after-submit.png`, `08-parent-absence-request-mobile.png`.
-- This parent absence slice is tested locally and is not yet published or deployed. Exact demo role sign-in and detailed parent/teacher navigation remain UNKNOWN because the supplied demo accounts previously returned the generic login error; this feature is based on official public role documentation and is not claimed as exact demo parity. Parent support/feedback, teacher-to-parent communication, teacher leave/substitute workflow, fees, media and notifications remain open for later evidence-led slices.
+- Commit `d4ddd1af3da8c2237d926fe233c12fa94fa0fb02` is published and deployed. The live synthetic parent absence submission, staff review and parent reload passed; owned live invoice create/print and print-only paths also passed. Exact demo role sign-in and detailed parent/teacher navigation remain UNKNOWN because the supplied demo accounts previously returned the generic login error; this feature is based on official public role documentation and is not claimed as exact demo parity.
+- The live follow-through found a pending parent request displayed `Tài khoản đã xóa` in the staff queue because parent-created generated rows have no `created_by` user. A follow-up now uses the existing CREATE audit metadata to label that origin `Phụ huynh`; the focused API/browser regression passes locally but this follow-up is not yet published or deployed. See `live-20261231.md` for IDs, print evidence, exact limits and current release state.
+- Parent support/feedback, teacher-to-parent communication, teacher leave/substitute workflow, fees, media and notifications remain open for later evidence-led slices.

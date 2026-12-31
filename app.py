@@ -3743,7 +3743,21 @@ class CenterEduService:
                     result["status_updated_by_name"] = status_event["actor_name"] or "Tài khoản đã xóa"
                     result["status_updated_at"] = status_event["created_at"] or ""
                 else:
-                    result["status_updated_by_name"] = creator_name or "Tài khoản đã xóa"
+                    creator_label = creator_name or "Tài khoản đã xóa"
+                    if not creator_name:
+                        create_event = self.db.execute(
+                            "SELECT metadata_json FROM audit_events "
+                            "WHERE entity='generated_screen_record' AND entity_id=? AND action='CREATE' "
+                            "ORDER BY id LIMIT 1",
+                            (str(record_id),),
+                        ).fetchone()
+                        try:
+                            create_metadata = json.loads(create_event["metadata_json"] or "{}") if create_event else {}
+                        except (TypeError, ValueError):
+                            create_metadata = {}
+                        if isinstance(create_metadata, dict) and create_metadata.get("parent_id") is not None:
+                            creator_label = "Phụ huynh"
+                    result["status_updated_by_name"] = creator_label
                     result["status_updated_at"] = str(record["created_at"] or "")
                 comment_event = self.db.execute(
                     "SELECT a.id,a.created_at,u.full_name AS actor_name,x.id AS attachment_id,x.file_name AS attachment_name "

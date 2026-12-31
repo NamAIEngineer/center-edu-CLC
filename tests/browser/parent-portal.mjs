@@ -360,7 +360,21 @@ db.close()
   await page.getByRole('button', { name: 'Đăng xuất' }).click();
   await page.locator('#login-view:not([hidden])').waitFor();
   assert.equal(errors.length, 0, `browser errors: ${errors.join('; ')}`);
-  console.log(`Parent portal browser flow PASS: linked child ${created.studentName}; reload persistence, five sections, scoped absence request submit/status, logout and 390px mobile layout verified. Screenshots: ${evidence}`);
+
+  const staffPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
+  staffPage.setDefaultTimeout(10000);
+  const staffErrors = [];
+  staffPage.on('pageerror', error => staffErrors.push(error.message));
+  await staffPage.goto(base, { waitUntil: 'domcontentloaded' });
+  await login(staffPage, 'admin', password);
+  await staffPage.evaluate(() => navigate('/training/absent-v2'));
+  const pendingRequestRow = staffPage.locator('tr').filter({ hasText: 'QA parent mobile absence request' });
+  await pendingRequestRow.waitFor();
+  const creatorLabel = await pendingRequestRow.locator('.training-status-meta').innerText();
+  assert.match(creatorLabel, /^Phụ huynh\b/, `staff should see the parent as the pending request origin, got: ${creatorLabel}`);
+  await screenshot(staffPage, '09-staff-pending-parent-request-origin.png');
+  assert.equal(staffErrors.length, 0, `staff browser errors: ${staffErrors.join('; ')}`);
+  console.log(`Parent portal browser flow PASS: linked child ${created.studentName}; parent submission/status/reload, staff pending-origin label, logout and 390px mobile layout verified. Screenshots: ${evidence}`);
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');

@@ -195,6 +195,7 @@ class ParentPortalApiTests(unittest.TestCase):
         staff_row = next(row for row in staff_records["data"]["records"] if row["id"] == request_id)
         self.assertEqual(staff_row["data"]["student_id"], self.student_id)
         self.assertEqual(staff_row["data"]["status"], "Chưa phê duyệt")
+        self.assertEqual(staff_row["display_data"]["status_updated_by_name"], "Phụ huynh")
         status, reviewed = self.admin.request("POST", f"/api/training/absence/{request_id}/status", {
             "status": "Đồng ý", "version": staff_row["version"],
         })

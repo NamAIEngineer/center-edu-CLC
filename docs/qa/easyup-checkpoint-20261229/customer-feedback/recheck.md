@@ -22,3 +22,10 @@
 - **UNKNOWN live:** This recheck did not save a production staff permission change, log in as the synthetic staff user, or prove live role-scoped actions after login. CUST3 remains locally covered and has older production evidence in the 2026-12-24 checkpoint; it is not upgraded to a new live-pass claim here.
 - The reference demo's exact role-management UI was not rechecked in this slice.
 - **Conclusion:** CUST1 and CUST2 UI behavior are LIVE_PASS for the two measurements/actions above; role persistence and the full app goal remain open.
+
+## Recheck on clean `origin/main` — 2026-12-31
+
+- **FACT (BASE):** Clean checkout `/private/tmp/center-edu-class-list-detail-20261222` was created at `d4ddd1af3da8c2237d926fe233c12fa94fa0fb02`; a fresh `git fetch origin main` resolved to the same SHA. The prior checkout at `/private/tmp/center-edu-whole-app-20261229` still has its two uncommitted files and was not reset or staged.
+- **FACT (LOCAL):** `python3 -m unittest tests.test_staff_permission_groups -v` — 18/18 passed. `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-customer-fixes-20261231 node tests/browser/customer-feedback-login-permissions.mjs` — PASS. It used a temporary SQLite database that the test removes, checked login title measurements across 360/390/430/768/1280/1440 widths, admin and staff-manager multi-group creation/edit/reload, API read-back, active-session revocation, modal keyboard behavior, reduced motion and mobile overflow.
+- Screenshots from this fresh run: `/private/tmp/easyup-customer-fixes-20261231/01-login-desktop.png`, `02-login-mobile.png`, `03-admin-create-six-groups-mobile.png`, `03-admin-edit-existing-staff-permissions.png`, and `05-admin-list-after-permission-edit.png`. Desktop login, mobile create and desktop edit captures were visually reviewed. The browser run is local evidence; it is not a new production staff write.
+- Production deployed `d4ddd1a` per the release receipt, but this local rerun alone does not establish a new authenticated live check after that SHA. Exact demo permission UI and CUST3 production role-scoped actions remain UNKNOWN/open.
