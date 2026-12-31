@@ -3685,8 +3685,10 @@ async function renderTeacherTimetableRoute(target, { api } = {}) {
   weekSelect.value = ((currentHasRows && weekOptions.find(option => option.start === currentWeek)) || weekOptions[weekOptions.length - 1])?.value || '';
   const selectedRows = () => {
     const week = timetableDate(weekSelect.value);
-    return rows.filter(row => (String(row.teacher_id ?? '') === teacherSelect.value || String(row.assistant_teacher_id ?? '') === teacherSelect.value)
-      && week && String(row.session_date || '').slice(0, 10) >= week.start && String(row.session_date || '').slice(0, 10) <= week.end);
+    const selectedTeacherId = teacherSelect.value;
+    if (!selectedTeacherId || !week) return [];
+    return rows.filter(row => (String(row.teacher_id ?? '') === selectedTeacherId || String(row.assistant_teacher_id ?? '') === selectedTeacherId)
+      && String(row.session_date || '').slice(0, 10) >= week.start && String(row.session_date || '').slice(0, 10) <= week.end);
   };
   const update = () => {
     const selected = selectedRows();
