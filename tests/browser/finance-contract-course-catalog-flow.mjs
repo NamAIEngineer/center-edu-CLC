@@ -246,6 +246,7 @@ try {
   await savedRow.locator('.contract-action-bill').click();
   const invoice = page.locator('.finance-bill-dialog');
   await invoice.waitFor();
+  await invoice.evaluate(element => Promise.all(element.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => undefined))));
   assert.equal(await invoice.locator('[name="invoice_date"]').inputValue(), '07/12/2026');
   assert.equal(await invoice.locator('.bill-due-date').first().inputValue(), '15/12/2026');
   assert.equal(await invoice.locator('.bill-due-date').nth(1).inputValue(), '15/01/2027');
