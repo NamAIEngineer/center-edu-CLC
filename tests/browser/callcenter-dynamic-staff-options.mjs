@@ -137,6 +137,8 @@ try {
   const initialHistoryOptions = await optionLabels(historyStaffFilter);
   await assertNames('Call history initial staff filter', initialHistoryOptions, await persistedStaffNames(emptyPage, '/callcenter/history'));
   if (initialHistoryOptions[0] !== 'All') throw new Error('Call history staff filter is missing its All choice');
+  const desktopHintDisplay = await emptyPage.locator('#screen .w6-mobile-scroll-hint').evaluate(node => getComputedStyle(node).display);
+  if (desktopHintDisplay !== 'none') throw new Error(`Call-history mobile scroll hint should stay hidden on desktop, got ${desktopHintDisplay}`);
   await capture(emptyPage, 'callcenter__history-empty-filter-desktop');
 
   const createResult = await emptyPage.evaluate(async ({ name, suffix }) => {
@@ -206,10 +208,34 @@ try {
   await assertNames('Call history mobile staff filter', mobileHistoryOptions, await persistedStaffNames(mobilePage, '/callcenter/history'));
   if (!mobileHistoryOptions.includes(syntheticStaff)) throw new Error('Call history mobile staff filter omits the new persisted employee');
   await mobilePage.locator('#screen .w6-column-filters select[data-w6-filter="5"]').selectOption({ label: syntheticStaff });
+  const historyScrollRegion = mobilePage.locator('#screen .w6-table-card [data-w6-scroll="horizontal"]');
+  const historyScrollBefore = await historyScrollRegion.evaluate(node => {
+    const hint = node.parentElement.querySelector('.w6-mobile-scroll-hint');
+    return {
+      role: node.getAttribute('role'),
+      label: node.getAttribute('aria-label') || '',
+      describedBy: node.getAttribute('aria-describedby') || '',
+      hintId: hint?.id || '',
+      hintText: hint?.textContent.trim() || '',
+      tabIndex: node.tabIndex,
+      scrollWidth: node.scrollWidth,
+      clientWidth: node.clientWidth,
+      hintVisible: !!hint && getComputedStyle(hint).display !== 'none',
+    };
+  });
+  if (historyScrollBefore.role !== 'region' || !historyScrollBefore.label.includes('Lịch sử cuộc gọi') || historyScrollBefore.describedBy !== historyScrollBefore.hintId || !historyScrollBefore.hintText.includes('Vuốt ngang bảng') || historyScrollBefore.tabIndex !== 0 || !historyScrollBefore.hintVisible || historyScrollBefore.scrollWidth <= historyScrollBefore.clientWidth) {
+    throw new Error(`Mobile call-history table must expose a labeled, keyboard-focusable horizontal scroll region and hint: ${JSON.stringify(historyScrollBefore)}`);
+  }
+  await historyScrollRegion.focus();
+  const focusTarget = await mobilePage.evaluate(() => ({ active: document.activeElement?.outerHTML?.slice(0, 180) || '', scrollLeft: document.activeElement?.scrollLeft ?? null }));
+  await mobilePage.keyboard.press('ArrowRight');
+  await mobilePage.waitForTimeout(50);
+  const historyScrollLeft = await historyScrollRegion.evaluate(node => node.scrollLeft);
+  if (historyScrollLeft <= 0) throw new Error(`Keyboard ArrowRight must scroll the mobile call-history table: ${JSON.stringify({ focusTarget, historyScrollLeft })}`);
   await assertNoHorizontalOverflow(mobilePage, '/callcenter/history');
   await capture(mobilePage, 'callcenter__history-populated-filter-mobile');
 
-  console.log('PASS callcenter create forms show no fabricated choices; staff/extension CRUD persists after reload; history choices match persisted employees at desktop and mobile widths');
+  console.log(`PASS callcenter create forms show no fabricated choices; staff/extension CRUD persists after reload; history filters match persisted employees; accessible horizontal table scroll (${historyScrollLeft}px) is hinted on mobile and hidden on desktop`);
   console.log(`Synthetic local records: ${Object.values(createdRecords).map(item => item.extension).join(', ')}`);
   console.log(`Screenshots: ${evidenceDir}`);
   await mobilePage.close();

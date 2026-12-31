@@ -295,6 +295,7 @@ const CONFIGS = {
     filterLayout: 'columns',
     emptyText: 'Không tìm thấy dữ liệu!',
     resultCount: true,
+    mobileScrollable: true,
     filters: [
       { column: 'phone', kind: 'text' },
       { column: 'name', kind: 'text' },

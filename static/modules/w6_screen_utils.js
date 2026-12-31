@@ -118,8 +118,10 @@ function tableHtml(config, records) {
   // renderer put the table directly in the card, so 16-column screens pushed
   // the card past the content rail and clipped the action edge.
   const tableClass = [config.columnActions ? 'w6-column-actions-table' : '', config.careActionColumns ? 'w6-care-actions-table' : '', config.mobileScrollable ? 'w6-mobile-scroll-table' : ''].filter(Boolean).join(' ');
-  const scrollHint = config.mobileScrollable ? '<p class="w6-mobile-scroll-hint">Vuốt ngang bảng để xem các cột còn lại.</p>' : '';
-  const scrollRegion = config.mobileScrollable ? ' role="region" aria-label="Bảng lịch nghỉ" tabindex="0"' : '';
+  const scrollHintId = config.mobileScrollable ? 'w6-mobile-scroll-hint' : '';
+  const scrollHint = config.mobileScrollable ? `<p id="${scrollHintId}" class="w6-mobile-scroll-hint">Vuốt ngang bảng để xem các cột còn lại.</p>` : '';
+  const scrollLabel = `Bảng ${config.title || 'dữ liệu'}, cuộn ngang để xem các cột còn lại`;
+  const scrollRegion = config.mobileScrollable ? ` role="region" aria-label="${esc(scrollLabel)}" aria-describedby="${scrollHintId}" tabindex="0"` : '';
   return `<div class="card table-card w6-table-card">${scrollHint}<div class="table-wrap" data-w6-scroll="horizontal"${scrollRegion} style="overflow-x:auto;overflow-y:visible"><table${tableClass ? ` class="${tableClass}"` : ''}><thead><tr>${heads}</tr>${filterRow}</thead><tbody>${body}</tbody></table></div></div>`;
 }
 
@@ -177,6 +179,9 @@ function installW6Layout() {
     .w6-column-filters .w6-column-apply,.w6-column-filters .w6-column-clear{padding:2px;background:none;border:0;color:#268eaf;font-size:19px;line-height:1.2}
     .w6-reference-screen .w6-result-count{margin:12px 24px 50px;font-size:13px;color:#25272c}
     .w6-result-count span{color:#2997e8}
+    .w6-reference-screen .w6-mobile-scroll-hint{display:none;margin:0 16px 8px;color:#697184;font-size:12px}
+    .w6-reference-screen [data-w6-scroll="horizontal"]:focus-visible{outline:2px solid #4361ee;outline-offset:2px}
+    @media(max-width:900px){.w6-reference-screen .w6-mobile-scroll-hint{display:block}}
     .w6-reference-screen .w6-filter-strip{padding:18px 24px;gap:10px;grid-template-columns:repeat(auto-fit,minmax(160px,1fr))}
     .w6-reference-screen>.ref-tabs{margin:0 24px}
     .w6-reference-screen .w6-form-card{margin:20px 24px}
