@@ -1541,7 +1541,7 @@ async function crmDiscountModal(spec, record=null, onSaved){
     ${record?`<label><span>Dùng chung</span><input name="field_8" maxlength="500" value="${esc(value('field_8',''))}"></label>`:''}
     <label>Giá trị quà<input name="total_price_item" type="number" min="0" step="1" value="${esc(giftValue??0)}"></label>
     <label class="wide">Ghi chú<textarea name="note" rows="3">${esc(value('note',''))}</textarea></label>
-  </div>${record?'<hr class="crm-discount-divider"><h3 class="crm-discount-section-heading">Áp dụng</h3>':''}<div class="crm-discount-lower-fields">
+  </div>${record?'<hr class="crm-discount-divider"><h3 class="crm-discount-section-heading">Phạm vi áp dụng</h3>':''}<div class="crm-discount-lower-fields">
     <label>Áp dụng<select name="apply_type">${['Tất cả gói và khóa','Tất cả gói và khóa học ngoại trừ','Chỉ gói và khóa cụ thể'].map(option=>`<option value="${esc(option)}"${option===applyType?' selected':''}>${esc(option)}</option>`).join('')}</select></label>
     <fieldset class="crm-discount-center-field"><legend>${record?'Chọn trung tâm':'Trung tâm áp dụng'}</legend><label class="crm-discount-tree-option"><input type="checkbox" name="center_name" value="${esc(centerValue)}" checked><span aria-hidden="true">📁</span><span>${esc(centerValue)}</span></label><small>Nếu không chọn, ưu đãi sẽ áp dụng tại trung tâm hiện tại.</small></fieldset>
     <fieldset class="crm-discount-status-field"><legend>Trạng thái</legend>${statusChoices.map(status=>`<label><input type="radio" name="status" value="${esc(status)}"${currentStatus===status?' checked':''}>${esc(status)}</label>`).join('')}</fieldset>

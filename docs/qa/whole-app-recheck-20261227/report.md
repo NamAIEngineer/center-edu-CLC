@@ -1026,3 +1026,9 @@ This checkpoint supersedes the earlier 2026-12-29 text that described commit `9d
 - **FACT (VISUAL RECHECK):** Fresh public Playwright screenshots at 1440×900 and 390×844 show the fully loaded EasyUp logo and center name, 25.92 px / 21 px title sizes, no horizontal overflow, and zero page errors. The brand bootstrap was awaited before capture; the initial placeholder-only capture was discarded.
 - **UNKNOWN (AUTHENTICATED LIVE):** No authenticated production CRUD or staff permission action was run in this follow-up. Teacher/parent demo account access and authenticated invoice print remain open; the current public checks do not prove those flows.
 - **DATA BOUNDARY:** Public production checks were read-only. No production, demo, or workspace business record was created, edited, deleted, or paid in this follow-up.
+
+## 2026-12-31 CRM promotion form refinement
+
+- **FACT (LOCAL):** The current source already renders Vietnamese customer-facing labels for the promotion form; the focused disposable-database browser run passed create, invalid-date feedback, save-error retry, loading, duplicate-submit guard, create/reload/edit/reload/pause and 390 px mobile reachability. It rejects raw field names in visible labels.
+- **FACT (UI FIX):** Replaced the redundant edit-section heading `Áp dụng` with `Phạm vi áp dụng`; the `Áp dụng` selector label remains. The rerun verified the exact heading and captured the create/edit states.
+- **OPEN (RELEASE):** This one-line UI refinement is a separate local release candidate until its exact tested commit is published and the release owner confirms production deployment. No production or demo row was changed.

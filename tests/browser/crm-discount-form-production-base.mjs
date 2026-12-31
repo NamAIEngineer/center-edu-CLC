@@ -196,6 +196,7 @@ try {
   await row.getByRole('button', { name: 'Sửa' }).click();
   const edit = page.locator('.modal').last();
   await edit.getByRole('heading', { name: 'Cập nhật ưu đãi' }).waitFor();
+  assert.equal(await edit.locator('.crm-discount-section-heading').innerText(), 'Phạm vi áp dụng', 'edit section heading should clarify the two scope controls below');
   assert.equal(await edit.locator('[name="field_8"]').count(), 1, 'Dùng chung is available when editing');
   assert.equal(await edit.locator('[name="code"]').getAttribute('readonly'), '');
   assert.equal(await edit.locator('[name="field_8"]').inputValue(), '');

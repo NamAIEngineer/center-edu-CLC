@@ -25,3 +25,10 @@
 ## Giới hạn
 
 Luồng này không tạo/sửa dữ liệu demo hoặc production. CRUD production, quyền từng role, menu ba chấm của demo và full parity toàn app vẫn chưa được xác minh. Không có thay đổi runtime trong slice này nên không có deploy.
+
+## 2026-12-31 recheck — labels and edit scope heading
+
+- **FACT (LOCAL RECHECK):** `tests/browser/crm-discount-form-production-base.mjs` passed on a disposable SQLite server. It rechecked the localized create form, absence of raw names such as `sale`, `discount_type`, `item_detail`, `total_price_item`, `apply_type`, and `field_8`, then created, reloaded, edited and paused a synthetic promotion; invalid-date feedback, preserved values on save error, loading/duplicate-submit protection, and mobile Save reachability also passed. No hard-delete action was present.
+- **FACT (UI FIX):** Visual review caught the edit form repeating the heading `Áp dụng` immediately above a field also labeled `Áp dụng`. The section heading is now `Phạm vi áp dụng`; the actual selector label remains `Áp dụng`. The create form and saved values are unchanged.
+- **PROOF:** `node --check static/app.js`, `node --check tests/browser/crm-discount-form-production-base.mjs`, `git diff --check`, and the end-to-end browser flow passed. Screenshots: [localized create form](current-rerun-20261231/02-create-form.png) and [clear edit section](current-rerun-20261231/13-edit-form.png).
+- **DATA BOUNDARY:** All writes used and were removed with a disposable local SQLite database. The demo and production databases were not changed. This source fix is local until its tested commit is pushed and released.
