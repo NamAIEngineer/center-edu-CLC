@@ -1,6 +1,6 @@
 {
   "checked_at_local_date": "2026-12-31",
-  "release_sha": "86a609284c042ae02ab514b111459ec8b1abe6be",
+  "release_sha": "cf3c71a6805b6eb9a9039ce2b2d355bf42724781",
   "asset_count": 22,
   "all_match": true,
   "assets": [
@@ -16,8 +16,8 @@
       "path": "/static/app.css",
       "url": "https://easyupenglish.edu.vn/app.css",
       "http_status": 200,
-      "local_sha256": "7aa6cd090296959b40dfc4a540b1769b87361e3d4e163bb3b261070acc2b6ae4",
-      "live_sha256": "7aa6cd090296959b40dfc4a540b1769b87361e3d4e163bb3b261070acc2b6ae4",
+      "local_sha256": "38a4b2c5b6adf57ad6ca7aac770996ce331a31a6f962ddc97f715f6bdb465f16",
+      "live_sha256": "38a4b2c5b6adf57ad6ca7aac770996ce331a31a6f962ddc97f715f6bdb465f16",
       "match": true
     },
     {
@@ -56,8 +56,8 @@
       "path": "/static/modules/training_routes.js",
       "url": "https://easyupenglish.edu.vn/modules/training_routes.js",
       "http_status": 200,
-      "local_sha256": "40e9d3f4466cb398efa077e4c1b23e8b428ac11fae30b434c5687958881a2433",
-      "live_sha256": "40e9d3f4466cb398efa077e4c1b23e8b428ac11fae30b434c5687958881a2433",
+      "local_sha256": "b5738cbea7f94e5f7f2768eb5208be1b76f96a8f1ec48803ba39072a9e7c4f3d",
+      "live_sha256": "b5738cbea7f94e5f7f2768eb5208be1b76f96a8f1ec48803ba39072a9e7c4f3d",
       "match": true
     },
     {
