@@ -51,6 +51,30 @@ async function capture(page, name) {
   await page.screenshot({ path: join(captureDir, name), animations: 'allow' });
 }
 
+async function assertDialogEndFieldReachable(dialog, viewportLabel) {
+  const geometry = await dialog.evaluate(async node => {
+    const actions = node.querySelector('.form-actions');
+    const controls = [...node.querySelectorAll('form input:not([type="hidden"]):not([type="radio"]):not([type="checkbox"]), form select, form textarea')]
+      .filter(control => control.getClientRects().length && !actions?.contains(control));
+    node.scrollTop = node.scrollHeight;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    const last = controls.at(-1);
+    const fieldBottom = last?.getBoundingClientRect().bottom;
+    const actionsTop = actions?.getBoundingClientRect().top;
+    return {
+      scrollable: node.scrollHeight > node.clientHeight,
+      atBottom: node.scrollTop >= node.scrollHeight - node.clientHeight - 1,
+      lastField: last?.closest('label')?.innerText.trim() || last?.name || '',
+      fieldBottom,
+      actionsTop,
+    };
+  });
+  assert.equal(geometry.scrollable, true, `${viewportLabel}: long create form should scroll`);
+  assert.equal(geometry.atBottom, true, `${viewportLabel}: modal should reach its end`);
+  assert.ok(geometry.fieldBottom <= geometry.actionsTop, `${viewportLabel}: last field ${geometry.lastField} is covered by the sticky actions (${geometry.fieldBottom} > ${geometry.actionsTop})`);
+  return geometry;
+}
+
 try {
   await waitForServer();
   browser = await chromium.launch({ headless: true });
@@ -118,6 +142,8 @@ try {
   }));
   assert.deepEqual(modalMotion, { backdrop: 'easyup-modal-backdrop-enter', dialog: 'easyup-modal-enter' });
   await capture(normal, '02-create-dialog-entry-desktop.png');
+  await assertDialogEndFieldReachable(dialog, 'desktop');
+  await capture(normal, '02b-create-dialog-end-desktop.png');
   await dialog.getByRole('button', { name: 'Hủy' }).click();
   await normal.locator('.modal-backdrop').waitFor({ state: 'detached' });
 
@@ -163,6 +189,8 @@ try {
   assert.equal(await reduced.locator('.modal-backdrop').last().evaluate(node => getComputedStyle(node).animationName), 'none');
   assert.equal(await reducedDialog.evaluate(node => getComputedStyle(node).animationName), 'none');
   await capture(reduced, '04-reduced-motion-dialog-mobile.png');
+  await assertDialogEndFieldReachable(reducedDialog, '390px mobile');
+  await capture(reduced, '04b-reduced-motion-dialog-end-mobile.png');
   await reduced.getByRole('button', { name: 'Hủy' }).click();
   await reduced.locator('.modal-backdrop').waitFor({ state: 'detached' });
   await reduced.locator('#sidebar-toggle').click();
@@ -192,6 +220,7 @@ try {
       'training navigation flyout animates',
       'notification and account dropdowns animate',
       'reduced-motion disables route, modal, flyout, notification, and account dropdown animation',
+      'dialog end fields remain reachable above sticky actions at desktop and 390px mobile',
       'account name and role display on separate lines',
       'no business writes and no browser page errors',
     ],

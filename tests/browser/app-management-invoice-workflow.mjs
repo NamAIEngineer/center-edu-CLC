@@ -268,6 +268,23 @@ try {
   assert.ok(mobileLayout.overflow <= 1, `mobile app-management screen overflows horizontally by ${mobileLayout.overflow}px`);
   assert.ok(!mobileLayout.menuExpanded && mobileLayout.sidebarRight <= mobileLayout.screenLeft + 1, `mobile navigation should not cover app-management content: ${JSON.stringify(mobileLayout)}`);
   await save(page, '15-mobile-paid-registration.png', false);
+  await page.locator('#app-add').focus();
+  await page.keyboard.press('Tab');
+  const keyboardActionScroll = await page.evaluate(() => {
+    const action = document.activeElement;
+    const wrap = action?.closest('.table-wrap');
+    const viewport = wrap?.getBoundingClientRect();
+    const button = action?.getBoundingClientRect();
+    return {
+      actionClass: action?.className || '',
+      actionLabel: action?.getAttribute('aria-label') || action?.innerText.trim() || '',
+      scrollLeft: wrap?.scrollLeft ?? 0,
+      actionVisible: !!viewport && !!button && button.left >= viewport.left - 1 && button.right <= viewport.right + 1,
+    };
+  });
+  assert.match(keyboardActionScroll.actionClass, /app-edit/, `Tab from Add should reach the first row action: ${JSON.stringify(keyboardActionScroll)}`);
+  assert.ok(keyboardActionScroll.scrollLeft > 0 && keyboardActionScroll.actionVisible, `keyboard focus should scroll the mobile table to the focused action: ${JSON.stringify(keyboardActionScroll)}`);
+  await save(page, '23-mobile-action-keyboard-reachable.png', false);
   const mobileActionScroll = await page.locator('.app-management-table .table-wrap').evaluate(wrap => {
     const action = wrap.querySelector('tbody tr button.app-toggle');
     if (!action) return { scrollable: false, actionVisibleAfterScroll: false };
@@ -316,7 +333,7 @@ try {
   await page.unroute('**/api/app-registrations**');
   await page.locator('#app-retry').click();
   await page.locator('#screen table tbody tr').filter({ hasText: 'Học viên phí app kiểm thử' }).waitFor();
-  console.log(JSON.stringify({ result: 'PASS', flow: 'register -> activate -> create linked app-fee invoice -> partial/full payment sync -> lock/unlock -> delete unlinked -> staff action permission', mobileOverflow: mobileLayout.overflow, invoiceCode, screenshots: captureDir }));
+  console.log(JSON.stringify({ result: 'PASS', flow: 'register -> activate -> create linked app-fee invoice -> partial/full payment sync -> lock/unlock -> delete unlinked -> staff action permission -> mobile keyboard action reachability', mobileOverflow: mobileLayout.overflow, invoiceCode, keyboardActionScroll, screenshots: captureDir }));
 } finally {
   if (browser) await browser.close();
   server.kill('SIGTERM');

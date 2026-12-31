@@ -67,8 +67,8 @@ try {
     const teacher = (await api('/api/teachers', { method: 'POST', body: {
       full_name: `QA Teacher ${suffix}`, username: `tm_teacher_${suffix}`, email: `tm_teacher_${suffix}@example.test`, password: 'Timetable_Teacher_123!', branch_id: branch.id,
     } })).data;
-    const courseA = (await api('/api/courses', { method: 'POST', body: { code: `TM-COURSE-A-${suffix}`, name: `QA Course A ${suffix}`, sessions_count: 8 } })).data;
-    const courseB = (await api('/api/courses', { method: 'POST', body: { code: `TM-COURSE-B-${suffix}`, name: `QA Course B ${suffix}`, sessions_count: 8 } })).data;
+    const courseA = (await api('/api/courses', { method: 'POST', body: { code: `TM-COURSE-A-${suffix}`, name: `QA Course A ${suffix}`, sessions_count: 8, daily_evaluation: `QA Daily Evaluation A ${suffix}` } })).data;
+    const courseB = (await api('/api/courses', { method: 'POST', body: { code: `TM-COURSE-B-${suffix}`, name: `QA Course B ${suffix}`, sessions_count: 8, daily_evaluation: `QA Daily Evaluation B ${suffix}` } })).data;
     const roomA = (await api('/api/classrooms', { method: 'POST', body: { code: `TM-A-${suffix}`, name: `QA Room A ${suffix}` } })).data;
     const roomB = (await api('/api/classrooms', { method: 'POST', body: { code: `TM-B-${suffix}`, name: `QA Room B ${suffix}` } })).data;
     const classA = (await api('/api/classes', { method: 'POST', body: { course_id: courseA.id, code: `TM-CLASS-A-${suffix}`, name: `QA Class A ${suffix}`, teacher_id: teacher.id, branch_id: branch.id, status: 'OPEN' } })).data;
