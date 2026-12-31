@@ -7,7 +7,7 @@ This file carries forward the same active whole-app goal. It is a checkpoint, no
 - The active Goal tool still reports the goal as `active`.
 - The original dirty checkout `/private/tmp/center-edu-whole-app-20261229` was left untouched.
 - Code and local QA are being done in `/private/tmp/center-edu-main-clean-20261231`, branch `codex/easyup-teacher-staff-route-20261231`.
-- The branch base and freshly observed `origin/main` were both `c1ab753458b0aab3396af72b334cf469e13972cb` before the CRM raw-intake candidate. The candidate is not yet committed, on `main`, or deployed.
+- The branch base and freshly observed `origin/main` were both `c1ab753458b0aab3396af72b334cf469e13972cb` before the CRM raw-intake candidate. Candidate `86a609284c042ae02ab514b111459ec8b1abe6be` is now on remote `main`; it is not deployed yet.
 - The VPS release owner remains the only VPS writer. No direct production write/deploy occurred in this CRM slice.
 - Demo access was read-only. No demo submission or database change occurred.
 - All writes in the two browser checks used each test's disposable SQLite database; the test runners removed it at exit. No workspace, demo, or production database was opened for write.
@@ -42,6 +42,12 @@ Observed read-only demo form fields include center, learner identity/contact/add
 - `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-crm-raw-intake-qa-20261231 node tests/browser/crm-return-to-raw.mjs` — passed: Admin and Sale return-to-raw workflow, raw create including auto and manual code, selected branch, persistence/edit, canceling a prospect return, 390 px form/list layout, no browser errors.
 - The modal top was visually inspected at desktop and mobile widths. Captures are retained in [`crm-raw-screenshots/`](crm-raw-screenshots/), including [desktop intake](crm-raw-screenshots/crm-raw-intake-create-desktop.png), [mobile intake](crm-raw-screenshots/crm-raw-intake-create-mobile.png), [Admin saved row](crm-raw-screenshots/12-admin-raw-saved-record-filtered-1440x1000.png), and [Sale mobile save state](crm-raw-screenshots/11-sale-raw-create-mobile-save-390x844.png). The original runner output is in `/private/tmp/easyup-crm-raw-intake-qa-20261231/`.
 - `git diff --check` passed before checkpoint authoring. Node syntax checks passed for both browser scripts.
+
+### Public read after push
+
+- **FACT:** HTTPS GET to `https://easyupenglish.edu.vn/api/health` returned HTTP 200 (`ok: true`) and `/api/brand` returned HTTP 200 with the configured name, address, hotline, website, and logo fields. No write was made.
+- **FACT:** Public `GET /modules/crm_customer_views.js` returned HTTP 200 with SHA-256 `1752f110021728520dd4cd307214cc7ef39d9bf73e886e6112a5687e2229ba14`, while commit `86a6092` contains SHA-256 `a7fdc2970d86ce66a0f259f5313acb45af127940d0b1adfc328efb6dd0b30ca8`. `GET /data/vietnam-administrative-units.json` returned HTTP 404. Therefore `86a6092` is not serving on production at this read. No release-owner receipt has arrived yet.
+- **LIMIT:** Health and brand reads do not prove the active VPS release pointer or any authenticated CRM action. Wait for the release owner, then check the exact release and replay UI create/edit/reload with owned QA data.
 
 The CRM slice is not yet published. After the final diff review, rerun the focused checks if any product code changes, commit on the clean candidate branch, verify `origin/main` has not moved, then publish the exact tested SHA and notify the release owner through an available authorized ORCA channel. Do not deploy from this checkout.
 
