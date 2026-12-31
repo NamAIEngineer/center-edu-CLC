@@ -67,10 +67,44 @@ try {
   await page.waitForTimeout(300);
   const screenshot = process.env.CENTER_EDU_PROMO_SCREENSHOT;
   if (screenshot) {
+    await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => !document.querySelector('#screen.route-content-enter'));
     fs.mkdirSync(path.dirname(screenshot), { recursive: true });
     await page.screenshot({ path: screenshot, fullPage: true });
   }
-  console.log('Finance dashboard promotion projection PASS: a locally-created active offer appears in the live summary and list.');
+  const mobilePage = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  await mobilePage.goto(base, { waitUntil: 'domcontentloaded' });
+  await mobilePage.locator('[name=login]').fill('admin');
+  await mobilePage.locator('[name=password]').fill(password);
+  await mobilePage.locator('button[type=submit]').click();
+  await mobilePage.locator('#main-view:not([hidden])').waitFor();
+  await mobilePage.evaluate(() => navigate('/dashboard/finance'));
+  await mobilePage.locator('.finance-dashboard-chart').waitFor();
+  await mobilePage.locator('.finance-dashboard-promotions').getByText(displayName, { exact: false }).waitFor();
+  const mobileLayout = await mobilePage.evaluate(() => {
+    const chart = document.querySelector('.finance-dashboard-chart');
+    const card = chart?.closest('.card');
+    const rect = card?.getBoundingClientRect();
+    return {
+      viewport: window.innerWidth,
+      document: document.documentElement.scrollWidth,
+      chartVisible: Boolean(chart?.getClientRects().length),
+      cardLeft: rect?.left ?? null,
+      cardRight: rect?.right ?? null,
+    };
+  });
+  assert.equal(mobileLayout.viewport, 390);
+  assert.equal(mobileLayout.document, 390, 'populated finance dashboard must not overflow at mobile width');
+  assert.equal(mobileLayout.chartVisible, true, 'finance chart should remain visible on mobile');
+  assert.ok(mobileLayout.cardLeft >= 0 && mobileLayout.cardRight <= 391, 'chart card must remain inside the mobile viewport');
+  const mobileScreenshot = process.env.CENTER_EDU_PROMO_MOBILE_SCREENSHOT;
+  if (mobileScreenshot) {
+    await mobilePage.locator('.request-feedback').waitFor({ state: 'hidden' });
+    await mobilePage.waitForFunction(() => !document.querySelector('#screen.route-content-enter'));
+    fs.mkdirSync(path.dirname(mobileScreenshot), { recursive: true });
+    await mobilePage.screenshot({ path: mobileScreenshot, fullPage: true });
+  }
+  console.log('Finance dashboard promotion projection and populated 390px layout PASS.');
 } finally {
   await browser.close();
 }

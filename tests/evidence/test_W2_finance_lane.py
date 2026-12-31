@@ -5,7 +5,8 @@ import csv
 import io
 import sqlite3
 import unittest
-from datetime import date, timedelta
+from datetime import date, datetime as real_datetime, timedelta, timezone
+from unittest.mock import patch
 
 from modules.finance_appointment import FinanceAppointment, route_contract as appointment_contract
 from modules.finance_assessment import FinanceAssessment
@@ -46,6 +47,43 @@ class W2FinanceLaneContractTests(unittest.TestCase):
             self.assertTrue(entry.get("headers"))
             self.assertTrue(entry.get("filters") is not None)
             self.assertTrue(entry.get("read_roles"))
+
+    def test_finance_dashboard_uses_vietnam_day_at_utc_midnight_boundary(self) -> None:
+        self.db.executescript('''
+            CREATE TABLE finance_contracts (
+              id INTEGER PRIMARY KEY, created_date TEXT, total_amount INTEGER,
+              debt_amount INTEGER, contract_status TEXT
+            );
+            INSERT INTO finance_contracts(created_date,total_amount,debt_amount,contract_status)
+            VALUES ('2027-01-01', 900000, 200000, 'ACTIVE');
+        ''')
+
+        class UtcDate:
+            @staticmethod
+            def today():
+                return date(2026, 12, 31)
+
+        class FixedDateTime:
+            @staticmethod
+            def now(tz):
+                self.assertEqual(tz.key, "Asia/Ho_Chi_Minh")
+                # 17:30 UTC on Dec 31 is 00:30 on Jan 1 in Vietnam.
+                return real_datetime(2026, 12, 31, 17, 30, tzinfo=timezone.utc).astimezone(tz)
+
+            @staticmethod
+            def strptime(value, pattern):
+                return real_datetime.strptime(value, pattern)
+
+        with patch("modules.finance_dashboard.date", UtcDate), patch(
+            "modules.finance_dashboard.datetime", FixedDateTime,
+        ):
+            summary = FinanceDashboard(self.db).summary(role="ADMIN")
+
+        self.assertEqual(summary["today_contract_count"], 1)
+        self.assertEqual(summary["today_contract_amount_vnd"], 900000)
+        self.assertEqual([row["month"] for row in summary["monthly_chart"]], [
+            "2026-11", "2026-12", "2027-01",
+        ])
 
     def test_contract_bill_revenue_transfer_crud_filter_export(self) -> None:
         contract = FinanceContract(self.db)
