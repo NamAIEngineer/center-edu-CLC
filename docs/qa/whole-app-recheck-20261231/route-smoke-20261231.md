@@ -26,11 +26,14 @@
 
 ## Additional current local workflow evidence
 
-- `tests/browser/parent-portal.mjs` — **PASS** on its disposable database. Parent create/edit, child scoping, overview, schedule, progress, homework, absence request, reload/logout and 390 px layout were exercised. The EasyUp branded mobile parent view was visually inspected. Captures: [`teacher-parent-current/parent/`](teacher-parent-current/parent/).
+- `tests/browser/parent-portal.mjs` — **PASS** on its disposable database with the repository EasyUp PNG fixture. Parent create/edit, child scoping, overview, schedule, progress, homework, absence request, reload/logout and 390 px layout were exercised. The mobile parent view visibly loads the EasyUp logo, name and hotline. Captures: [`teacher-parent-current/parent/`](teacher-parent-current/parent/).
 - `tests/browser/attendance-session-teacher-workflow.mjs` — **PASS** on a separate disposable database. Teacher assignment scope, denial of CRM and another teacher's class, attendance/homework/departure persistence after reload, and a labeled 390 px roster passed. Captures: [`teacher-parent-current/teacher/`](teacher-parent-current/teacher/).
+- `tests/browser/registration-form-workflow.mjs` — **PASS** on a disposable production-bootstrap database: Admin form setup, public EasyUp-branded registration, mobile submission, reloaded submission count and CRM lead creation. Captures: [`public-registration/`](public-registration/).
+- `tests/browser/crm-revenue-workflow.mjs` — **PASS** for appointment filters/status/detail/export/reload and financial-revenue create/search/edit/reload/mobile. Its mobile revenue actions were visually reviewed. Captures: [`crm-revenue/`](crm-revenue/).
 - `tests/browser/app-management-invoice-workflow.mjs` — **PASS**: registration, activation, linked app-fee invoice, partial/full payment synchronization, lock/unlock, unlinked deletion, staff permission gate, load retry, zero-fee case and mobile layout. Captures: [`app-management/`](app-management/).
 - `python3 -m unittest tests.test_finance_bill_workflow -v` — **10/10 PASS**, including browser create/edit/reload, linked class lines, payment splits, due dates, validation, explicit receipt confirmation, Sale read-only enforcement, migration, print-only and four print layouts. Vietnamese EasyUp-branded output was visually reviewed. Captures and generated PDFs: [`finance-bill/`](finance-bill/).
 - `node tests/browser/finance-contract-balance-workflow.mjs` — **PASS** for derived paid/overdue state, balance, and stale-write rejection; desktop/mobile screenshots are in [`finance-contract-balance/`](finance-contract-balance/).
+- `node tests/browser/finance-transfer-parity.mjs` — **PASS** with 12 synthetic transfers for delayed-load navigation, search, pagination, CSV, student/item receipt print layouts, class-move history and keyboard-scrollable tablet/mobile table; no browser errors. Mobile and receipt captures: [`finance-transfers/`](finance-transfers/).
 - `node tests/browser/report-finance-debt-columns.mjs` — **PASS**: 36 report columns align with the CSV tail fields, debt and student-finance filters stay keyboard-accessible and overflow-free on mobile, and the disclosure respects reduced motion. Evidence: [`finance-debt-report/`](finance-debt-report/).
 - `node tests/browser/easyup-motion-policy.mjs` — **PASS** for route/modal/flyout/dropdown animation and reduced-motion disabling; no business writes or browser page errors. Evidence: [`motion-current/`](motion-current/).
 - `node tests/browser/customer-feedback-login-permissions.mjs` — **PASS** for Admin multi-group create/edit, constrained manager groups, director-only grant protection, active-session revocation refresh, fail-closed behavior and compact/mobile layout. Evidence: [`staff-permissions/`](staff-permissions/).
@@ -38,6 +41,7 @@
 - `node tests/browser/daily-evaluation-session-flow.mjs` — **PASS** for session/roster, quick scoring, publishing, class comment, reload persistence, published-edit lock and mobile view. Evidence: [`daily-evaluation/`](daily-evaluation/).
 - The above runs used their own local disposable SQLite databases. No workspace, reference-demo or production business data was written.
 - PNG captures are retained in this local QA folder for inspection and remain excluded from Git by the repository's `*.png` ignore rule.
+- The notification for QA-only commit `c89216d` was not delivered: ORCA returned `no_active_sender_terminal` in this Codex shell. That commit has no runtime changes and does not require a VPS deploy; runtime remains `86a6092`.
 
 ## Open checks
 
