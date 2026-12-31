@@ -457,6 +457,8 @@ if (rememberedLogin) { $('#login-form [name="login"]').value = rememberedLogin; 
 $('#remember-login').addEventListener('change',e=>{if(!e.currentTarget.checked) window.localStorage.removeItem(rememberedLoginKey);});
 $('#login-form').addEventListener('submit', async(e)=>{e.preventDefault(); $('#login-error').textContent=''; const f=new FormData(e.currentTarget); const login=String(f.get('login')||'').trim(); try { const j=await api('/api/auth/login',{method:'POST',body:{login,password:f.get('password')}}); if ($('#remember-login').checked) window.localStorage.setItem(rememberedLoginKey,login); else window.localStorage.removeItem(rememberedLoginKey); resetSessionState(); state.user=j.user;state.csrf=j.csrf_token;state.policy=j.policy||null;await showApp(); } catch(err){ $('#login-error').textContent=err.status===401?'Thông tin đăng nhập không đúng.':'Không thể đăng nhập lúc này.'; } });
 window.CenterEdu.logout = async () => {
+  const loginPassword = $('#login-form [name="password"]');
+  if (loginPassword) loginPassword.value = '';
   try { await api('/api/auth/logout', { method: 'POST', body: {} }); } catch {}
   const branchKey = state.user?.id ? `center_edu_branch_${state.user.id}` : '';
   if (branchKey) window.localStorage.removeItem(branchKey);

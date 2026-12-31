@@ -436,6 +436,22 @@ try {
   const persisted = await page.evaluate(async login => (await CenterEdu.api('/api/staff')).data.find(item => item.username === login), employeeUsername);
   assert.ok(persisted?.id, 'manager should save another staff account');
   assert.deepEqual(persisted.roles, remainingRolesAfterRevocation, 'manager-selected groups should persist across reload and exclude the revoked group');
+
+  await page.locator('.avatar-menu summary').click();
+  await page.locator('#logout').click();
+  await page.locator('#login-view:not([hidden])').waitFor();
+  await page.locator('[name=login]').fill(managerUsername);
+  await page.locator('[name=password]').fill(staffPassword);
+  await page.locator('#login-form button[type=submit]').click();
+  await page.locator('#main-view:not([hidden])').waitFor();
+  await page.locator('.avatar-menu summary').click();
+  await page.locator('#logout').click();
+  await page.locator('#login-view:not([hidden])').waitFor();
+  assert.equal(
+    await page.locator('#login-form [name="password"]').inputValue(),
+    '',
+    'logout without a page reload must clear the password from the visible sign-in form',
+  );
   assert.equal(errors.length, 0, `browser page errors: ${errors.join('; ')}`);
   await screenshot(page, '04-staff-list-after-save.png');
   console.log(`PASS compact login, admin and staff-manager multi-permission create/edit/reload, and active-session permission revocation; screenshots: ${evidence}`);
