@@ -3666,8 +3666,10 @@ async function renderTeacherTimetableRoute(target, { api } = {}) {
   controls.append(weekLabel, teacherLabel);
   const summary = document.createElement('p'); summary.className = 'training-route-status'; summary.setAttribute('role', 'status');
   const excel = document.createElement('button'); excel.type = 'button'; excel.className = 'ghost'; excel.textContent = 'Excel';
+  const scrollHint = document.createElement('p'); scrollHint.className = 'muted app-table-hint training-teacher-timetable-scroll-hint'; scrollHint.setAttribute('role', 'note'); scrollHint.textContent = 'Vuốt ngang, nhấn phím ← / → hoặc Home / End để xem các ngày còn lại.'; scrollHint.hidden = true;
+  scrollHint.id = 'training-teacher-timetable-scroll-help';
   const card = document.createElement('div'); card.className = 'table-card';
-  target.append(title, controls, summary, excel, card);
+  target.append(title, controls, summary, excel, scrollHint, card);
   let rows;
   try { rows = observedRows(await api('/api/timetable')); }
   catch (_error) { summary.textContent = 'Không thể tải dữ liệu thời khóa biểu.'; excel.disabled = true; return true; }
@@ -3694,11 +3696,23 @@ async function renderTeacherTimetableRoute(target, { api } = {}) {
     const selected = selectedRows();
     summary.textContent = `Tổng số buổi: ${selected.length}`;
     card.replaceChildren();
+    scrollHint.hidden = !teacherSelect.value;
     if (!teacherSelect.value) return;
     const week = timetableDate(weekSelect.value);
     const days = timetableWeekGrid(selected, week?.start || '');
     const times = [...new Set(selected.map(row => [row.start_time, row.end_time].filter(Boolean).join(' - ')).filter(Boolean))].sort();
-    const wrap = document.createElement('div'); wrap.className = 'table-wrap';
+    const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Thời khóa biểu tuần, cuộn ngang để xem đầy đủ các ngày'); wrap.setAttribute('aria-describedby', scrollHint.id); wrap.tabIndex = 0;
+    wrap.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+      if (event.key === 'Home') wrap.scrollLeft = 0;
+      else if (event.key === 'End') wrap.scrollLeft = maxScroll;
+      else {
+        const distance = Math.max(100, Math.round(wrap.clientWidth * 0.75));
+        wrap.scrollLeft = Math.max(0, Math.min(maxScroll, wrap.scrollLeft + (event.key === 'ArrowRight' ? distance : -distance)));
+      }
+    });
     const table = document.createElement('table'); table.className = 'timetable-grid';
     const head = document.createElement('thead'); const headRow = document.createElement('tr');
     ['', ...days.map(day => `${day.day}\n${displayDate(day.date)}`)].forEach(label => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; headRow.append(th); });

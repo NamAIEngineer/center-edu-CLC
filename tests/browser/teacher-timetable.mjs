@@ -55,6 +55,7 @@ try {
   await timetableScreen.locator('select[aria-label="Giáo viên"]').selectOption({ label: teacherName });
   await timetableScreen.getByText('Tổng số buổi: 1').waitFor();
   assert.equal(await page.locator('#screen table thead th').count(), 8);
+  assert.equal(await timetableScreen.locator('.training-teacher-timetable-scroll-hint').isVisible(), false, 'the mobile scroll hint should stay out of the desktop layout');
   await page.getByText('Audit room').waitFor();
   await capture('02-teacher-week-session.png');
   await timetableScreen.locator('select[aria-label="Giáo viên"]').selectOption('');
@@ -69,9 +70,52 @@ try {
   await mobileTimetable.locator('select[aria-label="Giáo viên"]').selectOption({ label: teacherName });
   await mobileTimetable.getByText('Tổng số buổi: 1').waitFor();
   assert.equal(await page.locator('#sidebar-toggle').getAttribute('aria-expanded'), 'false');
-  const mobileWidth = await page.evaluate(() => document.documentElement.scrollWidth);
+  const mobileLayout = await page.evaluate(() => {
+    const region = document.querySelector('#screen.training-teacher-timetable-screen .table-wrap');
+    const hint = document.querySelector('.training-teacher-timetable-scroll-hint');
+    const hintStyle = hint && getComputedStyle(hint);
+    return {
+      mobileWidth: document.documentElement.scrollWidth,
+      tableOverflow: region.scrollWidth - region.clientWidth,
+      role: region.getAttribute('role'),
+      label: region.getAttribute('aria-label'),
+      describedBy: region.getAttribute('aria-describedby'),
+      tabIndex: region.tabIndex,
+      hintVisible: Boolean(hint && hintStyle.display !== 'none' && hintStyle.visibility !== 'hidden'),
+      hintText: hint?.innerText || '',
+      firstVisibleDays: [...region.querySelectorAll('thead th')].filter(cell => {
+        const bounds = cell.getBoundingClientRect(); const container = region.getBoundingClientRect();
+        return bounds.right > container.left && bounds.left < container.right;
+      }).map(cell => cell.innerText.trim()).filter(Boolean),
+    };
+  });
+  const mobileWidth = mobileLayout.mobileWidth;
   assert.ok(mobileWidth <= 390, `teacher timetable overflows mobile viewport by ${mobileWidth - 390}px`);
+  assert.ok(mobileLayout.tableOverflow > 0, 'the weekly timetable should scroll inside its own region on mobile');
+  assert.equal(mobileLayout.role, 'region', 'screen readers should identify the weekly timetable scroll region');
+  assert.equal(mobileLayout.tabIndex, 0, 'keyboard users should be able to focus the weekly timetable');
+  assert.match(mobileLayout.label, /cuộn ngang để xem đầy đủ các ngày/);
+  assert.equal(mobileLayout.describedBy, 'training-teacher-timetable-scroll-help');
+  assert.equal(mobileLayout.hintVisible, true, 'mobile users need a visible hint for the horizontally scrollable timetable');
+  assert.match(mobileLayout.hintText, /Vuốt ngang.*phím.*xem các ngày còn lại/);
+  assert.ok(mobileLayout.firstVisibleDays.some(day => day.startsWith('Thứ 2')));
   await capture('03-teacher-week-mobile.png');
+  const mobileRegion = mobileTimetable.locator('.table-wrap');
+  await mobileRegion.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await mobileRegion.evaluate(node => node.scrollLeft > 0), 'the focused timetable should scroll horizontally by keyboard');
+  await capture('04-teacher-week-mobile-keyboard.png');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await mobileRegion.evaluate(node => node.scrollLeft), 0, 'the focused timetable should scroll back to its first columns by keyboard');
+  await page.keyboard.press('End');
+  const weekendVisible = await mobileRegion.locator('thead th').filter({ hasText: 'Chủ nhật' }).evaluate(cell => {
+    const bounds = cell.getBoundingClientRect(); const container = cell.closest('.table-wrap').getBoundingClientRect();
+    return bounds.right > container.left && bounds.left < container.right;
+  });
+  assert.equal(weekendVisible, true, 'the last weekday should remain reachable inside the mobile timetable region');
+  await capture('05-teacher-week-mobile-weekend.png');
+  await page.keyboard.press('Home');
+  assert.equal(await mobileRegion.evaluate(node => node.scrollLeft), 0, 'Home should return to the first days in the timetable');
   await page.setViewportSize({ width: 1280, height: 960 });
   await page.reload();
   await page.locator('#screen.training-teacher-timetable-screen').waitFor({ state: 'visible' });
@@ -90,7 +134,7 @@ try {
   await capture('04-teacher-week-reloaded.png');
   await page.evaluate(() => navigate('/center/teacher'));
   assert.equal(await page.locator('#screen').evaluate(el => el.classList.contains('training-teacher-timetable-screen')), false);
-  console.log(JSON.stringify({ status: 'PASS', flow: 'teacher timetable link, session persistence, week grid, CSV, reload', mobileWidth, screenshots: captureDir }));
+  console.log(JSON.stringify({ status: 'PASS', flow: 'teacher timetable link, session persistence, week grid, CSV, reload, mobile scroll hint and keyboard access', mobileWidth, mobileTableOverflow: mobileLayout.tableOverflow, mobileHint: mobileLayout.hintText, weekendReachable: weekendVisible, screenshots: captureDir }));
 } finally {
   await browser.close();
 }
