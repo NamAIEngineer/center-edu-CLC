@@ -22,14 +22,16 @@ try {
   const fixtures = [
     {
       route: '/finance/spend/index', resource: 'finance/spends', selector: '.finance-spend-delete',
+      searchSelector: '#finance-spend-query', searchValue: `PC-UI-${suffix}`,
       body: { code: `PC-UI-${suffix}`, spend_date: '2026-11-30', center_id: 'test',
         center_name: 'Test Center', content: 'UI delete test', category: 'Vận hành',
         amount_vnd: 1000, payment_method: 'cash' },
     },
     {
       route: '/finance/reserve', resource: 'finance/reserves', selector: '.finance-reserve-delete',
+      searchSelector: '#finance-reserve-query', searchValue: `BL-UI-${suffix}`,
       body: { reserve_code: `BL-UI-${suffix}`, student_name: 'UI Student',
-        reserve_date: '2026-11-30', amount_or_days: 1 },
+        reserve_date: '2026-11-30', amount_or_days: 1, contract_code: `CTR-UI-${suffix}` },
     },
     {
       route: '/training/pending_enrollment/index', resource: 'pending-enrollments',
@@ -42,6 +44,9 @@ try {
     fixture);
     await page.goto(base + fixture.route);
     const remove = page.locator(`${fixture.selector}[data-id="${created.id}"]`);
+    if (fixture.searchSelector) {
+      await page.locator(fixture.searchSelector).fill(fixture.searchValue);
+    }
     try { await remove.waitFor({ timeout: 5000 }); }
     catch (error) {
       console.log('route debug', fixture.route, page.url(), (await page.locator('body').innerText()).slice(0, 1000));
@@ -79,9 +84,10 @@ try {
   const names = await page.locator('.modal-backdrop input[name=roles]').evaluateAll(items => items.map(item => item.value));
   assert.deepEqual(names, [
     'Quản lý khách hàng tiềm năng', 'Hỗ trợ khách hàng', 'Quản lý tài chính',
-    'Nhân viên sale', 'Quản lý trung tâm', 'Quản lý đào tạo', 'Đào tạo không ghi danh',
+    'Nhân viên sale', 'Quản lý trung tâm', 'Giám đốc trung tâm', 'Quản lý đào tạo',
+    'Đào tạo không ghi danh', 'Giáo viên',
   ]);
-  assert.equal(await page.locator('.staff-permission-options input[type=checkbox]').count(), 8);
+  assert.equal(await page.locator('.staff-permission-options input[type=checkbox]').count(), 9);
   await page.getByLabel('Quản lý trung tâm').check();
   await page.getByLabel('Quản lý tài chính').check();
   assert.equal(await page.locator('.staff-permission-options input:checked').count(), 2);
