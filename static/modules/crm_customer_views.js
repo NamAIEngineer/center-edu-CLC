@@ -82,8 +82,8 @@ const rawDeletePath = (route, row) => {
 function routeTabs(screen, host) { screen.querySelectorAll('[data-view-route]').forEach(button=>button.addEventListener('click',()=>{history.pushState({},'',button.dataset.viewRoute);window.dispatchEvent(new PopStateEvent('popstate'));})); }
 function modal(title, content) { const wrap=document.createElement('div');wrap.className='crm-customer-modal-backdrop';wrap.innerHTML=`<section class="crm-customer-modal" role="dialog" aria-modal="true" aria-label="${esc(title)}"><h2>${esc(title)}</h2>${content}</section>`;document.body.append(wrap);wrap.addEventListener('click',e=>{if(e.target===wrap)wrap.remove()});wrap.querySelector('[data-close]')?.addEventListener('click',()=>wrap.remove());wrap.addEventListener('keydown',e=>{if(e.key==='Escape')wrap.remove()});return wrap; }
 async function renderRaw(screen, host) {
-  addStyle(); let rows=[]; let page=1; let pageSize=10; let query='';let selectedRows=new Set();let deletePending=false;let importPending=false;
-  const refresh=async()=>{const response=await api(host,`/api/generated/screens?route=${encodeURIComponent(RAW)}`);rows=(response.data?.records||[]).map(record=>{const data=record.data||{};return {id:record.id,...data,updated_at:record.updated_at??data.updated_at,version:record.version??data.version};});draw()};
+  addStyle(); let rows=[]; let page=1; let pageSize=10; let query='';let selectedRows=new Set();let deletePending=false;let importPending=false;let rawCodeDefault='';
+  const refresh=async()=>{const response=await api(host,`/api/generated/screens?route=${encodeURIComponent(RAW)}`);rows=(response.data?.records||[]).map(record=>{const data=record.data||{};return {id:record.id,...data,updated_at:record.updated_at??data.updated_at,version:record.version??data.version};});const fields=response.data?.spec?.form?.fields||[];rawCodeDefault=String(fields.find(field=>field.name==='customer_code')?.default_value||'');draw()};
   const draw=(restoreQueryFocus=false)=>{
     const filtered=rows.filter(row=>!query||Object.values(row).some(value=>String(value??'').toLocaleLowerCase().includes(query.toLocaleLowerCase())));
     const pages=Math.max(1,Math.ceil(filtered.length/pageSize));page=Math.min(page,pages);const visible=filtered.slice((page-1)*pageSize,page*pageSize);
@@ -97,7 +97,7 @@ async function renderRaw(screen, host) {
     const fields = RAW_FIELDS.map(([key, label, kind, options = []]) => {
       const wide = ['address', 'note'].includes(key) ? ' class="wide"' : '';
       const required = key === 'full_name' ? ' required' : '';
-      const value = val(row, key);
+      const value = row ? val(row, key) : key === 'customer_code' ? esc(rawCodeDefault) : '';
       let control;
       if (kind === 'select') {
         control = `<select name="${key}"${required}><option value="">Chọn ${esc(label.toLocaleLowerCase())}</option>${options.map(option => `<option value="${esc(option)}" ${String(row?.[key] ?? '') === option ? 'selected' : ''}>${esc(option)}</option>`).join('')}</select>`;
@@ -122,7 +122,8 @@ async function renderRaw(screen, host) {
       const restore = setActionPending(form, button);
       try {
         const url = row ? `/api/generated/screens/${row.id}` : '/api/generated/screens';
-        const payload = { route: RAW, data };
+        const autoCustomerCode = !row && (!rawCodeDefault || String(data.customer_code || '').trim().toUpperCase() === rawCodeDefault.trim().toUpperCase());
+        const payload = { route: RAW, data, ...(autoCustomerCode ? {auto_customer_code: true} : {}) };
         await api(host, url, { method: 'POST', body: row ? payload : (host.helpers?.appendBranchScope?.(payload) || payload) });
         wrap.remove();
         await refresh();

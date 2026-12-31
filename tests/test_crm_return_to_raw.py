@@ -121,6 +121,86 @@ class CrmReturnToRawTests(unittest.TestCase):
             payload["branch_id"] = branch_id
         return (client or self.admin).request("POST", "/api/generated/screens", payload)
 
+    def test_raw_create_generates_and_advertises_next_customer_code(self) -> None:
+        first_status, first = self._create_raw("QA raw generated code one", branch_id=self.branch_id)
+        self.assertEqual(first_status, 201, first)
+        first_code = first["data"].get("customer_code", "")
+        self.assertRegex(first_code, r"^KH-TIEM-\d{8}-\d{4,}$")
+
+        second_status, second = self._create_raw("QA raw generated code two", branch_id=self.branch_id)
+        self.assertEqual(second_status, 201, second)
+        second_code = second["data"].get("customer_code", "")
+        self.assertRegex(second_code, r"^KH-TIEM-\d{8}-\d{4,}$")
+        self.assertNotEqual(first_code, second_code)
+
+        manual_status, manual = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/crm/customer/raw", "branch_id": self.branch_id,
+            "data": {"customer_code": "QA-MANUAL-CODE-001", "full_name": "QA manual customer code"},
+        })
+        self.assertEqual(manual_status, 201, manual)
+        self.assertEqual(manual["data"]["customer_code"], "QA-MANUAL-CODE-001")
+
+        duplicate_status, duplicate = self.admin.request("POST", "/api/generated/screens", {
+            "route": "/crm/customer/raw", "branch_id": self.branch_id,
+            "data": {"customer_code": first_code, "full_name": "QA raw duplicate code"},
+        })
+        self.assertEqual(duplicate_status, 400, duplicate)
+        self.assertIn("Mã khách hàng đã được sử dụng", duplicate["error"]["message"])
+
+        duplicate_edit_status, duplicate_edit = self.admin.request(
+            "POST", f"/api/generated/screens/{first['data']['id']}", {
+                "route": "/crm/customer/raw",
+                "data": {"customer_code": second_code},
+            },
+        )
+        self.assertEqual(duplicate_edit_status, 400, duplicate_edit)
+
+        spec_status, spec = self.admin.request(
+            "GET", "/api/generated/screens?route=%2Fcrm%2Fcustomer%2Fraw",
+        )
+        self.assertEqual(spec_status, 200, spec)
+        fields = spec["data"]["spec"]["form"]["fields"]
+        code_field = next(field for field in fields if field["name"] == "customer_code")
+        stale_suggestion = code_field.get("default_value", "")
+        self.assertRegex(stale_suggestion, r"^KH-TIEM-\d{8}-\d{4,}$")
+        self.assertNotIn(stale_suggestion, {first_code, second_code, manual["data"]["customer_code"]})
+        advanced_status, advanced = self._create_raw("QA raw code suggestion consumed", branch_id=self.branch_id)
+        self.assertEqual(advanced_status, 201, advanced)
+        self.assertEqual(advanced["data"]["customer_code"], stale_suggestion)
+
+        clients = [self.admin, self._login("admin", TEST_PASSWORD)]
+        barrier = threading.Barrier(3)
+        raced_results: list[tuple[int, dict]] = []
+        def simultaneous_create(index: int, client: ApiClient) -> None:
+            barrier.wait()
+            raced_results.append(client.request("POST", "/api/generated/screens", {
+                "route": "/crm/customer/raw", "branch_id": self.branch_id,
+                "auto_customer_code": True,
+                "data": {"customer_code": stale_suggestion, "full_name": f"QA raw simultaneous code {index}"},
+            }))
+
+        threads = [threading.Thread(target=simultaneous_create, args=(index, client)) for index, client in enumerate(clients, 1)]
+        for thread in threads:
+            thread.start()
+        barrier.wait()
+        for thread in threads:
+            thread.join(timeout=5)
+        self.assertTrue(all(not thread.is_alive() for thread in threads), "simultaneous creates should finish")
+        self.assertEqual([status for status, _ in raced_results], [201, 201])
+        raced_codes = [result["data"]["customer_code"] for _, result in raced_results]
+        self.assertEqual(len(set(raced_codes)), 2)
+        self.assertTrue(all(code != stale_suggestion for code in raced_codes))
+
+        spec_status, spec = self.admin.request(
+            "GET", "/api/generated/screens?route=%2Fcrm%2Fcustomer%2Fraw",
+        )
+        self.assertEqual(spec_status, 200, spec)
+        fields = spec["data"]["spec"]["form"]["fields"]
+        code_field = next(field for field in fields if field["name"] == "customer_code")
+        self.assertNotIn(code_field["default_value"], {
+            first_code, second_code, manual["data"]["customer_code"], advanced["data"]["customer_code"], *raced_codes,
+        })
+
     def test_admin_raw_create_uses_single_branch_or_requires_explicit_selection(self) -> None:
         tenant_id, single_branch_id = self._create_tenant_branch("CRM raw single branch tenant")
         self._set_admin_tenant(tenant_id)
@@ -277,6 +357,13 @@ class CrmReturnToRawTests(unittest.TestCase):
         self.assertEqual(raw["data"]["status"], "Bị trả lại")
         self.assertEqual(raw["data"]["conversion_note"], "Khách hẹn liên hệ lại sau")
         self.assertEqual(raw["data"]["note"], "Ghi chú gốc cần giữ")
+
+        update_status, updated = self.admin.request("POST", f"/api/generated/screens/{raw['id']}", {
+            "route": "/crm/customer/raw", "data": {"note": "Đã sửa sau khi trả hồ sơ"},
+        })
+        self.assertEqual(update_status, 200, updated)
+        self.assertEqual(updated["data"]["customer_code"], "QA-RETURN-RAW-001")
+        self.assertEqual(updated["data"]["note"], "Đã sửa sau khi trả hồ sơ")
 
         status, visible = self.admin.request("GET", "/api/potential-customers")
         self.assertEqual(status, 200, visible)

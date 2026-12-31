@@ -14037,6 +14037,7 @@ class CenterEduService:
                     include_legacy_tenant_one=False,
                     create_branch_id=branch_id,
                 ),
+                allow_existing_potential_customer_id=parsed_id,
             )
             raw_id = int(raw_record["id"])
             self.db.execute(

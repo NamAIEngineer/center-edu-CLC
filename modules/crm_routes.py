@@ -421,6 +421,87 @@ class CRMRoutesStore:
             (*family, int(record_id), *scope_params),
         ).fetchone()
 
+    def next_raw_customer_code(self) -> str:
+        """Suggest a CRM code without reusing any code already issued by this app."""
+        used: set[str] = set()
+        stamp = datetime.now().strftime("%Y%m%d")
+        prefix = f"KH-TIEM-{stamp}-"
+        highest_sequence = 0
+        potential_rows = self.db.execute(
+            "SELECT id,customer_code FROM potential_customers"
+        ).fetchall() if self._table_exists("potential_customers") else []
+        highest_id = max((int(row["id"]) for row in potential_rows), default=0)
+        for row in potential_rows:
+            code = str(row["customer_code"] or "").strip().upper()
+            if not code:
+                continue
+            used.add(code)
+            match = re.fullmatch(re.escape(prefix) + r"(\d+)", code)
+            if match:
+                highest_sequence = max(highest_sequence, int(match.group(1)))
+
+        raw_route = self.storage_route("/crm/customer/raw")
+        raw_rows = self.db.execute(
+            "SELECT id,payload_json FROM crm_route_records WHERE route=?", (raw_route,),
+        ).fetchall()
+        for row in raw_rows:
+            highest_id = max(highest_id, int(row["id"]))
+            try:
+                data = json.loads(row["payload_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            code = str(data.get("customer_code", "") or "").strip().upper() if isinstance(data, dict) else ""
+            if not code:
+                continue
+            used.add(code)
+            match = re.fullmatch(re.escape(prefix) + r"(\d+)", code)
+            if match:
+                highest_sequence = max(highest_sequence, int(match.group(1)))
+
+        sequence = max(highest_sequence, highest_id) + 1
+        candidate = f"{prefix}{sequence:04d}"
+        while candidate in used:
+            sequence += 1
+            candidate = f"{prefix}{sequence:04d}"
+        return candidate
+
+    def _ensure_raw_customer_code_available(
+        self,
+        code: str,
+        *,
+        exclude_record_id: int | None = None,
+        allow_existing_potential_customer_id: int | None = None,
+    ) -> None:
+        normalized_code = str(code or "").strip().upper()
+        potential_rows = self.db.execute(
+            "SELECT id,customer_code FROM potential_customers"
+        ).fetchall() if self._table_exists("potential_customers") else []
+        if any(
+            int(row["id"]) != allow_existing_potential_customer_id
+            and str(row["customer_code"] or "").strip().upper() == normalized_code
+            for row in potential_rows
+        ):
+            raise ValueError("Mã khách hàng đã được sử dụng")
+
+        raw_route = self.storage_route("/crm/customer/raw")
+        raw_rows = self.db.execute(
+            "SELECT id,payload_json FROM crm_route_records WHERE route=?", (raw_route,),
+        ).fetchall()
+        for row in raw_rows:
+            if int(row["id"]) == exclude_record_id:
+                continue
+            try:
+                existing = json.loads(row["payload_json"])
+            except (TypeError, json.JSONDecodeError):
+                continue
+            if isinstance(existing, dict) and str(existing.get("customer_code", "") or "").strip().upper() == normalized_code:
+                raise ValueError("Mã khách hàng đã được sử dụng")
+
+    def _table_exists(self, table_name: str) -> bool:
+        return self.db.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table_name,),
+        ).fetchone() is not None
+
     def create(
         self,
         route: str,
@@ -430,23 +511,42 @@ class CRMRoutesStore:
         data: Mapping[str, Any],
         commit: bool = True,
         scope: RouteRecordScope | None = None,
+        allow_existing_potential_customer_id: int | None = None,
     ) -> dict[str, Any]:
         _role(role, write=True)
         if route in READ_ONLY_ROUTES:
             raise PermissionError("Trang tổng quan chỉ cho phép xem dữ liệu")
         if route == "/crm/customer/raw" and (scope is None or scope.create_branch_id is None):
             raise PermissionError("CRM raw records require a resolved tenant branch for writes")
-        contract = self.contract(route); normalized = self._validate(contract, data)
-        tenant_id = int(scope.tenant_id) if route == "/crm/customer/raw" else None
-        branch_id = scope.create_branch_id if route == "/crm/customer/raw" else None
-        cur = self.db.execute(
-            "INSERT INTO crm_route_records(route,payload_json,created_by,tenant_id,branch_id) VALUES(?,?,?,?,?)",
-            (self.storage_route(route), json.dumps(normalized, ensure_ascii=False, sort_keys=True),
-             str(created_by).strip() or "Quản trị viên trung tâm", tenant_id, branch_id),
-        )
-        if commit:
-            self.db.commit()
-        return self.get(route, cur.lastrowid, role=role, scope=scope)  # type: ignore[return-value]
+        locked_raw_create = route == "/crm/customer/raw" and commit and not self.db.in_transaction
+        if locked_raw_create:
+            self.db.execute("BEGIN IMMEDIATE")
+        try:
+            contract = self.contract(route); normalized = self._validate(contract, data)
+            if route == "/crm/customer/raw":
+                code = str(normalized.get("customer_code", "") or "").strip().upper()
+                if not code:
+                    code = self.next_raw_customer_code()
+                self._ensure_raw_customer_code_available(
+                    code,
+                    allow_existing_potential_customer_id=allow_existing_potential_customer_id,
+                )
+                normalized["customer_code"] = code
+
+            tenant_id = int(scope.tenant_id) if route == "/crm/customer/raw" else None
+            branch_id = scope.create_branch_id if route == "/crm/customer/raw" else None
+            cur = self.db.execute(
+                "INSERT INTO crm_route_records(route,payload_json,created_by,tenant_id,branch_id) VALUES(?,?,?,?,?)",
+                (self.storage_route(route), json.dumps(normalized, ensure_ascii=False, sort_keys=True),
+                 str(created_by).strip() or "Quản trị viên trung tâm", tenant_id, branch_id),
+            )
+            if commit:
+                self.db.commit()
+            return self.get(route, cur.lastrowid, role=role, scope=scope)  # type: ignore[return-value]
+        except Exception:
+            if locked_raw_create:
+                self.db.rollback()
+            raise
 
     def list(
         self,
@@ -524,6 +624,7 @@ class CRMRoutesStore:
         role: str,
         data: Mapping[str, Any],
         scope: RouteRecordScope | None = None,
+        allow_existing_potential_customer_id: int | None = None,
     ) -> dict[str, Any]:
         _role(role, write=True)
         if route in READ_ONLY_ROUTES:
@@ -532,8 +633,24 @@ class CRMRoutesStore:
         if stored is None: raise KeyError("Không tìm thấy bản ghi")
         current = self.get(route, record_id, role=role, scope=scope)
         if current is None: raise KeyError("Không tìm thấy bản ghi")
-        merged = {key: value for key, value in current.items() if key not in {"id", "route", "record_created_by", "created_at", "updated_at"}}; merged.update(data); normalized = self._validate(self.contract(route), merged)
-        self.db.execute("UPDATE crm_route_records SET payload_json=?,updated_at=CURRENT_TIMESTAMP WHERE route=? AND id=? AND deleted_at IS NULL", (json.dumps(normalized, ensure_ascii=False, sort_keys=True), str(stored["route"]), int(record_id))); self.db.commit(); return self.get(route, record_id, role=role, scope=scope)  # type: ignore[return-value]
+        merged = {key: value for key, value in current.items() if key not in {"id", "route", "record_created_by", "created_at", "updated_at"}}
+        merged.update(data)
+        normalized = self._validate(self.contract(route), merged)
+        if route == "/crm/customer/raw":
+            normalized["customer_code"] = str(normalized.get("customer_code", "") or "").strip().upper()
+            if not normalized["customer_code"]:
+                normalized["customer_code"] = self.next_raw_customer_code()
+            self._ensure_raw_customer_code_available(
+                normalized["customer_code"],
+                exclude_record_id=int(record_id),
+                allow_existing_potential_customer_id=allow_existing_potential_customer_id,
+            )
+        self.db.execute(
+            "UPDATE crm_route_records SET payload_json=?,updated_at=CURRENT_TIMESTAMP WHERE route=? AND id=? AND deleted_at IS NULL",
+            (json.dumps(normalized, ensure_ascii=False, sort_keys=True), str(stored["route"]), int(record_id)),
+        )
+        self.db.commit()
+        return self.get(route, record_id, role=role, scope=scope)  # type: ignore[return-value]
 
     def delete(
         self,
@@ -826,7 +943,11 @@ def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
 
         def local_spec(route: str) -> dict[str, Any]:
             contract = CRMRoutesStore.contract(route)
-            fields = list(contract.get("fields", []))
+            fields = [dict(item) for item in contract.get("fields", [])]
+            if route == "/crm/customer/raw":
+                code_field = next((item for item in fields if item.get("name") == "customer_code"), None)
+                if code_field is not None:
+                    code_field["default_value"] = store.next_raw_customer_code()
             by_label = {str(item.get("label")): str(item.get("name")) for item in fields}
             columns = []
             used: set[str] = set()
@@ -906,6 +1027,9 @@ def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
             raw = payload.get("data", payload)
             if not isinstance(raw, dict):
                 raise ValueError("data phải là một đối tượng")
+            if route == "/crm/customer/raw" and payload.get("auto_customer_code") is True:
+                raw = dict(raw)
+                raw["customer_code"] = ""
             scope = service._crm_raw_route_scope(
                 actor, for_create=True, requested_branch_id=payload.get("branch_id"),
             ) if route == "/crm/customer/raw" else None
@@ -921,7 +1045,22 @@ def register(_app_or_router: Any, service: Any) -> dict[str, Any]:
             if not isinstance(raw, dict):
                 raise ValueError("data phải là một đối tượng")
             scope = service._crm_raw_route_scope(actor) if route == "/crm/customer/raw" else None
-            return store.update(route, int(record_id), role=str(actor["role"]), data=raw, scope=scope)
+            allowed_potential_customer_id = None
+            if route == "/crm/customer/raw":
+                has_return_links = service.db.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='crm_potential_customer_returns'",
+                ).fetchone()
+                if has_return_links is not None:
+                    link = service.db.execute(
+                        "SELECT potential_customer_id FROM crm_potential_customer_returns WHERE raw_record_id=?",
+                        (int(record_id),),
+                    ).fetchone()
+                    if link is not None:
+                        allowed_potential_customer_id = int(link["potential_customer_id"])
+            return store.update(
+                route, int(record_id), role=str(actor["role"]), data=raw, scope=scope,
+                allow_existing_potential_customer_id=allowed_potential_customer_id,
+            )
 
         def delete(
             actor: Any,
