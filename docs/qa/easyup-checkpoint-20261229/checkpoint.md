@@ -1,12 +1,12 @@
 # EasyUp whole-app audit checkpoint
 
-**Date:** 2026-12-30
+**Date:** 2026-12-31
 
 **Status:** Active, partial slice
 
 **Base:** d0009b449782f81e29fd19f5b7bfeb9345df5d1f (HEAD and origin/main at audit start)
 
-**Latest release:** d4ddd1af3da8c2237d926fe233c12fa94fa0fb02 (published to `main` and deployed by the designated release owner on 2026-12-31; see `live-20261231.md`)
+**Latest release observed:** 86a609284c042ae02ab514b111459ec8b1abe6be (live on 2026-12-31; `origin/main` has advanced with later commits, see the current-state recheck below)
 
 ## Scope completed in this slice
 
@@ -75,3 +75,11 @@
 - Commit `d4ddd1af3da8c2237d926fe233c12fa94fa0fb02` is published and deployed. The live synthetic parent absence submission, staff review and parent reload passed; owned live invoice create/print and print-only paths also passed. Exact demo role sign-in and detailed parent/teacher navigation remain UNKNOWN because the supplied demo accounts previously returned the generic login error; this feature is based on official public role documentation and is not claimed as exact demo parity.
 - The live follow-through found a pending parent request displayed `Tài khoản đã xóa` in the staff queue because parent-created generated rows have no `created_by` user. A follow-up now uses the existing CREATE audit metadata to label that origin `Phụ huynh`; the focused API/browser regression passes locally but this follow-up is not yet published or deployed. See `live-20261231.md` for IDs, print evidence, exact limits and current release state.
 - Parent support/feedback, teacher-to-parent communication, teacher leave/substitute workflow, fees, media and notifications remain open for later evidence-led slices.
+
+## Current-state recheck — 2026-12-31
+
+- **FACT (SOURCE):** Fresh `git fetch origin main` in the clean QA worktree returned `HEAD=origin/main=78b2b474eb71ccbb7c0a25ff4c13f6156150d680`; the previously dirty whole-app checkout was left untouched. The live runtime commit `86a609284c042ae02ab514b111459ec8b1abe6be` is an ancestor of current `origin/main`.
+- **FACT (LIVE_RELEASE):** Read-only SSH resolved `/srv/center-edu/current` to release `86a609284c042ae02ab514b111459ec8b1abe6be`; `center-edu.service` is active. Public `/api/health` returned `ok:true` with SQLite. Public `/api/brand` returned the EasyUp center name, address, hotline, website and a populated logo field. No runtime change was made in this slice.
+- **FACT (STAFF_ROLE_LIVE):** On an owned synthetic account, Admin saved CRM + Sale + Training, reloaded the staff list, and the account logged in. The role could open Training and CRM/Sale routes, while Finance was denied. Admin then removed Training; the role's Training route became denied. Admin locked the account; its existing session returned to sign-in. A fresh readback shows only CRM + Sale and `Ngừng hoạt động`. This verifies live permission persistence, route authorization and session invalidation for this synthetic role, not every staff-group combination. Screenshot: `../whole-app-recheck-20261231/screenshots/staff-multi-permission-qa-live.png`.
+- **FACT (CRM_RAW_LIVE):** On the owned `QA EasyUp LIVE01 Branch`, created synthetic `QA-CRM-E2E-20261231-01` with Hà Nội / Phường Ba Đình, one existing course-interest option, two synthetic parent records and `.invalid` emails. After reload the row remained. Edit reopened with province, ward, selected course and both parents populated; changing only its QA note survived another reload. The exact fixture was deleted through the UI; the list then contained only the older QA row `QA EasyUp Raw Code 20261231 0001`, which was not changed. Screenshot after cleanup: `../whole-app-recheck-20261231/screenshots/crm-raw-after-qa-cleanup-live.png`.
+- **OPEN:** Demo teacher/parent authenticated parity is still unknown because the supplied demo credentials previously returned a generic rejection; no retry was made. Remaining menu/action parity, finance/report semantics, other role combinations, responsive/motion checks and customer teacher/parent paths remain in the whole-app ledger. Continue the active goal; this slice is not completion.
