@@ -206,7 +206,7 @@ async function api(path, options={}) {
 }
 window.CenterEdu.api = api;
 window.CenterEdu.state = state;
-window.CenterEdu.helpers = { esc, statusLabel, displayValue, formatDateValue, startButtonLoading, appendBranchScope };
+window.CenterEdu.helpers = { esc, statusLabel, displayValue, formatDateValue, centerTodayISO, startButtonLoading, appendBranchScope };
 window.CenterEdu.toast = toast;
 document.addEventListener('click', async (event) => {
   if (!state.route?.startsWith('/report/')) return;
@@ -1490,8 +1490,9 @@ function crmDiscountDisplayDate(value){
   const iso=crmDiscountDateValue(value);
   return iso?`${iso.slice(8,10)}-${iso.slice(5,7)}-${iso.slice(0,4)}`:'';
 }
-function localISODate(date=new Date()){
-  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+function centerTodayISO(date=new Date()){
+  const parts=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:'Asia/Ho_Chi_Minh',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(date).map(part=>[part.type,part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 function crmDiscountCode(){
   const values=new Uint32Array(1);
@@ -1518,7 +1519,7 @@ async function crmDiscountModal(spec, record=null, onSaved){
   const selectedValues=(Array.isArray(selectedRaw)?selectedRaw:selectedRaw?[selectedRaw]:[]).map(String);
   const itemLabel=item=>`${item.fullname||item.name||'Vật phẩm'} (${Number(item.sale_price||0).toLocaleString('en-US')})`;
   const currentStatus=({ACTIVE:'Hoạt động',INACTIVE:'Tạm khóa',PENDING:'Chờ phê duyệt','1':'Hoạt động','0':'Tạm khóa','2':'Chờ phê duyệt','Đang hoạt động':'Hoạt động','Đã dừng':'Tạm khóa'})[String(value('status','Hoạt động'))]||String(value('status','Hoạt động'));
-  const startDefault=record?value('start_date',''):localISODate();
+  const startDefault=record?value('start_date',''):centerTodayISO();
   const promoCode=record?value('code',crmDiscountCode()):value('code',crmDiscountCode());
   const statusChoices=record?['Hoạt động','Tạm khóa','Chờ phê duyệt']:['Hoạt động','Tạm khóa'];
   const selectedItemIds=new Set(inventory.filter(item=>selectedValues.includes(String(item.id))||selectedValues.includes(itemLabel(item))||selectedValues.includes(String(item.fullname||''))).map(item=>String(item.id)));
@@ -3641,7 +3642,7 @@ function financeContractCancelModal(id,code,version){
 async function financeContractRefundModal(id){
   try{
     const x=(await api(`/api/finance/contracts/${id}`)).data;
-    const today=new Date().toISOString().slice(0,10);
+    const today=centerTodayISO();
     openJsonForm('Hoàn trả hợp đồng',`/api/finance/contracts/${id}/refund`,[
       {name:'version',type:'hidden',value:x.version},
       {name:'reserve_code',label:'Mã hoàn trả',value:`HT-${Date.now().toString().slice(-6)}`},
@@ -3658,7 +3659,7 @@ async function financeContractRefundModal(id){
 async function financeContractTransferModal(id){
   try{
     const [x,students]=await Promise.all([api(`/api/finance/contracts/${id}`).then(r=>r.data),api('/api/students').then(r=>r.data||[])]);
-    const today=new Date().toISOString().slice(0,10);
+    const today=centerTodayISO();
     openJsonForm('Chuyển nhượng hợp đồng','/api/finance/transfers',[
       {name:'version',type:'hidden',value:x.version},
       {name:'transfer_code',label:'Mã chuyển nhượng',value:`CN-${Date.now().toString().slice(-6)}`},
@@ -3843,7 +3844,7 @@ async function financeTransfers(el){
       const [students,contracts]=await Promise.all([api('/api/students').then(x=>x.data||[]),api('/api/finance/contracts').then(x=>x.data||[])]);
       openJsonForm('Tạo chuyển nhượng','/api/finance/transfers',[
         {name:'transfer_code',label:'Mã chuyển nhượng'},
-        {name:'transfer_date',label:'Ngày chuyển nhượng',type:'text',dateInput:true,value:new Date().toISOString().slice(0,10)},
+        {name:'transfer_date',label:'Ngày chuyển nhượng',type:'text',dateInput:true,value:centerTodayISO()},
         {name:'from_student_id',label:'Học viên chuyển',options:students.map(x=>({value:x.id,label:`${x.student_code} — ${x.full_name}`}))},
         {name:'to_student_id',label:'Học viên nhận',options:students.map(x=>({value:x.id,label:`${x.student_code} — ${x.full_name}`}))},
         {name:'contract_id',label:'Hợp đồng',options:[{value:'',label:'Không chọn'},...contracts.map(x=>({value:x.id,label:`${x.contract_code} — ${x.student_name||''}`}))],required:false},

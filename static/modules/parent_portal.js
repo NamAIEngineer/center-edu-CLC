@@ -30,9 +30,9 @@ function attendanceCard(item) {
   return `<article class="parent-row"><div class="parent-row-date"><b>${escapeHtml(formatDate(item.session_date))}</b><span>${escapeHtml(item.class_name || item.class_code || 'Lớp học')}</span></div><div class="parent-row-main">${item.homework_status ? `<span>Bài tập: ${escapeHtml(statusName(item.homework_status))}</span>` : '<span>Điểm danh</span>'}</div>${statusBadge(item.status)}</article>`;
 }
 
-function renderPanel(tab, data) {
+function renderPanel(tab, data, today) {
   const sessions = sortedByDate(data.sessions);
-  const futureSessions = sessions.filter(item => String(item.session_date || '') >= new Date().toISOString().slice(0, 10) && item.status !== 'CANCELLED').reverse().slice(0, 4);
+  const futureSessions = sessions.filter(item => String(item.session_date || '') >= today && item.status !== 'CANCELLED').reverse().slice(0, 4);
   const attendance = sortedByDate(data.attendance);
   const evaluations = sortedByDate(data.evaluations);
   const tests = sortedByDate(data.tests);
@@ -111,7 +111,7 @@ async function mount(root, { api, user, brand, logout }) {
       return;
     }
     content.setAttribute('aria-busy', 'false');
-    content.innerHTML = renderPanel(activeTab, dashboard);
+    content.innerHTML = renderPanel(activeTab, dashboard, globalThis.CenterEdu.helpers.centerTodayISO());
     content.querySelectorAll('[data-parent-tab]:not([role="tab"])').forEach(button => button.addEventListener('click', () => { activeTab = button.dataset.parentTab; paint(); }));
     const absenceForm = content.querySelector('[data-parent-absence-form]');
     if (absenceForm) {

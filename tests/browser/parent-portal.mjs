@@ -13,6 +13,20 @@ const dir = mkdtempSync(join(tmpdir(), 'center-edu-parent-portal-'));
 const dbPath = join(dir, 'parent.sqlite3');
 const password = 'parent-portal-disposable-admin';
 const parentPassword = 'parent-portal-browser-test';
+const centerISODate = date => {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date).map(part => [part.type, part.value]));
+  return `${parts.year}-${parts.month}-${parts.day}`;
+};
+const shiftISODate = (value, days) => {
+  const date = new Date(`${value}T12:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+};
+const centerToday = centerISODate(new Date());
+const firstSessionDate = shiftISODate(centerToday, 2);
+const secondSessionDate = shiftISODate(centerToday, 3);
 const probe = net.createServer();
 await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
 const port = probe.address().port;
@@ -60,6 +74,8 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base, { waitUntil: 'domcontentloaded' });
   await login(page, 'admin', password);
+  const midnightBoundary = await page.evaluate(() => CenterEdu.helpers.centerTodayISO(new Date('2026-12-31T17:30:00Z')));
+  assert.equal(midnightBoundary, '2027-01-01', 'the center business date must remain Jan 1 at 00:30 Vietnam time');
 
   const brandName = 'Hệ thống anh ngữ Quốc tế EasyUp English';
   const brandLogo = process.env.CENTER_EDU_TEST_BRAND_LOGO_PATH
@@ -101,7 +117,7 @@ try {
       code: `PARENT-PORTAL-${suffix}`, username: `PARENT-PORTAL-${suffix}` };
   });
 
-  const learningFixture = await page.evaluate(async ({ branchId, studentId }) => {
+  const learningFixture = await page.evaluate(async ({ branchId, studentId, sessionDate }) => {
     const course = (await CenterEdu.api('/api/courses', { method: 'POST', body: {
       code: `PARENT-COURSE-${Date.now()}`, name: 'Khóa học cổng phụ huynh', sessions_count: 2,
       daily_evaluation: 'Đánh giá cổng phụ huynh',
@@ -111,14 +127,23 @@ try {
       status: 'OPEN', branch_id: branchId,
     } })).data;
     await CenterEdu.api(`/api/classes/${classroom.id}/enrollments`, { method: 'POST', body: { student_id: studentId } });
-    const sessionDate = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
     const session = (await CenterEdu.api('/api/timetable', { method: 'POST', body: {
       class_id: classroom.id, session_date: sessionDate, start_time: '18:00', end_time: '19:30', room: 'QA Parent Room',
     } })).data;
     return { classId: classroom.id, sessionId: session.id, sessionDate };
-  }, { branchId: created.branchId, studentId: created.studentId });
+  }, { branchId: created.branchId, studentId: created.studentId, sessionDate: firstSessionDate });
 
-  const secondLearningFixture = await page.evaluate(async ({ branchId, studentId }) => {
+  const dateBoundaryFixture = await page.evaluate(async ({ classId, today, yesterday }) => {
+    const previous = (await CenterEdu.api('/api/timetable', { method: 'POST', body: {
+      class_id: classId, session_date: yesterday, start_time: '16:00', end_time: '17:00', room: 'QA Boundary Yesterday Room',
+    } })).data;
+    const current = (await CenterEdu.api('/api/timetable', { method: 'POST', body: {
+      class_id: classId, session_date: today, start_time: '18:00', end_time: '19:00', room: 'QA Boundary Today Room',
+    } })).data;
+    return { previousId: previous.id, currentId: current.id };
+  }, { classId: learningFixture.classId, today: centerToday, yesterday: shiftISODate(centerToday, -1) });
+
+  const secondLearningFixture = await page.evaluate(async ({ branchId, studentId, sessionDate }) => {
     const course = (await CenterEdu.api('/api/courses', { method: 'POST', body: {
       code: `PARENT-COURSE-TWO-${Date.now()}`, name: 'Khóa học phụ huynh thứ hai', sessions_count: 2,
       daily_evaluation: 'Đánh giá phụ huynh thứ hai',
@@ -128,12 +153,11 @@ try {
       status: 'OPEN', branch_id: branchId,
     } })).data;
     await CenterEdu.api(`/api/classes/${classroom.id}/enrollments`, { method: 'POST', body: { student_id: studentId } });
-    const sessionDate = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
     const session = (await CenterEdu.api('/api/timetable', { method: 'POST', body: {
       class_id: classroom.id, session_date: sessionDate, start_time: '17:00', end_time: '18:00', room: 'QA Parent Room Two',
     } })).data;
     return { classId: classroom.id, sessionId: session.id, sessionDate };
-  }, { branchId: created.branchId, studentId: created.secondStudentId });
+  }, { branchId: created.branchId, studentId: created.secondStudentId, sessionDate: secondSessionDate });
 
   execFileSync('python3', ['-c', `
 import sqlite3, sys
@@ -232,6 +256,17 @@ db.close()
 
   const logoutResponse = await page.evaluate(async () => (await CenterEdu.api('/api/auth/logout', { method: 'POST', body: {} })).ok);
   assert.equal(logoutResponse, true, 'admin session should end before parent sign-in');
+  const fixedCenterMidnight = Date.parse(`${centerToday}T00:30:00+07:00`);
+  await page.addInitScript(fixedNow => {
+    const NativeDate = Date;
+    class FixedDate extends NativeDate {
+      constructor(...args) { super(...(args.length ? args : [fixedNow])); }
+      static now() { return fixedNow; }
+      static parse(value) { return NativeDate.parse(value); }
+      static UTC(...args) { return NativeDate.UTC(...args); }
+    }
+    window.Date = FixedDate;
+  }, fixedCenterMidnight);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await page.locator('#login-view:not([hidden])').waitFor();
   await login(page, created.username, parentPasswordReset);
@@ -276,7 +311,17 @@ db.close()
   if (firstDashboard) assert.ok(firstDashboard.sessions.some(session => session.room === 'QA Parent Room'), 'first child dashboard should contain the first class schedule');
   await page.getByRole('heading', { name: `Chào ${created.studentName}` }).waitFor();
   await page.locator('.parent-class-list').getByText('Lớp phụ huynh kiểm thử', { exact: true }).waitFor();
+  const upcomingPanel = page.locator('.parent-dashboard-grid > .parent-panel').first();
+  await upcomingPanel.getByText('QA Boundary Today Room', { exact: false }).waitFor();
+  assert.equal(await upcomingPanel.getByText('QA Boundary Yesterday Room', { exact: false }).count(), 0, 'the previous Vietnam business date must not appear in upcoming sessions after midnight');
+  await screenshot(page, '01-parent-overview-vn-midnight-boundary.png');
   await screenshot(page, '01-parent-overview-desktop.png');
+
+  await page.getByRole('tab', { name: 'Lịch học' }).click();
+  const previousDayInSchedule = page.locator('.parent-list .parent-row').filter({ hasText: 'QA Boundary Yesterday Room' });
+  await previousDayInSchedule.waitFor();
+  await page.getByRole('tab', { name: 'Tổng quan' }).click();
+  await page.locator('.parent-welcome').waitFor();
 
   const secondDashboard = await switchChild(created.secondStudentId);
   if (secondDashboard) assert.ok(secondDashboard.sessions.some(session => session.room === 'QA Parent Room Two'), 'second child dashboard should contain the second class schedule');
@@ -295,7 +340,7 @@ db.close()
   const firstDashboardAfterSwitch = await switchChild(created.studentId);
   assert.ok(firstDashboardAfterSwitch?.sessions.some(session => session.room === 'QA Parent Room'), 'switching back should load the first child schedule from the dashboard API');
   await page.waitForFunction(() => document.querySelector('[data-parent-tab="schedule"][role="tab"]')?.getAttribute('aria-selected') === 'true');
-  const firstChildSessionRow = page.locator('.parent-row').filter({ hasText: 'Lớp phụ huynh kiểm thử' });
+  const firstChildSessionRow = page.locator('.parent-row').filter({ hasText: 'Phòng QA Parent Room' });
   await firstChildSessionRow.waitFor();
   assert.match(await firstChildSessionRow.innerText(), /Phòng QA Parent Room/, 'switching back should show the first child assigned room');
   assert.equal(await page.locator('.parent-row').filter({ hasText: 'Lớp phụ huynh thứ hai kiểm thử' }).count(), 0, 'switching back must load only the first child schedule');
