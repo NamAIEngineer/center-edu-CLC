@@ -19,8 +19,7 @@
 
 ## Current production readback
 
-- `GET https://easyupenglish.edu.vn/api/health`: HTTP 200, `ok: true`.
-- `GET https://easyupenglish.edu.vn/api/brand`: HTTP 200; EasyUp name, supplied address, hotline, website and PNG logo are present.
+- Fresh read-only GETs after the QA-only main updates: `/api/health` HTTP 200, `ok: true`; `/api/brand` HTTP 200 with the configured name, address, hotline, website and PNG logo present.
 - **22/22** selected production assets match the files in the current checkout by SHA-256. The set covers the app shell/CSS, CRM, training, parent portal, finance, reports, shared request feedback, tenant/center lanes, and the administrative-unit catalog. Exact URLs and hashes: [`production-asset-fingerprints.json`](production-asset-fingerprints.json).
 - The release owner confirmed exact deploy `c1ab753458b0aab3396af72b334cf469e13972cb` → `86a609284c042ae02ab514b111459ec8b1abe6be`, an integrity-checked pre-release SQLite backup, active service and healthy internal/public HTTPS checks. No application business rows were changed during deployment. Before this QA-only publication, `origin/main` was docs-only `90a83573221574a2da16bc836ce03b0d4e9be992`; this recheck does not change runtime files.
 

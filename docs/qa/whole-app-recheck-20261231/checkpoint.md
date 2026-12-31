@@ -48,6 +48,7 @@ Observed read-only demo form fields include center, learner identity/contact/add
 - **FACT:** The release owner confirmed deployment from `c1ab753458b0aab3396af72b334cf469e13972cb` to exact runtime `86a609284c042ae02ab514b111459ec8b1abe6be`, with an integrity-checked SQLite backup, active service, internal/public health pass, rollback target retained, and no business-row changes.
 - **FACT:** Public `GET /api/health` and `/api/brand` returned HTTP 200. The brand response contains the requested EasyUp center name, address, hotline, website and PNG logo.
 - **FACT:** 22 selected live assets for CRM, training, parent portal, finance, reports, common request feedback, tenant/center setup and the Vietnamese administrative catalog match the current checkout exactly by SHA-256. See [`production-asset-fingerprints.json`](production-asset-fingerprints.json).
+- **FACT:** A fresh read-only GET after the QA-only `main` commits returned `/api/health` HTTP 200 and `/api/brand` HTTP 200 with all five configured EasyUp identity/logo fields present. A fresh byte-for-byte hash pass still matched all 22 selected assets to release `86a6092`.
 - **LIMIT:** The release owner could not run authenticated production Admin/Sale CRUD because the browser host was unavailable and native Chrome timed out. The local browser inventory also reported no browser host. No production QA fixture/write was attempted in this recheck.
 
 ### Whole-route local recheck
