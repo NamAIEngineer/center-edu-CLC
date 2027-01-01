@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import sqlite3
 import unicodedata
+from datetime import date, datetime
 from dataclasses import replace
 from typing import Any, Iterable, Mapping
 
@@ -108,6 +109,21 @@ def _num(value: Any) -> float:
         return float(value or 0)
     except (TypeError, ValueError):
         return 0.0
+
+
+def _iso_date_filter(value: Any) -> str:
+    """Normalize report date controls to ISO for SQLite date comparisons."""
+    text = str(value or "").strip()
+    try:
+        return date.fromisoformat(text[:10]).isoformat()
+    except ValueError:
+        pass
+    for pattern in ("%d/%m/%Y", "%d-%m-%Y"):
+        try:
+            return datetime.strptime(text, pattern).date().isoformat()
+        except ValueError:
+            continue
+    return text
 
 
 def _status(value: Any) -> Any:
@@ -614,7 +630,7 @@ class FinanceReportProvider:
         # catalogue rows into an export report.
         if entity == "report_finance_revenue_item_export":
             movement_table = next((t for t in ("finance_item_exports", "finance_item_movements", "inventory_movements") if self._exists(t)), None)
-            # Catalog rows are not sales movements. If no durable movement
+            # Catalogue rows are not export movements. If no durable movement
             # ledger exists, truthfully return NO_DATA rather than projecting
             # inventory into an export report.
             if movement_table is None:
@@ -651,6 +667,7 @@ class FinanceReportProvider:
             "ma_vat_pham": ("item_code", "code", "product_code"),
             "vat_pham": ("item_name", "fullname", "name"),
             "ngay_xuat": ("movement_date", "export_date", "created_at"),
+            "trung_tam": ("branch", "center", "center_name", "trung_tam"),
             "khach_hang": ("customer_name", "student_name"),
             "ly_do_xuat": ("reason", "note"),
             "so_luong_xuat": ("quantity", "export_quantity"),
@@ -660,9 +677,20 @@ class FinanceReportProvider:
             "thanh_tien": ("net_amount", "paid_amount", "total_amount", "amount"),
         }
         select = []
+        code_column = next((c for c in aliases["ma_vat_pham"] if c in cols), None)
+        can_join_item_catalogue = (
+            code_column is None
+            and table == "finance_item_exports"
+            and "item_id" in cols
+            and self._has_column("finance_items", "id")
+            and self._has_column("finance_items", "code")
+        )
         for label, candidates in aliases.items():
             source = next((c for c in candidates if c in cols), None)
-            select.append(f"m.{source} AS {label}" if source else f"NULL AS {label}")
+            if label == "ma_vat_pham" and can_join_item_catalogue:
+                select.append("i.code AS ma_vat_pham")
+            else:
+                select.append(f"m.{source} AS {label}" if source else f"NULL AS {label}")
         q = _first(f, "q", "tim_kiem", "nhap_ten_san_pham"); args=[]; where=[]
         searchable = [c for c in ("item_code", "code", "item_name", "fullname", "customer_name") if c in cols]
         if q and searchable:
@@ -670,9 +698,18 @@ class FinanceReportProvider:
         date_col = next((c for c in ("movement_date", "export_date", "created_at") if c in cols), None)
         if date_col:
             start = _first(f, "from_date", "date_from"); end = _first(f, "to_date", "date_to")
-            if start: where.append(f"m.{date_col} >= ?"); args.append(start)
-            if end: where.append(f"m.{date_col} <= ?"); args.append(end)
+            if start: where.append(f"date(m.{date_col}) >= date(?)"); args.append(_iso_date_filter(start))
+            if end: where.append(f"date(m.{date_col}) <= date(?)"); args.append(_iso_date_filter(end))
+        center = _first(f, "branch", "center", "filter_1")
+        if center and _fold(center) not in {"all", "tat ca", "chon trung tam", "centeronline"}:
+            branch_col = next((c for c in aliases["trung_tam"] if c in cols), None)
+            if branch_col is None:
+                return []
+            where.append(f"m.{branch_col} LIKE ?")
+            args.append(f"%{center}%")
         sql = "SELECT " + ",".join(select) + f" FROM {table} m"
+        if can_join_item_catalogue:
+            sql += " LEFT JOIN finance_items i ON m.item_id=i.id"
         if where: sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY m.rowid DESC LIMIT 500"
         return [dict(r) for r in self.db.execute(sql, args).fetchall()]

@@ -103,6 +103,50 @@ class FinanceItemExportTests(unittest.TestCase):
         self.assertEqual(status, 200, item)
         self.assertEqual(item["data"]["quantity"], 10)
 
+    def _seed_report_exports(self) -> None:
+        samples = [
+            ("2026-11-30T09:00:00", "QA Branch A", "A đầu ngày"),
+            ("2026-11-30T23:30:00", "QA Branch A", "A cuối ngày"),
+            ("2026-11-30T23:30:00", "QA Branch B", "B cuối ngày"),
+            ("2026-12-01T00:01:00", "QA Branch A", "A ngày sau"),
+        ]
+        for export_date, branch, customer_name in samples:
+            status, payload = self.admin.request("POST", "/api/finance/item-exports", {
+                "export_date": export_date, "reason": "QA report filter", "item_id": self.item_id,
+                "quantity": 1, "unit_price": 20000, "customer_name": customer_name, "branch": branch,
+            })
+            self.assertEqual(status, 201, payload)
+
+    def _report_export_rows(self, **filters: str) -> list[dict]:
+        query = urlencode({"route": "/report/finance/revenue_item/export", **filters})
+        status, payload = self.admin.request("GET", f"/api/reports/run?{query}")
+        self.assertEqual(status, 200, payload)
+        return payload["data"]["rows"]
+
+    def test_export_report_filters_by_center(self) -> None:
+        self._seed_report_exports()
+        rows = self._report_export_rows(filter_1="QA Branch A")
+        self.assertEqual({row["khach_hang"] for row in rows}, {"A đầu ngày", "A cuối ngày", "A ngày sau"})
+
+    def test_export_report_end_date_includes_late_same_day_rows(self) -> None:
+        self._seed_report_exports()
+        rows = self._report_export_rows(from_date="2026-11-30", to_date="2026-11-30")
+        self.assertEqual({row["khach_hang"] for row in rows}, {"A đầu ngày", "A cuối ngày", "B cuối ngày"})
+
+    def test_export_report_accepts_vietnamese_date_filter_format(self) -> None:
+        self._seed_report_exports()
+        expected = {"A đầu ngày", "A cuối ngày", "B cuối ngày"}
+        for date_value in ("30/11/2026", "30-11-2026"):
+            with self.subTest(date_value=date_value):
+                rows = self._report_export_rows(from_date=date_value, to_date=date_value)
+                self.assertEqual({row["khach_hang"] for row in rows}, expected)
+
+    def test_export_report_projects_item_code_from_catalogue(self) -> None:
+        self._seed_report_exports()
+        rows = self._report_export_rows(filter_1="QA Branch A")
+        self.assertTrue(rows)
+        self.assertTrue(all(row["ma_vat_pham"] == "EXPORT-ITEM" for row in rows))
+
 
 if __name__ == "__main__":
     unittest.main()
