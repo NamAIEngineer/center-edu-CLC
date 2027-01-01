@@ -65,6 +65,8 @@ test('unproven routes keep all API rows and preserve no-footer semantics', () =>
   const html = createReportTable({ columns, rows: source });
   assert.equal((html.match(/<td>/g) || []).length, 100);
   assert.doesNotMatch(html, /data-report-table-footer|<select/);
+  assert.match(html, /aria-describedby="report-table-scroll-hint-/);
+  assert.match(html, /data-report-scroll-hint/);
   assert.equal(reportPageSizes([{ name: 'status', options: ['10', '20'] }]).observed, false);
   assert.equal(source.length, 100);
 });

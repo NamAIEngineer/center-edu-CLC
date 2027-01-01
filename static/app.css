@@ -267,6 +267,7 @@ select[multiple] option:checked{background:linear-gradient(0deg,#e8f6fc,#e8f6fc)
 #screen .report-table-container{min-width:0;width:100%;max-width:100%}
 #screen .report-table-scroll{min-width:0;width:100%;max-width:100%;overflow-x:auto}
 #screen .report-table-scroll table{min-width:100%;width:max-content}
+#screen .report-table-scroll-hint{margin:6px 0 0;color:var(--muted);font-size:12px;line-height:1.4}
 #screen .report-table-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 0;font-size:12px}
 #screen .report-pagination{display:inline-flex;gap:4px;align-items:center}
 #screen .report-pagination button{min-width:28px;padding:5px 8px;border-radius:50%}

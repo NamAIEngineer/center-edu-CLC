@@ -165,6 +165,12 @@ class FinanceReportProvider:
             f"SELECT 1 FROM pragma_table_info(?) WHERE name=?", (table, column)
         ).fetchone())
 
+    def has_persistent_source(self, entity: str) -> bool:
+        """Whether an empty report result belongs to an installed local source."""
+        source_tables = {"report_finance_reserve": "finance_reserves"}
+        table = source_tables.get(entity)
+        return bool(table and self._exists(table))
+
     def _dates(self, filters: Mapping[str, Any], column: str) -> tuple[list[str], list[Any]]:
         clauses: list[str] = []
         params: list[Any] = []
@@ -715,17 +721,97 @@ class FinanceReportProvider:
         return [dict(r) for r in self.db.execute(sql, args).fetchall()]
 
     def _reserves(self, f: Mapping[str, Any]) -> list[dict[str, Any]]:
-        if not self._exists("finance_reserves"): return []
-        q = _first(f, "q", "tim_trong_bang"); query = "SELECT student_name,reserve_date,amount_or_days,contract_code,course_name,status,created_by FROM finance_reserves"; params=[]
-        clauses = []
-        if q: clauses.extend(["reserve_code LIKE ?", "student_name LIKE ?", "course_name LIKE ?"]); params.extend([f"%{q}%"] * 3)
+        if not self._exists("finance_reserves"):
+            return []
+
+        # Reserve reports use their own columns and center filter. Keep the
+        # source vocabulary here instead of relying on generic report aliases.
+        # The persisted reserve model does not contain attendance counts or a
+        # reserve-expiry date, so those observed columns stay explicitly empty.
+        joins: list[str] = []
+        center_expression = "NULL"
+        has_contract_scope = (
+            self._exists("finance_contracts")
+            and self._has_column("finance_contracts", "contract_code")
+            and self._exists("bm_entity_scopes")
+            and all(self._has_column("bm_entity_scopes", key) for key in ("entity", "entity_id", "branch_id"))
+            and self._exists("bm_branches")
+            and all(self._has_column("bm_branches", key) for key in ("id", "name"))
+        )
+        if has_contract_scope:
+            joins.append("LEFT JOIN finance_contracts fc ON fc.contract_code=r.contract_code")
+            if self._has_column("finance_contracts", "student_id"):
+                joins.append(
+                    "LEFT JOIN bm_entity_scopes student_scope "
+                    "ON student_scope.entity='student' AND student_scope.entity_id=fc.student_id"
+                )
+                student_branch = "student_scope.branch_id"
+            else:
+                student_branch = "NULL"
+            if self._has_column("finance_contracts", "class_id"):
+                joins.append(
+                    "LEFT JOIN bm_entity_scopes class_scope "
+                    "ON class_scope.entity='class' AND class_scope.entity_id=fc.class_id"
+                )
+                class_branch = "class_scope.branch_id"
+            else:
+                class_branch = "NULL"
+            joins.append(
+                f"LEFT JOIN bm_branches reserve_branch "
+                f"ON reserve_branch.id=COALESCE({student_branch},{class_branch})"
+            )
+            if self._exists("bm_tenants") and self._has_column("bm_tenants", "name") and self._has_column("bm_branches", "tenant_id"):
+                joins.append("LEFT JOIN bm_tenants reserve_tenant ON reserve_tenant.id=reserve_branch.tenant_id")
+                center_expression = "COALESCE(NULLIF(reserve_branch.name,''),NULLIF(reserve_tenant.name,''))"
+            else:
+                center_expression = "NULLIF(reserve_branch.name,'')"
+
+        params: list[Any] = []
+        clauses: list[str] = []
+        query_text = str(_first(f, "q", "tim_trong_bang")).strip()
+        if query_text:
+            search_columns = ["r.reserve_code", "r.student_name", "r.course_name", "r.contract_code", "r.status"]
+            clauses.append("(" + " OR ".join(f"{column} LIKE ?" for column in search_columns) + ")")
+            params.extend([f"%{query_text}%"] * len(search_columns))
+
         start = _first(f, "from_date", "date_from")
         end = _first(f, "to_date", "date_to")
-        if start: clauses.append("reserve_date >= ?"); params.append(start)
-        if end: clauses.append("reserve_date <= ?"); params.append(end)
-        if clauses: query += " WHERE " + " OR ".join(clauses)
-        query += " ORDER BY reserve_date DESC,id DESC LIMIT 500"
-        return [_vi_status_row(row) for row in self.db.execute(query, params).fetchall()]
+        if start:
+            clauses.append("date(r.reserve_date) >= date(?)")
+            params.append(_iso_date_filter(start))
+        if end:
+            clauses.append("date(r.reserve_date) <= date(?)")
+            params.append(_iso_date_filter(end))
+
+        status = str(_first(f, "status", "filter_2")).strip()
+        if status and _fold(status) not in {"all", "tat ca", "chon trang thai", "select status"}:
+            # Only filter values that identify persisted reserve statuses.
+            # Demo categories such as "Hết hạn" have no corresponding field
+            # in the local reserve schema and therefore return no rows rather
+            # than silently showing an unfiltered report.
+            clauses.append("r.status = ?")
+            params.append(status)
+
+        center = str(_first(f, "branch", "center", "filter_1")).strip()
+        if center and _fold(center) not in {"all", "tat ca", "chon trung tam", "select center"}:
+            if not has_contract_scope:
+                return []
+            clauses.append(f"{center_expression} = ? COLLATE NOCASE")
+            params.append(center)
+
+        query = (
+            "SELECT "
+            f"{center_expression} AS trung_tam, "
+            "r.student_name AS ten_hoc_vien, r.reserve_date AS ngay_bao_luu, "
+            "r.course_name AS khoa_hoc, NULL AS so_buoi_a_hoc, NULL AS so_buoi_ang_ky, "
+            "r.amount_or_days AS so_tien_so_buoi_bao_luu, NULL AS ngay_het_han, "
+            "r.status AS trang_thai, '' AS cong_cu "
+            "FROM finance_reserves r " + " ".join(joins)
+        )
+        if clauses:
+            query += " WHERE " + " AND ".join(clauses)
+        query += " ORDER BY r.reserve_date DESC,r.id DESC LIMIT 500"
+        return [dict(row) for row in self.db.execute(query, params).fetchall()]
 
     def _item_exports_deleted(self, f: Mapping[str, Any]) -> list[dict[str, Any]]:
         if not self._exists("finance_item_exports"):

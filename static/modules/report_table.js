@@ -3,6 +3,19 @@
  * include grouped/subrows and cannot establish a default page size.
  */
 const escapeText = value => String(value ?? '').replace(/[&<>\'"]/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#39;', '"': '&quot;' }[char]));
+let nextScrollHintId = 0;
+let reportScrollResizeBound = false;
+
+function syncReportScrollHint(root) {
+  const region = root?.querySelector?.('.report-table-scroll');
+  const hint = root?.querySelector?.('[data-report-scroll-hint]');
+  if (!region || !hint) return;
+  hint.hidden = region.scrollWidth <= region.clientWidth + 1;
+}
+
+function syncAllReportScrollHints() {
+  document.querySelectorAll('[data-report-table]').forEach(syncReportScrollHint);
+}
 
 export function reportPageSizes(filters = []) {
   const filter = filters.find(item => /length|page.?size|số bản ghi|hiển thị.*bản ghi/i.test(`${item?.name || ''} ${item?.label || ''} ${item?.placeholder || ''}`));
@@ -64,7 +77,8 @@ export function createReportTable(options) {
   const tablePagination = paginationOptions(pageSizes, pagination);
   const initial = paginateReportRows(rows, 1, tablePagination.initialPageSize);
   const head = columns.map(column => `<th scope="col">${header ? header(column) : escapeText(column.label || column.key || '')}</th>`).join('');
-  return `<div class="report-table-container" data-report-table><div class="table-wrap report-table-scroll" tabindex="0" role="region" aria-label="Bảng báo cáo"><table><thead><tr>${head}</tr></thead><tbody data-report-table-body>${bodyMarkup(initial, { ...options, columns })}</tbody></table></div>${tablePagination.enabled ? `<div class="report-table-footer" data-report-table-footer>${footerMarkup(initial)}</div>` : ''}</div>`;
+  const hintId = `report-table-scroll-hint-${++nextScrollHintId}`;
+  return `<div class="report-table-container" data-report-table><div class="table-wrap report-table-scroll" tabindex="0" role="region" aria-label="Bảng báo cáo" aria-describedby="${hintId}"><table><thead><tr>${head}</tr></thead><tbody data-report-table-body>${bodyMarkup(initial, { ...options, columns })}</tbody></table></div><p class="report-table-scroll-hint" data-report-scroll-hint id="${hintId}" hidden>Cuộn ngang để xem đầy đủ các cột</p>${tablePagination.enabled ? `<div class="report-table-footer" data-report-table-footer>${footerMarkup(initial)}</div>` : ''}</div>`;
 }
 
 export function mountReportTable(root, options = {}) {
@@ -85,6 +99,7 @@ export function mountReportTable(root, options = {}) {
     root.querySelector('[data-report-table-body]').innerHTML = bodyMarkup(result, { ...options, columns });
     const footer = root.querySelector('[data-report-table-footer]');
     if (footer) footer.innerHTML = footerMarkup(result);
+    syncReportScrollHint(root);
   };
   root.addEventListener('click', event => {
     const control = event.target.closest?.('[data-report-page-action],button[data-report-page]');
@@ -92,6 +107,10 @@ export function mountReportTable(root, options = {}) {
     state.page = control.dataset.reportPage ? Number(control.dataset.reportPage) : state.page + (control.dataset.reportPageAction === 'next' ? 1 : -1);
     render();
   });
+  if (!reportScrollResizeBound && typeof window !== 'undefined') {
+    reportScrollResizeBound = true;
+    window.addEventListener('resize', syncAllReportScrollHints, { passive: true });
+  }
   // Delegate through the stable screen: existing route repair passes replace selects.
   screen?.addEventListener('change', event => {
     const control = event.target;
