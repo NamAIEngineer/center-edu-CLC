@@ -17,6 +17,27 @@ const expectedTail = [
   'Số buổi đăng ký (khởi tạo ban đầu, không hợp đồng)',
   'Ngày đăng ký học',
 ];
+async function captureAfterRouteSettles(targetPage, filename) {
+  if (!captureDir) return;
+  await targetPage.waitForTimeout(280);
+  await targetPage.waitForFunction(() => {
+    const screen = document.querySelector('#screen');
+    return !screen || (!screen.classList.contains('route-content-enter')
+      && screen.getAnimations().every(animation => animation.playState === 'finished' || animation.playState === 'idle'));
+  }, null, { timeout: 3000 });
+  await targetPage.screenshot({ path: join(captureDir, filename), fullPage: true });
+}
+function csvColumnCount(line) {
+  let count = 1;
+  let quoted = false;
+  for (let index = 0; index < line.length; index += 1) {
+    if (line[index] === '"') {
+      if (quoted && line[index + 1] === '"') index += 1;
+      else quoted = !quoted;
+    } else if (line[index] === ',' && !quoted) count += 1;
+  }
+  return count;
+}
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
 page.setDefaultTimeout(10000);
@@ -29,18 +50,17 @@ try {
   await page.evaluate(() => navigate('/report/finance/debt'));
   await page.locator('#screen [data-report-table] thead th').first().waitFor();
   const headers = (await page.locator('#screen [data-report-table] thead th').allTextContents()).map(text => text.trim());
-  assert.equal(headers.length, 36);
+  assert.equal(headers.length, 39);
   assert.deepEqual(headers.slice(-4), expectedTail);
   await page.locator('#request-feedback').waitFor({ state: 'hidden' });
 
   const response = await page.request.get(`${base}/api/reports/export?route=%2Freport%2Ffinance%2Fdebt`);
   assert.equal(response.status(), 200);
   const csvHeader = (await response.text()).split(/\r?\n/)[0];
+  assert.equal(csvColumnCount(csvHeader), 39, 'the debt CSV uses the same 39 columns as the table');
   for (const label of expectedTail) assert.ok(csvHeader.includes(label), `CSV is missing ${label}`);
-  if (captureDir) {
-    mkdirSync(captureDir, { recursive: true });
-    await page.screenshot({ path: join(captureDir, 'easyup-debt-report-desktop-20261229.png'), fullPage: true });
-  }
+  if (captureDir) mkdirSync(captureDir, { recursive: true });
+  await captureAfterRouteSettles(page, 'easyup-debt-report-desktop.png');
 
   const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mobilePage = await mobileContext.newPage();
@@ -63,9 +83,7 @@ try {
   const debtFilterCount = await disclosure.locator('.finance-report-filter-fields input, .finance-report-filter-fields select').count();
   assert.ok(debtFilterCount >= 10, `the debt route should retain its full filter set (${debtFilterCount})`);
   assert.ok((await summary.innerText()).includes(`${debtFilterCount} tiêu chí`));
-  if (captureDir) {
-    await mobilePage.screenshot({ path: join(captureDir, 'easyup-debt-report-mobile-collapsed-20261229.png'), fullPage: true });
-  }
+  await captureAfterRouteSettles(mobilePage, 'easyup-debt-report-mobile-collapsed.png');
   await summary.focus();
   await mobilePage.keyboard.press('Enter');
   assert.equal(await disclosure.evaluate(element => element.open), true, 'the filter can be expanded with the keyboard');
@@ -77,9 +95,7 @@ try {
     const details = document.querySelector('#screen [data-finance-filter-disclosure]');
     return details?.open && /1 đang dùng/.test(details.querySelector('[data-finance-filter-count]')?.textContent || '');
   });
-  if (captureDir) {
-    await mobilePage.screenshot({ path: join(captureDir, 'easyup-debt-report-mobile-active-filter-20261229.png'), fullPage: true });
-  }
+  await captureAfterRouteSettles(mobilePage, 'easyup-debt-report-mobile-filter-open.png');
   const expandedOverflow = await mobilePage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.equal(expandedOverflow, 0, 'expanding the long filter must keep page-level overflow at zero');
   for (const [width, expectedColumns] of [[390, 1], [768, 2], [1024, 4], [1280, 6]]) {
@@ -97,16 +113,32 @@ try {
   const studentDisclosure = mobilePage.locator('#screen [data-finance-filter-disclosure]');
   assert.equal(await studentDisclosure.count(), 1, 'student-finance uses the same long-filter disclosure');
   assert.equal(await studentDisclosure.evaluate(element => element.open), false);
+  await captureAfterRouteSettles(mobilePage, 'easyup-student-finance-mobile-collapsed.png');
   const studentFilterCount = await studentDisclosure.locator('.finance-report-filter-fields input, .finance-report-filter-fields select').count();
   assert.ok(studentFilterCount >= 10, `student-finance should retain its full filter set (${studentFilterCount})`);
   await studentDisclosure.locator('summary').click();
   assert.equal(await studentDisclosure.locator('.finance-report-filter-fields input:visible, .finance-report-filter-fields select:visible').count(), studentFilterCount);
+  await captureAfterRouteSettles(mobilePage, 'easyup-student-finance-mobile-filter-open.png');
   await mobilePage.emulateMedia({ reducedMotion: 'reduce' });
   const chevronTransition = await studentDisclosure.locator('.finance-report-filter-chevron').evaluate(element => getComputedStyle(element).transitionDuration);
   const transitionSeconds = Math.max(...chevronTransition.split(',').map(value => Number.parseFloat(value) || 0));
   assert.ok(transitionSeconds <= 0.00001, 'filter disclosure motion stays at or below the app-wide 0.01ms reduced-motion limit');
   await mobileContext.close();
-  console.log('PASS finance debt: 36 UI columns, four CSV tail headers, and mobile filter disclosure works on debt and student finance');
+
+  await page.evaluate(() => navigate('/report/finance/student_finance'));
+  await page.locator('#screen [data-report-table] thead th').first().waitFor();
+  const studentFinanceHeaders = (await page.locator('#screen [data-report-table] thead th').allTextContents()).map(text => text.trim());
+  assert.equal(studentFinanceHeaders.length, 42);
+  assert.deepEqual(studentFinanceHeaders.slice(8, 15), [
+    'Đã Đóng', 'Chờ duyệt', 'Số tiền phải thu', 'Còn nợ', 'Nợ xấu', 'Thu dư', 'Gói học phí',
+  ]);
+  assert.deepEqual(studentFinanceHeaders.slice(-4), ['Học nợ', 'Ví CO', 'Tiến độ học', 'Trạng thái học phí']);
+  const studentCsvResponse = await page.request.get(`${base}/api/reports/export?route=%2Freport%2Ffinance%2Fstudent_finance`);
+  assert.equal(studentCsvResponse.status(), 200);
+  const studentCsvHeader = (await studentCsvResponse.text()).split(/\r?\n/)[0];
+  assert.equal(csvColumnCount(studentCsvHeader), 42, 'the student-finance CSV uses the same 42 columns as the table');
+  await captureAfterRouteSettles(page, 'easyup-student-finance-desktop.png');
+  console.log('PASS finance reports: 39 debt columns, 42 student-finance columns, CSV headers, and mobile filter disclosure');
 } finally {
   await browser.close();
 }

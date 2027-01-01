@@ -520,6 +520,20 @@ class FinanceReportProvider:
 
     def _student_finance(self, f: Mapping[str, Any]) -> list[dict[str, Any]]:
         rows = self._contracts(f, summary_source=True)
+        bills_support_pending_amount = (
+            self._exists("finance_bills")
+            and all(self._has_column("finance_bills", name) for name in ("contract_code", "confirmation_status", "payment_amount"))
+        )
+        pending_amounts: dict[str, float] = {}
+        if bills_support_pending_amount:
+            pending_amounts = {
+                str(row["contract_code"]): _num(row["pending_amount"])
+                for row in self.db.execute(
+                    "SELECT contract_code,COALESCE(SUM(payment_amount),0) AS pending_amount "
+                    "FROM finance_bills WHERE confirmation_status='PENDING' "
+                    "AND contract_code IS NOT NULL AND contract_code<>'' GROUP BY contract_code"
+                ).fetchall()
+            }
         student_ids = sorted({int(row["student_id"]) for row in rows if row.get("student_id") is not None})
         if student_ids:
             marks = ",".join("?" for _ in student_ids)
@@ -569,6 +583,10 @@ class FinanceReportProvider:
                 })
         for row in rows:
             row.update({"full_name": row.get("student_name"), "payment_amount": row.get("paid_amount"), "amount_due": row.get("total_amount"), "course_name": row.get("package_name")})
+            row["pending_approval_amount"] = (
+                pending_amounts.get(str(row.get("contract_code") or ""), 0)
+                if bills_support_pending_amount else None
+            )
         return rows
 
     def query_report_summary(self, *, entity: str, filters: Mapping[str, Any]) -> Mapping[str, Any] | None:

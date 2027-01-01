@@ -25502,166 +25502,187 @@
           "source_index": 9
         },
         {
+          "label": "Chờ duyệt",
+          "key": "cho_duyet",
+          "observed_label": "Chờ duyệt",
+          "source_status": "OBSERVED",
+          "source_index": 10
+        },
+        {
           "label": "Số tiền phải thu",
           "key": "so_tien_phai_thu",
           "observed_label": "Số tiền phải thu",
-          "source_index": 10
+          "source_index": 11
         },
         {
           "label": "Còn nợ",
           "key": "con_no",
           "observed_label": "Còn nợ",
-          "source_index": 11
+          "source_index": 12
         },
         {
           "label": "Nợ xấu",
           "key": "no_xau",
           "observed_label": "Nợ xấu",
-          "source_index": 12
+          "source_index": 13
+        },
+        {
+          "label": "Thu dư",
+          "key": "thu_du",
+          "observed_label": "Thu dư",
+          "source_status": "OBSERVED",
+          "source_index": 14
         },
         {
           "label": "Gói học phí",
           "key": "goi_hoc_phi",
           "observed_label": "Gói học phí",
-          "source_index": 13
+          "source_index": 15
         },
         {
           "label": "Khóa học",
           "key": "khoa_hoc",
           "observed_label": "Khóa học",
-          "source_index": 14
+          "source_index": 16
         },
         {
           "label": "Số buổi đăng ký",
           "key": "so_buoi_ang_ky",
           "observed_label": "Số buổi đăng ký",
-          "source_index": 15
+          "source_index": 17
         },
         {
           "label": "Lớp học",
           "key": "lop_hoc",
           "observed_label": "Lớp học",
-          "source_index": 16
+          "source_index": 18
         },
         {
           "label": "Ngày bắt đầu",
           "key": "ngay_bat_au",
           "observed_label": "Ngày bắt đầu",
-          "source_index": 17
+          "source_index": 19
         },
         {
           "label": "Ngày kết thúc",
           "key": "ngay_ket_thuc",
           "observed_label": "Ngày kết thúc",
-          "source_index": 18
+          "source_index": 20
         },
         {
           "label": "Trạng thái",
           "key": "trang_thai",
           "observed_label": "Trạng thái",
-          "source_index": 19
+          "source_index": 21
         },
         {
-          "label": "Số tiền bảo lưu (Số tiền/buổi)",
+          "label": "Bảo lưu (số tiền / số buổi)",
           "key": "so_tien_bao_luu_so_tien_buoi",
-          "observed_label": "Số tiền bảo lưu (Số tiền/buổi)",
-          "source_index": 20
+          "observed_label": "Bảo lưu (số tiền / số buổi)",
+          "source_index": 22
         },
         {
           "label": "Hoàn trả",
           "key": "hoan_tra",
           "observed_label": "Hoàn trả",
-          "source_index": 21
+          "source_index": 23
         },
         {
           "label": "Vắng có phép",
           "key": "vang_co_phep",
           "observed_label": "Vắng có phép",
-          "source_index": 22
+          "source_index": 24
         },
         {
           "label": "Vắng không phép",
           "key": "vang_khong_phep",
           "observed_label": "Vắng không phép",
-          "source_index": 23
+          "source_index": 25
         },
         {
           "label": "Đã học",
           "key": "a_hoc",
           "observed_label": "Đã học",
-          "source_index": 24
+          "source_index": 26
         },
         {
           "label": "Chưa học",
           "key": "chua_hoc",
           "observed_label": "Chưa học",
-          "source_index": 25
+          "source_index": 27
         },
         {
           "label": "Học bù",
           "key": "hoc_bu",
           "observed_label": "Học bù",
-          "source_index": 26
+          "source_index": 28
         },
         {
           "label": "Số tiền/buổi",
           "key": "so_tien_buoi",
           "observed_label": "Số tiền/buổi",
-          "source_index": 27
+          "source_index": 29
         },
         {
           "label": "Số tiền đã dùng",
           "key": "so_tien_a_dung",
           "observed_label": "Số tiền đã dùng",
-          "source_index": 28
+          "source_index": 30
         },
         {
           "label": "Chưa dùng",
           "key": "chua_dung",
           "observed_label": "Chưa dùng",
-          "source_index": 29
+          "source_index": 31
+        },
+        {
+          "label": "Học nợ",
+          "key": "hoc_no",
+          "observed_label": "Học nợ",
+          "source_status": "OBSERVED",
+          "source_index": 32
         },
         {
           "label": "Tiến độ học",
           "key": "tien_o_hoc",
           "observed_label": "Tiến độ học",
-          "source_index": 30
+          "source_index": 33
         },
         {
           "label": "Số buổi còn lại",
           "key": "so_buoi_con_lai",
           "observed_label": "Số buổi còn lại",
-          "source_index": 31
+          "source_index": 34
         },
         {
           "label": "Trạng thái học phí Tất cả Còn phí Hết phí",
           "key": "trang_thai_hoc_phi_tat_ca_con_phi_het_phi",
           "observed_label": "Trạng thái học phí Tất cả Còn phí Hết phí",
-          "source_index": 32
+          "source_index": 35
         },
         {
           "label": "Số buổi đã học",
           "key": "so_buoi_a_hoc",
           "observed_label": "Số buổi đã học",
-          "source_index": 33
+          "source_index": 36
         },
         {
           "label": "Số buổi ghi danh không hợp đồng",
           "key": "so_buoi_ghi_danh_khong_hop_ong",
           "observed_label": "Số buổi ghi danh không hợp đồng",
-          "source_index": 34
+          "source_index": 37
         },
         {
           "label": "Số buổi đăng ký (khởi tạo ban đầu, không hợp đồng)",
           "key": "so_buoi_ang_ky_khoi_tao_ban_au_khong_hop_ong",
           "observed_label": "Số buổi đăng ký (khởi tạo ban đầu, không hợp đồng)",
-          "source_index": 35
+          "source_index": 38
         },
         {
           "label": "Ngày đăng ký học",
           "key": "ngay_ang_ky_hoc",
           "observed_label": "Ngày đăng ký học",
-          "source_index": 36
+          "source_index": 39
         }
       ],
       "filters": [
@@ -26067,184 +26088,205 @@
           "source_index": 9
         },
         {
+          "label": "Chờ duyệt",
+          "key": "cho_duyet",
+          "observed_label": "Chờ duyệt",
+          "source_status": "OBSERVED",
+          "source_index": 10
+        },
+        {
           "label": "Số tiền phải thu",
           "key": "so_tien_phai_thu",
           "observed_label": "Số tiền phải thu",
-          "source_index": 10
+          "source_index": 11
         },
         {
           "label": "Còn nợ",
           "key": "con_no",
           "observed_label": "Còn nợ",
-          "source_index": 11
+          "source_index": 12
         },
         {
           "label": "Nợ xấu",
           "key": "no_xau",
           "observed_label": "Nợ xấu",
-          "source_index": 12
+          "source_index": 13
+        },
+        {
+          "label": "Thu dư",
+          "key": "thu_du",
+          "observed_label": "Thu dư",
+          "source_status": "OBSERVED",
+          "source_index": 14
         },
         {
           "label": "Gói học phí",
           "key": "goi_hoc_phi",
           "observed_label": "Gói học phí",
-          "source_index": 13
+          "source_index": 15
         },
         {
           "label": "Khóa học",
           "key": "khoa_hoc",
           "observed_label": "Khóa học",
-          "source_index": 14
+          "source_index": 16
         },
         {
           "label": "Số buổi đăng ký",
           "key": "so_buoi_ang_ky",
           "observed_label": "Số buổi đăng ký",
-          "source_index": 15
+          "source_index": 17
         },
         {
           "label": "Lớp học",
           "key": "lop_hoc",
           "observed_label": "Lớp học",
-          "source_index": 16
+          "source_index": 18
         },
         {
           "label": "Ngày bắt đầu",
           "key": "ngay_bat_au",
           "observed_label": "Ngày bắt đầu",
-          "source_index": 17
+          "source_index": 19
         },
         {
           "label": "Ngày kết thúc",
           "key": "ngay_ket_thuc",
           "observed_label": "Ngày kết thúc",
-          "source_index": 18
+          "source_index": 20
         },
         {
           "label": "Trạng thái",
           "key": "trang_thai",
           "observed_label": "Trạng thái",
-          "source_index": 19
+          "source_index": 21
         },
         {
           "label": "Bảo lưu/Chuyển nhượng",
           "key": "bao_luu_chuyen_nhuong",
           "observed_label": "Bảo lưu/Chuyển nhượng",
-          "source_index": 20
+          "source_index": 22
         },
         {
           "label": "Mã bảo lưu",
           "key": "ma_bao_luu",
           "observed_label": "Mã bảo lưu",
-          "source_index": 21
+          "source_index": 23
         },
         {
           "label": "Số tiền bảo lưu",
           "key": "so_tien_bao_luu",
           "observed_label": "Số tiền bảo lưu",
-          "source_index": 22
+          "source_index": 24
         },
         {
           "label": "Mã hoàn trả",
           "key": "ma_hoan_tra",
           "observed_label": "Mã hoàn trả",
-          "source_index": 23
+          "source_index": 25
         },
         {
           "label": "Số tiền hoàn trả",
           "key": "so_tien_hoan_tra",
           "observed_label": "Số tiền hoàn trả",
-          "source_index": 24
+          "source_index": 26
         },
         {
           "label": "Mã chuyển nhượng",
           "key": "ma_chuyen_nhuong",
           "observed_label": "Mã chuyển nhượng",
-          "source_index": 25
+          "source_index": 27
         },
         {
           "label": "Số tiền chuyển nhượng",
           "key": "so_tien_chuyen_nhuong",
           "observed_label": "Số tiền chuyển nhượng",
-          "source_index": 26
+          "source_index": 28
         },
         {
           "label": "Vắng có phép",
           "key": "vang_co_phep",
           "observed_label": "Vắng có phép",
-          "source_index": 27
+          "source_index": 29
         },
         {
           "label": "Vắng không phép",
           "key": "vang_khong_phep",
           "observed_label": "Vắng không phép",
-          "source_index": 28
+          "source_index": 30
         },
         {
           "label": "Số buổi học bù",
           "key": "so_buoi_hoc_bu",
           "observed_label": "Số buổi học bù",
-          "source_index": 29
+          "source_index": 31
         },
         {
           "label": "Số buổi đã học",
           "key": "so_buoi_a_hoc",
           "observed_label": "Số buổi đã học",
-          "source_index": 30
+          "source_index": 32
         },
         {
           "label": "Số buổi chưa học",
           "key": "so_buoi_chua_hoc",
           "observed_label": "Số buổi chưa học",
-          "source_index": 31
+          "source_index": 33
         },
         {
           "label": "Giá tiền trung bình/buổi",
           "key": "gia_tien_trung_binh_buoi",
           "observed_label": "Giá tiền trung bình/buổi",
-          "source_index": 32
+          "source_index": 34
         },
         {
           "label": "Số tiền đã đóng",
           "key": "so_tien_a_ong",
           "observed_label": "Số tiền đã đóng",
-          "source_index": 33
+          "source_index": 35
         },
         {
           "label": "Số tiền đã dùng thực tế",
           "key": "so_tien_a_dung_thuc_te",
           "observed_label": "Số tiền đã dùng thực tế",
-          "source_index": 34
+          "source_index": 36
         },
         {
           "label": "Số tiền đã dùng",
           "key": "so_tien_a_dung",
           "observed_label": "Số tiền đã dùng",
-          "source_index": 35
+          "source_index": 37
         },
         {
           "label": "Số tiền chưa dùng",
           "key": "so_tien_chua_dung",
           "observed_label": "Số tiền chưa dùng",
-          "source_index": 36
+          "source_index": 38
+        },
+        {
+          "label": "Học nợ",
+          "key": "hoc_no",
+          "observed_label": "Học nợ",
+          "source_status": "OBSERVED",
+          "source_index": 39
         },
         {
           "label": "Ví CO",
           "key": "vi_co",
           "observed_label": "Ví CO",
-          "source_index": 37
+          "source_index": 40
         },
         {
           "label": "Tiến độ học",
           "key": "tien_o_hoc",
           "observed_label": "Tiến độ học",
-          "source_index": 38
+          "source_index": 41
         },
         {
           "label": "Trạng thái học phí",
           "key": "trang_thai_hoc_phi",
           "observed_label": "Trạng thái học phí",
-          "source_index": 39
+          "source_index": 42
         }
       ],
       "filters": [

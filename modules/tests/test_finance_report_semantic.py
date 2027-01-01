@@ -80,12 +80,49 @@ class FinanceReportSemanticTests(unittest.TestCase):
             """
         )
         result = ReportEngine(FinanceReportProvider(self.db)).run('/report/finance/debt')
-        self.assertEqual(len(result['columns']), 36)
+        self.assertEqual(len(result['columns']), 39)
         row = result['rows'][0]
         self.assertEqual(row['so_buoi_a_hoc'], 2)
         self.assertEqual(row['so_buoi_ghi_danh_khong_hop_ong'], 4)
         self.assertEqual(row['so_buoi_ang_ky_khoi_tao_ban_au_khong_hop_ong'], 16)
         self.assertEqual(row['ngay_ang_ky_hoc'], '2026-10-20')
+
+    def test_latest_finance_reports_expose_observed_current_demo_columns(self) -> None:
+        engine = ReportEngine(FinanceReportProvider(self.db))
+        debt = engine.run('/report/finance/debt')
+        student_finance = engine.run('/report/finance/student_finance')
+        debt_labels = [column['label'] for column in debt['columns']]
+        student_labels = [column['label'] for column in student_finance['columns']]
+        self.assertEqual(len(debt_labels), 39)
+        self.assertEqual(len(student_labels), 42)
+        self.assertEqual(debt_labels[8:15], [
+            'Đã Đóng', 'Chờ duyệt', 'Số tiền phải thu', 'Còn nợ', 'Nợ xấu', 'Thu dư', 'Gói học phí',
+        ])
+        self.assertIn('Bảo lưu (số tiền / số buổi)', debt_labels)
+        self.assertEqual(student_labels[8:15], [
+            'Đã Đóng', 'Chờ duyệt', 'Số tiền phải thu', 'Còn nợ', 'Nợ xấu', 'Thu dư', 'Gói học phí',
+        ])
+        self.assertEqual(student_labels[-4:], ['Học nợ', 'Ví CO', 'Tiến độ học', 'Trạng thái học phí'])
+
+    def test_debt_report_pending_column_sums_only_pending_invoice_amounts(self) -> None:
+        self.db.executescript(
+            """
+            ALTER TABLE finance_bills ADD COLUMN payment_amount REAL;
+            ALTER TABLE finance_bills ADD COLUMN confirmation_status TEXT NOT NULL DEFAULT 'PENDING';
+            INSERT INTO finance_bills(id,invoice_code,contract_code,invoice_date,created_at,payment_amount,confirmation_status)
+                VALUES (3,'INV-PENDING-1','HD-001','2026-11-04','2026-11-04',125000,'PENDING');
+            INSERT INTO finance_bills(id,invoice_code,contract_code,invoice_date,created_at,payment_amount,confirmation_status)
+                VALUES (4,'INV-PENDING-2','HD-001','2026-11-05','2026-11-05',75000,'PENDING');
+            INSERT INTO finance_bills(id,invoice_code,contract_code,invoice_date,created_at,payment_amount,confirmation_status)
+                VALUES (5,'INV-CONFIRMED','HD-001','2026-11-06','2026-11-06',900000,'CONFIRMED');
+            """
+        )
+        report = ReportEngine(FinanceReportProvider(self.db)).run('/report/finance/debt')
+        row = next(row for row in report['rows'] if row['ma_hop_ong'] == 'HD-001')
+        self.assertEqual(row['cho_duyet'], 200000)
+        # The current local ledger has no authoritative overpayment or
+        # attended-on-credit source; these observed columns must stay unknown.
+        self.assertIsNone(row['thu_du'])
 
     def test_debt_report_keeps_missing_session_sources_unknown(self) -> None:
         row = ReportEngine(FinanceReportProvider(self.db)).run('/report/finance/debt')['rows'][0]

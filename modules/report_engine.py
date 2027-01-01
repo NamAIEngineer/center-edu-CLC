@@ -191,6 +191,7 @@ class ReportEngine:
             "so_tien_phai_thu": ("total_amount", "amount_due"),
             "da_ong": ("paid_amount",),
             "a_ong": ("paid_amount",),
+            "cho_duyet": ("pending_approval_amount",),
             "ma_hop_ong": ("contract_code",),
             "hoa_on": ("invoice_code",),
             "ma_hoa_on": ("invoice_code",),
