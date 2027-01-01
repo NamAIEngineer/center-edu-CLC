@@ -77,6 +77,8 @@ CONTRACT_STATUS_ALIASES = {
     "expired": "EXPIRED", "hop dong het han": "EXPIRED",
     "cancelled": "CANCELLED", "canceled": "CANCELLED", "huy": "CANCELLED", "da huy": "CANCELLED",
     "completed": "COMPLETED", "hoan thanh": "COMPLETED", "da xong": "COMPLETED",
+    "transferred": "TRANSFERRED", "chuyen nhuong": "TRANSFERRED",
+    "refunded": "REFUNDED", "hoan tra": "REFUNDED",
 }
 
 
@@ -478,33 +480,98 @@ class FinanceReportProvider:
     def _contracts(self, f: Mapping[str, Any], *, limit: int | None = 500, summary_source: bool = False) -> list[dict[str, Any]]:
         if not self._exists("finance_contracts"): return []
         clauses, params = [], []
-        q = _first(f, "q", "ten_khach_hang", "ma_hop_dong")
+        q = _first(f, "q", "tim_trong_bang", "ten_khach_hang", "ma_hop_dong")
         has_students = self._exists("students")
         has_classes = self._exists("classes")
         has_users = self._exists("users")
+        has_bill_search = (
+            self._exists("finance_bills")
+            and self._has_column("finance_bills", "contract_code")
+            and self._has_column("finance_bills", "invoice_code")
+        )
         if q and "chon" not in _fold(q):
             search = ["c.contract_code LIKE ?", "c.package_name LIKE ?"]
             if has_students:
                 search.insert(1, "COALESCE(s.full_name,'') LIKE ?")
+            if has_bill_search:
+                search.append(
+                    "EXISTS (SELECT 1 FROM finance_bills bill_search "
+                    "WHERE bill_search.contract_code=c.contract_code "
+                    "AND bill_search.invoice_code LIKE ?)"
+                )
             clauses.append("(" + " OR ".join(search) + ")"); params.extend([f"%{q}%"] * len(search))
-        start = _first(f, "from_date", "from_date_2", "from_date_bill")
-        end = _first(f, "to_date", "to_date_2", "to_date_bill")
-        if start: clauses.append("c.created_date >= ?"); params.append(start)
-        if end: clauses.append("c.created_date <= ?"); params.append(end)
+        start = _first(f, "from_date", "from_date_2")
+        end = _first(f, "to_date", "to_date_2")
+        if start:
+            clauses.append("date(c.created_date) >= date(?)")
+            params.append(_iso_date_filter(start))
+        if end:
+            clauses.append("date(c.created_date) <= date(?)")
+            params.append(_iso_date_filter(end))
         expiry_start = _first(f, "from_date_expired_date", "expiry_from")
         expiry_end = _first(f, "to_date_expired_date", "expiry_to")
-        if expiry_start: clauses.append("c.expiry_date >= ?"); params.append(expiry_start)
-        if expiry_end: clauses.append("c.expiry_date <= ?"); params.append(expiry_end)
+        if expiry_start:
+            clauses.append("date(c.expiry_date) >= date(?)")
+            params.append(_iso_date_filter(expiry_start))
+        if expiry_end:
+            clauses.append("date(c.expiry_date) <= date(?)")
+            params.append(_iso_date_filter(expiry_end))
+        bill_start = _first(f, "from_date_bill")
+        bill_end = _first(f, "to_date_bill")
+        bill_date_columns: list[str] = []
+        bill_date_filters: list[tuple[str, str]] = []
+        projection_params: list[Any] = []
+        if bill_start or bill_end:
+            if not self._exists("finance_bills") or not self._has_column("finance_bills", "contract_code"):
+                return []
+            bill_date_columns = [
+                name for name in ("invoice_date", "created_at")
+                if self._has_column("finance_bills", name)
+            ]
+            if not bill_date_columns:
+                return []
+            if bill_start:
+                bill_date_filters.append((">=", _iso_date_filter(bill_start)))
+            if bill_end:
+                bill_date_filters.append(("<=", _iso_date_filter(bill_end)))
+
+            def bill_date_expression(alias: str) -> str:
+                if len(bill_date_columns) == 2:
+                    return f"COALESCE(NULLIF({alias}.invoice_date,''),{alias}.created_at)"
+                return f"{alias}.{bill_date_columns[0]}"
+
+            def bill_date_predicate(alias: str) -> tuple[str, list[str]]:
+                expression = bill_date_expression(alias)
+                return (
+                    " AND ".join(f"date({expression}) {operator} date(?)" for operator, _ in bill_date_filters),
+                    [value for _, value in bill_date_filters],
+                )
+
+            bill_filter_predicate, bill_params = bill_date_predicate("bill_filter")
+            bill_clauses = ["bill_filter.contract_code=c.contract_code"]
+            bill_clauses.append(bill_filter_predicate)
+            clauses.append(
+                "EXISTS (SELECT 1 FROM finance_bills bill_filter WHERE "
+                + " AND ".join(bill_clauses)
+                + ")"
+            )
+            params.extend(bill_params)
         status = _first(f, "payment_status", "filter_2")
-        if status and _fold(status) not in {"all", "tất cả", "tat ca", "chon trang thai", "chọn trạng thái"}:
+        if status and _fold(status) not in {
+            "all", "tất cả", "tat ca", "chon trang thai", "chọn trạng thái", "thanh toán", "thanh toan",
+        }:
             stored_payment_status = _canonical_status(status, PAYMENT_STATUS_ALIASES)
             if stored_payment_status not in {"PENDING", "PARTIAL", "PAID", "OVERDUE"}:
                 return []
             clauses.append("c.payment_status=?"); params.append(stored_payment_status)
         contract_status = _first(f, "contract_status", "filter_3")
-        if contract_status and _fold(contract_status) not in {"all", "tất cả", "tat ca", "chon trang thai", "chọn trạng thái"}:
+        if contract_status and _fold(contract_status) not in {
+            "all", "tất cả", "tat ca", "chon trang thai", "chọn trạng thái",
+            "chon trang thai hoc phi", "chọn trạng thái học phí",
+            "tat ca trang thai hoc phi", "tất cả trạng thái học phí",
+        }:
             stored_contract_status = _canonical_status(contract_status, CONTRACT_STATUS_ALIASES)
-            if stored_contract_status not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED"}:
+            if stored_contract_status not in {"ACTIVE", "EXPIRED", "CANCELLED", "COMPLETED", "REFUNDED", "TRANSFERRED"}:
                 return []
             clauses.append("c.contract_status=?"); params.append(stored_contract_status)
         # The student-finance reports include invoice code.  It is a bill
@@ -514,8 +581,20 @@ class FinanceReportProvider:
         # into the invoice column.
         invoice_column = "NULL AS invoice_code"
         if self._exists("finance_bills") and self._has_column("finance_bills", "invoice_code") and self._has_column("finance_bills", "contract_code"):
-            bill_order = "COALESCE(b.invoice_date,b.created_at)" if self._has_column("finance_bills", "invoice_date") and self._has_column("finance_bills", "created_at") else "b.rowid"
-            invoice_column = f"(SELECT b.invoice_code FROM finance_bills b WHERE b.contract_code=c.contract_code ORDER BY {bill_order} DESC,b.rowid DESC LIMIT 1) AS invoice_code"
+            if bill_date_filters:
+                bill_order = bill_date_expression("b")
+            elif self._has_column("finance_bills", "invoice_date") and self._has_column("finance_bills", "created_at"):
+                bill_order = "COALESCE(b.invoice_date,b.created_at)"
+            else:
+                bill_order = "b.rowid"
+            invoice_clauses = ["b.contract_code=c.contract_code"]
+            if bill_date_filters:
+                invoice_predicate, projection_params = bill_date_predicate("b")
+                invoice_clauses.append(invoice_predicate)
+            invoice_column = (
+                f"(SELECT b.invoice_code FROM finance_bills b WHERE {' AND '.join(invoice_clauses)} "
+                f"ORDER BY {bill_order} DESC,b.rowid DESC LIMIT 1) AS invoice_code"
+            )
         student_projection = "COALESCE(s.full_name,'') AS student_name" if has_students else "'' AS student_name"
         student_id_projection = "c.student_id AS student_id" if self._has_column("finance_contracts", "student_id") else "NULL AS student_id"
         student_code_projection = "NULL AS student_code"
@@ -538,7 +617,7 @@ class FinanceReportProvider:
         query += " ORDER BY c.created_date DESC,c.id DESC"
         if limit is not None:
             query += f" LIMIT {int(limit)}"
-        return [_vi_status_row(row) for row in self.db.execute(query, params).fetchall()]
+        return [_vi_status_row(row) for row in self.db.execute(query, (*projection_params, *params)).fetchall()]
 
     def _student_finance(self, f: Mapping[str, Any]) -> list[dict[str, Any]]:
         rows = self._contracts(f, summary_source=True)

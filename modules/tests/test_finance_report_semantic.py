@@ -124,6 +124,102 @@ class FinanceReportSemanticTests(unittest.TestCase):
         # attended-on-credit source; these observed columns must stay unknown.
         self.assertIsNone(row['thu_du'])
 
+    def test_invoice_creation_date_filters_use_invoice_date_not_contract_date(self) -> None:
+        self.db.execute(
+            "INSERT INTO finance_contracts VALUES (2, 'HD-002', 'STUDENT', 1, 1, 'TOEIC', "
+            "'2026-12-01', '2027-03-01', 2000000, 500000, 1500000, 'Sale', 1, 'PARTIAL', 'ACTIVE', '')"
+        )
+        self.db.execute(
+            "INSERT INTO finance_bills VALUES (3, 'INV-NOV-30', 'HD-002', '2026-11-30 23:30:00', '2026-11-30 23:30:00')"
+        )
+        rows = list(FinanceReportProvider(self.db).query_report(
+            entity="report_finance_student_finance",
+            filters={"from_date_bill": "30/11/2026", "to_date_bill": "30/11/2026"},
+        ))
+        self.assertEqual([row["contract_code"] for row in rows], ["HD-002"])
+
+    def test_contract_creation_date_filters_accept_vietnamese_calendar_format(self) -> None:
+        self.db.execute(
+            "INSERT INTO finance_contracts VALUES (2, 'HD-002', 'STUDENT', 1, 1, 'TOEIC', "
+            "'2026-12-01', '2027-03-01', 2000000, 500000, 1500000, 'Sale', 1, 'PARTIAL', 'ACTIVE', '')"
+        )
+        rows = list(FinanceReportProvider(self.db).query_report(
+            entity="report_finance_debt",
+            filters={"from_date": "01/12/2026", "to_date": "01/12/2026"},
+        ))
+        self.assertEqual([row["contract_code"] for row in rows], ["HD-002"])
+
+    def test_contract_expiry_date_filters_accept_vietnamese_calendar_format(self) -> None:
+        rows = list(FinanceReportProvider(self.db).query_report(
+            entity="report_finance_debt",
+            filters={"from_date_expired_date": "01/01/2027", "to_date_expired_date": "01/01/2027"},
+        ))
+        self.assertEqual([row["contract_code"] for row in rows], ["HD-001"])
+
+    def test_debt_report_payment_label_is_not_a_payment_status_filter(self) -> None:
+        rows = list(FinanceReportProvider(self.db).query_report(
+            entity="report_finance_debt", filters={"filter_2": "Thanh toán"}
+        ))
+        self.assertEqual([row["contract_code"] for row in rows], ["HD-001"])
+
+    def test_student_finance_default_tuition_status_is_not_a_contract_filter(self) -> None:
+        rows = list(FinanceReportProvider(self.db).query_report(
+            entity="report_finance_student_finance", filters={"filter_3": "Chọn trạng thái học phí"}
+        ))
+        self.assertEqual([row["contract_code"] for row in rows], ["HD-001"])
+
+    def test_student_finance_observed_table_search_filters_contract_rows(self) -> None:
+        self.db.execute(
+            "INSERT INTO finance_contracts VALUES (2, 'HD-002', 'STUDENT', 1, 1, 'TOEIC', "
+            "'2026-12-01', '2027-03-01', 2000000, 500000, 1500000, 'Sale', 1, 'PARTIAL', 'ACTIVE', '')"
+        )
+        rows = list(FinanceReportProvider(self.db).query_report(
+            entity="report_finance_student_finance", filters={"tim_trong_bang": "HD-002"}
+        ))
+        self.assertEqual([row["contract_code"] for row in rows], ["HD-002"])
+
+    def test_student_finance_table_search_matches_invoice_code(self) -> None:
+        rows = list(FinanceReportProvider(self.db).query_report(
+            entity="report_finance_student_finance", filters={"tim_trong_bang": "INV-OLD"}
+        ))
+        self.assertEqual([row["contract_code"] for row in rows], ["HD-001"])
+
+    def test_invoice_date_filter_projects_latest_matching_invoice(self) -> None:
+        rows = list(FinanceReportProvider(self.db).query_report(
+            entity="report_finance_student_finance",
+            filters={"from_date_bill": "02/11/2026", "to_date_bill": "02/11/2026"},
+        ))
+        self.assertEqual([row["invoice_code"] for row in rows], ["INV-OLD"])
+
+    def test_invoice_date_filter_orders_legacy_blank_invoice_date_by_created_at(self) -> None:
+        self.db.execute(
+            "INSERT INTO finance_bills VALUES (3, 'INV-FALLBACK', 'HD-001', '', '2026-11-04 10:00:00')"
+        )
+        rows = list(FinanceReportProvider(self.db).query_report(
+            entity="report_finance_student_finance",
+            filters={"from_date_bill": "02/11/2026", "to_date_bill": "04/11/2026"},
+        ))
+        self.assertEqual([row["invoice_code"] for row in rows], ["INV-FALLBACK"])
+
+    def test_student_finance_filters_supported_transfer_and_refund_states(self) -> None:
+        self.db.execute(
+            "INSERT INTO finance_contracts VALUES (2, 'HD-002', 'STUDENT', 1, 1, 'TOEIC', "
+            "'2026-12-01', '2027-03-01', 2000000, 500000, 1500000, 'Sale', 1, 'PARTIAL', 'TRANSFERRED', '')"
+        )
+        self.db.execute(
+            "INSERT INTO finance_contracts VALUES (3, 'HD-003', 'STUDENT', 1, 1, 'TOEIC', "
+            "'2026-12-02', '2027-03-01', 2000000, 500000, 1500000, 'Sale', 1, 'PARTIAL', 'REFUNDED', '')"
+        )
+        provider = FinanceReportProvider(self.db)
+        transferred = list(provider.query_report(
+            entity="report_finance_student_finance", filters={"filter_3": "Chuyển nhượng"}
+        ))
+        refunded = list(provider.query_report(
+            entity="report_finance_student_finance", filters={"filter_3": "Hoàn trả"}
+        ))
+        self.assertEqual([row["contract_code"] for row in transferred], ["HD-002"])
+        self.assertEqual([row["contract_code"] for row in refunded], ["HD-003"])
+
     def test_debt_report_keeps_missing_session_sources_unknown(self) -> None:
         row = ReportEngine(FinanceReportProvider(self.db)).run('/report/finance/debt')['rows'][0]
         self.assertIsNone(row['so_buoi_a_hoc'])

@@ -27,6 +27,9 @@ async function captureAfterRouteSettles(targetPage, filename) {
   }, null, { timeout: 3000 });
   await targetPage.screenshot({ path: join(captureDir, filename), fullPage: true });
 }
+function reportRow(targetPage, contractCode) {
+  return targetPage.locator('#screen [data-report-table] tbody tr').filter({ hasText: contractCode });
+}
 function csvColumnCount(line) {
   let count = 1;
   let quoted = false;
@@ -47,11 +50,43 @@ try {
   await page.locator('[name=password]').fill(password);
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
+  const fixture = await page.evaluate(async suffix => {
+    const branch = (await CenterEdu.api('/api/branch-manager/branches')).data[0];
+    if (!branch) throw new Error('The disposable report fixture needs a branch');
+    const records = [];
+    for (const [key, contractDate, invoiceDate] of [
+      ['MATCH', '2026-12-01', '2026-11-30'],
+      ['OUTSIDE', '2026-11-30', '2026-12-01'],
+    ]) {
+      const student = (await CenterEdu.api('/api/students', { method: 'POST', body: {
+        student_code: `QA-REPORT-${key}-${suffix}`, full_name: `Học viên báo cáo ${key} ${suffix}`,
+        email: `qa-report-${key}-${suffix}@example.test`, branch_id: branch.id,
+      } })).data;
+      const contractCode = `QA-REPORT-${key}-${suffix}`;
+      await CenterEdu.api('/api/finance/contracts', { method: 'POST', body: {
+        contract_code: contractCode, customer_type: 'STUDENT', student_id: student.id,
+        account_id: student.id, created_date: contractDate, total_amount: 500000,
+        paid_amount: 100000, payment_status: 'PARTIAL', contract_status: 'ACTIVE',
+      } });
+      await CenterEdu.api('/api/finance/bills', { method: 'POST', body: {
+        invoice_code: `INV-${contractCode}`, contract_code: contractCode,
+        customer_type: 'STUDENT', customer_id: student.id, customer_name: student.full_name,
+        invoice_date: invoiceDate, total_amount: 500000, payment_amount: 100000,
+        payment_method: 'cash',
+        lines: [{ description: 'QA invoice line', quantity: 1, unit_price: 500000 }],
+        payments: [{ method: 'cash', amount: 100000 }], due_dates: [],
+      } });
+      records.push(contractCode);
+    }
+    return { matchingContract: records[0], outsideContract: records[1] };
+  }, String(Date.now()));
   await page.evaluate(() => navigate('/report/finance/debt'));
   await page.locator('#screen [data-report-table] thead th').first().waitFor();
   const headers = (await page.locator('#screen [data-report-table] thead th').allTextContents()).map(text => text.trim());
   assert.equal(headers.length, 39);
   assert.deepEqual(headers.slice(-4), expectedTail);
+  await reportRow(page, fixture.matchingContract).waitFor();
+  await reportRow(page, fixture.outsideContract).waitFor();
   await page.locator('#request-feedback').waitFor({ state: 'hidden' });
 
   const response = await page.request.get(`${base}/api/reports/export?route=%2Freport%2Ffinance%2Fdebt`);
@@ -61,6 +96,22 @@ try {
   for (const label of expectedTail) assert.ok(csvHeader.includes(label), `CSV is missing ${label}`);
   if (captureDir) mkdirSync(captureDir, { recursive: true });
   await captureAfterRouteSettles(page, 'easyup-debt-report-desktop.png');
+
+  for (const [name, value] of [['from_date_bill', '30/11/2026'], ['to_date_bill', '30/11/2026']]) {
+    const control = page.locator(`#screen input[name="${name}"]`);
+    await control.fill(value);
+    await control.press('Tab');
+    await reportRow(page, fixture.matchingContract).waitFor();
+  }
+  await reportRow(page, fixture.outsideContract).waitFor({ state: 'detached' });
+  await captureAfterRouteSettles(page, 'easyup-debt-report-invoice-date-filtered-desktop.png');
+  const exportHref = await page.locator('#screen .report-export').getAttribute('data-export-href');
+  assert.ok(exportHref, 'the filtered finance report must expose its current CSV export URL');
+  const filteredCsv = await page.request.get(new URL(exportHref, base).toString());
+  assert.equal(filteredCsv.status(), 200);
+  const csvText = await filteredCsv.text();
+  assert.ok(csvText.includes(fixture.matchingContract), 'filtered CSV should contain the invoice-date match');
+  assert.ok(!csvText.includes(fixture.outsideContract), 'filtered CSV should exclude the other invoice date');
 
   const mobileContext = await browser.newContext({ viewport: { width: 390, height: 844 } });
   const mobilePage = await mobileContext.newPage();
@@ -89,7 +140,9 @@ try {
   assert.equal(await disclosure.evaluate(element => element.open), true, 'the filter can be expanded with the keyboard');
   assert.equal(await disclosure.locator('.finance-report-filter-fields input:visible, .finance-report-filter-fields select:visible').count(), debtFilterCount);
   const search = disclosure.locator('input[name="tim_trong_bang"]');
-  await search.fill('QA-REPORT-20261229');
+  await search.fill(`INV-${fixture.matchingContract}`);
+  await reportRow(mobilePage, fixture.matchingContract).waitFor();
+  await reportRow(mobilePage, fixture.outsideContract).waitFor({ state: 'detached' });
   await mobilePage.locator('#request-feedback').waitFor({ state: 'hidden' });
   await mobilePage.waitForFunction(() => {
     const details = document.querySelector('#screen [data-finance-filter-disclosure]');
