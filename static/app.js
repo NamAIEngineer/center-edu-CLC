@@ -1075,12 +1075,17 @@ wireTopbarActions();
 document.addEventListener('click', event => {
   if (event.target instanceof Element && event.target.classList.contains('modal-backdrop') && event.target === event.currentTarget) return;
   const backdrop = event.target instanceof Element ? event.target.closest('.modal-backdrop') : null;
-  if (backdrop && event.target === backdrop) backdrop.remove();
+  if (backdrop && event.target === backdrop) {
+    if (typeof backdrop.closeModal === 'function') backdrop.closeModal();
+    else backdrop.remove();
+  }
 });
 document.addEventListener('keydown', event => {
   if (event.key !== 'Escape') return;
   const modals = [...document.querySelectorAll('.modal-backdrop')];
-  modals.at(-1)?.remove();
+  const top = modals.at(-1);
+  if (typeof top?.closeModal === 'function') top.closeModal();
+  else top?.remove();
 });
 async function load(path,key){ const j=await api(path); state.data[key]=j.data; return j.data; }
 const observedSpecCache = new Map();
@@ -1477,10 +1482,10 @@ function genericScreenFields(spec, data={}){
   if(fields.length) return fields;
   return (spec?.columns||[]).filter(x=>x&&x.key).map(x=>({name:x.key,label:x.label,type:'text',required:false}));
 }
-function conflictMessage(err, wrap, reload){
+function conflictMessage(err, wrap, reload, close){
   if(err?.status!==409 && err?.status!==428) return false;
   const box=wrap.querySelector('.modal-error'); box.textContent=err.message||'Bản ghi đã được thay đổi.';
-  const reloadButton=document.createElement('button'); reloadButton.type='button'; reloadButton.className='ghost conflict-reload'; reloadButton.textContent='Tải lại'; reloadButton.onclick=()=>{wrap.remove();reload?.();}; box.append(' ',reloadButton); return true;
+  const reloadButton=document.createElement('button'); reloadButton.type='button'; reloadButton.className='ghost conflict-reload'; reloadButton.textContent='Tải lại'; reloadButton.onclick=()=>{close?.();wrap.remove();reload?.();}; box.append(' ',reloadButton); return true;
 }
 function startButtonLoading(button,label='Đang lưu…'){if(!button||button.disabled)return()=>{};const original=button.innerHTML;button.disabled=true;button.setAttribute('aria-busy','true');button.innerHTML=`<span class="button-spinner" aria-hidden="true"></span>${esc(label)}`;return()=>{button.disabled=false;button.removeAttribute('aria-busy');button.innerHTML=original;};}
 
@@ -1621,12 +1626,28 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
   const fields=genericScreenFields(spec,data); const title=spec.route==='/crm/event2/index'?(record?'Sửa Form':'Tạo Form'):spec.route==='/crm/discount'&&record?'Cập nhật ưu đãi':(record?'Sửa thông tin':(createLabel||'Thêm mới'));
   const submitLabel=spec.route==='/crm/discount'&&record?'Cập nhật':'Lưu';
   const isFacility=spec.route==='/setup/facility';
-  const titleId=isFacility?`generated-form-title-${Math.random().toString(36).slice(2)}`:'';
-  const dialogAttrs=isFacility?` role="dialog" aria-modal="true" aria-labelledby="${titleId}"`:'';
-  const titleAttrs=isFacility?` id="${titleId}"`:'';
+  const titleId=`generated-form-title-${Math.random().toString(36).slice(2)}`;
+  const dialogAttrs=` role="dialog" aria-modal="true" aria-labelledby="${titleId}"`;
+  const titleAttrs=` id="${titleId}"`;
   const closeLabel=isFacility?'Đóng':'Hủy';
   wrap.innerHTML=`<div class="modal modal-wide${isFacility?' facility-room-modal':''}"${dialogAttrs}><h2${titleAttrs}>${esc(title)}</h2>${isFacility?'<button type="button" class="facility-modal-close close-modal" aria-label="Đóng">×</button>':''}<form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??(isFacility?f.default_value:'')??'',isFacility)).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">${closeLabel}</button><button type="submit" class="primary">${esc(submitLabel)}</button></div><p class="error modal-error"${isFacility?' role="alert"':''}></p></form></div>`;
-  document.body.append(wrap); wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
+  const previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:null;
+  document.body.append(wrap);
+  const focusableSelector='button:not([disabled]),input:not([type="hidden"]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+  const closeModal=()=>{document.removeEventListener('keydown',onDialogKeydown);wrap.remove();if(previousFocus?.isConnected)previousFocus.focus();};
+  wrap.closeModal=closeModal;
+  const onDialogKeydown=event=>{
+    if(!wrap.isConnected)return;
+    if(event.key!=='Tab')return;
+    const focusable=[...wrap.querySelectorAll(focusableSelector)];
+    if(!focusable.length){event.preventDefault();return;}
+    const first=focusable[0],last=focusable[focusable.length-1];
+    if(event.shiftKey&&(document.activeElement===first||!wrap.contains(document.activeElement))){event.preventDefault();last.focus();}
+    else if(!event.shiftKey&&(document.activeElement===last||!wrap.contains(document.activeElement))){event.preventDefault();first.focus();}
+  };
+  document.addEventListener('keydown',onDialogKeydown);
+  wrap.querySelectorAll('.close-modal').forEach(button=>button.addEventListener('click',closeModal));
+  queueMicrotask(()=>wrap.querySelector('input:not([type="hidden"]):not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])')?.focus());
   wireDateInputs(wrap);
   wrap.querySelectorAll('.richtext-field').forEach(field=>{
     const editor=field.querySelector('.richtext-editor'), hidden=field.querySelector('input[type="hidden"]');
@@ -1651,8 +1672,8 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
         }
       }
       const url=record?`/api/generated/screens/${encodeURIComponent(record.id)}`:'/api/generated/screens';const body=record?{route:spec.route,data:clean,version:record.version,updated_at:record.updated_at,full_body:true}:{route:spec.route,data:clean};await api(url,{method:'POST',body});
-    }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved,createLabel)))wrap.querySelector('.modal-error').textContent=err.message;delete form.dataset.saving;restore();return;}
-    wrap.remove();toast('Đã lưu thông tin');if(onSaved)onSaved();else render();
+    }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved,createLabel),closeModal))wrap.querySelector('.modal-error').textContent=err.message;delete form.dataset.saving;restore();return;}
+    closeModal();toast('Đã lưu thông tin');if(onSaved)onSaved();else render();
   };
 }
 function confirmActionModal({title='Xác nhận thao tác', name='', message='', warning='', actionLabel='Xác nhận', pendingLabel='Đang xử lý…', danger=false, onConfirm}) {
