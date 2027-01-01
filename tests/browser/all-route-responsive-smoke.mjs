@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
@@ -8,16 +9,31 @@ const { chromium } = require(
 );
 const base = process.env.CENTER_EDU_TEST_BASE;
 const password = process.env.CENTER_EDU_TEST_PASSWORD;
+const screenshotDirectory = process.env.CENTER_EDU_AUDIT_SCREENSHOT_DIR;
+const screenshotRoutes = new Set([
+  '/',
+  '/center/staff',
+  '/crm/potential/index',
+  '/training/class',
+  '/finance/bill/index',
+  '/report/training/register_learning',
+  '/setup/classroom',
+]);
 if (!base || !password || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) {
   throw new Error('Set CENTER_EDU_TEST_BASE and CENTER_EDU_TEST_PASSWORD for a disposable local server');
 }
+if (screenshotDirectory) fs.mkdirSync(screenshotDirectory, { recursive: true });
 
 const browser = await chromium.launch({ headless: true });
 const results = [];
 const viewports = [
+  { width: 360, height: 844 },
+  { width: 390, height: 667 },
+  { width: 390, height: 844 },
+  { width: 430, height: 844 },
+  { width: 1280, height: 900 },
   { width: 1440, height: 900 },
   { width: 768, height: 900 },
-  { width: 390, height: 844 },
 ];
 let expectedRoutes = null;
 try {
@@ -74,6 +90,19 @@ try {
             visibleButtons: [...(screen?.querySelectorAll('button') || [])].filter(visible).length,
           };
         });
+        if (screenshotDirectory && screenshotRoutes.has(route)) {
+          await page.waitForFunction(
+            () => !document.querySelector('#screen')?.classList.contains('route-content-enter'),
+            null,
+            { timeout: 2000 },
+          );
+          await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+          const routeName = route === '/' ? 'home' : route.replace(/^\/+/, '').replace(/[^a-z0-9_-]+/gi, '-');
+          await page.screenshot({
+            path: path.join(screenshotDirectory, `${viewport.width}x${viewport.height}--${routeName}.png`),
+            fullPage: true,
+          });
+        }
         if (state.route !== route) errors.push(`route mismatch: ${state.route}`);
         results.push({ ...state, routeLoaded: true, errors });
       } catch (error) {
