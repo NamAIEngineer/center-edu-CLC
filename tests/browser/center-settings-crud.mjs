@@ -273,17 +273,18 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   const holidayOverflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   assert.equal(holidayOverflow, 0, `holiday settings overflow mobile viewport by ${holidayOverflow}px`);
-  const holidayScrollRegion = page.getByRole('region', { name: 'Bảng lịch nghỉ', exact: true });
+  const holidayScrollRegionLabel = 'Bảng Lịch nghỉ, cuộn ngang để xem các cột còn lại';
+  const holidayScrollRegion = page.getByRole('region', { name: holidayScrollRegionLabel, exact: true });
   assert.equal(await holidayScrollRegion.getAttribute('tabindex'), '0');
   await holidayScrollRegion.focus();
-  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Bảng lịch nghỉ');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), holidayScrollRegionLabel);
   await page.getByText('Vuốt ngang bảng để xem các cột còn lại.', { exact: true }).waitFor();
   const holidayScrollBefore = await holidayScrollRegion.evaluate(element => ({ clientWidth: element.clientWidth, scrollWidth: element.scrollWidth }));
   assert.ok(holidayScrollBefore.scrollWidth > holidayScrollBefore.clientWidth, 'holiday columns should scroll inside the named region on mobile');
   await holidayScrollRegion.hover();
   await page.mouse.wheel(450, 0);
   await page.waitForFunction(() => {
-    const region = document.querySelector('[aria-label="Bảng lịch nghỉ"]');
+    const region = document.querySelector('[aria-label="Bảng Lịch nghỉ, cuộn ngang để xem các cột còn lại"]');
     return region?.scrollLeft > 0;
   });
   await save(page, '17-holiday-mobile-populated-scroll.png');
