@@ -477,3 +477,11 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 - **FACT (VISUAL / MOBILE):** Raw intake and care-chain screenshots were reviewed; the raw form had no document overflow at 390 px and the care-chain dialog measured 350 px inside a 390 px viewport. Captures and exact commands are in [`CRM intake/post-save recheck`](../crm-intake-postsave-recheck-20270101/report.md).
 - **FACT (DATA BOUNDARY):** Browser suites used disposable local databases and synthetic fixtures. The post-save server was stopped and its temporary DB removed. No demo or production records were changed.
 - **UNKNOWN / OPEN:** Exact demo CRM action/role parity and current live persistence remain open. Other whole-app route, report, finance, teacher/parent and motion scopes remain active.
+
+
+## 2027-01-01 continuation — finance print and report retry
+
+- **FACT (LOCAL):** Four focused finance/report suites passed **20/20**. The isolated invoice browser flow passed create/edit/reload, class/course line, split payments and due schedule, total rendering, print-only no-write, and four print layouts. A4 split produced two copies in one page; EasyUp center identity and signers rendered in the synthetic receipt.
+- **FACT (REPORT / MOBILE):** The register-learning report recovered from a simulated network failure with localized retry guidance. Its mobile table scrolled internally; the 390 px document stayed within the viewport. Reviewed images and commands are in [`finance/report recheck`](../finance-report-recheck-20270101/report.md).
+- **FACT (DATA BOUNDARY):** Invoice tests used a fresh temporary SQLite database and a local server; both were stopped/cleaned up. No demo or production financial records were written.
+- **UNKNOWN / OPEN:** Exact demo financial allocation and report formulas, current-live print/write acceptance and the remaining finance/report role/menu parity remain open. Whole-app goal stays active.
