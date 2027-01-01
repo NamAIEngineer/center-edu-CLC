@@ -61,3 +61,5 @@ git diff --check
 ## Giới hạn xác nhận
 
 Local tests và local disposable SQLite chứng minh lưu/mở lại phạm vi, quyền API và phép tính hợp đồng. Production deployment, asset hashes, health và khả năng hiển thị form đã được xác minh. **UNKNOWN:** chưa xác minh tạo/lưu ưu đãi production, lưu hợp đồng áp dụng ưu đãi hoặc tính tiền scoped trên dữ liệu production; không có fixture production do mình sở hữu kèm đường dọn an toàn, nên không ghi giao dịch tài chính để thử. Không sửa ưu đãi demo hoặc hóa đơn cũ. Goal toàn app, các role/menu khác, app giáo viên/phụ huynh, branding bản in, CRUD và responsive toàn cục tiếp tục mở.
+
+Toàn bộ suite trên commit tài liệu `51540448094941342bd80e60cdf2b17dc762b794` cũng đã chạy trong detached worktree: **110 root + 391 `tests/` + 32 `modules/tests/` = 533 test, PASS**. Suite sinh lại một số ảnh lịch sử trong worktree tạm; worktree đó đã được xóa, checkout chính vẫn sạch.
