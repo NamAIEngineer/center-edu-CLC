@@ -32,6 +32,19 @@ const captureLoading = async (page, name) => {
   mkdirSync(captureDir, { recursive: true });
   await page.screenshot({ path: join(captureDir, name), fullPage: true });
 };
+const waitForIntercept = async (promise, action) => {
+  let timer;
+  try {
+    await Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`Timed out waiting for ${action} request interception`)), 10000);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
+};
 
 try {
   let ready = false;
@@ -71,7 +84,9 @@ try {
   await page.getByRole('button', { name: 'Tạo khách hàng', exact: true }).click();
   const createDialog = page.locator('.crm-customer-modal');
   await createDialog.waitFor();
+  await createDialog.locator('[name=customer_code]').fill(`QA-CRM-LOADING-${Date.now()}`);
   await createDialog.locator('[name=full_name]').fill('QA CRM raw loading');
+  await createDialog.locator('[name=source]').fill('QA synthetic source');
   await createDialog.locator('[name=sale_owner]').fill('QA Sale');
   let releaseRawCreate;
   let rawCreateIntercepted;
@@ -87,7 +102,7 @@ try {
   await createDialog.locator('[type=submit]').click();
   const rawCreateSave = createDialog.locator('[type=submit]');
   await rawCreateSave.waitFor();
-  await rawCreateInterceptedPromise;
+  await waitForIntercept(rawCreateInterceptedPromise, 'raw customer create');
   await page.waitForFunction(() => {
     const button = document.querySelector('.crm-customer-modal [type=submit]');
     return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
@@ -128,7 +143,7 @@ try {
   });
   await editDialog.locator('[type=submit]').click();
   const rawEditSave = editDialog.locator('[type=submit]');
-  await rawEditInterceptedPromise;
+  await waitForIntercept(rawEditInterceptedPromise, 'raw customer edit');
   await page.waitForFunction(() => {
     const button = document.querySelector('.crm-customer-modal [type=submit]');
     return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
@@ -161,7 +176,7 @@ try {
   });
   await transferDialog.locator('[data-transfer-save]').click();
   const transferSave = transferDialog.locator('[data-transfer-save]');
-  await transferInterceptedPromise;
+  await waitForIntercept(transferInterceptedPromise, 'raw customer transfer');
   await page.waitForFunction(() => {
     const button = document.querySelector('.crm-customer-modal [data-transfer-save]');
     return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
@@ -192,7 +207,7 @@ try {
   page.once('dialog', dialog => dialog.accept());
   await page.locator('[data-delete-selected]').click();
   const bulkDelete = page.locator('[data-delete-selected]');
-  await bulkDeleteInterceptedPromise;
+  await waitForIntercept(bulkDeleteInterceptedPromise, 'raw customer bulk delete');
   await page.waitForFunction(() => {
     const button = document.querySelector('[data-delete-selected]');
     return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
@@ -222,7 +237,7 @@ try {
     mimeType: 'text/csv',
     buffer: Buffer.from('Họ và tên,Nhân viên sale\nQA CRM imported raw,QA Sale\n'),
   });
-  await importInterceptedPromise;
+  await waitForIntercept(importInterceptedPromise, 'raw customer import');
   const importButton = page.locator('[data-upload]');
   await page.waitForFunction(() => {
     const button = document.querySelector('[data-upload]');
@@ -256,7 +271,7 @@ try {
   page.once('dialog', dialog => dialog.accept());
   await importedRow.locator('[data-delete]').click();
   const singleDelete = importedRow.locator('[data-delete]');
-  await singleDeleteInterceptedPromise;
+  await waitForIntercept(singleDeleteInterceptedPromise, 'raw customer delete');
   await page.waitForFunction(() => {
     const button = document.querySelector('[data-delete]');
     return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
@@ -289,7 +304,7 @@ try {
   });
   await historyDialog.locator('[type=submit]').click();
   const historySave = historyDialog.locator('[type=submit]');
-  await historyInterceptedPromise;
+  await waitForIntercept(historyInterceptedPromise, 'care history create');
   await page.waitForFunction(() => {
     const button = document.querySelector('.crm-customer-modal [type=submit]');
     return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
@@ -369,7 +384,7 @@ try {
   assert.equal(await w3CreateField.isEnabled(), true);
   assert.equal(await w3CreateDialog.locator('form').getAttribute('data-local-request-feedback'), null, 'failed request restores the local-feedback marker');
   await w3CreateSave.click();
-  await w3CreateInterceptedPromise;
+  await waitForIntercept(w3CreateInterceptedPromise, 'generic screen create');
   await page.waitForFunction(() => {
     const button = document.querySelector('.modal-backdrop [type="submit"]');
     return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
@@ -404,7 +419,7 @@ try {
   });
   await w3EditDialog.locator('[type=submit]').click();
   const w3EditSave = w3EditDialog.locator('[type=submit]');
-  await w3EditInterceptedPromise;
+  await waitForIntercept(w3EditInterceptedPromise, 'generic screen edit');
   await page.waitForFunction(() => {
     const button = document.querySelector('.modal-backdrop [type="submit"]');
     return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
@@ -435,7 +450,7 @@ try {
   });
   const w3DeleteConfirm = w3DeleteDialog.locator('[data-delete-confirm]');
   await w3DeleteConfirm.click();
-  await w3DeleteInterceptedPromise;
+  await waitForIntercept(w3DeleteInterceptedPromise, 'generic screen delete');
   await page.waitForFunction(() => {
     const button = document.querySelector('.crm-delete-modal [data-delete-confirm]');
     return button?.disabled && button.classList.contains('is-loading') && button.getAttribute('aria-busy') === 'true';
