@@ -1,0 +1,56 @@
+# EasyUp QA: phạm vi ưu đãi trong hợp đồng
+
+Ngày chạy: 2027-01-01
+Phạm vi: A8/V3, `CRM → Ưu đãi → Hợp đồng`
+Môi trường: ứng dụng local, database SQLite dùng riêng cho test; không thao tác dữ liệu demo hoặc database workspace.
+
+## Đối chiếu demo
+
+Đã đối chiếu hợp đồng trường trong các fixture đã cung cấp:
+
+- `demo-discount.json`
+- `demo-check-scope.json`
+
+Ba lựa chọn cần có là `Tất cả gói và khóa`, `Tất cả gói và khóa học ngoại trừ`, và `Chỉ gói và khóa cụ thể`. Hai lựa chọn có phạm vi yêu cầu danh sách khóa học và gói; các trường demo tương ứng là `apply_exception_course[]`, `apply_exception_packet[]`, `apply_specification_course[]`, và `apply_specification_packet[]`.
+
+Màn hình local hiển thị cùng lựa chọn và cùng nhãn nghiệp vụ. Danh sách đa chọn được trình bày bằng checkbox để thấy rõ từng mục. Đây là khác biệt trình bày nhỏ so với multi-select của demo; thao tác và dữ liệu gửi đi vẫn hỗ trợ chọn nhiều mục.
+
+## Thay đổi và bất biến được kiểm tra
+
+- API `/api/crm/discount-options` chỉ trả các trường cần cho form: quà tặng, khóa học, gói học phí và trung tâm hiện tại. Nhóm CRM được đọc danh mục tối thiểu này nhưng vẫn bị từ chối ở API finance tổng quát.
+- Backend kiểm tra lựa chọn theo loại dữ liệu, số lượng và ID; từ chối danh sách rỗng cho hai chế độ có phạm vi, ID không tồn tại hoặc gói không phải loại `PACKET`.
+- Giảm theo phần trăm chỉ tính trên tổng các dòng đủ điều kiện. Chế độ “ngoại trừ” bỏ các khóa/gói đã chọn; chế độ “cụ thể” chỉ nhận các khóa/gói đã chọn.
+- Dòng ưu đãi của hợp đồng lưu snapshot phạm vi đã áp dụng. Sửa hợp đồng sau đó không lấy lại phạm vi mới từ ưu đãi nguồn, nên không đổi ngược điều khoản đã ghi.
+- Migration chỉ thêm `scope_json` với mặc định `{}` vào bảng chi tiết ưu đãi hợp đồng hiện có. Test nâng cấp schema cũ xác nhận dữ liệu dòng cũ vẫn đọc được.
+
+## Bằng chứng chạy
+
+Browser chạy Playwright với server loopback và SQLite tạm:
+
+1. Mở `/crm/discount`, tải danh mục qua API theo quyền CRM.
+2. Chọn chế độ ngoại trừ; thử lưu khi chưa chọn mục và xác nhận form chặn trước khi gửi POST.
+3. Chọn khóa A và gói QA, lưu, reload trang và mở lại ưu đãi; cả phạm vi đều còn.
+4. Chuyển sang chế độ cụ thể với khóa A và gói QA, lưu, reload và mở lại; phạm vi cũ được thay bằng phạm vi mới.
+5. Đọc API giảm giá hợp đồng và xác nhận ưu đãi còn hợp lệ, có đúng loại phạm vi và ID đã lưu.
+6. Chạy lại form ở viewport rộng 390 px; không tràn ngang và danh sách phạm vi nằm trong vùng cuộn nhìn thấy được.
+
+Test tính tiền dùng các dòng QA: khóa A 750.000đ, khóa B 1.000.000đ, gói 200.000đ. Khi loại khóa A và gói khỏi ưu đãi 10%, chỉ còn khóa B đủ điều kiện: giảm 100.000đ, tổng hợp đồng 1.850.000đ. Khi chỉ áp dụng cho khóa A và gói: cơ sở giảm 950.000đ, giảm 95.000đ, tổng hợp đồng 1.855.000đ. Test sửa lại hợp đồng sau khi đổi cấu hình ưu đãi nguồn vẫn giữ snapshot 95.000đ.
+
+Lệnh test đã chạy thành công:
+
+```text
+python3 -m unittest tests.test_finance_contract_sections                 13 passed
+python3 -m unittest tests.test_crm_http_role_guards                       6 passed
+python3 -m unittest tests.test_staff_permission_groups                    18 passed
+CENTER_EDU_EVIDENCE_DIR=/private/tmp/easyup-discount-scope-a8v3-20270101 python3 -m unittest tests.test_crm_discount_scope_browser   1 passed
+python3 -m py_compile app.py tests/test_finance_contract_sections.py tests/test_crm_http_role_guards.py tests/test_crm_discount_scope_browser.py
+node --check static/app.js
+node --check tests/browser/crm-discount-scope-flow.mjs
+git diff --check
+```
+
+Ảnh theo từng bước nằm trong [`screenshots/`](screenshots/): trạng thái rỗng, hai chế độ phạm vi, chặn lựa chọn rỗng, lưu, mở lại sau reload và mobile 390 px.
+
+## Giới hạn xác nhận
+
+Kết quả này chứng minh lát local về phạm vi ưu đãi và tính lại hợp đồng; chưa chứng minh thay đổi đã lên `main`, được VPS triển khai, hoặc được xác minh trên EasyUp production. Không tạo/sửa hóa đơn cũ, ưu đãi demo hay dữ liệu production. Goal kiểm toán toàn app, các menu/role khác, app giáo viên/phụ huynh, branding bản in và responsive toàn cục vẫn tiếp tục riêng.

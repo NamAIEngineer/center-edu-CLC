@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
-from app import AppError, CenterEduService
+from app import AppError, CenterEduService, connect
 
 
 class FinanceContractSectionsTests(unittest.TestCase):
@@ -33,6 +34,10 @@ class FinanceContractSectionsTests(unittest.TestCase):
         self.item_b = int(self.service.db.execute(
             "INSERT INTO finance_catalog_items(item_code,item_type,name,course_id,unit,unit_price,sessions,status) VALUES(?,?,?,?,?,?,?,?)",
             ("QA-CONTRACT-ITEM-B", "COURSE", "QA Contract Item B", self.course_b, "Buổi", 500000, 12, "ACTIVE"),
+        ).lastrowid)
+        self.packet = int(self.service.db.execute(
+            "INSERT INTO finance_catalog_items(item_code,item_type,name,unit,unit_price,sessions,status) VALUES(?,?,?,?,?,?,?)",
+            ("QA-CONTRACT-PACKET", "PACKET", "QA Contract Packet", "Gói", 200000, 1, "ACTIVE"),
         ).lastrowid)
         self.service.db.commit()
 
@@ -72,7 +77,9 @@ class FinanceContractSectionsTests(unittest.TestCase):
         discount_value: int = 0, status: str = "Hoạt động",
         start_date: str = "2026-01-01", end_date: str = "2027-01-01",
         apply_type: str = "Tất cả gói và khóa", gifts: list[int] | None = None,
-        gift_value: int = 0,
+        gift_value: int = 0, exception_courses: list[int] | None = None,
+        exception_packets: list[int] | None = None, specification_courses: list[int] | None = None,
+        specification_packets: list[int] | None = None,
     ) -> int:
         data = {
             "code": code, "name": name, "discount_type": discount_type,
@@ -80,6 +87,10 @@ class FinanceContractSectionsTests(unittest.TestCase):
             "start_date": start_date, "end_date": end_date,
             "apply_type": apply_type, "item_detail": gifts or [],
             "total_price_item": gift_value,
+            "apply_exception_course": exception_courses or [],
+            "apply_exception_packet": exception_packets or [],
+            "apply_specification_course": specification_courses or [],
+            "apply_specification_packet": specification_packets or [],
         }
         return int(self.service.db.execute(
             "INSERT INTO generated_screen_records(route,data_json) VALUES(?,?)",
@@ -221,7 +232,7 @@ class FinanceContractSectionsTests(unittest.TestCase):
         self.assertEqual(updated["discount_id"], promotion_id)
         self.assertEqual(updated["discount_code"], "QA-LEGACY")
 
-    def test_rejects_inactive_expired_scoped_and_excessive_promotions(self) -> None:
+    def test_rejects_inactive_expired_and_excessive_promotions(self) -> None:
         payload = self.payload("HD-QA-PROMOTIONS-02")
         payload["lines"] = [self.line(f"COURSE:{self.course_a}", quantity=9, unit_price=100000, class_id=self.class_a)]
         payload["direct_discount"] = 0
@@ -231,7 +242,6 @@ class FinanceContractSectionsTests(unittest.TestCase):
         bad_offers = [
             self.create_promotion("QA-INACTIVE", "QA inactive", status="Tạm khóa", discount_value=1000),
             self.create_promotion("QA-EXPIRED", "QA expired", discount_value=1000, end_date="2026-01-01"),
-            self.create_promotion("QA-SCOPED", "QA scoped", discount_value=1000, apply_type="Chỉ gói và khóa cụ thể"),
             self.create_promotion("QA-OVER", "QA over total", discount_value=950000),
         ]
         for index, promotion_id in enumerate(bad_offers):
@@ -240,6 +250,114 @@ class FinanceContractSectionsTests(unittest.TestCase):
             candidate["promotion_ids"] = [promotion_id]
             with self.subTest(promotion_id=promotion_id), self.assertRaises(AppError):
                 self.service.add_finance_contract(self.actor, candidate)
+
+    def test_scoped_promotions_apply_only_to_selected_course_and_packet_lines_and_snapshot_on_reopen(self) -> None:
+        all_except = self.create_promotion(
+            "QA-EXCEPT-SCOPE", "QA except scope", discount_type="%", discount_value=10,
+            apply_type="Tất cả gói và khóa học ngoại trừ",
+            exception_courses=[self.course_a], exception_packets=[self.packet],
+        )
+        specific = self.create_promotion(
+            "QA-SPECIFIC-SCOPE", "QA specific scope", discount_type="%", discount_value=10,
+            apply_type="Chỉ gói và khóa cụ thể",
+            specification_courses=[self.course_a], specification_packets=[self.packet],
+        )
+        scoped_lines = [
+            self.line(f"COURSE:{self.course_a}", quantity=8, unit_price=100000, discount=50000, class_id=self.class_a),
+            self.line(str(self.item_b), quantity=2, unit_price=500000, class_id=self.class_b),
+            self.line(str(self.packet), quantity=1, unit_price=200000),
+        ]
+
+        except_payload = self.payload("HD-QA-PROMOTIONS-EXCEPT-SCOPE")
+        except_payload.update({"lines": scoped_lines, "promotion_ids": [all_except], "direct_discount": 0, "paid_amount": 0, "due_dates": []})
+        except_contract = self.service.add_finance_contract(self.actor, except_payload)
+        except_detail = self.service.finance_contract_detail(self.actor, except_contract["id"])
+        self.assertEqual(except_detail["promotions"][0]["applied_discount"], 100000)
+        self.assertEqual(except_contract["total_amount"], 1850000)
+        self.assertEqual(except_detail["promotions"][0]["scope"]["apply_exception_course"], [self.course_a])
+        self.assertEqual(except_detail["promotions"][0]["scope"]["apply_exception_packet"], [self.packet])
+
+        specific_payload = self.payload("HD-QA-PROMOTIONS-SPECIFIC-SCOPE")
+        specific_payload.update({"lines": scoped_lines, "promotion_ids": [specific], "direct_discount": 0, "paid_amount": 0, "due_dates": []})
+        specific_contract = self.service.add_finance_contract(self.actor, specific_payload)
+        specific_detail = self.service.finance_contract_detail(self.actor, specific_contract["id"])
+        self.assertEqual(specific_detail["promotions"][0]["applied_discount"], 95000)
+        self.assertEqual(specific_contract["total_amount"], 1855000)
+        self.assertEqual(specific_detail["promotions"][0]["scope"]["apply_specification_course"], [self.course_a])
+        self.assertEqual(specific_detail["promotions"][0]["scope"]["apply_specification_packet"], [self.packet])
+
+        source = self.service.db.execute(
+            "SELECT data_json FROM generated_screen_records WHERE id=?", (specific,),
+        ).fetchone()
+        changed_source = json.loads(source["data_json"])
+        changed_source["apply_specification_course"] = [self.course_b]
+        changed_source["apply_specification_packet"] = []
+        self.service.db.execute(
+            "UPDATE generated_screen_records SET data_json=? WHERE id=?",
+            (json.dumps(changed_source, ensure_ascii=False), specific),
+        )
+        self.service.db.commit()
+        reopened = self.service.update_finance_contract(self.actor, specific_contract["id"], {
+            "version": specific_contract["version"], "lines": scoped_lines,
+            "direct_discount": 0, "paid_amount": 0, "due_dates": [],
+        })
+        reopened_detail = self.service.finance_contract_detail(self.actor, specific_contract["id"])
+        self.assertEqual(reopened["total_amount"], 1855000)
+        self.assertEqual(reopened_detail["promotions"][0]["applied_discount"], 95000)
+        self.assertEqual(reopened_detail["promotions"][0]["scope"]["apply_specification_course"], [self.course_a])
+
+    def test_scoped_promotion_rejects_empty_or_unknown_course_and_packet_selections(self) -> None:
+        base = {
+            "code": "QA-INVALID-SCOPE", "name": "QA invalid scope", "start_date": "2026-01-01",
+            "apply_type": "Chỉ gói và khóa cụ thể",
+        }
+        with self.assertRaises(AppError):
+            self.service._normalize_crm_discount_data(base)
+        with self.assertRaises(AppError):
+            self.service._normalize_crm_discount_data({**base, "apply_specification_course": [999999]})
+        with self.assertRaises(AppError):
+            self.service._normalize_crm_discount_data({
+                **base, "apply_specification_packet": [self.course_a],
+            })
+
+    def test_promotion_center_defaults_only_when_omitted_and_rejects_empty_or_unknown_center(self) -> None:
+        base = {"code": "QA-CENTER", "name": "QA center offer", "start_date": "2026-01-01"}
+        normalized = self.service._normalize_crm_discount_data(base)
+        self.assertEqual(normalized["center_name"], "Center EDU")
+        with self.assertRaises(AppError):
+            self.service._normalize_crm_discount_data({**base, "center_name": ""})
+        with self.assertRaises(AppError):
+            self.service._normalize_crm_discount_data({**base, "center_name": "QA unknown center"})
+
+    def test_existing_contract_promotion_rows_upgrade_with_empty_scope_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory(prefix="finance-promotion-schema-upgrade-") as old_tmp:
+            db_path = Path(old_tmp) / "legacy.sqlite3"
+            legacy = sqlite3.connect(db_path)
+            legacy.execute(
+                "CREATE TABLE finance_contract_promotions ("
+                "id INTEGER PRIMARY KEY,contract_id INTEGER NOT NULL,promotion_id INTEGER,"
+                "promotion_code TEXT NOT NULL DEFAULT '',promotion_name TEXT NOT NULL,"
+                "discount_type TEXT NOT NULL,discount_value REAL NOT NULL,applied_discount INTEGER NOT NULL,"
+                "gift_count INTEGER NOT NULL DEFAULT 0,gift_value INTEGER NOT NULL DEFAULT 0,"
+                "apply_type TEXT NOT NULL DEFAULT '',position INTEGER NOT NULL)"
+            )
+            legacy.execute(
+                "INSERT INTO finance_contract_promotions(contract_id,promotion_name,discount_type,discount_value,applied_discount,position) "
+                "VALUES(1,'Legacy offer','VND',100,100,0)"
+            )
+            legacy.commit()
+            legacy.close()
+
+            upgraded = connect(db_path)
+            try:
+                columns = {row[1] for row in upgraded.execute("PRAGMA table_info(finance_contract_promotions)")}
+                scope_json = upgraded.execute(
+                    "SELECT scope_json FROM finance_contract_promotions WHERE promotion_name='Legacy offer'"
+                ).fetchone()[0]
+                self.assertIn("scope_json", columns)
+                self.assertEqual(scope_json, "{}")
+            finally:
+                upgraded.close()
 
     def test_line_update_cannot_leave_existing_schedule_above_new_debt(self) -> None:
         contract = self.service.add_finance_contract(self.actor, self.payload("HD-QA-SECTIONS-07"))

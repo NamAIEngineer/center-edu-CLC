@@ -114,6 +114,32 @@ class CrmHttpRoleGuardTests(unittest.TestCase):
         status, payload = admin.request("GET", "/api/dashboard/finance")
         self.assertEqual(status, 200, payload)
 
+    def test_discount_form_options_are_available_to_crm_manager_without_general_finance_api_access(self) -> None:
+        staff = self._login("staff")
+        self.server.service.db.execute(
+            "UPDATE users SET permissions_json=? WHERE username='staff'",
+            ('["Quản lý khách hàng tiềm năng"]',),
+        )
+        self.server.service.db.commit()
+        status, payload = staff.request("GET", "/api/crm/discount-options")
+        self.assertEqual(status, 200, payload)
+        self.assertEqual(set(payload["data"]), {"gifts", "courses", "packets", "center_name"})
+        self.assertTrue(payload["data"]["center_name"])
+        self.assertTrue(all(set(item) == {"id", "fullname", "sale_price", "status"} for item in payload["data"]["gifts"]))
+        self.assertTrue(all(set(item) == {"id", "code", "name", "active"} for item in payload["data"]["courses"]))
+        self.assertTrue(all(set(item) == {"id", "code", "name", "status"} for item in payload["data"]["packets"]))
+        self.assertEqual(staff.request("GET", "/api/finance/items")[0], 403)
+
+        staff_only = self.server.service.db.execute(
+            "SELECT id FROM users WHERE username='staff'",
+        ).fetchone()
+        self.server.service.db.execute(
+            "UPDATE users SET permissions_json=? WHERE id=?", ('["Nhân viên sale"]', staff_only["id"]),
+        )
+        self.server.service.db.commit()
+        status, denied = staff.request("GET", "/api/crm/discount-options")
+        self.assertEqual(status, 403, denied)
+
 
 if __name__ == "__main__":
     unittest.main()

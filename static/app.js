@@ -1518,14 +1518,21 @@ function crmDiscountCode(){
 async function crmDiscountModal(spec, record=null, onSaved){
   const data=record?.data||{};
   let inventory=[];
+  let scopeOptions={courses:[],packets:[]};
+  let centerName='';
   try{
-    const response=await api('/api/finance/items');
-    inventory=(Array.isArray(response.data)?response.data:[]).filter(item=>item&&item.id!=null);
+    const response=await api('/api/crm/discount-options');
+    inventory=(Array.isArray(response.data?.gifts)?response.data.gifts:[]).filter(item=>item&&item.id!=null);
+    scopeOptions={
+      courses:Array.isArray(response.data?.courses)?response.data.courses:[],
+      packets:Array.isArray(response.data?.packets)?response.data.packets:[],
+    };
+    centerName=String(response.data?.center_name||'').trim();
   }catch(error){
-    toast(`Không tải được danh mục quà tặng: ${error.message}`);
+    toast(`Không tải được danh mục ưu đãi: ${error.message}`);
     return;
   }
-  const centerCurrent=document.querySelector('.center-selector span:nth-child(2)')?.textContent?.trim()||'Trung tâm CenterOnline - Demo';
+  const centerCurrent=centerName||document.querySelector('.center-selector span:nth-child(2)')?.textContent?.trim()||'Trung tâm CenterOnline - Demo';
   const value=(name,fallback='')=>{
     const field=(spec?.form?.fields||[]).find(item=>item?.name===name)||{name};
     const raw=generatedFormValue(spec,data,field);
@@ -1549,6 +1556,22 @@ async function crmDiscountModal(spec, record=null, onSaved){
   wrap.className='modal-backdrop';
   const title=record?'Cập nhật ưu đãi':'Tạo ưu đãi';
   const applyType=String(value('apply_type','Tất cả gói và khóa'));
+  const scopeValues=field=>new Set((Array.isArray(data[field])?data[field]:data[field]?[data[field]]:[]).map(String));
+  const renderScopeChoices=(field,label,options,selected)=>{
+    const rows=options.map(item=>{
+      const id=String(item.id),name=String(item.name||item.fullname||'Không tên'),code=String(item.code||item.item_code||'');
+      const active=item.active===undefined?String(item.status||'ACTIVE')==='ACTIVE':Boolean(item.active);
+      const inactive=!active&&!selected.has(id);
+      return `<label class="crm-discount-scope-option"${inactive?' data-inactive="true"':''}><input type="checkbox" name="${esc(field)}" value="${esc(id)}"${selected.has(id)?' checked':''}${inactive?' disabled':''}><span>${esc(code?`${code} · ${name}`:name)}${inactive?' · Tạm khóa':''}</span></label>`;
+    }).join('');
+    return `<fieldset class="crm-discount-scope-field"><legend>${esc(label)}</legend><div class="crm-discount-scope-options" role="group" aria-label="${esc(label)}">${rows||`<p class="crm-discount-no-options">Chưa có dữ liệu trong danh mục.</p>`}</div></fieldset>`;
+  };
+  const exceptionCourses=scopeValues('apply_exception_course'),exceptionPackets=scopeValues('apply_exception_packet');
+  const specificationCourses=scopeValues('apply_specification_course'),specificationPackets=scopeValues('apply_specification_packet');
+  const scopeModeMarkup=`<div class="crm-discount-scope-fields" data-discount-scopes>
+    <div data-scope-mode="except">${renderScopeChoices('apply_exception_course','Ngoại trừ khóa',scopeOptions.courses,exceptionCourses)}${renderScopeChoices('apply_exception_packet','Ngoại trừ gói',scopeOptions.packets,exceptionPackets)}</div>
+    <div data-scope-mode="specific">${renderScopeChoices('apply_specification_course','Chọn khóa',scopeOptions.courses,specificationCourses)}${renderScopeChoices('apply_specification_packet','Chọn gói học phí',scopeOptions.packets,specificationPackets)}</div>
+  </div>`;
   const centerValue=String(value('center_name',centerCurrent)||centerCurrent);
   wrap.innerHTML=`<div class="modal modal-wide crm-discount-modal" role="dialog" aria-modal="true" aria-labelledby="crm-discount-title"><header class="crm-discount-modal-header"><h2 id="crm-discount-title">${esc(title)}</h2><button type="button" class="crm-discount-close" aria-label="Đóng">×</button></header><form class="crm-discount-form" novalidate><div class="crm-discount-body"><div class="crm-discount-fields">
     <label><span>Mã ưu đãi <span class="crm-required">*</span></span><input name="code" autocomplete="off" maxlength="40" value="${esc(promoCode)}" required${record?' readonly aria-readonly="true"':''}></label>
@@ -1562,6 +1585,7 @@ async function crmDiscountModal(spec, record=null, onSaved){
     <label class="wide">Ghi chú<textarea name="note" rows="3">${esc(value('note',''))}</textarea></label>
   </div>${record?'<hr class="crm-discount-divider"><h3 class="crm-discount-section-heading">Phạm vi áp dụng</h3>':''}<div class="crm-discount-lower-fields">
     <label>Áp dụng<select name="apply_type">${['Tất cả gói và khóa','Tất cả gói và khóa học ngoại trừ','Chỉ gói và khóa cụ thể'].map(option=>`<option value="${esc(option)}"${option===applyType?' selected':''}>${esc(option)}</option>`).join('')}</select></label>
+    ${scopeModeMarkup}
     <fieldset class="crm-discount-center-field"><legend>${record?'Chọn trung tâm':'Trung tâm áp dụng'}</legend><label class="crm-discount-tree-option"><input type="checkbox" name="center_name" value="${esc(centerValue)}" checked><span aria-hidden="true">📁</span><span>${esc(centerValue)}</span></label><small>Nếu không chọn, ưu đãi sẽ áp dụng tại trung tâm hiện tại.</small></fieldset>
     <fieldset class="crm-discount-status-field"><legend>Trạng thái</legend>${statusChoices.map(status=>`<label><input type="radio" name="status" value="${esc(status)}"${currentStatus===status?' checked':''}>${esc(status)}</label>`).join('')}</fieldset>
   </div></div><div class="crm-discount-footer"><p class="error crm-discount-error" role="alert" aria-live="polite"></p><div class="form-actions"><button type="button" class="ghost crm-discount-cancel">Hủy</button><button type="submit" class="primary">${record?'Cập nhật':'Tạo mới'}</button></div></div></form></div>`;
@@ -1574,6 +1598,16 @@ async function crmDiscountModal(spec, record=null, onSaved){
   wrap.querySelector('.crm-discount-cancel').addEventListener('click',close);
   wrap.addEventListener('click',event=>{if(event.target===wrap)close();});
   const giftPicker=wrap.querySelector('.crm-discount-gift-picker'),giftSearch=wrap.querySelector('.crm-discount-gift-search input'),giftValueInput=form.elements.namedItem('total_price_item');
+  const scopeModeSelect=form.elements.namedItem('apply_type');
+  const syncScopeMode=()=>{
+    const mode=scopeModeSelect.value==='Tất cả gói và khóa'?'all':scopeModeSelect.value==='Tất cả gói và khóa học ngoại trừ'?'except':'specific';
+    wrap.querySelectorAll('[data-scope-mode]').forEach(group=>{group.hidden=group.dataset.scopeMode!==mode;});
+  };
+  scopeModeSelect.addEventListener('change',()=>{syncScopeMode();errorNode.textContent='';});
+  wrap.querySelectorAll('[data-scope-mode] input[type="checkbox"]').forEach(input=>input.addEventListener('change',()=>{
+    if(errorNode.textContent.startsWith('Chọn ít nhất một khóa học hoặc gói học phí'))errorNode.textContent='';
+  }));
+  syncScopeMode();
   const updateGiftSummary=()=>{
     const selected=[...form.querySelectorAll('[name="item_detail"]:checked')];
     const summary=wrap.querySelector('.crm-discount-gift-summary');
@@ -1598,12 +1632,24 @@ async function crmDiscountModal(spec, record=null, onSaved){
     if(!start){errorNode.textContent='Ngày bắt đầu không hợp lệ. Nhập theo định dạng dd-mm-yyyy.';form.elements.start_date.focus();return;}
     if(endRaw&&!end){errorNode.textContent='Ngày kết thúc không hợp lệ. Nhập theo định dạng dd-mm-yyyy.';form.elements.end_date.focus();return;}
     if(end&&end<start){errorNode.textContent='Ngày kết thúc phải từ ngày bắt đầu trở đi.';form.elements.end_date.focus();return;}
+    const selectedApplyType=form.elements.apply_type.value;
+    const activeScopeFields=selectedApplyType==='Tất cả gói và khóa học ngoại trừ'?['apply_exception_course','apply_exception_packet']:selectedApplyType==='Chỉ gói và khóa cụ thể'?['apply_specification_course','apply_specification_packet']:[];
+    if(activeScopeFields.length&&activeScopeFields.reduce((count,name)=>count+form.querySelectorAll(`[name="${name}"]:checked`).length,0)===0){
+      errorNode.textContent='Chọn ít nhất một khóa học hoặc gói học phí cho phạm vi ưu đãi.';
+      form.querySelector(`[data-scope-mode="${selectedApplyType==='Tất cả gói và khóa học ngoại trừ'?'except':'specific'}"] input`)?.focus();
+      return;
+    }
     const selectedCenter=form.elements.center_name.checked?form.elements.center_name.value:centerCurrent;
     const clean={
       code:form.elements.code.value.trim(),name:form.elements.name.value.trim(),start_date:start,end_date:end,
       discount_value:form.elements.discount_value.value||'0',discount_type:form.elements.discount_type.value,
       item_detail:new FormData(form).getAll('item_detail'),total_price_item:form.elements.total_price_item.value||'0',
-      note:form.elements.note.value.trim(),apply_type:form.elements.apply_type.value,...(form.elements.field_8?{field_8:form.elements.field_8.value.trim()}:{}),center_name:selectedCenter,
+      note:form.elements.note.value.trim(),apply_type:selectedApplyType,
+      apply_exception_course:selectedApplyType==='Tất cả gói và khóa học ngoại trừ'?new FormData(form).getAll('apply_exception_course'):[],
+      apply_exception_packet:selectedApplyType==='Tất cả gói và khóa học ngoại trừ'?new FormData(form).getAll('apply_exception_packet'):[],
+      apply_specification_course:selectedApplyType==='Chỉ gói và khóa cụ thể'?new FormData(form).getAll('apply_specification_course'):[],
+      apply_specification_packet:selectedApplyType==='Chỉ gói và khóa cụ thể'?new FormData(form).getAll('apply_specification_packet'):[],
+      ...(form.elements.field_8?{field_8:form.elements.field_8.value.trim()}:{}),center_name:selectedCenter,
       status:form.querySelector('[name="status"]:checked')?.value||'Hoạt động',
     };
     if(giftPicker?.open)giftPicker.open=false;

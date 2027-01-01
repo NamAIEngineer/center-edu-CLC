@@ -920,6 +920,7 @@ CREATE TABLE IF NOT EXISTS finance_contract_promotions (
     gift_count INTEGER NOT NULL DEFAULT 0 CHECK (gift_count >= 0),
     gift_value INTEGER NOT NULL DEFAULT 0 CHECK (gift_value >= 0),
     apply_type TEXT NOT NULL DEFAULT '',
+    scope_json TEXT NOT NULL DEFAULT '{}',
     position INTEGER NOT NULL,
     UNIQUE(contract_id,position)
 );
@@ -1695,6 +1696,9 @@ def connect(db_path: Path) -> sqlite3.Connection:
             "course_id": "INTEGER REFERENCES courses(id) ON DELETE SET NULL",
             "inventory_item_id": "INTEGER REFERENCES finance_items(id) ON DELETE SET NULL",
             "class_id": "INTEGER REFERENCES classes(id) ON DELETE SET NULL",
+        },
+        "finance_contract_promotions": {
+            "scope_json": "TEXT NOT NULL DEFAULT '{}'",
         },
         "app_registrations": {
             "invoice_id": "INTEGER REFERENCES finance_bills(id) ON DELETE SET NULL",
@@ -4504,6 +4508,11 @@ class CenterEduService:
         if str(spec.get("route")) in {"/training/announcement", "/training/event"}:
             allowed.add("branch_id")
             allowed.add("branch")
+        if str(spec.get("route")) == "/crm/discount":
+            allowed.update({
+                "apply_exception_course", "apply_exception_packet",
+                "apply_specification_course", "apply_specification_packet",
+            })
         if str(spec.get("route")) == "/crm/event2/index":
             allowed.add("branch_id")
         if str(spec.get("route")) in {"/training/elearn/topic", "/training/elearn/exam_first_test"}:
@@ -4572,6 +4581,10 @@ class CenterEduService:
             "sale": "discount_value",
             "status_2": "status",
             "trang_thai": "status",
+            "apply_exception_course[]": "apply_exception_course",
+            "apply_exception_packet[]": "apply_exception_packet",
+            "apply_specification_course[]": "apply_specification_course",
+            "apply_specification_packet[]": "apply_specification_packet",
         }
         data = dict(source)
         for alias, canonical in aliases.items():
@@ -4649,6 +4662,8 @@ class CenterEduService:
         if apply_type not in {"Tất cả gói và khóa", "Tất cả gói và khóa học ngoại trừ", "Chỉ gói và khóa cụ thể"}:
             raise AppError(400, "VALIDATION_ERROR", "Phạm vi áp dụng không hợp lệ")
 
+        scope_fields = self._normalize_crm_discount_scope_fields(source, apply_type)
+
         status = clean_text(source.get("status", source.get("status_2", "Hoạt động")), 24)
         status = {
             "ACTIVE": "Hoạt động", "INACTIVE": "Tạm khóa", "PENDING": "Chờ phê duyệt",
@@ -4658,16 +4673,86 @@ class CenterEduService:
         if status not in {"Hoạt động", "Tạm khóa", "Chờ phê duyệt"}:
             raise AppError(400, "VALIDATION_ERROR", "Trạng thái ưu đãi không hợp lệ")
 
+        active_centers = [str(row["name"]) for row in self.db.execute(
+            "SELECT name FROM bm_tenants WHERE status='active' ORDER BY id"
+        ).fetchall()]
+        if not active_centers:
+            raise AppError(409, "CENTER_REQUIRED", "Chưa cấu hình trung tâm áp dụng")
+        if "center_name" not in source:
+            center_name = active_centers[0]
+        else:
+            center_name = clean_text(source.get("center_name"), 160)
+            if not center_name:
+                raise AppError(400, "VALIDATION_ERROR", "Chọn trung tâm áp dụng")
+            if center_name not in active_centers:
+                raise AppError(400, "VALIDATION_ERROR", "Trung tâm áp dụng không tồn tại hoặc đã ngừng hoạt động")
+
         return {
             "code": code, "name": name, "start_date": start_date, "end_date": end_date or "",
             "discount_value": discount_value, "discount_type": discount_type,
             "item_detail": gift_ids, "total_price_item": total_price_item,
             "note": clean_text(source.get("note", ""), 1000),
             "apply_type": apply_type,
+            **scope_fields,
             "field_8": clean_text(source.get("field_8", ""), 500),
-            "center_name": clean_text(source.get("center_name", ""), 160),
+            "center_name": center_name,
             "status": status,
         }
+
+    def _normalize_crm_discount_scope_fields(self, source: Mapping[str, Any], apply_type: str) -> Dict[str, List[int]]:
+        """Validate the course/package selectors used by CRM promotions."""
+        field_groups = {
+            "Tất cả gói và khóa học ngoại trừ": (
+                ("apply_exception_course", "courses", "khóa học"),
+                ("apply_exception_packet", "packets", "gói học phí"),
+            ),
+            "Chỉ gói và khóa cụ thể": (
+                ("apply_specification_course", "courses", "khóa học"),
+                ("apply_specification_packet", "packets", "gói học phí"),
+            ),
+        }
+        output = {
+            "apply_exception_course": [], "apply_exception_packet": [],
+            "apply_specification_course": [], "apply_specification_packet": [],
+        }
+        selected_groups = field_groups.get(apply_type)
+        if selected_groups is None:
+            return output
+
+        total_selected = 0
+        for field_name, kind, label in selected_groups:
+            raw_values = source.get(field_name, [])
+            if raw_values in (None, ""):
+                raw_values = []
+            if not isinstance(raw_values, list) or len(raw_values) > 100:
+                raise AppError(400, "VALIDATION_ERROR", f"Danh sách {label} không hợp lệ")
+            normalized: List[int] = []
+            for raw_id in raw_values:
+                if isinstance(raw_id, bool):
+                    raise AppError(400, "VALIDATION_ERROR", f"Vui lòng chọn {label} trong danh sách")
+                try:
+                    entity_id = int(raw_id)
+                except (TypeError, ValueError) as exc:
+                    raise AppError(400, "VALIDATION_ERROR", f"Vui lòng chọn {label} trong danh sách") from exc
+                if entity_id < 1:
+                    raise AppError(400, "VALIDATION_ERROR", f"Vui lòng chọn {label} trong danh sách")
+                if entity_id in normalized:
+                    continue
+                if kind == "courses":
+                    exists = self.db.execute("SELECT 1 FROM courses WHERE id=?", (entity_id,)).fetchone()
+                else:
+                    exists = self.db.execute(
+                        "SELECT 1 FROM finance_catalog_items WHERE id=? AND item_type='PACKET'",
+                        (entity_id,),
+                    ).fetchone()
+                if exists is None:
+                    raise AppError(400, "VALIDATION_ERROR", f"Một {label} đã chọn không còn trong danh sách")
+                normalized.append(entity_id)
+            output[field_name] = normalized
+            total_selected += len(normalized)
+        if total_selected == 0:
+            raise AppError(400, "VALIDATION_ERROR", "Chọn ít nhất một khóa học hoặc gói học phí cho phạm vi ưu đãi")
+        return output
 
     @staticmethod
     def _screen_export_allowed(spec: Dict[str, Any]) -> bool:
@@ -10998,6 +11083,27 @@ class CenterEduService:
             })
         return rows
 
+    def crm_discount_form_options(self, actor: sqlite3.Row) -> Dict[str, List[Dict[str, Any]]]:
+        """Return only the references rendered by the CRM promotion form."""
+        require_role(actor, "ADMIN", "STAFF")
+        require_staff_group(actor, "Quản lý khách hàng tiềm năng", "Quản lý tài chính")
+        gifts = [
+            {key: item.get(key) for key in ("id", "fullname", "sale_price", "status")}
+            for item in self.finance_items(actor, {})
+        ]
+        courses = rows_dict(self.db.execute(
+            "SELECT id,code,name,active FROM courses ORDER BY name COLLATE NOCASE,id"
+        ).fetchall())
+        packets = rows_dict(self.db.execute(
+            "SELECT id,item_code AS code,name,status FROM finance_catalog_items "
+            "WHERE item_type='PACKET' ORDER BY name COLLATE NOCASE,id"
+        ).fetchall())
+        center = self.db.execute(
+            "SELECT name FROM bm_tenants WHERE status='active' ORDER BY id LIMIT 1"
+        ).fetchone()
+        return {"gifts": gifts, "courses": courses, "packets": packets,
+                "center_name": str(center["name"]) if center else ""}
+
     def finance_contract_discounts(self, actor: sqlite3.Row) -> List[Dict[str, Any]]:
         """Return promotion terms and current eligibility for the contract builder."""
         require_role(actor, "ADMIN", "STAFF")
@@ -11007,6 +11113,9 @@ class CenterEduService:
         ).fetchall()
         result: List[Dict[str, Any]] = []
         include_terms = actor["role"] != "STAFF" or "Quản lý tài chính" in staff_permission_groups(actor)
+        active_centers = {str(row["name"]) for row in self.db.execute(
+            "SELECT name FROM bm_tenants WHERE status='active'"
+        ).fetchall()}
         for row in rows:
             try:
                 data = json.loads(row["data_json"])
@@ -11022,6 +11131,8 @@ class CenterEduService:
             except (TypeError, ValueError):
                 discount_value = 0
             apply_type = clean_text(data.get("apply_type", data.get("ap_dung", "Tất cả gói và khóa")), 80)
+            center_name = clean_text(data.get("center_name"), 160)
+            center_valid = ("center_name" not in data and bool(active_centers)) or center_name in active_centers
             status = clean_text(data.get("status", data.get("status_2", "Hoạt động")), 24)
             start_date = clean_text(data.get("start_date"), 10)
             end_date = clean_text(data.get("end_date"), 10)
@@ -11031,11 +11142,24 @@ class CenterEduService:
                 gift_value = self._bill_vnd(data.get("total_price_item", 0) or 0, "promotion gift value")
             except AppError:
                 gift_value = 0
+            scope_fields: Dict[str, List[int]] = {
+                "apply_exception_course": [], "apply_exception_packet": [],
+                "apply_specification_course": [], "apply_specification_packet": [],
+            }
+            scope_valid = apply_type in {
+                "Tất cả gói và khóa", "Tất cả gói và khóa học ngoại trừ", "Chỉ gói và khóa cụ thể",
+            }
+            if scope_valid:
+                try:
+                    scope_fields = self._normalize_crm_discount_scope_fields(data, apply_type)
+                except AppError:
+                    scope_valid = False
             eligible = (
                 status == "Hoạt động"
                 and (not start_date or start_date <= today)
                 and (not end_date or end_date >= today)
-                and apply_type == "Tất cả gói và khóa"
+                and center_valid
+                and scope_valid
                 and discount_type in {"VND", "%"}
                 and math.isfinite(discount_value)
                 and discount_value >= 0
@@ -11046,8 +11170,10 @@ class CenterEduService:
                 promotion.update({
                     "code": clean_text(code, 40), "discount_type": discount_type,
                     "discount_value": discount_value, "apply_type": apply_type,
+                    "center_name": center_name or (sorted(active_centers)[0] if active_centers else ""),
                     "status": status, "start_date": start_date, "end_date": end_date,
                     "gift_count": gift_count, "gift_value": gift_value,
+                    **scope_fields,
                     "eligible": eligible,
                 })
             result.append(promotion)
@@ -11217,10 +11343,16 @@ class CenterEduService:
             (int(contract_id),),
         ).fetchall())
         result["promotions"] = rows_dict(self.db.execute(
-            "SELECT promotion_id,promotion_code,promotion_name,discount_type,discount_value,applied_discount,gift_count,gift_value,apply_type "
+            "SELECT promotion_id,promotion_code,promotion_name,discount_type,discount_value,applied_discount,gift_count,gift_value,apply_type,scope_json "
             "FROM finance_contract_promotions WHERE contract_id=? ORDER BY position",
             (int(contract_id),),
         ).fetchall())
+        for promotion in result["promotions"]:
+            try:
+                promotion["scope"] = json.loads(promotion.get("scope_json") or "{}")
+            except (TypeError, ValueError):
+                promotion["scope"] = {}
+            promotion.pop("scope_json", None)
         result["promotion_discount"] = sum(int(promotion["applied_discount"] or 0) for promotion in result["promotions"])
         if result["promotions"]:
             result["discount_name"] = ", ".join(
@@ -11498,7 +11630,7 @@ class CenterEduService:
             raise AppError(400, "VALIDATION_ERROR", "contract total exceeds the allowed amount")
 
         saved_promotions = self.db.execute(
-            "SELECT promotion_id,promotion_code,promotion_name,discount_type,discount_value,applied_discount,gift_count,gift_value,apply_type "
+            "SELECT promotion_id,promotion_code,promotion_name,discount_type,discount_value,applied_discount,gift_count,gift_value,apply_type,scope_json "
             "FROM finance_contract_promotions WHERE contract_id=? ORDER BY position",
             (current["id"],),
         ).fetchall() if current is not None else []
@@ -11533,6 +11665,32 @@ class CenterEduService:
                 gift_count = int(saved["gift_count"] or 0)
                 gift_value = int(saved["gift_value"] or 0)
                 apply_type = str(saved["apply_type"] or "")
+                try:
+                    scope_fields = json.loads(saved["scope_json"] or "{}")
+                except (TypeError, ValueError) as exc:
+                    raise AppError(400, "VALIDATION_ERROR", "saved promotion scope is invalid") from exc
+                if not isinstance(scope_fields, dict):
+                    raise AppError(400, "VALIDATION_ERROR", "saved promotion scope is invalid")
+                expected_scope_fields = {
+                    "apply_exception_course", "apply_exception_packet",
+                    "apply_specification_course", "apply_specification_packet",
+                }
+                normalized_snapshot: Dict[str, List[int]] = {field: [] for field in expected_scope_fields}
+                for field in expected_scope_fields:
+                    raw_ids = scope_fields.get(field, [])
+                    if not isinstance(raw_ids, list) or len(raw_ids) > 100:
+                        raise AppError(400, "VALIDATION_ERROR", "saved promotion scope is invalid")
+                    for raw_id in raw_ids:
+                        if isinstance(raw_id, bool):
+                            raise AppError(400, "VALIDATION_ERROR", "saved promotion scope is invalid")
+                        try:
+                            entity_id = int(raw_id)
+                        except (TypeError, ValueError) as exc:
+                            raise AppError(400, "VALIDATION_ERROR", "saved promotion scope is invalid") from exc
+                        if entity_id < 1 or entity_id in normalized_snapshot[field]:
+                            raise AppError(400, "VALIDATION_ERROR", "saved promotion scope is invalid")
+                        normalized_snapshot[field].append(entity_id)
+                scope_fields = normalized_snapshot
             else:
                 promotion = self.db.execute(
                     "SELECT data_json FROM generated_screen_records WHERE id=? AND route='/crm/discount' AND deleted_at IS NULL",
@@ -11546,21 +11704,25 @@ class CenterEduService:
                     raise AppError(400, "VALIDATION_ERROR", "promotion data is invalid") from exc
                 if not isinstance(data, dict):
                     raise AppError(400, "VALIDATION_ERROR", "promotion data is invalid")
-                code = clean_text(data.get("code") or data.get("ma_uu_ai"), 40)
-                name = clean_text(data.get("name") or data.get("discount_name") or data.get("ten_uu_ai"), 160)
-                discount_type = str(data.get("discount_type") or "VND")
-                try:
-                    discount_value = float(data.get("discount_value", data.get("sale", 0)) or 0)
-                except (TypeError, ValueError) as exc:
-                    raise AppError(400, "VALIDATION_ERROR", "promotion discount value is invalid") from exc
-                apply_type = clean_text(data.get("apply_type", data.get("ap_dung", "Tất cả gói và khóa")), 80)
-                status = clean_text(data.get("status", data.get("status_2", "Hoạt động")), 24)
-                start_date = clean_text(data.get("start_date"), 10)
-                end_date = clean_text(data.get("end_date"), 10)
+                # Contract calculation needs the offer's core terms and scope;
+                # inventory gift rows are descriptive metadata and follow the
+                # existing contract behavior even if a gifted stock item was
+                # later archived or removed.
+                normalized = self._normalize_crm_discount_data({**data, "item_detail": []})
+                code = normalized["code"]
+                name = normalized["name"]
+                discount_type = normalized["discount_type"]
+                discount_value = float(normalized["discount_value"])
+                apply_type = normalized["apply_type"]
+                scope_fields = {field: normalized[field] for field in (
+                    "apply_exception_course", "apply_exception_packet",
+                    "apply_specification_course", "apply_specification_packet",
+                )}
+                status = normalized["status"]
+                start_date = normalized["start_date"]
+                end_date = normalized["end_date"]
                 if status != "Hoạt động" or (start_date and start_date > today) or (end_date and end_date < today):
                     raise AppError(400, "VALIDATION_ERROR", "promotion is inactive or outside its validity dates")
-                if apply_type != "Tất cả gói và khóa":
-                    raise AppError(400, "VALIDATION_ERROR", "only offers applying to all courses can be used on this contract")
                 gifts = data.get("item_detail")
                 gift_count = len(gifts) if isinstance(gifts, list) else 0
                 try:
@@ -11574,15 +11736,39 @@ class CenterEduService:
 
             if discount_type not in {"VND", "%"} or not math.isfinite(discount_value) or discount_value < 0 or (discount_type == "%" and discount_value > 100):
                 raise AppError(400, "VALIDATION_ERROR", "saved promotion discount is invalid")
+            if apply_type == "Tất cả gói và khóa":
+                applicable_lines = lines
+            elif apply_type == "Tất cả gói và khóa học ngoại trừ":
+                excluded_courses = set(scope_fields["apply_exception_course"])
+                excluded_packets = set(scope_fields["apply_exception_packet"])
+                applicable_lines = [line for line in lines if not (
+                    (line[4] == "COURSE" and line[1] in excluded_courses)
+                    or (line[4] == "PACKET" and line[0] in excluded_packets)
+                )]
+            elif apply_type == "Chỉ gói và khóa cụ thể":
+                selected_courses = set(scope_fields["apply_specification_course"])
+                selected_packets = set(scope_fields["apply_specification_packet"])
+                applicable_lines = [line for line in lines if (
+                    (line[4] == "COURSE" and line[1] in selected_courses)
+                    or (line[4] == "PACKET" and line[0] in selected_packets)
+                )]
+            else:
+                raise AppError(400, "VALIDATION_ERROR", "promotion application scope is invalid")
+            eligible_subtotal = sum(line[12] for line in applicable_lines)
+            if eligible_subtotal <= 0:
+                raise AppError(400, "VALIDATION_ERROR", "promotion has no positive eligible contract lines")
             raw_applied = Decimal(str(discount_value))
             if discount_type == "%":
-                raw_applied = Decimal(line_total) * raw_applied / Decimal(100)
+                raw_applied = Decimal(eligible_subtotal) * raw_applied / Decimal(100)
             applied = int(raw_applied.quantize(Decimal("1"), rounding=ROUND_HALF_UP))
             applied = self._bill_vnd(applied, "applied promotion discount")
+            if applied > eligible_subtotal:
+                raise AppError(400, "VALIDATION_ERROR", "promotion discount exceeds its eligible contract lines")
             promotion_discount += applied
+            scope_json = json.dumps(scope_fields, ensure_ascii=False, sort_keys=True)
             promotion_rows.append((
                 promotion_id, code, name, discount_type, discount_value, applied,
-                gift_count, gift_value, apply_type, position,
+                gift_count, gift_value, apply_type, scope_json, position,
             ))
         if promotion_discount > line_total:
             raise AppError(400, "VALIDATION_ERROR", "promotion discounts exceed the contract line total")
@@ -11653,7 +11839,7 @@ class CenterEduService:
             )
         self.db.execute("DELETE FROM finance_contract_promotions WHERE contract_id=?", (contract_id,))
         self.db.executemany(
-            "INSERT INTO finance_contract_promotions(contract_id,promotion_id,promotion_code,promotion_name,discount_type,discount_value,applied_discount,gift_count,gift_value,apply_type,position) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO finance_contract_promotions(contract_id,promotion_id,promotion_code,promotion_name,discount_type,discount_value,applied_discount,gift_count,gift_value,apply_type,scope_json,position) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
             [(contract_id, *promotion) for promotion in sections["promotions"]],
         )
 
@@ -15359,6 +15545,7 @@ _STAFF_READ_GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("/api/test-results", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Giáo viên")),
     ("/api/homework", ("Quản lý đào tạo", "Đào tạo không ghi danh", "Giáo viên")),
     ("/api/crm/filter-options", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Quản lý đào tạo")),
+    ("/api/crm/discount-options", ("Quản lý khách hàng tiềm năng", "Quản lý tài chính")),
     ("/api/crm/sale-owners", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
     ("/api/potential-customers/bulk-transfer", ("Quản lý khách hàng tiềm năng",)),
     ("/api/potential-customers", ("Nhân viên sale", "Quản lý khách hàng tiềm năng", "Hỗ trợ khách hàng")),
@@ -16256,6 +16443,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.finance_contract_summary(user, **values)})
             elif path == "/api/finance/contract-discounts":
                 self.send_json(200, {"ok": True, "data": self.service.finance_contract_discounts(user)})
+            elif path == "/api/crm/discount-options":
+                self.send_json(200, {"ok": True, "data": self.service.crm_discount_form_options(user)})
             elif path == "/api/finance/contract/upload/template":
                 # The finance_contract module owns the local CSV contract;
                 # this coordinator branch supplies the authenticated HTTP
