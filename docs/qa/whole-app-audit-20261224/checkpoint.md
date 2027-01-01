@@ -444,3 +444,19 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 - **EVIDENCE (LOCAL ONLY):** Parent captures under `/private/tmp/easyup-role-20261229/parent/`; teacher captures under `/private/tmp/easyup-role-20261229/teacher-session-after-select-style/`. No production or demo business data was changed by these tests.
 - **FACT / UNKNOWN (REFERENCE):** The supplied Drive item is a 3.5GB MP4; Drive warns it cannot virus-scan a file that large. The viewer snapshot exposed no `<video>` element (three embedded frames, no playable DOM media), and the file was not downloaded. The supplied teacher/parent web credentials were not retried after the earlier failed attempt recorded in the handoff. Authenticated demo role navigation/actions therefore remain **UNKNOWN**; do not claim demo parity from these local flows.
 - **OPEN:** Continue B3 teacher evaluation/test/lesson-content and parent fee/request action acceptance, plus live QA role checks after the release owner deploys a tested slice. Keep the rest of B1–B6, CUST1–CUST4, A15–A19, C8, V11, full menu/role/CRUD, responsive and motion coverage active.
+
+
+## 2027-01-01 continuation — parent absence-request workflow
+
+- **FACT (LOCAL):** On current checkout `671971d` (runtime source remains `9f6ef82`), `python3 -m unittest tests.test_parent_portal -v` passed **7/7** and the isolated `tests/browser/parent-portal.mjs` workflow passed. It submitted a synthetic, child-scoped absence request, confirmed the pending state, verified child switching does not leak it, reloaded, and confirmed the staff queue identifies its origin as `Phụ huynh`.
+- **FACT (MOBILE / VISUAL):** The 390 × 844 parent overview and absence request screens had no horizontal document overflow; the browser recorded zero page errors. Reviewed screenshots are preserved in [`parent portal recheck`](../parent-portal-recheck-20270101/report.md).
+- **FACT (DATA BOUNDARY):** The test used and removed its disposable SQLite database; no workspace, demo or production business data was written. No runtime code changed in this evidence update.
+- **UNKNOWN / OPEN:** This updates local evidence only. Exact demo and production parent behavior, messaging, fees, support/profile flows, teacher/parent parity and the rest of whole-app role/menu/action/responsive/motion acceptance remain open. Goal stays active.
+
+
+## 2027-01-01 continuation — app-management lifecycle
+
+- **FACT (LOCAL):** On current checkout `671971d` (runtime source remains `9f6ef82`), `python3 -m unittest tests.test_app_management -v` passed **6/6**. The isolated `tests/browser/app-management-invoice-workflow.mjs` passed registration, activation, linked app-fee invoice creation, partial/full payment sync, lock/unlock, unlinked delete, Sale action guard, load-error retry, and mobile keyboard action reachability.
+- **FACT (MOBILE / VISUAL):** Browser measured 0 px horizontal overflow at 390 px. The empty/saved/partial-paid/retry states and mobile action path were reviewed; captures and command are recorded in [`app-management recheck`](../app-management-recheck-20270101/report.md).
+- **FACT (DATA BOUNDARY):** Tests used and removed isolated SQLite fixtures. No workspace, demo or production business records were written. No runtime code changed in this evidence update.
+- **UNKNOWN / OPEN:** Production CRUD persistence and exact demo parity remain unverified. The whole-app goal and its other route, role, UI and live acceptance work remain open.
