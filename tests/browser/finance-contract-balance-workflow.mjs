@@ -31,6 +31,9 @@ let page;
 const capture = async name => {
   if (captureDir) {
     await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+    await page.waitForFunction(() => [...document.querySelectorAll('.modal-backdrop')].every(backdrop =>
+      !backdrop.getAnimations({ subtree: true }).some(animation => animation.playState === 'running'),
+    ), null, { timeout: 2000 });
     mkdirSync(captureDir, { recursive: true });
     await page.screenshot({ path: join(captureDir, name), fullPage: true });
   }
