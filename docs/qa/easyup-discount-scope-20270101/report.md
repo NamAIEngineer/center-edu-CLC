@@ -51,6 +51,13 @@ git diff --check
 
 Ảnh theo từng bước nằm trong [`screenshots/`](screenshots/): trạng thái rỗng, hai chế độ phạm vi, chặn lựa chọn rỗng, lưu, mở lại sau reload và mobile 390 px.
 
+## Release và xác minh live — 2027-01-01
+
+- **FACT (RELEASE):** Release owner xác nhận production đang chạy đúng SHA `d5aadc7df104e349be2475640a251d75d391043c`, backup SQLite trước cutover qua `integrity_check=ok`, migration thêm `scope_json` và không có khôi phục DB hay ghi sửa hóa đơn/ưu đãi hiện hữu. Chi tiết đầy đủ ở `edu-customer-followup-20261222/release-receipt.md`, mục `Scoped CRM promotion release — 2027-01-01`.
+- **FACT (INDEPENDENT PUBLIC READ):** Recheck sau phát hành trả `https://easyupenglish.edu.vn/api/health` với `ok: true`. Public `/app.js` SHA-256 là `9e2be782e6ee26111dc9f8a04f116b7ef65f0808b205befa52f4b2093c5f244f`; `/app.css` SHA-256 là `2aef0e38f4b2fc249c6c2ef5ee2aa069449ccc6adf6d2bdeba452fe2b94dc374`; cả hai khớp candidate.
+- **FACT (LIVE UI, READ-ONLY):** Admin mở `/crm/discount` và xem được ba chế độ phạm vi. Đã mở cả chế độ ngoại trừ/cụ thể, chọn một course trong form cụ thể rồi hủy form. Danh sách sau đó vẫn rỗng; không tạo ưu đãi, hợp đồng hay hóa đơn production.
+- **SCREENSHOTS:** Ảnh live desktop và mobile 390px được lưu riêng ở `/Users/nam/.config/center-edu/qa-evidence/20270101/discount-live-scope-20270101/specific-scope-desktop.png` và `specific-scope-mobile390.png`.
+
 ## Giới hạn xác nhận
 
-Kết quả này chứng minh lát local về phạm vi ưu đãi và tính lại hợp đồng; chưa chứng minh thay đổi đã lên `main`, được VPS triển khai, hoặc được xác minh trên EasyUp production. Không tạo/sửa hóa đơn cũ, ưu đãi demo hay dữ liệu production. Goal kiểm toán toàn app, các menu/role khác, app giáo viên/phụ huynh, branding bản in và responsive toàn cục vẫn tiếp tục riêng.
+Local tests và local disposable SQLite chứng minh lưu/mở lại phạm vi, quyền API và phép tính hợp đồng. Production deployment, asset hashes, health và khả năng hiển thị form đã được xác minh. **UNKNOWN:** chưa xác minh tạo/lưu ưu đãi production, lưu hợp đồng áp dụng ưu đãi hoặc tính tiền scoped trên dữ liệu production; không có fixture production do mình sở hữu kèm đường dọn an toàn, nên không ghi giao dịch tài chính để thử. Không sửa ưu đãi demo hoặc hóa đơn cũ. Goal toàn app, các role/menu khác, app giáo viên/phụ huynh, branding bản in, CRUD và responsive toàn cục tiếp tục mở.
