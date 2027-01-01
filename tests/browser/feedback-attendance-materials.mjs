@@ -40,6 +40,12 @@ try {
   const capture = async name => {
     if (!process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) return;
     await page.waitForFunction(() => document.querySelector('#request-feedback')?.hidden === true, null, { timeout: 8000 });
+    await page.waitForTimeout(280);
+    await page.waitForFunction(() => {
+      const screen = document.querySelector('#screen');
+      return !screen || (!screen.classList.contains('route-content-enter')
+        && screen.getAnimations().every(animation => animation.playState === 'finished' || animation.playState === 'idle'));
+    }, null, { timeout: 3000 });
     mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
     await page.screenshot({ path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, name), fullPage: true });
   };
