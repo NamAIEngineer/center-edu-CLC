@@ -757,3 +757,11 @@ Browser screenshots are retained in this QA folder for inspection. PNG captures 
 - **FACT (MOBILE TABLE):** At 390px, the test verified the accessible horizontal region and visible hint, no page-level overflow, and both wheel and touch gestures moving the report table internally. There were no browser page errors.
 - **SCREENSHOTS:** `/private/tmp/easyup-report-retry-20270102/report-register-learning-network-error-mobile-390.png`, `report-register-learning-recovered.png`, and `report-register-learning-table-mobile-390.png`. The recovered row is explicitly synthetic.
 - **LIMIT / STATUS:** This proves the local error/retry UI and mobile scrolling path, not the root cause of the earlier production screenshot or all reports. The live route was separately clean in the preceding read-only check. No runtime change or deployment was made.
+
+### Local API health diagnosis for the customer's `Failed to fetch` screenshot — 2027-01-02
+
+- **FACT (SCREENSHOT CONTEXT):** The customer's supplied screenshot URL uses `127.0.0.1:19989/report/training/register_learning`.
+- **FACT (CURRENT LOCAL HOST):** A read-only `curl http://127.0.0.1:19989/api/health` returned HTTP 000 / connection refused, and `lsof` showed no listener on port 19989.
+- **FACT (CURRENT PUBLIC APP):** `GET https://easyupenglish.edu.vn/api/health` returned HTTP 200 with `ok:true`.
+- **INFERENCE:** The missing local listener is consistent with the screenshot's fetch failure if the browser was showing a cached/local frontend after its local server stopped. This does not prove that historical cause and does not explain a failure captured from the public EasyUp hostname.
+- **STATUS:** The current public report route loaded without `Failed to fetch`; the synthetic local retry test covers a localized recoverable API error. If the same error appears at the public hostname again, capture that URL and its request/response state before assigning a root cause. No database or runtime was changed by this probe.
