@@ -1867,6 +1867,7 @@ async function trainingDashboard(el){
   return overview(el,{title:'Đào tạo dashboard',subtitle:'Theo dõi lịch học, điểm danh và kết quả đào tạo.'});
 }
 async function appManagement(el){
+  el.classList.add('app-management-screen');
   const scopedQuery=branchQuery().toString();
   let registrationResponse,studentResponse;
   try{

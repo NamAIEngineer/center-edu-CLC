@@ -88,6 +88,7 @@ try {
 
   await page.goto(`${base}/center/app-management`, { waitUntil: 'networkidle' });
   await page.locator('#app-add').waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Quản lý app', exact: true }).isVisible(), true, 'app management should show a visible screen title');
   await page.getByText('Chưa có dữ liệu', { exact: false }).first().waitFor();
   await save(page, '01-empty-screen.png');
   await page.locator('#app-add').click();
@@ -255,6 +256,7 @@ try {
 
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => document.querySelector('#sidebar')?.getBoundingClientRect().right <= 0.5, null, { timeout: 1000 });
+  assert.equal(await page.getByRole('heading', { name: 'Quản lý app', exact: true }).isVisible(), true, 'app management title should remain visible on mobile');
   const mobileLayout = await page.evaluate(() => {
     const sidebar = document.querySelector('#sidebar').getBoundingClientRect();
     const screen = document.querySelector('#screen').getBoundingClientRect();
@@ -328,6 +330,7 @@ try {
   await page.route('**/api/app-registrations**', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ ok: false, error: { code: 'QA_TEMPORARY_FAILURE', message: 'Temporary test failure' } }) }));
   await page.goto(`${base}/center/app-management`, { waitUntil: 'networkidle' });
   await page.locator('#app-retry').waitFor();
+  assert.equal(await page.getByRole('heading', { name: 'Quản lý app', exact: true }).isVisible(), true, 'app management title should remain visible on load error');
   await page.getByRole('alert').getByText('Không thể tải danh sách quản lý app.').waitFor();
   await save(page, '17-load-error-retry.png');
   await page.unroute('**/api/app-registrations**');

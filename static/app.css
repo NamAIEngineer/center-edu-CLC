@@ -1132,6 +1132,9 @@ textarea {
 .app-management-table table{min-width:1040px}
 .app-management-table th:first-child,.app-management-table td:first-child{min-width:210px}
 .app-management-table th:last-child,.app-management-table td:last-child{min-width:245px}
+.app-management-screen>.screen-head{justify-content:space-between}
+.app-management-screen>.screen-head .screen-title{display:block;flex:1;min-width:220px}
+.app-management-screen>.screen-head h1{margin:0 0 5px;font-size:18px;font-weight:600;letter-spacing:0}
 .app-table-hint{display:none;margin:8px 2px 0;font-size:12px}
 @media(max-width:700px){.app-table-hint{display:block}}
 /* Homework follows the reference's class -> session -> student workflow. */

@@ -520,3 +520,13 @@ Browser screenshots are retained in this QA folder for inspection. PNG captures 
 - **FACT (FORM ACCESS):** At 1346×640, scrolling the form reveals the application, center and status controls plus the sticky footer actions. The unsaved form was canceled; no offer row was written.
 - **SCREENSHOTS / DEMO:** Current production screenshots and the comparison with the saved demo form are in [`discount-live-20270101/`](discount-live-20270101/).
 - **LIMIT / STATUS:** The screenshot complaint is resolved on the current live form; its source/cause cannot be attributed to browser cache from available evidence. Production offer create/edit persistence and permission parity remain unverified because there is no supported delete action for a newly created offer. This UI recheck required no deployment; the existing runtime fix is already on the current release. Whole-app goal remains open.
+
+### Quản lý app title visibility — 2027-01-01
+
+- **FACT (ROOT CAUSE):** The `appManagement()` renderer supplied `Quản lý app` and a description, but the shared `.screen-title { display:none }` rule hid both visually. The initial synthetic browser capture showed only `+ Thêm đăng ký` and the table.
+- **CHANGE:** Added the `app-management-screen` scope and displayed its existing title/description at desktop and mobile. The same title remains visible when the list request fails and offers `Thử lại`.
+- **FACT (LOCAL API):** `python3 -m unittest tests.test_app_management -v` passed **6/6** on disposable SQLite.
+- **FACT (LOCAL BROWSER):** The full `app-management-invoice-workflow.mjs` passed after the change. It covered registration, activation, linked fee invoice, partial/full collection sync, lock/unlock, deleting only an unlinked registration, Sale invoice-write denial, retry, keyboard row-action reachability at 390px, and visible title assertions for desktop/mobile/error states. Page overflow was **0px**. The browser runner removed its temporary database and stopped its server.
+- **SCREENSHOTS (VISUALLY REVIEWED):** `docs/qa/app-management-title-visibility-20270101/screenshots/` contains the empty desktop screen, create form, mobile registration, load error, and Sale role view.
+- **CHECKS:** `node --check static/app.js`, `node --check tests/browser/app-management-invoice-workflow.mjs`, and `git diff --check` passed.
+- **LIMIT / STATUS:** No production or demo data was written. `APP-001` stays **IN_PROGRESS** because the demo route was not present in earlier checks, live persistence remains unverified, and the browser host is currently unavailable. This runtime candidate is based on `2caade6`; it has not yet been published or deployed.
