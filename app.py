@@ -9121,7 +9121,7 @@ class CenterEduService:
         date_to: str = "",
         homework_status: str = "",
     ) -> List[Dict[str, Any]]:
-        sql = "SELECT a.id,a.class_id,a.student_id,a.session_date,a.status,a.homework_completion,a.homework_status,a.note,a.created_at,s.student_code,s.full_name,c.code AS class_code FROM attendance a JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=a.class_id"
+        sql = "SELECT a.id,a.class_id,a.student_id,a.session_date,a.status,a.homework_completion,a.homework_status,a.note,a.created_at,a.updated_at,a.departure_status,a.departure_marked_at,s.student_code,s.full_name,c.code AS class_code FROM attendance a JOIN students s ON s.id=a.student_id JOIN classes c ON c.id=a.class_id"
         params: List[Any] = []
         filters = []
         if class_id:

@@ -880,9 +880,40 @@ textarea {
 .attendance-roster-card .attendance-roster-body>button.primary:disabled,.attendance-roster-card .attendance-roster-body>button.primary:disabled:hover{background:#eaecf0;border:1px solid #d0d5dd;color:#667085;cursor:not-allowed;box-shadow:none;opacity:1}
 .attendance-roster-card .table-wrap table{min-width:820px;table-layout:auto}
 .attendance-roster-card .table-wrap th:first-child,.attendance-roster-card .table-wrap td:first-child{min-width:145px;white-space:nowrap}
+#screen[data-training-observed-route="/training/attendance"]>.training-observed-filters{grid-template-columns:repeat(3,minmax(0,1fr));align-items:end}
+.attendance-history-details{grid-column:1/-1;min-width:0;margin-top:2px;border:1px solid var(--line);border-radius:9px;background:#fff}
+.attendance-history-details>summary{padding:10px 12px;color:#33446f;font-weight:650;cursor:pointer}
+.attendance-history-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;padding:0 12px 12px}
+.attendance-history-host{padding:0 12px 12px;min-width:0}
+.attendance-roster-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.attendance-roster-toolbar h2{margin:0 auto 0 0}
+.attendance-selected-count{color:var(--muted);font-size:13px}
+.attendance-bulk-action{min-width:110px}
+.attendance-roster-card .attendance-roster-table .table-wrap table{min-width:880px}
+.attendance-roster-card input[type=checkbox]{accent-color:var(--primary)}
+.attendance-mark-modal{width:min(760px,100%);max-height:calc(100vh - 32px);overflow:auto}
+.attendance-mark-intro{margin:0 0 14px;color:var(--muted)}
+.attendance-mark-student{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;margin:0 0 12px;padding:13px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.attendance-mark-student h3{margin:0;font-size:15px}
+.attendance-mark-student-code{margin:-7px 0 0;color:var(--muted);font-size:12px}
+.attendance-mark-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px;margin:0;padding:10px;border:1px solid var(--line);border-radius:8px}
+.attendance-mark-options legend{padding:0 5px;font-size:13px;font-weight:650}
+.attendance-mark-option{display:flex;align-items:flex-start;gap:8px;min-width:0;padding:6px;cursor:pointer}
+.attendance-mark-option input{flex:none;margin:2px 0 0;accent-color:var(--primary)}
+.attendance-mark-field{display:grid;gap:5px;min-width:0;font-size:13px;font-weight:600}
+.attendance-mark-field select,.attendance-mark-field textarea{width:100%;min-width:0;border:1px solid #d9deea;border-radius:8px;padding:8px 10px;color:var(--ink);font:inherit;font-weight:400}
+.attendance-mark-field textarea{resize:vertical}
+.attendance-mark-modal .form-actions{position:sticky;bottom:-18px;display:flex;justify-content:flex-end;gap:8px;margin:0 -18px -18px;padding:12px 18px 18px;background:linear-gradient(180deg,rgba(255,255,255,.92),#fff 35%);border-top:1px solid var(--line)}
 @media(max-width:600px){
+  #screen[data-training-observed-route="/training/attendance"]>.training-observed-filters{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #screen[data-training-observed-route="/training/attendance"]>.training-observed-filters>label:nth-child(3){grid-column:1/-1}
+  .attendance-history-filters{grid-template-columns:minmax(0,1fr)}
+  .attendance-mark-options{grid-template-columns:minmax(0,1fr)}
+  .attendance-mark-modal{padding:18px}
+  .attendance-mark-modal .form-actions{bottom:-18px}
   .attendance-roster-card .table-wrap,.attendance-log-card .table-wrap{overflow:visible}
   .attendance-roster-card .table-wrap table,.attendance-log-card .table-wrap table{display:block;width:100%;min-width:0;table-layout:fixed}
+  .attendance-roster-card .attendance-roster-table .table-wrap table{min-width:0}
   .attendance-roster-card .table-wrap thead,.attendance-log-card .table-wrap thead{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
   .attendance-roster-card .table-wrap tbody,.attendance-log-card .table-wrap tbody{display:grid;width:100%;gap:10px}
   .attendance-roster-card .table-wrap tr,.attendance-log-card .table-wrap tr{display:grid;width:100%;grid-template-columns:minmax(0,1fr);padding:6px 12px;border:1px solid var(--line);border-radius:8px;background:#fff}

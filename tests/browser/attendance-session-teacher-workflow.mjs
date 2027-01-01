@@ -128,6 +128,9 @@ try {
   const cancelledSession = (await api(admin, '/api/timetable', { method: 'POST', body: {
     class_id: classroom.id, session_date: cancelledDate, start_time: '09:00', end_time: '10:00', room: 'A10 Room',
   } })).data;
+  const unassignedSession = (await api(admin, '/api/timetable', { method: 'POST', body: {
+    class_id: classroom.id, session_date: outsideDate, start_time: '09:00', end_time: '10:00', room: 'A10 Room',
+  } })).data;
   await api(admin, `/api/timetable/${cancelledSession.id}/cancel`, { method: 'POST', body: {} });
   execFileSync('python3', ['-c',
     'import sqlite3,sys; db=sqlite3.connect(sys.argv[1]); db.execute("UPDATE timetable_sessions SET teacher_id=? WHERE id=?", (int(sys.argv[2]), int(sys.argv[3]))); db.commit(); db.close()',
@@ -199,52 +202,67 @@ try {
   await rosterCard.waitFor({ state: 'visible' });
   assert.equal(await rosterCard.count(), 1, 'attendance route renders one roster card after login navigation');
   const studyStatus = teacher.locator('select[name="attendance_class_status"]');
-  const historyClassSelect = teacher.locator('select[name="attendance_class"]');
-  const historySessionSelect = teacher.locator('select[name="attendance_session"]');
+  const classSelect = teacher.locator('select[name="attendance_class"]');
+  const sessionSelect = teacher.locator('select[name="attendance_session"]');
   assert.equal(await studyStatus.inputValue(), 'OPEN', 'attendance defaults to active classes like the reference');
-  let historyClassValues = await historyClassSelect.locator('option').evaluateAll(options => options.map(option => option.value));
-  assert.ok(historyClassValues.includes(String(classroom.id)), 'active class is available in the default class filter');
-  assert.ok(!historyClassValues.includes(String(completedClass.id)), 'completed class is excluded from the active filter');
+  let classValues = await classSelect.locator('option').evaluateAll(options => options.map(option => option.value));
+  assert.ok(classValues.includes(String(classroom.id)), 'active class is available in the default class filter');
+  assert.ok(!classValues.includes(String(completedClass.id)), 'completed class is excluded from the active filter');
   await screenshot('00-attendance-active-class-filter.png');
   await studyStatus.selectOption('COMPLETED');
-  historyClassValues = await historyClassSelect.locator('option').evaluateAll(options => options.map(option => option.value));
-  assert.ok(historyClassValues.includes(String(completedClass.id)), 'completed class appears when the completed filter is selected');
-  assert.ok(!historyClassValues.includes(String(classroom.id)), 'active class is excluded from the completed filter');
+  classValues = await classSelect.locator('option').evaluateAll(options => options.map(option => option.value));
+  assert.ok(classValues.includes(String(completedClass.id)), 'completed class appears when the completed filter is selected');
+  assert.ok(!classValues.includes(String(classroom.id)), 'active class is excluded from the completed filter');
   await screenshot('00-attendance-completed-class-filter.png');
   await studyStatus.selectOption('ALL');
-  historyClassValues = await historyClassSelect.locator('option').evaluateAll(options => options.map(option => option.value));
-  assert.ok(historyClassValues.includes(String(classroom.id)) && historyClassValues.includes(String(completedClass.id)), 'all filter shows active and completed classes');
+  classValues = await classSelect.locator('option').evaluateAll(options => options.map(option => option.value));
+  assert.ok(classValues.includes(String(classroom.id)) && classValues.includes(String(completedClass.id)), 'all filter shows active and completed classes');
   await studyStatus.selectOption('OPEN');
-  await historyClassSelect.selectOption(String(classroom.id));
-  await historySessionSelect.selectOption(assignedDate);
-  const classSelect = rosterCard.locator('select[aria-label="Lớp"]');
-  const dateInput = rosterCard.locator('input[aria-label="Ngày"]');
-  assert.equal(await classSelect.inputValue(), String(classroom.id), 'top-level class selection drives the roster editor');
-  assert.equal(await dateInput.inputValue(), assignedDate, 'top-level session selection drives the roster date');
-  assert.equal(await historySessionSelect.locator(`option[value="${cancelledDate}"]`).count(), 0, 'cancelled sessions are excluded from the session filter');
-  assert.equal(await dateInput.inputValue(), assignedDate, 'the default attendance day uses the browser local calendar date');
-  const studentRow = rosterCard.locator('tbody tr').filter({ hasText: student.full_name });
-  const unmarkedStudentRow = rosterCard.locator('tbody tr').filter({ hasText: unmarkedStudent.full_name });
+  await classSelect.selectOption(String(classroom.id));
+  await sessionSelect.selectOption(String(assignedSession.id));
+  assert.equal(await sessionSelect.locator('option[value="' + cancelledSession.id + '"]').count(), 0, 'cancelled sessions are excluded from the session filter');
+  assert.equal(await sessionSelect.locator('option[value="' + unassignedSession.id + '"]').count(), 0, 'a teacher cannot choose a session assigned to another teacher');
+  const deniedRosterResponse = await teacher.evaluate(async ({ classId, sessionDate }) => {
+    const response = await fetch(`/api/classes/${classId}/students?status=ENROLLED&session_date=${encodeURIComponent(sessionDate)}`);
+    return response.status;
+  }, { classId: classroom.id, sessionDate: outsideDate });
+  assert.equal(deniedRosterResponse, 403, 'the API also denies a teacher requesting another teacher’s session directly');
+  const studentRow = rosterCard.locator('tbody tr[data-student-id="' + student.id + '"]');
+  const unmarkedStudentRow = rosterCard.locator('tbody tr[data-student-id="' + unmarkedStudent.id + '"]');
+  assert.equal(await rosterCard.locator('thead th', { hasText: 'Phụ huynh' }).count(), 0, 'teacher roster must not expose guardian fields when the API omits them');
   await studentRow.waitFor();
   await unmarkedStudentRow.waitFor();
-  assert.equal(await studentRow.locator('select[data-roster-index]').inputValue(), '', 'a student with no saved attendance starts as not marked');
-  assert.equal(await unmarkedStudentRow.locator('select[data-roster-index]').inputValue(), '', 'every unmarked student starts with no attendance status');
-  const saveAttendanceButton = rosterCard.getByRole('button', { name: 'Lưu điểm danh' });
-  assert.equal(await saveAttendanceButton.isDisabled(), true, 'the form cannot save a class-wide default before a teacher marks someone');
-  assert.equal(await saveAttendanceButton.evaluate(button => getComputedStyle(button).cursor), 'not-allowed', 'the disabled save state is visually clear');
+  assert.match(await studentRow.innerText(), /Chưa điểm danh/, 'a student without a saved mark starts unmarked');
+  assert.match(await unmarkedStudentRow.innerText(), /Chưa điểm danh/, 'every unmarked student starts without an attendance record');
+  const bulkAttendanceButton = rosterCard.getByRole('button', { name: 'Điểm danh', exact: true });
+  assert.equal(await bulkAttendanceButton.isDisabled(), true, 'the bulk action stays disabled until a learner is selected');
+  await rosterCard.getByLabel('Chọn ' + student.full_name).check();
+  await rosterCard.getByLabel('Chọn ' + unmarkedStudent.full_name).check();
+  assert.equal(await bulkAttendanceButton.isEnabled(), true, 'the bulk action enables after selecting learners');
+  assert.match(await rosterCard.locator('.attendance-selected-count').innerText(), /2 học viên/);
+  await bulkAttendanceButton.click();
+  const bulkDialog = teacher.getByRole('dialog', { name: 'Điểm danh học viên' });
+  assert.equal(await bulkDialog.locator('.attendance-mark-student').count(), 2, 'bulk edit opens one editable section per selected learner');
+  assert.match(await bulkDialog.innerText(), new RegExp(student.full_name));
+  assert.match(await bulkDialog.innerText(), new RegExp(unmarkedStudent.full_name));
+  await bulkDialog.getByRole('button', { name: 'Hủy' }).click();
   await screenshot('01-session-teacher-roster.png');
-  await unmarkedStudentRow.locator('select[data-homework-index]').selectOption('PARTIAL');
-  await rosterCard.getByRole('button', { name: 'Lưu điểm danh' }).click();
-  await rosterCard.getByRole('alert').filter({ hasText: 'Chọn trạng thái điểm danh' }).waitFor();
-  const invalidAttendance = (await api(admin, `/api/attendance?class_id=${classroom.id}&date_from=${assignedDate}&date_to=${assignedDate}`)).data;
-  assert.deepEqual(invalidAttendance, [], 'homework-only changes must not create a fabricated attendance record');
-  await unmarkedStudentRow.locator('select[data-homework-index]').selectOption('NOT_MARKED');
-  assert.equal(await rosterCard.getByRole('button', { name: 'Lưu điểm danh' }).isDisabled(), true, 'discarding an invalid unmarked homework edit restores the clean form');
-  assert.equal(await rosterCard.getByRole('alert').count(), 0, 'correcting the invalid edit clears its stale validation message');
-  await studentRow.locator('select[data-roster-index]').selectOption('PRESENT');
-  await studentRow.locator('select[data-homework-index]').selectOption('PARTIAL');
-  await studentRow.locator('input[data-roster-index]').fill('A10 homework check');
-  assert.equal(await rosterCard.getByRole('button', { name: 'Lưu điểm danh' }).isDisabled(), false, 'explicitly marking one student enables save');
+
+  await unmarkedStudentRow.getByRole('button', { name: new RegExp('Điểm danh ' + unmarkedStudent.full_name) }).click();
+  const invalidDialog = teacher.getByRole('dialog', { name: 'Điểm danh học viên' });
+  await invalidDialog.waitFor();
+  await invalidDialog.getByRole('combobox', { name: 'Bài tập về nhà ' + unmarkedStudent.full_name }).selectOption('PARTIAL');
+  await invalidDialog.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  await invalidDialog.getByRole('alert').filter({ hasText: 'Chọn trạng thái điểm danh cho từng học viên.' }).waitFor();
+  const invalidAttendance = (await api(admin, '/api/attendance?class_id=' + classroom.id + '&date_from=' + assignedDate + '&date_to=' + assignedDate)).data;
+  assert.deepEqual(invalidAttendance, [], 'homework-only edits must not create a fabricated attendance record');
+  await invalidDialog.getByRole('button', { name: 'Hủy' }).click();
+
+  await studentRow.getByRole('button', { name: new RegExp('Điểm danh ' + student.full_name) }).click();
+  const attendanceDialog = teacher.getByRole('dialog', { name: 'Điểm danh học viên' });
+  await attendanceDialog.locator('input[name="attendance_status_' + student.id + '"][value="PRESENT"]').check();
+  await attendanceDialog.getByRole('combobox', { name: 'Bài tập về nhà ' + student.full_name }).selectOption('PARTIAL');
+  await attendanceDialog.getByLabel('Ghi chú điểm danh ' + student.full_name).fill('A10 homework check');
   let releaseAttendanceSave;
   let markAttendanceSavePaused;
   const attendanceSavePaused = new Promise(resolve => { markAttendanceSavePaused = resolve; });
@@ -256,18 +274,19 @@ try {
     }
     await route.continue();
   });
-  await rosterCard.getByRole('button', { name: 'Lưu điểm danh' }).click();
-  await attendanceSavePaused;
-  const savingButton = rosterCard.getByRole('button', { name: 'Đang lưu…' });
+  await attendanceDialog.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  const savingButton = attendanceDialog.getByRole('button', { name: 'Đang lưu…' });
   await savingButton.waitFor();
   assert.equal(await savingButton.getAttribute('aria-busy'), 'true', 'the save action exposes its pending state');
   await screenshot('02-session-teacher-saving.png');
   releaseAttendanceSave();
-  await rosterCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
+  await rosterCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh cho 1 học viên.' }).waitFor();
   await teacher.unroute('**/api/attendance**');
-  const savedAttendance = (await api(admin, `/api/attendance?class_id=${classroom.id}&date_from=${assignedDate}&date_to=${assignedDate}`)).data;
+  const savedAttendance = (await api(admin, '/api/attendance?class_id=' + classroom.id + '&date_from=' + assignedDate + '&date_to=' + assignedDate)).data;
   assert.deepEqual(savedAttendance.map(row => Number(row.student_id)), [Number(student.id)], 'saving one selected student must not create attendance for the unmarked student');
-  assert.equal(await unmarkedStudentRow.locator('select[data-roster-index]').inputValue(), '', 'the untouched student stays not marked after saving another student');
+  assert.match(await rosterCard.locator('tbody tr[data-student-id="' + student.id + '"]').innerText(), /Đúng giờ/);
+  assert.match(await rosterCard.locator('tbody tr[data-student-id="' + student.id + '"]').innerText(), /Chưa xác định/);
+  assert.match(await rosterCard.locator('tbody tr[data-student-id="' + student.id + '"] td[data-label="Thời gian"]').innerText(), /\d{2}:\d{2}/, 'the roster shows when the latest attendance change was saved');
   await screenshot('02-session-teacher-saved.png');
 
   await teacher.reload();
@@ -275,19 +294,19 @@ try {
   const reloadedCard = teacher.locator('.attendance-roster-card');
   await reloadedCard.waitFor({ state: 'visible' });
   assert.equal(await reloadedCard.count(), 1, 'attendance route renders once after reload');
-  await teacher.locator('select[name="attendance_class"]').selectOption(String(classroom.id));
-  await teacher.locator('select[name="attendance_session"]').selectOption(assignedDate);
-  assert.equal(await reloadedCard.locator('select[aria-label="Lớp"]').inputValue(), String(classroom.id));
-  assert.equal(await reloadedCard.locator('input[aria-label="Ngày"]').inputValue(), assignedDate);
-  const reloadedStudentRow = reloadedCard.locator('tbody tr').filter({ hasText: student.full_name });
-  const reloadedUnmarkedStudentRow = reloadedCard.locator('tbody tr').filter({ hasText: unmarkedStudent.full_name });
+  await classSelect.selectOption(String(classroom.id));
+  await sessionSelect.selectOption(String(assignedSession.id));
+  const reloadedStudentRow = reloadedCard.locator('tbody tr[data-student-id="' + student.id + '"]');
+  const reloadedUnmarkedStudentRow = reloadedCard.locator('tbody tr[data-student-id="' + unmarkedStudent.id + '"]');
   await reloadedStudentRow.waitFor();
   await reloadedUnmarkedStudentRow.waitFor();
-  assert.equal(await reloadedStudentRow.locator('select[data-roster-index]').inputValue(), 'PRESENT');
-  assert.equal(await reloadedStudentRow.locator('select[data-homework-index]').inputValue(), 'PARTIAL');
-  assert.equal(await reloadedStudentRow.locator('input[data-roster-index]').inputValue(), 'A10 homework check');
-  assert.equal(await reloadedUnmarkedStudentRow.locator('select[data-roster-index]').inputValue(), '', 'reload must preserve an unmarked attendance state');
-  const homeworkFilter = teacher.locator('#screen select[name="attendance_homework"]');
+  assert.match(await reloadedStudentRow.innerText(), /Đúng giờ/);
+  assert.match(await reloadedStudentRow.innerText(), /Hoàn thành một phần/);
+  assert.match(await reloadedStudentRow.innerText(), /A10 homework check/);
+  assert.match(await reloadedUnmarkedStudentRow.innerText(), /Chưa điểm danh/, 'reload must preserve an unmarked attendance state');
+  const historyDetails = teacher.locator('.attendance-history-details');
+  await historyDetails.locator('summary').click();
+  const homeworkFilter = historyDetails.locator('select[name="attendance_homework"]');
   await homeworkFilter.selectOption('PARTIAL');
   await teacher.locator('.attendance-log-card').getByText(student.full_name).waitFor();
   await screenshot('03-homework-filter-after-reload.png');
@@ -318,11 +337,19 @@ try {
   await teacher.locator('.attendance-departure-table tbody tr').filter({ hasText: 'Học sinh đã về' }).waitFor();
 
   await teacher.evaluate(() => navigate('/training/attendance'));
+  const attendanceAfterDeparture = teacher.locator('.attendance-roster-card tbody tr[data-student-id="' + student.id + '"]');
+  await teacher.locator('select[name="attendance_class"]').selectOption(String(classroom.id));
+  await teacher.locator('select[name="attendance_session"]').selectOption(String(assignedSession.id));
+  await attendanceAfterDeparture.waitFor();
+  assert.match(await attendanceAfterDeparture.innerText(), /Học sinh đã về/, 'arrival roster reads back departure state from the shared attendance record');
+  await screenshot('05b-arrival-shows-departure-state.png');
+
+  await teacher.evaluate(() => navigate('/training/attendance'));
   const deniedCard = teacher.locator('.attendance-roster-card');
-  await deniedCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
-  await deniedCard.locator('input[aria-label="Ngày"]').fill(outsideDate);
-  await deniedCard.getByRole('alert').filter({ hasText: 'Bạn chưa được phân công lớp này vào ngày đã chọn.' }).waitFor();
-  assert.equal(await deniedCard.getByRole('button', { name: 'Lưu điểm danh' }).isDisabled(), true);
+  await deniedCard.waitFor({ state: 'visible' });
+  await teacher.locator('select[name="attendance_class"]').selectOption(String(classroom.id));
+  const deniedTeacherSessions = await teacher.locator('select[name="attendance_session"] option').evaluateAll(options => options.map(option => option.value));
+  assert.ok(!deniedTeacherSessions.includes(String(unassignedSession.id)), 'unassigned sessions cannot be selected in the teacher UI');
   await screenshot('06-unassigned-date-denied.png');
 
   const primaryPage = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
@@ -341,12 +368,16 @@ try {
   await primaryPage.waitForURL('**/training/class');
   await primaryPage.evaluate(() => navigate('/training/attendance'));
   const primaryCard = primaryPage.locator('.attendance-roster-card');
-  await primaryCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
-  await primaryCard.locator('input[aria-label="Ngày"]').fill(outsideDate);
-  await primaryCard.getByText(student.full_name).waitFor();
-  await primaryCard.locator('select[data-roster-index="0"]').selectOption('LATE');
-  await primaryCard.getByRole('button', { name: 'Lưu điểm danh' }).click();
-  await primaryCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
+  await primaryPage.locator('select[name="attendance_class"]').selectOption(String(classroom.id));
+  await primaryPage.locator('select[name="attendance_session"]').selectOption(String(unassignedSession.id));
+  const primaryStudentRow = primaryCard.locator(`tbody tr[data-student-id="${student.id}"]`);
+  await primaryStudentRow.waitFor();
+  await primaryStudentRow.getByRole('button', { name: new RegExp('Điểm danh ' + student.full_name) }).click();
+  const primaryDialog = primaryPage.getByRole('dialog', { name: 'Điểm danh học viên' });
+  await primaryDialog.getByLabel('Đi muộn').check();
+  await primaryDialog.getByLabel('Ghi chú điểm danh ' + student.full_name).fill('A10 primary assigned session');
+  await primaryDialog.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  await primaryCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh cho 1 học viên.' }).waitFor();
 
   const staffTeacherPage = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'vi-VN', timezoneId });
   observePage(staffTeacherPage);
@@ -366,29 +397,34 @@ try {
   await staffTeacherPage.evaluate(() => navigate('/training/attendance'));
   const staffAttendance = staffTeacherPage.locator('.attendance-roster-card');
   await staffAttendance.waitFor({ state: 'visible' });
-  const staffClassSelect = staffAttendance.locator('select[aria-label="Lớp"]');
+  const staffClassSelect = staffTeacherPage.locator('select[name="attendance_class"]');
+  const staffSessionSelect = staffTeacherPage.locator('select[name="attendance_session"]');
   const staffClassOptions = await staffClassSelect.locator('option').evaluateAll(options => options.map(option => option.value));
   assert.ok(staffClassOptions.includes(String(staffClass.id)), 'assigned staff-teacher class should be selectable');
   assert.ok(!staffClassOptions.includes(String(classroom.id)), 'another teacher class must not be selectable');
   await staffClassSelect.selectOption(String(staffClass.id));
-  await staffAttendance.locator('input[aria-label="Ngày"]').fill(assignedDate);
+  await staffSessionSelect.selectOption(String(staffSession.id));
   await staffAttendance.getByText(staffStudent.full_name).waitFor();
   assert.equal(await staffAttendance.getByText(student.full_name).count(), 0, 'another teacher roster must stay hidden');
   await staffTeacherScreenshot('10-staff-teacher-assigned-roster.png');
-  await staffAttendance.locator('select[data-roster-index="0"]').selectOption('PRESENT');
-  await staffAttendance.locator('input[data-roster-index="0"]').fill('A10 staff teacher attendance');
-  await staffAttendance.getByRole('button', { name: 'Lưu điểm danh' }).click();
-  await staffAttendance.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
+  const staffStudentRow = staffAttendance.locator(`tbody tr[data-student-id="${staffStudent.id}"]`);
+  await staffStudentRow.getByRole('button', { name: new RegExp('Điểm danh ' + staffStudent.full_name) }).click();
+  const staffDialog = staffTeacherPage.getByRole('dialog', { name: 'Điểm danh học viên' });
+  await staffDialog.getByLabel('Đúng giờ').check();
+  await staffDialog.getByLabel('Ghi chú điểm danh ' + staffStudent.full_name).fill('A10 staff teacher attendance');
+  await staffDialog.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  await staffAttendance.getByRole('status').filter({ hasText: 'Đã lưu điểm danh cho 1 học viên.' }).waitFor();
   await staffTeacherScreenshot('11-staff-teacher-attendance-saved.png');
   await staffTeacherPage.reload();
   await staffTeacherPage.locator('#main-view:not([hidden])').waitFor();
   await staffTeacherPage.evaluate(() => navigate('/training/attendance'));
   const staffAttendanceReloaded = staffTeacherPage.locator('.attendance-roster-card');
-  await staffAttendanceReloaded.locator('select[aria-label="Lớp"]').selectOption(String(staffClass.id));
-  await staffAttendanceReloaded.locator('input[aria-label="Ngày"]').fill(assignedDate);
+  await staffTeacherPage.locator('select[name="attendance_class"]').selectOption(String(staffClass.id));
+  await staffTeacherPage.locator('select[name="attendance_session"]').selectOption(String(staffSession.id));
   await staffAttendanceReloaded.getByText(staffStudent.full_name).waitFor();
-  assert.equal(await staffAttendanceReloaded.locator('select[data-roster-index="0"]').inputValue(), 'PRESENT');
-  assert.equal(await staffAttendanceReloaded.locator('input[data-roster-index="0"]').inputValue(), 'A10 staff teacher attendance');
+  const reloadedStaffRow = staffAttendanceReloaded.locator(`tbody tr[data-student-id="${staffStudent.id}"]`);
+  assert.match(await reloadedStaffRow.innerText(), /Đúng giờ/);
+  assert.match(await reloadedStaffRow.innerText(), /A10 staff teacher attendance/);
   await staffTeacherScreenshot('12-staff-teacher-attendance-reloaded.png');
 
   const mobileTeacher = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'vi-VN', timezoneId });
@@ -404,9 +440,11 @@ try {
   await assertEasyUpBrand(mobileTeacher);
   await mobileTeacher.evaluate(() => navigate('/training/attendance'));
   const mobileCard = mobileTeacher.locator('.attendance-roster-card');
-  await mobileCard.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
-  await mobileCard.locator('input[aria-label="Ngày"]').fill(assignedDate);
+  await mobileTeacher.locator('select[name="attendance_class"]').selectOption(String(classroom.id));
+  await mobileTeacher.locator('select[name="attendance_session"]').selectOption(String(assignedSession.id));
   await mobileCard.getByText(student.full_name).waitFor();
+  await mobileTeacher.locator('.attendance-history-details summary').click();
+  await mobileTeacher.locator('.attendance-log-card').waitFor();
   const mobileLayout = await mobileTeacher.evaluate(() => {
     const table = document.querySelector('.attendance-roster-card .table-wrap table');
     const wrap = table?.parentElement;
@@ -417,7 +455,7 @@ try {
       documentWidth: document.documentElement.scrollWidth,
       tableWidth: table?.getBoundingClientRect().width || 0,
       wrapWidth: wrap?.clientWidth || 0,
-      codeWidth: table?.querySelector('tbody td:first-child span')?.getBoundingClientRect().width || 0,
+      codeWidth: table?.querySelector('tbody td[data-label="Mã học viên"]')?.getBoundingClientRect().width || 0,
       cellLabels: [...(table?.querySelectorAll('tbody tr') || [])].map(row => [...row.querySelectorAll('td')].map(cell => cell.dataset.label)),
       historyTableWidth: historyTable?.getBoundingClientRect().width || 0,
       historyWrapWidth: historyWrap?.clientWidth || 0,
@@ -427,33 +465,46 @@ try {
   assert.equal(mobileLayout.viewportWidth, 390, 'mobile screenshot uses a 390px viewport');
   assert.equal(mobileLayout.documentWidth, mobileLayout.viewportWidth, 'attendance view does not overflow the phone page');
   assert.ok(mobileLayout.tableWidth <= mobileLayout.wrapWidth + 1, 'roster fits its visible phone card without hidden table columns');
-  assert.ok(mobileLayout.codeWidth > 180, `student codes have enough width to stay readable instead of breaking one character at a time: ${JSON.stringify(mobileLayout)}`);
+  assert.ok(mobileLayout.codeWidth > 100, `student codes keep enough width for readable wrapping: ${JSON.stringify(mobileLayout)}`);
   assert.deepEqual(mobileLayout.cellLabels, [
-    ['Mã', 'Học viên', 'Trạng thái', 'Bài tập về nhà', 'Ghi chú'],
-    ['Mã', 'Học viên', 'Trạng thái', 'Bài tập về nhà', 'Ghi chú'],
-  ], 'each stacked student field has a visible label for both marked and unmarked students');
+    ['Chọn', 'No.', 'Mã học viên', 'Học viên', 'Trạng thái', 'Bài tập về nhà', 'Điểm danh về', 'Ghi chú', 'Thời gian', 'Thao tác'],
+    ['Chọn', 'No.', 'Mã học viên', 'Học viên', 'Trạng thái', 'Bài tập về nhà', 'Điểm danh về', 'Ghi chú', 'Thời gian', 'Thao tác'],
+  ], 'each mobile roster field, including selection and row action, has an accessible label');
   assert.ok(mobileLayout.historyTableWidth <= mobileLayout.historyWrapWidth + 1, 'attendance history fits its visible phone card without clipped columns');
   assert.deepEqual(mobileLayout.historyLabels, ['Ngày', 'Lớp', 'Học viên', 'Điểm danh', 'Bài tập về nhà', 'Ghi chú'], 'each stacked history field has a visible label');
   await mobileScreenshot('07-mobile-attendance-roster.png');
   const mobileStudentRow = mobileCard.locator('tbody tr').filter({ hasText: student.full_name });
-  await mobileStudentRow.locator('select[data-roster-index]').selectOption('LATE');
-  await mobileStudentRow.locator('input[data-roster-index]').fill('A10 mobile attendance edit');
-  await mobileCard.getByRole('button', { name: 'Lưu điểm danh' }).click();
-  await mobileCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh.' }).waitFor();
+  await mobileStudentRow.getByRole('button', { name: new RegExp('Sửa điểm danh ' + student.full_name) }).click();
+  const mobileDialog = mobileTeacher.getByRole('dialog', { name: 'Điểm danh học viên' });
+  await mobileDialog.getByLabel('Đi muộn').check();
+  await mobileDialog.getByLabel('Ghi chú điểm danh ' + student.full_name).fill('A10 mobile attendance edit');
+  const mobileDialogLayout = await mobileDialog.evaluate(panel => {
+    const bounds = panel.getBoundingClientRect();
+    return { width: innerWidth, height: innerHeight, left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom, scrollHeight: panel.scrollHeight, clientHeight: panel.clientHeight };
+  });
+  assert.ok(mobileDialogLayout.left >= 0 && mobileDialogLayout.right <= mobileDialogLayout.width,
+    `attendance dialog fits the mobile width: ${JSON.stringify(mobileDialogLayout)}`);
+  assert.ok(mobileDialogLayout.top >= 0 && mobileDialogLayout.bottom <= mobileDialogLayout.height,
+    `attendance dialog stays inside the mobile viewport: ${JSON.stringify(mobileDialogLayout)}`);
+  assert.ok(mobileDialogLayout.scrollHeight >= mobileDialogLayout.clientHeight,
+    `attendance dialog content remains reachable by scrolling: ${JSON.stringify(mobileDialogLayout)}`);
+  await mobileScreenshot('07-mobile-attendance-dialog.png');
+  await mobileDialog.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  await mobileCard.getByRole('status').filter({ hasText: 'Đã lưu điểm danh cho 1 học viên.' }).waitFor();
   await mobileScreenshot('08-mobile-attendance-saved.png');
   await mobileTeacher.reload();
   await mobileTeacher.locator('#main-view:not([hidden])').waitFor();
   await mobileTeacher.evaluate(() => navigate('/training/attendance'));
   const mobileAfterReload = mobileTeacher.locator('.attendance-roster-card');
-  await mobileAfterReload.locator('select[aria-label="Lớp"]').selectOption(String(classroom.id));
-  await mobileAfterReload.locator('input[aria-label="Ngày"]').fill(assignedDate);
+  await mobileTeacher.locator('select[name="attendance_class"]').selectOption(String(classroom.id));
+  await mobileTeacher.locator('select[name="attendance_session"]').selectOption(String(assignedSession.id));
   const mobileStudentReloaded = mobileAfterReload.locator('tbody tr').filter({ hasText: student.full_name });
   const mobileUnmarkedReloaded = mobileAfterReload.locator('tbody tr').filter({ hasText: unmarkedStudent.full_name });
   await mobileStudentReloaded.waitFor();
   await mobileUnmarkedReloaded.waitFor();
-  assert.equal(await mobileStudentReloaded.locator('select[data-roster-index]').inputValue(), 'LATE');
-  assert.equal(await mobileStudentReloaded.locator('input[data-roster-index]').inputValue(), 'A10 mobile attendance edit');
-  assert.equal(await mobileUnmarkedReloaded.locator('select[data-roster-index]').inputValue(), '', 'the mobile view also preserves the unmarked state');
+  assert.match(await mobileStudentReloaded.innerText(), /Đi muộn/);
+  assert.match(await mobileStudentReloaded.innerText(), /A10 mobile attendance edit/);
+  assert.match(await mobileUnmarkedReloaded.innerText(), /Chưa điểm danh/, 'the mobile view also preserves the unmarked state');
   await mobileScreenshot('09-mobile-attendance-reloaded.png');
 
   const expectedDeniedRequests = failedApiResponses.map(({ status, url }) => {

@@ -252,11 +252,9 @@ const OBSERVED_FILTERS = Object.freeze({
     { kind: 'select', multiple: true, localOnly: true, name: 'room', ariaLabel: 'Chọn phòng học', options: ['Chọn phòng học'] },
   ],
   '/training/attendance': [
-    { kind: 'select', name: 'attendance_class_status', options: ['Đang học', 'Đã học', 'Tất cả'] },
-    { kind: 'select', name: 'attendance_class', options: ['Chọn lớp học', 'TA-NEN-TANG-01', 'TA-GIAO-TIEP-02'] },
-    { kind: 'select', name: 'attendance_session', options: ['Chọn buổi học', '03/11/2026'] },
-    { kind: 'select', name: 'attendance_mark_status', options: ['Tất cả trạng thái điểm danh', 'Có mặt', 'Vắng', 'Đi muộn', 'Có phép'] },
-    { kind: 'select', name: 'attendance_homework', options: ['Tất cả tình trạng bài tập', 'Chưa ghi nhận', 'Chưa hoàn thành', 'Hoàn thành một phần', 'Đã hoàn thành'] },
+    { kind: 'select', name: 'attendance_class_status', ariaLabel: 'Tình trạng lớp học', options: ['Đang học', 'Đã học', 'Tất cả'] },
+    { kind: 'select', name: 'attendance_class', ariaLabel: 'Lớp học', options: ['Chọn lớp học'] },
+    { kind: 'select', name: 'attendance_session', ariaLabel: 'Buổi học', options: ['Chọn buổi học'] },
   ],
   '/training/test': [
     { kind: 'select', options: ['Đang học', 'Đã học', 'Tất cả'] },
@@ -3761,12 +3759,14 @@ function attendanceSelectOptions(select, options) {
   });
 }
 
-export function attendanceQueryFromControls(controls) {
+export function attendanceQueryFromControls(controls, historyFilters = controls) {
   const params = new URLSearchParams();
-  const status = String(controls?.querySelector('select[name="attendance_mark_status"]')?.value ?? '').trim();
+  const status = String(historyFilters?.querySelector('select[name="attendance_mark_status"]')?.value ?? '').trim();
   const classId = String(controls?.querySelector('select[name="attendance_class"]')?.value ?? '').trim();
-  const sessionDate = String(controls?.querySelector('select[name="attendance_session"]')?.value ?? '').trim();
-  const homeworkStatus = String(controls?.querySelector('select[name="attendance_homework"]')?.value ?? '').trim();
+  const sessionSelect = controls?.querySelector('select[name="attendance_session"]');
+  const sessionDate = String(sessionSelect?.selectedOptions?.[0]?.dataset?.sessionDate
+    || sessionSelect?.value || '').trim();
+  const homeworkStatus = String(historyFilters?.querySelector('select[name="attendance_homework"]')?.value ?? '').trim();
   if (status) params.set('status', status);
   if (classId) params.set('class_id', classId);
   if (sessionDate) { params.set('date_from', sessionDate); params.set('date_to', sessionDate); }
@@ -3797,19 +3797,29 @@ function attendanceControlValues(controls, rows, classes, timetableRows) {
   if (classOptions.some(([value]) => value === selectedClass)) classSelect.value = selectedClass;
 
   const selectedClassId = classSelect?.value || '';
-  const scheduleRows = Array.isArray(timetableRows) && timetableRows.length
-    ? timetableRows.filter((row) => String(row?.status ?? '').toUpperCase() !== 'CANCELLED'
-      && visibleClassIds.has(String(row?.class_id ?? '')))
-    : (Array.isArray(rows) ? rows.filter((row) => visibleClassIds.has(String(row?.class_id ?? ''))) : []);
-  const sessionDates = [...new Set(scheduleRows
-    .filter((row) => !selectedClassId || String(row?.class_id ?? '') === selectedClassId)
-    .map((row) => String(row?.session_date ?? '').trim()).filter(Boolean))].sort();
-  const sessionOptions = [['', 'Chọn buổi học'], ...sessionDates.map((date) => [date, date])];
-  attendanceSelectOptions(sessionSelect, sessionOptions);
-  if (sessionOptions.some(([value]) => value === selectedSession)) sessionSelect.value = selectedSession;
-
-  attendanceSelectOptions(controls.querySelector('select[name="attendance_mark_status"]'), ATTENDANCE_STATUS_OPTIONS.map(([value, label]) => [value, value ? label : 'Tất cả trạng thái điểm danh']));
-  attendanceSelectOptions(controls.querySelector('select[name="attendance_homework"]'), HOMEWORK_STATUS_OPTIONS);
+  const scheduleRows = (Array.isArray(timetableRows) ? timetableRows : [])
+    .filter((row) => String(row?.status ?? '').toUpperCase() !== 'CANCELLED'
+      && String(row?.class_id ?? '') === selectedClassId
+      && visibleClassIds.has(String(row?.class_id ?? '')));
+  const sessionSelectOptions = [['', 'Chọn buổi học']];
+  scheduleRows.forEach((row) => {
+    const sessionId = String(row?.id ?? '').trim();
+    const rawDate = String(row?.session_date ?? '').slice(0, 10);
+    if (!sessionId || !rawDate) return;
+    const [year, month, day] = rawDate.split('-');
+    const date = year && month && day ? `${day}/${month}/${year}` : rawDate;
+    const time = [row?.start_time, row?.end_time].filter(Boolean).join('–');
+    const room = String(row?.room ?? '').trim();
+    const label = `Buổi ${row?.session_number || sessionId} - ${date}${time ? ` (${time})` : ''}${room ? ` · ${room}` : ''}`;
+    sessionSelectOptions.push([sessionId, label, rawDate]);
+  });
+  attendanceSelectOptions(sessionSelect, sessionSelectOptions.map(([value, label]) => [value, label]));
+  sessionSelectOptions.forEach(([value, , sessionDate]) => {
+    if (!value) return;
+    const option = [...sessionSelect.options].find((item) => item.value === value);
+    if (option) option.dataset.sessionDate = sessionDate;
+  });
+  if (sessionSelectOptions.some(([value]) => value === selectedSession)) sessionSelect.value = selectedSession;
 }
 
 async function renderAttendanceRoute(target, { api } = {}) {
@@ -3818,6 +3828,16 @@ async function renderAttendanceRoute(target, { api } = {}) {
   target.append(attendanceRouteTabs('/training/attendance'));
   const status = document.createElement('p'); status.className = 'training-route-status'; status.setAttribute('role', 'status'); status.textContent = 'Đang tải dữ liệu…'; target.append(status);
   const controls = observedControls('/training/attendance'); target.append(controls);
+  const historyDetails = document.createElement('details'); historyDetails.className = 'attendance-history-details';
+  const historySummary = document.createElement('summary'); historySummary.textContent = 'Lịch sử điểm danh';
+  const historyFilters = document.createElement('div'); historyFilters.className = 'attendance-history-filters';
+  appendObservedControl(historyFilters, { kind: 'select', name: 'attendance_mark_status', ariaLabel: 'Lọc trạng thái điểm danh', options: ['Tất cả trạng thái điểm danh', 'Có mặt', 'Vắng', 'Đi muộn', 'Có phép'] });
+  appendObservedControl(historyFilters, { kind: 'select', name: 'attendance_homework', ariaLabel: 'Lọc tình trạng bài tập', options: ['Tất cả tình trạng bài tập', 'Chưa ghi nhận', 'Chưa hoàn thành', 'Hoàn thành một phần', 'Đã hoàn thành'] });
+  attendanceSelectOptions(historyFilters.querySelector('select[name="attendance_mark_status"]'), ATTENDANCE_STATUS_OPTIONS);
+  attendanceSelectOptions(historyFilters.querySelector('select[name="attendance_homework"]'), HOMEWORK_STATUS_OPTIONS);
+  const historyStatus = document.createElement('p'); historyStatus.className = 'training-route-status'; historyStatus.setAttribute('role', 'status');
+  const historyHost = document.createElement('div'); historyHost.className = 'attendance-history-host';
+  historyDetails.append(historySummary, historyFilters, historyStatus, historyHost);
   let initialRows = []; let classRows = []; let timetableRows = [];
   try {
     const [attendancePayload, classesPayload, timetablePayload] = await Promise.all([
@@ -3827,39 +3847,55 @@ async function renderAttendanceRoute(target, { api } = {}) {
     classRows = observedRows(classesPayload);
     timetableRows = observedRows(timetablePayload);
     attendanceControlValues(controls, initialRows, classRows, timetableRows);
-  } catch (_error) {
-    status.textContent = 'Không thể tải dữ liệu điểm danh.'; status.className = 'training-route-status error';
+  } catch (error) {
+    status.textContent = error?.message || 'Không thể tải dữ liệu điểm danh.'; status.className = 'training-route-status error';
+    const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'secondary'; retry.textContent = 'Thử lại';
+    retry.addEventListener('click', () => renderAttendanceRoute(target, { api }));
+    target.append(retry);
     return true;
   }
-  async function load(initial = false) {
-    status.textContent = 'Đang tải dữ liệu…'; status.className = 'training-route-status';
+  const rosterView = await attendanceRosterCard(api, controls, () => loadHistory(true));
+  target.append(rosterView.card, historyDetails);
+  status.remove();
+  let historyRowsLoaded = false;
+  async function loadHistory(force = false) {
+    if (!historyDetails.open && !force) return;
+    historyStatus.textContent = 'Đang tải lịch sử điểm danh…'; historyStatus.className = 'training-route-status';
     try {
-      const query = attendanceQueryFromControls(controls);
+      const query = attendanceQueryFromControls(controls, historyFilters);
       const selectedClassStatus = controls.querySelector('select[name="attendance_class_status"]')?.value || 'OPEN';
       const visibleClassIds = new Set(attendanceClassesForStatus(classRows, selectedClassStatus).map((row) => String(row?.id ?? '')).filter(Boolean));
-      const payload = (initial && !query ? initialRows : observedRows(await api(`/api/attendance${query ? `?${query}` : ''}`)))
+      const payload = ((!query && historyRowsLoaded && !force) ? initialRows : observedRows(await api(`/api/attendance${query ? `?${query}` : ''}`)))
         .filter((row) => visibleClassIds.has(String(row?.class_id ?? '')));
-      target.querySelector('.attendance-log-card')?.remove();
-      target.insertBefore(attendanceLogCard(payload), target.querySelector('.attendance-roster-card'));
-      status.textContent = payload.length ? '' : 'Chưa có dữ liệu';
-    } catch (_error) {
-      target.querySelector('.attendance-log-card')?.remove();
-      status.textContent = 'Không thể tải dữ liệu điểm danh.'; status.className = 'training-route-status error';
+      historyRowsLoaded = true;
+      if (!query) initialRows = payload;
+      historyHost.replaceChildren(attendanceLogCard(payload));
+      historyStatus.textContent = payload.length ? '' : 'Chưa có dữ liệu điểm danh.';
+    } catch (error) {
+      historyHost.replaceChildren();
+      historyStatus.textContent = error?.message || 'Không thể tải lịch sử điểm danh.'; historyStatus.className = 'training-route-status error';
+      const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'secondary'; retry.textContent = 'Thử lại';
+      retry.addEventListener('click', () => loadHistory(true)); historyStatus.append(document.createTextNode(' '), retry);
     }
   }
-  await load(true);
-  const rosterView = await attendanceRosterCard(api, () => load(false), classRows);
-  target.append(rosterView.card);
+  await rosterView.load();
+  historyDetails.addEventListener('toggle', () => { if (historyDetails.open) loadHistory(true); });
+  historyFilters.querySelectorAll('select').forEach((control) => control.addEventListener('change', () => loadHistory(true)));
   controls.querySelectorAll('select').forEach((control) => control.addEventListener('change', async () => {
     if (control.name === 'attendance_class_status') {
       attendanceControlValues(controls, initialRows, classRows, timetableRows);
-      await rosterView.setClassStatus(control.value);
+      await rosterView.load();
+      await loadHistory();
     } else if (control.name === 'attendance_class') {
-      await rosterView.setClassId(control.value);
+      attendanceControlValues(controls, initialRows, classRows, timetableRows);
+      await rosterView.load();
+      await loadHistory();
     } else if (control.name === 'attendance_session') {
-      await rosterView.setSessionDate(control.value);
+      await rosterView.load();
+      await loadHistory();
+    } else {
+      await loadHistory(true);
     }
-    await load(false);
   }));
   return true;
 }
@@ -4225,161 +4261,276 @@ async function renderMaterialsRoute(target, { api, route } = {}) {
  * then bulk-edit one status per enrolled student against the single
  * `attendance.status` field the backend already has.
  */
-async function attendanceRosterCard(api, onSaved = async () => {}, classes = []) {
-  const card = document.createElement('div'); card.className = 'table-card attendance-roster-card';
-  const toolbar = document.createElement('div'); toolbar.className = 'table-toolbar';
-  const title = document.createElement('h2'); title.textContent = 'Ghi điểm danh theo lớp'; toolbar.append(title);
-  const body = document.createElement('div'); body.className = 'attendance-roster-body';
-  const controls = document.createElement('div'); controls.className = 'training-observed-filters';
-  const classLabel = document.createElement('label'); classLabel.textContent = 'Lớp';
-  const classSelect = document.createElement('select'); classSelect.setAttribute('aria-label', 'Lớp'); classSelect.append(new Option('Chọn lớp học', ''));
-  classLabel.append(classSelect);
-  const dateLabel = document.createElement('label'); dateLabel.textContent = 'Ngày';
-  const dateInput = document.createElement('input'); dateInput.type = 'date'; dateInput.setAttribute('aria-label', 'Ngày');
-  dateInput.value = localIsoDate(new Date());
-  dateLabel.append(dateInput);
-  controls.append(classLabel, dateLabel);
-  const rosterStatus = document.createElement('p'); rosterStatus.className = 'training-route-status'; rosterStatus.setAttribute('role', 'status');
-  rosterStatus.textContent = 'Chọn lớp và ngày để hiển thị danh sách học viên.';
-  const rosterTable = document.createElement('div');
-  const saveButton = document.createElement('button'); saveButton.type = 'button'; saveButton.className = 'primary'; saveButton.textContent = 'Lưu điểm danh'; saveButton.disabled = true;
-  body.append(controls, rosterStatus, rosterTable, saveButton);
-  card.append(toolbar, body);
-  const allClasses = Array.isArray(classes) ? classes : [];
-  const setClassStatus = async (studyStatus = 'OPEN') => {
-    const previous = classSelect.value;
-    const filtered = attendanceClassesForStatus(allClasses, studyStatus);
-    const options = [['', 'Chọn lớp học'], ...filtered.map((row) => [String(row.id), row.name ? `${row.code} — ${row.name}` : row.code]).filter(([value]) => value)];
-    attendanceSelectOptions(classSelect, options);
-    if (options.some(([value]) => value === previous)) classSelect.value = previous;
-    else classSelect.value = '';
-    if (previous !== classSelect.value) await loadRoster();
-  };
-  let roster = [];
-  let rosterRequest = 0;
-  const readRosterChanges = () => roster.map((row, index) => ({
-    row,
-    status: rosterTable.querySelector(`select[data-roster-index="${index}"]`)?.value,
-    homeworkStatus: rosterTable.querySelector(`select[data-homework-index="${index}"]`)?.value,
-    note: rosterTable.querySelector(`input[data-roster-index="${index}"]`)?.value,
-  })).filter(({ row, status, homeworkStatus, note }) => (
-    status !== undefined && homeworkStatus !== undefined && note !== undefined && (
-      status !== row.status || homeworkStatus !== row.homework_status || note !== row.note
-    )
-  ));
-  const syncSaveButton = () => {
-    const changes = readRosterChanges();
-    saveButton.disabled = !changes.length;
-    if (rosterStatus.dataset.validation === 'attendance-status' && !changes.some(({ status }) => !status)) {
-      delete rosterStatus.dataset.validation;
-      rosterStatus.textContent = '';
-      rosterStatus.className = 'training-route-status';
-      rosterStatus.setAttribute('role', 'status');
-    }
-  };
-  const loadRoster = async () => {
-    const request = ++rosterRequest;
-    delete rosterStatus.dataset.validation;
-    saveButton.disabled = true; rosterTable.replaceChildren(); rosterStatus.setAttribute('role', 'status');
-    if (!classSelect.value || !dateInput.value) { rosterStatus.textContent = 'Chọn lớp và ngày để hiển thị danh sách học viên.'; rosterStatus.className = 'training-route-status'; return; }
-    rosterStatus.textContent = 'Đang tải danh sách học viên…'; rosterStatus.className = 'training-route-status';
-    try {
-      const [studentsPayload, marksPayload] = await Promise.all([
-        api(`/api/classes/${encodeURIComponent(classSelect.value)}/students?${new URLSearchParams({ status: 'ENROLLED', session_date: dateInput.value })}`),
-        api(`/api/attendance?class_id=${classSelect.value}&date_from=${dateInput.value}&date_to=${dateInput.value}`),
-      ]);
-      if (request !== rosterRequest) return;
-      const marks = new Map(observedRows(marksPayload).map((row) => [String(row.student_id), row]));
-      roster = observedRows(studentsPayload).map((row) => ({
-        student_id: row.student_id, student_code: row.student_code, full_name: row.full_name,
-        status: marks.get(String(row.student_id))?.status || '', note: marks.get(String(row.student_id))?.note || '',
-        homework_status: marks.get(String(row.student_id))?.homework_status || 'NOT_MARKED',
-      }));
-      if (!roster.length) { rosterStatus.textContent = 'Lớp chưa có học viên đang học.'; return; }
-      rosterStatus.textContent = '';
-      const table = document.createElement('table');
-      const thead = document.createElement('thead'); const headRow = document.createElement('tr');
-      ['Mã', 'Học viên', 'Trạng thái', 'Bài tập về nhà', 'Ghi chú'].forEach((label) => { const th = document.createElement('th'); th.textContent = label; headRow.append(th); });
-      thead.append(headRow); table.append(thead);
-      const tbody = document.createElement('tbody');
-      roster.forEach((row, index) => {
-        const tr = document.createElement('tr');
-        const codeTd = document.createElement('td'); codeTd.dataset.label = 'Mã'; const codeText = document.createElement('span'); codeText.textContent = row.student_code; codeTd.append(codeText); tr.append(codeTd);
-        const nameTd = document.createElement('td'); nameTd.dataset.label = 'Học viên'; const nameText = document.createElement('span'); nameText.textContent = row.full_name; nameTd.append(nameText); tr.append(nameTd);
-        const statusTd = document.createElement('td'); statusTd.dataset.label = 'Trạng thái'; const statusSelect = document.createElement('select'); statusSelect.dataset.rosterIndex = String(index);
-        statusSelect.setAttribute('aria-label', `Trạng thái điểm danh ${row.full_name}`);
-        if (!row.status) statusSelect.append(new Option('Chưa điểm danh', ''));
-        ATTENDANCE_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.status; statusSelect.append(option); });
-        statusSelect.addEventListener('change', syncSaveButton);
-        statusTd.append(statusSelect); tr.append(statusTd);
-        const homeworkTd = document.createElement('td'); homeworkTd.dataset.label = 'Bài tập về nhà'; const homeworkSelect = document.createElement('select'); homeworkSelect.dataset.homeworkIndex = String(index);
-        homeworkSelect.setAttribute('aria-label', `Bài tập về nhà ${row.full_name}`);
-        HOMEWORK_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => { const option = new Option(label, value); option.selected = value === row.homework_status; homeworkSelect.append(option); });
-        homeworkSelect.addEventListener('change', syncSaveButton);
-        homeworkTd.append(homeworkSelect); tr.append(homeworkTd);
-        const noteTd = document.createElement('td'); noteTd.dataset.label = 'Ghi chú'; const noteInput = document.createElement('input'); noteInput.value = row.note; noteInput.dataset.rosterIndex = String(index);
-        noteInput.setAttribute('aria-label', `Ghi chú điểm danh ${row.full_name}`);
-        noteInput.addEventListener('input', syncSaveButton);
-        noteTd.append(noteInput); tr.append(noteTd);
-        tbody.append(tr);
-      });
-      table.append(tbody);
-      const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table);
-      rosterTable.append(wrap);
-      syncSaveButton();
-    } catch (error) { if (request !== rosterRequest) return; rosterStatus.textContent = error?.message || 'Không thể tải danh sách học viên.'; rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert'); }
-  };
-  classSelect.addEventListener('change', loadRoster);
-  dateInput.addEventListener('change', loadRoster);
-  saveButton.addEventListener('click', async () => {
-    const changes = readRosterChanges();
-    if (changes.some(({ status }) => !status)) {
-      rosterStatus.dataset.validation = 'attendance-status';
-      rosterStatus.textContent = 'Chọn trạng thái điểm danh cho học viên cần lưu bài tập hoặc ghi chú.';
-      rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert');
-      syncSaveButton();
-      return;
-    }
-    saveButton.disabled = true;
-    saveButton.setAttribute('aria-busy', 'true');
-    const spinner = document.createElement('span'); spinner.className = 'homework-spinner homework-spinner-light'; spinner.setAttribute('aria-hidden', 'true');
-    saveButton.replaceChildren(spinner, document.createTextNode('Đang lưu…'));
-    rosterStatus.setAttribute('role', 'status');
-    rosterStatus.textContent = 'Đang lưu điểm danh…'; rosterStatus.className = 'training-route-status';
-    try {
-      await Promise.all(changes.map(({ row, status, homeworkStatus, note }) => api('/api/attendance', { method: 'POST', body: {
-        class_id: classSelect.value, student_id: row.student_id, session_date: dateInput.value,
-        status, homework_status: homeworkStatus, note,
-      } })));
-      await loadRoster();
-      await onSaved();
-      delete rosterStatus.dataset.validation;
-      rosterStatus.textContent = 'Đã lưu điểm danh.'; rosterStatus.className = 'training-route-status';
-    } catch (error) {
-      delete rosterStatus.dataset.validation;
-      rosterStatus.textContent = error?.message || 'Không thể lưu điểm danh.'; rosterStatus.className = 'training-route-status error'; rosterStatus.setAttribute('role', 'alert');
-    } finally {
-      saveButton.removeAttribute('aria-busy');
-      saveButton.textContent = 'Lưu điểm danh';
-      syncSaveButton();
-    }
-  });
-  await setClassStatus('OPEN');
-  return {
-    card,
-    setClassStatus,
-    setClassId: async (value) => {
-      classSelect.value = value || '';
-      await loadRoster();
-    },
-    setSessionDate: async (value) => {
-      if (!value) return;
-      dateInput.value = value;
-      await loadRoster();
-    },
-  };
+const ARRIVAL_MARK_OPTIONS = Object.freeze([
+  ['PRESENT', 'Đúng giờ'],
+  ['LATE', 'Đi muộn'],
+  ['EXCUSED', 'Vắng có phép'],
+  ['ABSENT', 'Vắng không phép'],
+]);
+
+function arrivalMarkLabel(value) {
+  return ARRIVAL_MARK_OPTIONS.find(([status]) => status === value)?.[1] || 'Chưa điểm danh';
 }
 
+function attendanceTimeLabel(value) {
+  const raw = String(value || '').trim();
+  if (!raw) return '—';
+  const iso = raw.includes('T') ? raw : `${raw.replace(' ', 'T')}Z`;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return raw;
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).format(date);
+}
+
+async function attendanceRosterCard(api, controls, onSaved = async () => {}) {
+  const card = document.createElement('section'); card.className = 'table-card attendance-roster-card';
+  const actorRole = String(globalThis.CenterEdu?.state?.user?.role || '').toUpperCase();
+  const canManage = ['ADMIN', 'STAFF', 'TEACHER'].includes(actorRole);
+  const toolbar = document.createElement('div'); toolbar.className = 'table-toolbar attendance-roster-toolbar';
+  const title = document.createElement('h2'); title.textContent = 'Điểm danh đến';
+  const selectedCount = document.createElement('span'); selectedCount.className = 'attendance-selected-count'; selectedCount.textContent = 'Đã chọn 0 học viên';
+  const bulkButton = document.createElement('button'); bulkButton.type = 'button'; bulkButton.className = 'primary attendance-bulk-action'; bulkButton.textContent = 'Điểm danh'; bulkButton.disabled = true;
+  toolbar.append(title);
+  if (canManage) toolbar.append(selectedCount, bulkButton);
+  const status = document.createElement('p'); status.className = 'training-route-status'; status.setAttribute('role', 'status');
+  const tableHost = document.createElement('div'); tableHost.className = 'attendance-roster-table';
+  card.append(toolbar, status, tableHost);
+
+  const classSelect = controls.querySelector('select[name="attendance_class"]');
+  const sessionSelect = controls.querySelector('select[name="attendance_session"]');
+  let rows = [];
+  let requestNumber = 0;
+  const selectedIds = new Set();
+
+  const syncSelection = () => {
+    const selectable = canManage ? [...tableHost.querySelectorAll('input[data-attendance-select]')] : [];
+    const visibleIds = new Set(selectable.map((input) => input.value));
+    [...selectedIds].forEach((id) => { if (!visibleIds.has(id)) selectedIds.delete(id); });
+    selectable.forEach((input) => { input.checked = selectedIds.has(input.value); });
+    selectedCount.textContent = 'Đã chọn ' + selectedIds.size + ' học viên';
+    bulkButton.disabled = selectedIds.size === 0;
+    const all = tableHost.querySelector('input[data-attendance-select-all]');
+    if (all) {
+      all.checked = selectable.length > 0 && selectable.every((input) => input.checked);
+      all.indeterminate = selectable.some((input) => input.checked) && !all.checked;
+    }
+  };
+
+  const openEditor = (selectedRows, trigger) => {
+    if (!selectedRows.length) return;
+    const backdrop = document.createElement('div'); backdrop.className = 'modal-backdrop attendance-mark-modal-backdrop';
+    const panel = document.createElement('section'); panel.className = 'modal attendance-mark-modal';
+    panel.setAttribute('role', 'dialog'); panel.setAttribute('aria-modal', 'true');
+    const titleId = 'attendance-mark-dialog-title';
+    panel.setAttribute('aria-labelledby', titleId);
+    const dialogTitle = document.createElement('h2'); dialogTitle.id = titleId; dialogTitle.textContent = 'Điểm danh học viên'; panel.append(dialogTitle);
+    const description = document.createElement('p'); description.className = 'attendance-mark-intro';
+    description.textContent = selectedRows.length === 1 ? 'Chọn trạng thái và cập nhật thông tin buổi học.' : 'Chọn trạng thái cho từng học viên trong buổi học.';
+    panel.append(description);
+    const form = document.createElement('form');
+    const studentFields = new Map();
+    selectedRows.forEach((row) => {
+      const section = document.createElement('section'); section.className = 'attendance-mark-student';
+      const studentTitle = document.createElement('h3'); studentTitle.textContent = row.full_name || row.student_code || 'Học viên';
+      section.append(studentTitle);
+      if (row.student_code) {
+        const code = document.createElement('p'); code.className = 'attendance-mark-student-code'; code.textContent = row.student_code; section.append(code);
+      }
+      const fieldset = document.createElement('fieldset'); fieldset.className = 'attendance-mark-options';
+      const legend = document.createElement('legend'); legend.textContent = 'Trạng thái'; fieldset.append(legend);
+      const radioName = 'attendance_status_' + String(row.student_id);
+      ARRIVAL_MARK_OPTIONS.forEach(([value, label]) => {
+        const choice = document.createElement('label'); choice.className = 'radio-option attendance-mark-option';
+        const input = document.createElement('input'); input.type = 'radio'; input.name = radioName; input.value = value;
+        input.checked = row.status === value;
+        choice.append(input, document.createTextNode(label)); fieldset.append(choice);
+      });
+      section.append(fieldset);
+
+      const homeworkLabel = document.createElement('label'); homeworkLabel.className = 'attendance-mark-field'; homeworkLabel.textContent = 'Bài tập về nhà';
+      const homework = document.createElement('select'); homework.setAttribute('aria-label', 'Bài tập về nhà ' + (row.full_name || row.student_code || ''));
+      HOMEWORK_STATUS_OPTIONS.filter(([value]) => value).forEach(([value, label]) => homework.append(new Option(label, value)));
+      homework.value = row.homework_status || 'NOT_MARKED'; homeworkLabel.append(homework); section.append(homeworkLabel);
+
+      const noteLabel = document.createElement('label'); noteLabel.className = 'attendance-mark-field'; noteLabel.textContent = 'Ghi chú';
+      const note = document.createElement('textarea'); note.rows = 2; note.maxLength = 500;
+      note.setAttribute('aria-label', 'Ghi chú điểm danh ' + (row.full_name || row.student_code || ''));
+      note.value = row.note || ''; noteLabel.append(note); section.append(noteLabel);
+      form.append(section);
+      studentFields.set(String(row.student_id), { row, fieldset, radioName, homework, note });
+    });
+    const error = document.createElement('p'); error.className = 'error'; error.setAttribute('role', 'alert'); form.append(error);
+    const actions = document.createElement('div'); actions.className = 'form-actions';
+    const cancel = document.createElement('button'); cancel.type = 'button'; cancel.className = 'ghost'; cancel.textContent = 'Hủy';
+    const save = document.createElement('button'); save.type = 'submit'; save.className = 'primary'; save.textContent = 'Lưu điểm danh';
+    actions.append(cancel, save); form.append(actions); panel.append(form); backdrop.append(panel); document.body.append(backdrop);
+
+    const close = () => { backdrop.remove(); document.removeEventListener('keydown', onKey); trigger?.focus(); };
+    const onKey = (event) => { if (event.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    backdrop.addEventListener('click', (event) => { if (event.target === backdrop) close(); });
+    cancel.addEventListener('click', close);
+    form.addEventListener('submit', async (event) => {
+      event.preventDefault();
+      error.textContent = '';
+      const drafts = [...studentFields.values()].map(({ row, fieldset, radioName, homework, note }) => ({
+        row,
+        status: fieldset.querySelector('input[name="' + radioName + '"]:checked')?.value || '',
+        homeworkStatus: homework.value,
+        note: note.value.trim(),
+      }));
+      if (drafts.some((draft) => !draft.status)) {
+        error.textContent = 'Chọn trạng thái điểm danh cho từng học viên.';
+        studentFields.values().next().value?.fieldset.querySelector('input[type="radio"]')?.focus();
+        return;
+      }
+      save.disabled = true; save.setAttribute('aria-busy', 'true');
+      save.replaceChildren();
+      const spinner = document.createElement('span'); spinner.className = 'button-spinner'; spinner.setAttribute('aria-hidden', 'true');
+      save.append(spinner, document.createTextNode('Đang lưu…'));
+      let saved = 0;
+      try {
+        for (const draft of drafts) {
+          const result = await api('/api/attendance', { method: 'POST', body: {
+            class_id: Number(classSelect.value), student_id: Number(draft.row.student_id),
+            session_date: sessionSelect.selectedOptions[0]?.dataset.sessionDate,
+            status: draft.status, homework_status: draft.homeworkStatus, note: draft.note,
+          } });
+          const savedRow = result?.data || result;
+          Object.assign(draft.row, savedRow);
+          saved += 1;
+        }
+        selectedIds.clear();
+        close();
+        await load();
+        status.textContent = 'Đã lưu điểm danh cho ' + saved + ' học viên.';
+        status.className = 'training-route-status';
+        await onSaved();
+      } catch (reason) {
+        error.textContent = (saved ? 'Đã lưu ' + saved + '/' + drafts.length + ' học viên. ' : '')
+          + (reason?.message || 'Không thể lưu điểm danh.');
+      } finally {
+        save.removeAttribute('aria-busy');
+        if (backdrop.isConnected) {
+          save.disabled = false; save.textContent = 'Lưu điểm danh';
+        }
+      }
+    });
+    panel.querySelector('input[type="radio"]')?.focus();
+  };
+
+  const renderRows = () => {
+    tableHost.replaceChildren();
+    const hasParent = rows.some((row) => Object.prototype.hasOwnProperty.call(row, 'parent_name'));
+    const table = document.createElement('table');
+    const head = document.createElement('thead'); const headRow = document.createElement('tr');
+    if (canManage) {
+      const selectAllCell = document.createElement('th');
+      const selectAll = document.createElement('input'); selectAll.type = 'checkbox'; selectAll.setAttribute('aria-label', 'Chọn tất cả học viên'); selectAll.dataset.attendanceSelectAll = 'true';
+      selectAll.addEventListener('change', () => {
+        const ids = [...tableHost.querySelectorAll('input[data-attendance-select]')].map((input) => input.value);
+        if (selectAll.checked) ids.forEach((id) => selectedIds.add(id)); else ids.forEach((id) => selectedIds.delete(id));
+        syncSelection();
+      });
+      selectAllCell.append(selectAll); headRow.append(selectAllCell);
+    }
+    ['No.', 'Mã học viên', 'Học viên', ...(hasParent ? ['Phụ huynh'] : []), 'Trạng thái', 'Bài tập về nhà', 'Điểm danh về', 'Ghi chú', 'Thời gian', ...(canManage ? ['Thao tác'] : [])].forEach((label) => {
+      const th = document.createElement('th'); th.textContent = label; headRow.append(th);
+    });
+    head.append(headRow); table.append(head);
+    const body = document.createElement('tbody');
+    rows.forEach((row, index) => {
+      const tr = document.createElement('tr'); tr.dataset.studentId = String(row.student_id);
+      if (canManage) {
+        const selectCell = document.createElement('td'); selectCell.dataset.label = 'Chọn';
+        const checkbox = document.createElement('input'); checkbox.type = 'checkbox'; checkbox.value = String(row.student_id); checkbox.dataset.attendanceSelect = 'true';
+        checkbox.setAttribute('aria-label', 'Chọn ' + (row.full_name || row.student_code || 'học viên'));
+        checkbox.addEventListener('change', () => { if (checkbox.checked) selectedIds.add(checkbox.value); else selectedIds.delete(checkbox.value); syncSelection(); });
+        selectCell.append(checkbox); tr.append(selectCell);
+      }
+      const cell = (label, text) => { const td = document.createElement('td'); td.dataset.label = label; td.textContent = text || '—'; tr.append(td); };
+      cell('No.', String(index + 1));
+      cell('Mã học viên', row.student_code || '—');
+      cell('Học viên', row.full_name || '—');
+      if (hasParent) cell('Phụ huynh', row.parent_name || '—');
+      cell('Trạng thái', arrivalMarkLabel(row.status));
+      cell('Bài tập về nhà', homeworkCompletionLabel(row.homework_status || 'NOT_MARKED'));
+      cell('Điểm danh về', row.departure_status ? (DEPARTURE_STATUS_LABELS[row.departure_status] || row.departure_status) : '—');
+      cell('Ghi chú', row.note || '—');
+      cell('Thời gian', attendanceTimeLabel((row.departure_status === 'RETURNED' && row.departure_marked_at)
+        || row.updated_at || row.created_at));
+      if (canManage) {
+        const actionCell = document.createElement('td'); actionCell.dataset.label = 'Thao tác';
+        const action = document.createElement('button'); action.type = 'button'; action.className = 'small-action';
+        action.textContent = row.status ? 'Sửa' : 'Điểm danh';
+        action.setAttribute('aria-label', (row.status ? 'Sửa điểm danh ' : 'Điểm danh ') + (row.full_name || row.student_code || 'học viên'));
+        action.addEventListener('click', () => openEditor([row], action));
+        actionCell.append(action); tr.append(actionCell);
+      }
+      body.append(tr);
+    });
+    if (!rows.length) {
+      const tr = document.createElement('tr'); const td = document.createElement('td');
+      td.colSpan = 8 + (hasParent ? 1 : 0) + (canManage ? 2 : 0); td.textContent = 'Không có học viên đang học trong buổi này.'; tr.append(td); body.append(tr);
+    }
+    table.append(body);
+    const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.append(table); tableHost.append(wrap);
+    syncSelection();
+  };
+
+  const load = async () => {
+    const request = ++requestNumber;
+    rows = []; selectedIds.clear(); renderRows();
+    const classId = classSelect?.value || '';
+    const sessionOption = sessionSelect?.selectedOptions?.[0];
+    const sessionDate = sessionOption?.dataset?.sessionDate || '';
+    if (!classId || !sessionOption?.value || !sessionDate) {
+      status.textContent = 'Chọn lớp học, rồi chọn buổi học để điểm danh.';
+      status.className = 'training-route-status';
+      tableHost.replaceChildren();
+      return;
+    }
+    status.textContent = 'Đang tải danh sách học viên…'; status.className = 'training-route-status';
+    try {
+      const [studentsPayload, marksPayload] = await Promise.all([
+        api('/api/classes/' + encodeURIComponent(classId) + '/students?' + new URLSearchParams({ status: 'ENROLLED', session_date: sessionDate })),
+        api('/api/attendance?' + new URLSearchParams({ class_id: classId, date_from: sessionDate, date_to: sessionDate })),
+      ]);
+      if (request !== requestNumber) return;
+      const marks = new Map(observedRows(marksPayload).map((row) => [String(row.student_id), row]));
+      rows = observedRows(studentsPayload).map((row) => {
+        const mark = marks.get(String(row.student_id)) || {};
+        const student = {
+          student_id: row.student_id, student_code: row.student_code, full_name: row.full_name,
+          status: mark.status || '', note: mark.note || '',
+          homework_status: mark.homework_status || mark.homework_completion || 'NOT_MARKED',
+          departure_status: mark.status ? (mark.departure_status || 'UNKNOWN') : '',
+          departure_marked_at: mark.departure_marked_at || '',
+          updated_at: mark.updated_at || mark.created_at || '',
+        };
+        if (Object.prototype.hasOwnProperty.call(row, 'parent_name')) student.parent_name = row.parent_name;
+        return student;
+      });
+      status.textContent = rows.length ? '' : 'Không có học viên đang học trong buổi này.';
+      status.className = 'training-route-status';
+      renderRows();
+    } catch (error) {
+      if (request !== requestNumber) return;
+      status.textContent = error?.message || 'Không thể tải danh sách học viên.';
+      status.className = 'training-route-status error';
+      const retry = document.createElement('button'); retry.type = 'button'; retry.className = 'secondary'; retry.textContent = 'Thử lại';
+      retry.addEventListener('click', load); status.append(document.createTextNode(' '), retry);
+      tableHost.replaceChildren();
+    }
+  };
+
+  bulkButton.addEventListener('click', () => {
+    const selectedRows = rows.filter((row) => selectedIds.has(String(row.student_id)));
+    openEditor(selectedRows, bulkButton);
+  });
+  return { card, load };
+}
 function observedTable(route, columns, rows, state = {}) {
   const card = document.createElement('div');
   card.className = 'table-card';

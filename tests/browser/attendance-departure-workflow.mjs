@@ -34,7 +34,7 @@ async function waitForServer() {
 }
 async function capture(page, filename) {
   if (!captureDir) return;
-  if (filename !== '04-saving-departure.png') await page.locator('#request-feedback').waitFor({ state: 'hidden' });
+  if (!['03-saving-arrival.png', '07-saving-departure.png'].includes(filename)) await page.locator('#request-feedback').waitFor({ state: 'hidden' });
   mkdirSync(captureDir, { recursive: true });
   await page.screenshot({ path: join(captureDir, filename), fullPage: true });
 }
@@ -62,12 +62,45 @@ try {
   assert.equal(await page.getByRole('tab', { name: 'Điểm danh đến' }).getAttribute('aria-selected'), 'true');
   assert.equal(await page.getByRole('tab', { name: 'Điểm danh về' }).count(), 1);
   const arrival = page.locator('.attendance-roster-card');
-  const classSelect = arrival.getByRole('combobox', { name: 'Lớp' });
-  await classSelect.selectOption({ label: 'ENG-FND-01' });
-  await arrival.getByLabel('Ngày').fill('2026-11-03');
-  await arrival.getByRole('button', { name: 'Lưu điểm danh' }).click();
-  await arrival.getByText('Đã lưu điểm danh.').waitFor();
-  await capture(page, '01-arrival-saved.png');
+  const classSelect = page.getByRole('combobox', { name: 'Lớp học', exact: true });
+  const classValue = await classSelect.locator('option').evaluateAll(options => options.find(option => option.textContent.includes('ENG-FND-01'))?.value);
+  assert.ok(classValue, 'seeded class appears in the arrival class selector');
+  await classSelect.selectOption(classValue);
+  const arrivalSession = page.getByRole('combobox', { name: 'Buổi học' });
+  await page.waitForFunction(() => document.querySelector('#screen select[name="attendance_session"]')?.options.length > 1);
+  const arrivalSessionValue = await arrivalSession.locator('option').evaluateAll(options => options.find(option => option.dataset.sessionDate === '2026-11-03')?.value);
+  assert.ok(arrivalSessionValue, 'seeded session appears in the arrival selector');
+  await arrivalSession.selectOption(arrivalSessionValue);
+  const firstArrivalRow = arrival.locator('tbody tr').filter({ hasText: 'HV-0001' });
+  await firstArrivalRow.waitFor();
+  assert.match(await firstArrivalRow.innerText(), /Chưa điểm danh/);
+  await capture(page, '01-arrival-roster.png');
+  await firstArrivalRow.getByRole('button', { name: /Điểm danh/ }).click();
+  const arrivalDialog = page.getByRole('dialog', { name: 'Điểm danh học viên' });
+  await arrivalDialog.getByLabel('Đúng giờ').check();
+  await arrivalDialog.getByLabel(/Ghi chú điểm danh/).fill(`QA arrival save ${Date.now()}`);
+  await capture(page, '02-arrival-dialog.png');
+  let releaseArrivalSave;
+  let arrivalSavePaused;
+  const arrivalSavePausedPromise = new Promise(resolve => { arrivalSavePaused = resolve; });
+  const arrivalSaveReleasePromise = new Promise(resolve => { releaseArrivalSave = resolve; });
+  await page.route('**/api/attendance', async route => {
+    if (route.request().method() === 'POST') {
+      arrivalSavePaused();
+      await arrivalSaveReleasePromise;
+    }
+    await route.continue();
+  });
+  await arrivalDialog.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  const arrivalSavingButton = arrivalDialog.getByRole('button', { name: 'Đang lưu…' });
+  await arrivalSavingButton.waitFor();
+  assert.equal(await arrivalSavingButton.getAttribute('aria-busy'), 'true');
+  await arrivalSavePausedPromise;
+  await capture(page, '03-saving-arrival.png');
+  releaseArrivalSave();
+  await arrival.getByRole('status').filter({ hasText: 'Đã lưu điểm danh cho 1 học viên.' }).waitFor();
+  await page.unroute('**/api/attendance');
+  await capture(page, '04-arrival-saved.png');
 
   await page.getByRole('tab', { name: 'Điểm danh về' }).click();
   await page.locator('.attendance-departure-card').waitFor();
@@ -82,13 +115,13 @@ try {
   await studentRow.waitFor();
   assert.match(await studentRow.innerText(), /Có mặt/);
   assert.match(await studentRow.innerText(), /Chưa xác định/);
-  await capture(page, '02-departure-roster.png');
+  await capture(page, '05-departure-roster.png');
 
   await studentRow.getByRole('button', { name: /Điểm danh về:/ }).click();
   const dialog = page.getByRole('dialog', { name: 'Điểm danh về' });
   await dialog.waitFor();
   await dialog.getByLabel('Học sinh đã về').check();
-  await capture(page, '03-departure-dialog.png');
+  await capture(page, '06-departure-dialog.png');
 
   await page.evaluate(() => {
     const originalFetch = window.fetch;
@@ -104,11 +137,11 @@ try {
   const saveButton = dialog.getByRole('button', { name: /Đang lưu/ });
   await saveButton.waitFor();
   assert.equal(await saveButton.getAttribute('aria-busy'), 'true');
-  await capture(page, '04-saving-departure.png');
+  await capture(page, '07-saving-departure.png');
   await page.evaluate(() => { if (window.__attendanceDepartureTestFetch) window.fetch = window.__attendanceDepartureTestFetch; });
   await departure.getByText('Đã lưu điểm danh về.').waitFor();
   assert.match(await studentRow.innerText(), /Học sinh đã về/);
-  await capture(page, '05-departure-saved.png');
+  await capture(page, '08-departure-saved.png');
 
   await page.reload();
   await page.locator('#main-view:not([hidden])').waitFor();
@@ -139,7 +172,7 @@ try {
       sidebarTransform: getComputedStyle(sidebar).transform, content: rect(document.querySelector('.content')), screen: rect(document.querySelector('#screen')) };
   });
   assert.equal(mobileGeometry.document, 390, `mobile page width should not overflow: ${JSON.stringify(mobileGeometry)}`);
-  await capture(page, '06-departure-mobile.png');
+  await capture(page, '09-departure-mobile.png');
   assert.deepEqual(errors, []);
   console.log('PASS arrival-to-departure UI flow, save/loading/reload/update, mobile layout and no browser errors');
 } finally {
