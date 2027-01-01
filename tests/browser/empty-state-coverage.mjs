@@ -17,6 +17,15 @@ const pageErrors = [];
 page.on('pageerror', error => pageErrors.push({ route: page.url(), error: error.message }));
 const capture = async (targetPage, filename) => {
   if (!process.env.CENTER_EDU_VISUAL_CAPTURE_DIR) return;
+  // A route's DOM can be present before the async renderer restarts the
+  // entrance animation. Waiting for the route motion to settle avoids saving
+  // a nearly transparent screen as if it were the final UI.
+  await targetPage.waitForTimeout(280);
+  await targetPage.waitForFunction(() => {
+    const screen = document.querySelector('#screen');
+    return !screen || (!screen.classList.contains('route-content-enter')
+      && screen.getAnimations().every(animation => animation.playState === 'finished' || animation.playState === 'idle'));
+  }, null, { timeout: 3000 });
   mkdirSync(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, { recursive: true });
   await targetPage.screenshot({
     path: join(process.env.CENTER_EDU_VISUAL_CAPTURE_DIR, filename),
