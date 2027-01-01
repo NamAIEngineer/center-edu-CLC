@@ -1395,9 +1395,11 @@ function resolvedRouteTitle(route = state.route) {
   if (screen === 'class-students') return 'Học viên lớp học';
 
   const navigationItems = navigationGroups().flatMap(([, items]) => items)
-    .map(item => ({ item, path: referenceNavPath(item.route) }))
-  const exactRoute = navigationItems.find(entry => entry.path === path);
-  if (exactRoute) return navLabel(exactRoute.item);
+    .map(item => ({ item, path: referenceNavPath(item.route) }));
+  if (path === '/setup/facility') {
+    const facilityRoute = navigationItems.find(entry => entry.path === path);
+    if (facilityRoute) return navLabel(facilityRoute.item);
+  }
 
   const parentRoute = navigationItems
     .filter(entry => entry.path !== '/' && path.startsWith(entry.path + '/'))
@@ -1447,26 +1449,28 @@ function render(){
   return next;
 }
 async function renderOnce(){ const renderedRoute=state.route; const routeAllowed=canReadRoute(renderedRoute); const routeTitle=resolvedRouteTitle(renderedRoute); document.title=routeAllowed ? (routeTitle || 'Center EDU — Academic Operations') : 'Center EDU — Truy cập bị từ chối'; await loadFrontendModules(); const screen=$('#screen'); clearObservedScreenState(screen); screen.className = ''; screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>'; const crumb=$('#breadcrumb'); if(crumb){const customerViews={'/crm/potential/index':'Khách hàng tiềm năng','/crm/customer/raw':'Khách hàng thô','/crm/opportunity_history':'Lịch sử chăm sóc'};const title=routeAllowed?(customerViews[renderedRoute]||routeTitle):'Truy cập bị từ chối';const trail=routeAllowed&&customerViews[state.route]?'Khách hàng tiềm năng / Khách hàng thô / Lịch sử chăm sóc - ':'';crumb.innerHTML=`<a href="/">Trang chủ</a>${title?`<span> - ${trail}<span class="breadcrumb-current">${esc(title)}</span></span>`:""}`;} try { if(!routeAllowed){ accessDenied(screen); return; } const moduleRenderer=screenRendererForRoute(state.route); if(typeof moduleRenderer==='function'){ const handled=await moduleRenderer(screen,{api,state,route:state.route,screen:state.screen,navigate}); if(handled!==false)return handled; } if(state.screen==='overview') return await overview(screen); if(state.screen==='training-dashboard') return await trainingDashboard(screen); if(state.screen==='change-profile') return await changeProfile(screen); if(state.screen==='change-password') return await changePasswordPage(screen); if(state.screen==='class-students') return await classStudents(screen); if(state.screen==='class-detail') return await classDetailScreen(screen); if(state.screen==='app-management') return await appManagement(screen); if(state.screen==='students') return await students(screen); if(state.screen==='teachers') return await teachers(screen); if(state.screen==='staff') return await staff(screen); if(state.screen==='classes') return await classes(screen); if(state.screen==='courses') return await courses(screen); if(state.screen==='classrooms') return await classrooms(screen); if(state.screen==='session-slots') return await sessionSlots(screen); if(state.screen==='attendance') return await attendance(screen); if(state.screen==='timetable') return await timetable(screen); if(state.screen==='evaluations'){ screen.classList.add('training-evaluations-screen'); return await evaluations(screen); } if(state.screen==='tests') return await tests(screen); if(state.screen==='homework') return await homework(screen); if(state.screen==='trials') return await trials(screen); if(state.screen==='confirmations') return await confirmations(screen); if(state.screen==='customer-tests') return await customerTests(screen); if(state.screen==='pending') return await pending(screen); if(state.screen==='potential-customers') return await potentialCustomers(screen); if(state.screen==='care-appointments') return await careAppointments(screen); if(state.screen==='finance-contracts') return await financeContracts(screen); if(state.screen==='finance-transfers') return await financeTransfers(screen); if(state.screen==='finance-spends') return await financeSpends(screen); if(state.screen==='finance-appointments') return await financeAppointments(screen); if(state.screen==='finance-assessments') return await financeAssessments(screen); if(state.screen==='finance-reserves') return await financeReserves(screen); if(state.screen==='finance-points') return await financePoints(screen); if(state.screen==='finance-items') return await financeItems(screen); if(state.screen==='finance-debit-items') return await financeDebitItems(screen); if(state.screen==='finance-wallets') return await financeWallets(screen); if(state.screen==='finance-history-move') return await referenceScreen(screen); if(state.screen==='finance-bills') return await financeBills(screen); if(state.screen==='finance-revenues') return await financeRevenues(screen); if(state.screen==='surveys') return await surveys(screen); if(state.screen==='call-history') return await callHistory(screen); if(state.screen==='reports') return await reports(screen); if(state.screen==='audit') return await audit(screen); return await referenceScreen(screen); } catch(e){ if(e?.status===401 || e?.status===403){ accessDenied(screen); } else { screen.innerHTML='<div class="card empty">Không thể tải dữ liệu lúc này.</div>'; } } finally { wireDateInputs(screen); if(routeAllowed&&state.route===renderedRoute){await ensureObservedTabs(screen,renderedRoute).catch(()=>{}); if(!screen.dataset.w6FilterContract) await normalizeObservedControls(screen,renderedRoute).catch(()=>{});} } }
-function genericFieldHtml(field, value=''){
+function genericFieldHtml(field, value='', facilityForm=false){
   const name=String(field.name||'field'), label=String(field.label||name), type=String(field.type||'text');
-  const labelHtml=field.required&&!/[*＊]\s*$/.test(label)?`${esc(label)}<span class="required-mark" aria-hidden="true"> *</span>`:esc(label);
+  const labelHtml=facilityForm&&field.required&&!/[*＊]\s*$/.test(label)?`${esc(label)}<span class="required-mark" aria-hidden="true"> *</span>`:esc(label);
   const required=field.required?' required':''; const placeholder=field.placeholder?` placeholder="${esc(field.placeholder)}"`:'';
-  const hint=field.hint?`<small class="muted">${esc(field.hint)}</small>`:'';
+  const hint=facilityForm&&field.hint?`<small class="muted">${esc(field.hint)}</small>`:'';
   const options=Array.isArray(field.options)?field.options.filter(x=>x!==null&&x!==undefined).map(x=>String(x)):[];
   const multi=type==='select-multiple'||field.multiple===true;
   if(type==='select-one'||type==='select'||multi||options.length) {
     const selected=new Set(Array.isArray(value)?value.map(String):String(value??'').split(',').map(x=>x.trim()).filter(Boolean));
-    return `<label><span class="field-label">${labelHtml}</span><select name="${esc(name)}"${multi?' multiple':''}${required}>${options.map(x=>`<option value="${esc(x)}"${selected.has(x)?' selected':''}>${esc(x)}</option>`).join('')}</select>${hint}</label>`;
+    if(facilityForm) return `<label><span class="field-label">${labelHtml}</span><select name="${esc(name)}"${multi?' multiple':''}${required}>${options.map(x=>`<option value="${esc(x)}"${selected.has(x)?' selected':''}>${esc(x)}</option>`).join('')}</select>${hint}</label>`;
+    return `<label>${esc(label)}<select name="${esc(name)}"${multi?' multiple':''}${required}>${options.map(x=>`<option value="${esc(x)}"${selected.has(x)?' selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
   }
-  if(type==='textarea') return `<label class="wide"><span class="field-label">${labelHtml}</span><textarea name="${esc(name)}"${required}${placeholder}>${esc(value)}</textarea>${hint}</label>`;
+  if(type==='textarea') return facilityForm?`<label class="wide"><span class="field-label">${labelHtml}</span><textarea name="${esc(name)}"${required}${placeholder}>${esc(value)}</textarea>${hint}</label>`:`<label class="wide">${esc(label)}<textarea name="${esc(name)}"${required}${placeholder}>${esc(value)}</textarea></label>`;
   if(type==='richtext') return `<label class="wide richtext-field"><span class="richtext-field-label">${esc(label)}</span><div class="richtext-toolbar" role="toolbar" aria-label="Định dạng văn bản"><button type="button" data-cmd="bold" title="Đậm"><b>B</b></button><button type="button" data-cmd="italic" title="Nghiêng"><i>I</i></button><button type="button" data-cmd="underline" title="Gạch chân"><u>U</u></button><button type="button" data-cmd="insertUnorderedList" title="Danh sách">•</button><button type="button" data-cmd="insertOrderedList" title="Danh sách số">1.</button><button type="button" data-cmd="createLink" title="Chèn liên kết">🔗</button></div><div class="richtext-editor" contenteditable="true">${value||''}</div><input type="hidden" name="${esc(name)}" value="${esc(value||'')}"></label>`;
   if(type==='checkbox') return `<label class="generic-checkbox"><input name="${esc(name)}" type="checkbox" value="1"${['1','on','true','Đang kích hoạt'].includes(String(value))?' checked':''}> ${esc(label)}</label>`;
   const date=field.dateInput===true||type==='date';
   const inputType=date?'date':(['number','email','url','time','file'].includes(type)?type:'text');
   const dateAttrs=date?' data-date-input':'';
-  const numericAttrs=inputType==='number'?['min','max','step'].filter(key=>field[key]!==undefined&&field[key]!==null).map(key=>` ${key}="${esc(field[key])}"`).join(''):'';
+  const numericAttrs=facilityForm&&inputType==='number'?['min','max','step'].filter(key=>field[key]!==undefined&&field[key]!==null).map(key=>` ${key}="${esc(field[key])}"`).join(''):'';
   const display=date?parseDisplayDate(value):value;
-  return `<label><span class="field-label">${labelHtml}</span><input name="${esc(name)}" type="${inputType}" value="${inputType==='file'?'':esc(display)}"${required}${placeholder}${numericAttrs}${dateAttrs}>${hint}</label>`;
+  if(facilityForm) return `<label><span class="field-label">${labelHtml}</span><input name="${esc(name)}" type="${inputType}" value="${inputType==='file'?'':esc(display)}"${required}${placeholder}${numericAttrs}${dateAttrs}>${hint}</label>`;
+  return `<label>${esc(label)}<input name="${esc(name)}" type="${inputType}" value="${inputType==='file'?'':esc(display)}"${required}${placeholder}${dateAttrs}></label>`;
 }
 function genericScreenFields(spec, data={}){
   const fields=Array.isArray(spec?.form?.fields)?spec.form.fields.filter(x=>x&&x.name):[];
@@ -1617,9 +1621,11 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
   const fields=genericScreenFields(spec,data); const title=spec.route==='/crm/event2/index'?(record?'Sửa Form':'Tạo Form'):spec.route==='/crm/discount'&&record?'Cập nhật ưu đãi':(record?'Sửa thông tin':(createLabel||'Thêm mới'));
   const submitLabel=spec.route==='/crm/discount'&&record?'Cập nhật':'Lưu';
   const isFacility=spec.route==='/setup/facility';
-  const titleId=`generated-form-title-${Math.random().toString(36).slice(2)}`;
+  const titleId=isFacility?`generated-form-title-${Math.random().toString(36).slice(2)}`:'';
+  const dialogAttrs=isFacility?` role="dialog" aria-modal="true" aria-labelledby="${titleId}"`:'';
+  const titleAttrs=isFacility?` id="${titleId}"`:'';
   const closeLabel=isFacility?'Đóng':'Hủy';
-  wrap.innerHTML=`<div class="modal modal-wide${isFacility?' facility-room-modal':''}" role="dialog" aria-modal="true" aria-labelledby="${titleId}"><h2 id="${titleId}">${esc(title)}</h2>${isFacility?'<button type="button" class="facility-modal-close close-modal" aria-label="Đóng">×</button>':''}<form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??f.default_value??'')).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">${closeLabel}</button><button type="submit" class="primary">${esc(submitLabel)}</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+  wrap.innerHTML=`<div class="modal modal-wide${isFacility?' facility-room-modal':''}"${dialogAttrs}><h2${titleAttrs}>${esc(title)}</h2>${isFacility?'<button type="button" class="facility-modal-close close-modal" aria-label="Đóng">×</button>':''}<form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??(isFacility?f.default_value:'')??'',isFacility)).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">${closeLabel}</button><button type="submit" class="primary">${esc(submitLabel)}</button></div><p class="error modal-error"${isFacility?' role="alert"':''}></p></form></div>`;
   document.body.append(wrap); wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
   wireDateInputs(wrap);
   wrap.querySelectorAll('.richtext-field').forEach(field=>{
@@ -1696,7 +1702,7 @@ async function referenceScreen(el) {
   const actionColumn = column => /hành động|công cụ|action/i.test(String(column?.label||'')) || /^(action|hanh_ong|cong_cu)$/i.test(String(column?.key||''));
   const columns=(spec.columns||[]).filter(x=>x&&x.key&&String(x.key).toLowerCase()!=='no'&&String(x.label||'').trim().toLowerCase()!=='no.').map(x=>({label:x.label,key:x.key,render:(row,index)=>{
     if(String(x.key).toLowerCase()==='stt') return esc(index+1);
-    if(actionColumn(x)) {
+    if(['/setup/criteria','/crm/event2/index','/crm/discount','/crm/packet','/setup/facility'].includes(route) && actionColumn(x)) {
       const actions = [
         canAction('update') ? `<button type="button" class="small-action generated-edit" data-id="${esc(row.id)}">Sửa</button>` : '',
         // Discount status is controlled from its own form, not by a destructive delete action.

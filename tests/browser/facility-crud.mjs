@@ -226,6 +226,42 @@ try {
   assert.equal(await page.locator('#screen table tbody tr').filter({ hasText: secondName }).count(), 0);
   await capture('09-delete-result.png');
 
+  // Keep the generated action column scoped to the routes that previously
+  // exposed it, plus this facility screen. A synthetic in-memory API response
+  // gives the unrelated route an action column and a row without writing data.
+  const guardedRoutes = ['/center/staff', '/center/parent/index', '/center/holiday/index', '/report/center/birth_day/index'];
+  for (const routeName of guardedRoutes) {
+    await page.route('**/api/generated/screens?route=*', async route => {
+      if (new URL(route.request().url()).searchParams.get('route') !== routeName) return route.continue();
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ ok: true, data: {
+        spec: { route: routeName, title: 'Kiểm tra phạm vi thao tác', columns: [{ label: 'Hành động', key: 'action' }], filters: [], buttons: [] },
+        records: [{ id: 'qa-synthetic-action-row', data: {}, display_data: {} }],
+      } }) });
+    });
+    const actionState = await page.evaluate(async route => {
+      const shared = window.CenterEdu.state;
+      const previousRoute = shared.route;
+      // referenceScreen uses the shared #generated-add selector while wiring
+      // controls. Hide the live facility button so this synthetic render does
+      // not attach test-only handlers to the real form flow.
+      const liveAddButton = document.querySelector('#generated-add');
+      if (liveAddButton) liveAddButton.id = 'qa-held-generated-add';
+      shared.route = route;
+      const host = document.createElement('section');
+      document.body.append(host);
+      try {
+        await window.referenceScreen(host);
+        return { edits: host.querySelectorAll('.generated-edit').length, deletes: host.querySelectorAll('.generated-delete').length };
+      } finally {
+        host.remove();
+        shared.route = previousRoute;
+        if (liveAddButton) liveAddButton.id = 'generated-add';
+      }
+    }, routeName);
+    await page.unroute('**/api/generated/screens?route=*');
+    assert.deepEqual(actionState, { edits: 0, deletes: 0 }, `unrelated route must not gain generated CRUD actions: ${routeName}`);
+  }
+
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'));
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 390);
