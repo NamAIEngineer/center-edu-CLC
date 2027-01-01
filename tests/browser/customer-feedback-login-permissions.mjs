@@ -53,6 +53,25 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(base, { waitUntil: 'domcontentloaded' });
 
+  const rememberLogin = page.locator('#remember-login');
+  assert.equal(await rememberLogin.isChecked(), false, 'remember account should start unchecked without a saved login');
+  const rememberVisual = () => rememberLogin.evaluate(input => ({
+    background: getComputedStyle(input).backgroundColor,
+    border: getComputedStyle(input).borderColor,
+    checkmark: getComputedStyle(input, '::after').content,
+  }));
+  const uncheckedRememberVisual = await rememberVisual();
+  assert.equal(uncheckedRememberVisual.background, 'rgb(255, 255, 255)', 'unchecked remember account should look empty');
+  assert.notEqual(uncheckedRememberVisual.border, 'rgba(0, 0, 0, 0)', 'unchecked remember account should have a visible border');
+  assert.equal(uncheckedRememberVisual.checkmark, 'none', 'unchecked remember account should not show a checkmark');
+  await screenshot(page, '00-login-remember-unchecked.png');
+  await rememberLogin.check();
+  const checkedRememberVisual = await rememberVisual();
+  assert.equal(checkedRememberVisual.background, 'rgb(76, 135, 185)', 'checked remember account should use its selected color');
+  assert.equal(checkedRememberVisual.checkmark, '"✓"', 'checked remember account should show a checkmark');
+  await screenshot(page, '00-login-remember-checked.png');
+  await rememberLogin.uncheck();
+
   await page.locator('[name=login]').fill('admin');
   await page.locator('[name=password]').fill(adminPassword);
   await page.locator('#login-form button[type=submit]').click();
@@ -86,6 +105,9 @@ try {
   const desktopTitleSize = await title.evaluate(element => parseFloat(getComputedStyle(element).fontSize));
   assert.ok(Math.abs(desktopTitleSize - 25.92) < 0.1, `desktop login heading should be about 26px, got ${desktopTitleSize}px`);
   await screenshot(page, '01-login-desktop.png');
+  await rememberLogin.check();
+  await screenshot(page, '01-login-desktop-remember-checked.png');
+  await rememberLogin.uncheck();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.equal(await title.evaluate(element => getComputedStyle(element).fontSize), '21px', 'mobile login heading should stay at the readable 21px floor');
   await screenshot(page, '02-login-mobile.png');
