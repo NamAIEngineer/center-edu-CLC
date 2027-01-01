@@ -468,3 +468,12 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 - **FACT (RECOVERY / MOBILE):** A simulated unavailable reference-data response showed a localized retry and recovered. The manual schedule fallback and the class edit/roster were checked at 390 px; browser assertions passed. Screenshots and commands: [`class workflow recheck`](../class-workflow-recheck-20270101/report.md).
 - **FACT (DATA BOUNDARY):** Synthetic browser fixtures used a disposable SQLite database. No workspace, demo or production business records were written.
 - **UNKNOWN / OPEN:** This confirms local workflow behavior only. Exact demo/role and current live CRUD parity remain open, as do the wider EasyUp acceptance rows.
+
+
+## 2027-01-01 continuation — CRM intake through post-save actions
+
+- **FACT (LOCAL):** Current checkout passed 33 focused CRM API tests (care chains, HTTP role guards, return-to-raw, post-save action contract, and prospect-to-student conversion). Three isolated Playwright workflows passed: raw-intake create/edit/import/export; care-chain create/append/reload; and prospect post-save actions through care, trial, test, score, waitlist, contract, linked student/guardians, prepaid invoice, and call history.
+- **FACT (POST-SAVE / ROLE):** Admin menu exposed the next admission actions after save/reload. Sale retained CRM care actions while contract/invoice writes stayed restricted. Contract and enrollment state survived route/page reload. The post-save popup passed viewport geometry at 414 × 700 and 848 × 650.
+- **FACT (VISUAL / MOBILE):** Raw intake and care-chain screenshots were reviewed; the raw form had no document overflow at 390 px and the care-chain dialog measured 350 px inside a 390 px viewport. Captures and exact commands are in [`CRM intake/post-save recheck`](../crm-intake-postsave-recheck-20270101/report.md).
+- **FACT (DATA BOUNDARY):** Browser suites used disposable local databases and synthetic fixtures. The post-save server was stopped and its temporary DB removed. No demo or production records were changed.
+- **UNKNOWN / OPEN:** Exact demo CRM action/role parity and current live persistence remain open. Other whole-app route, report, finance, teacher/parent and motion scopes remain active.
