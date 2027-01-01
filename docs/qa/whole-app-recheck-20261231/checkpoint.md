@@ -682,3 +682,10 @@ Browser screenshots are retained in this QA folder for inspection. PNG captures 
 - **SCREENSHOTS (LOCAL SYNTHETIC):** Captured all nine CRUD pending states under `/private/tmp/easyup-crm-raw-recheck-20270102/`. The create and import states were visually reviewed; the captures contain only synthetic local records and remain outside the repository because browser captures are ignored by repo policy.
 - **DEMO COMPARISON LIMIT:** The preceding authenticated demo raw-list sample exposed the same main tabs and toolbar actions (transfer, filter, delete, upload, download, create), while its visible columns differed from the local raw list, which includes phone, email, and date of birth. This is a visible list difference only; an aligned route/filter/viewport CRUD comparison is still needed before treating it as a confirmed product defect. No demo write was performed in this slice.
 - **STATUS:** This closes a local QA hang and records the current raw-list comparison. CRM exact parity and the whole-app goal remain **IN_PROGRESS**. No production runtime release is applicable to this test/documentation-only change.
+
+
+### Teacher/parent app reference scope — 2027-01-02
+
+- **FACT (OFFICIAL PUBLIC REFERENCE):** Current CenterOnline sources describe dedicated teacher and parent apps. Teacher scope includes class/schedule/attendance/evaluation/tests/lesson content, leave or replacement requests, communication, and center news; parent scope includes learning progress/results, notices, communication, leave, and support/feedback. Sources are linked in [`teacher-parent-current-source-20270101/report.md`](teacher-parent-current-source-20270101/report.md).
+- **FACT (LOCAL ROUTES):** Local parent synthetic evidence covers overview, schedule, results, class notices and absence requests. The current local route search did not find a parent conversation or support-request page/API.
+- **LIMIT:** Public app descriptions do not prove demo-account access, actual demo screens, authorization boundaries, or persistence. The earlier web login failure was not retried. Exact teacher/parent demo parity remains **UNKNOWN/IN_PROGRESS**; no role code changed.
