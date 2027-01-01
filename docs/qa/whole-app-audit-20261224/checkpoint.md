@@ -485,3 +485,11 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 - **FACT (REPORT / MOBILE):** The register-learning report recovered from a simulated network failure with localized retry guidance. Its mobile table scrolled internally; the 390 px document stayed within the viewport. Reviewed images and commands are in [`finance/report recheck`](../finance-report-recheck-20270101/report.md).
 - **FACT (DATA BOUNDARY):** Invoice tests used a fresh temporary SQLite database and a local server; both were stopped/cleaned up. No demo or production financial records were written.
 - **UNKNOWN / OPEN:** Exact demo financial allocation and report formulas, current-live print/write acceptance and the remaining finance/report role/menu parity remain open. Whole-app goal stays active.
+
+
+## 2027-01-01 continuation — teacher attendance and homework workflows
+
+- **FACT (LOCAL):** Teacher/parent/teacher-admin API suites passed **13/13**; assigned-session attendance and homework browser workflows passed on disposable SQLite. The teacher saved attendance, homework and departure data; an unassigned class/date was denied; homework grading/comments, student submission and assignment reload persisted.
+- **FACT (MOBILE / VISUAL):** Teacher attendance form labels and saved state were checked at 390 px. Homework body overflow was 0 px and its wide table exposed a keyboard-scrollable region with a visible hint. Evidence/screenshots: [`teacher workflow recheck`](../teacher-workflow-recheck-20270101/report.md).
+- **FACT (DATA BOUNDARY):** Local synthetic DB fixtures were removed; no demo/production records changed.
+- **UNKNOWN / OPEN:** Exact demo teacher/parent app access and feature parity, teacher messaging/leave/replacement/lesson-content flows, production role enforcement, and remaining whole-app work stay open.
