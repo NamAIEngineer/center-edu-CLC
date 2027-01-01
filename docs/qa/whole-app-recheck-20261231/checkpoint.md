@@ -696,3 +696,12 @@ Browser screenshots are retained in this QA folder for inspection. PNG captures 
 - **FACT (LOCAL):** `tests.test_parent_portal`, `tests.test_teacher_admin_actions`, and `tests.test_timetable_teacher_edit_browser` passed **13/13**. The teacher browser flow passed assigned scope, attendance/homework/departure persistence and 390px roster; the parent browser flow passed linked-child switch, absence submission/status/reload, staff origin label, logout and 390px layout.
 - **SCREENSHOTS:** Fresh captures are under `/private/tmp/easyup-role-fresh-20270102/{teacher,parent}/`; visually reviewed the teacher mobile roster after reload and parent mobile absence request. Only synthetic disposable data was used.
 - **LIMIT:** ORCA browser could not bind the listed demo tab and the browser host reported unavailable. No demo credential retry or demo write occurred; local role passes do not close authenticated demo parity.
+
+
+### Full Python suite rerun and time-independent promotion fixture — 2027-01-02
+
+- **FACT (ROOT CAUSE):** On the fresh 2027-01-02 run, three tests in `tests/test_finance_contract_sections.py` failed because the shared QA promotion fixture defaulted to `end_date=2027-01-01`; contract validation correctly checks current `center_today()` and rejected the expired offer. The dedicated expired-promotion test has its own explicit expired date.
+- **FIX:** Changed only the test fixture's default promotion end date to `2099-12-31`. No application validation or financial behavior changed.
+- **FACT (FOCUSED):** `python3 -m unittest tests.test_finance_contract_sections -v` passed **13/13** after the change.
+- **FACT (FULL SUITE):** Re-ran `python3 test_all.py` in a detached temporary worktree at `origin/main` plus this one fixture change: root **110/110**, `tests/` **391/391**, `modules/tests/` **32/32**, total **533/533 PASS**. The temporary worktree and test-generated artifacts were removed after the run.
+- **STATUS:** This removes a date-dependent test failure while preserving the live promotion validity rule. No runtime deployment is applicable to this test-only change. Whole-app customer/demo parity remains **IN_PROGRESS**.

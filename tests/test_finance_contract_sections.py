@@ -75,7 +75,7 @@ class FinanceContractSectionsTests(unittest.TestCase):
     def create_promotion(
         self, code: str, name: str, *, discount_type: str = "VND",
         discount_value: int = 0, status: str = "Hoạt động",
-        start_date: str = "2026-01-01", end_date: str = "2027-01-01",
+        start_date: str = "2026-01-01", end_date: str = "2099-12-31",
         apply_type: str = "Tất cả gói và khóa", gifts: list[int] | None = None,
         gift_value: int = 0, exception_courses: list[int] | None = None,
         exception_packets: list[int] | None = None, specification_courses: list[int] | None = None,
