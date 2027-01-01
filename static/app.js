@@ -5158,6 +5158,7 @@ function potentialFormPayload(form){
   return payload;
 }
 function potentialCustomerFormModal(title, fields, record=null){
+  const openedRoute=state.route;
   const wrap=document.createElement('div');
   wrap.className='modal-backdrop';
   wrap.innerHTML=`<div class="modal modal-wide potential-customer-form-modal" role="dialog" aria-modal="true" aria-labelledby="potential-customer-form-title"><h2 id="potential-customer-form-title">${esc(title)}</h2><form class="potential-customer-form"><div class="form-grid">${potentialFieldsMarkup(fields)}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary">Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
@@ -5171,14 +5172,41 @@ function potentialCustomerFormModal(title, fields, record=null){
     const restore=startButtonLoading(submit,'Đang lưu…');
     const payload=potentialFormPayload(event.currentTarget);
     if(record)Object.assign(payload,{version:record.version,updated_at:record.updated_at,full_body:true});
+    let saved;
     try{
-      await api(record?`/api/potential-customers/${record.id}`:'/api/potential-customers',{method:'POST',body:payload});
-      wrap.remove();
-      toast(record?'Đã cập nhật khách hàng':'Đã tạo khách hàng');
-      render();
+      saved=await api(record?`/api/potential-customers/${record.id}`:'/api/potential-customers',{method:'POST',body:payload});
     }catch(err){
       if(!record||!conflictMessage(err,wrap,()=>potentialCustomerEditModal(record.id)))wrap.querySelector('.modal-error').textContent=err.message;
-    }finally{restore();}
+      restore();
+      return;
+    }
+    restore();
+    wrap.remove();
+    if(record){
+      toast('Đã cập nhật khách hàng');
+      render();
+      return;
+    }
+    if(!['/crm/potential/index','/sale/potential/index'].includes(openedRoute)||state.route!==openedRoute){
+      render();
+      toast('Đã tạo khách hàng. Mở hồ sơ trong danh sách để tiếp tục.');
+      return;
+    }
+    try{
+      await render();
+    }catch(_){
+      toast('Đã tạo hồ sơ. Không tải lại được danh sách; vui lòng tải lại trang.');
+      return;
+    }
+    const createdId=saved?.data?.id;
+    const trigger=createdId==null?null:[...document.querySelectorAll('#screen .potential-action-inline')].find(button=>button.dataset.id===String(createdId));
+    if(trigger){
+      trigger.scrollIntoView({block:'center',behavior:'auto'});
+      trigger.click();
+      toast('Đã tạo hồ sơ. Menu thao tác đang mở.');
+    }else{
+      toast('Đã tạo khách hàng. Chọn “Thao tác” trên hồ sơ để tiếp tục.');
+    }
   };
   return wrap;
 }

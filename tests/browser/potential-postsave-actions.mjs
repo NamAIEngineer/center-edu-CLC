@@ -21,6 +21,13 @@ const shot = async (target, name) => {
   mkdirSync(captureDir, { recursive: true });
   await target.screenshot({ path: join(captureDir, name), fullPage: true, animations: 'disabled' });
 };
+const shotViewport = async (target, name) => {
+  if (!captureDir) return;
+  await target.locator('#request-feedback').waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+  await target.waitForFunction(() => !document.querySelector('#toast')?.classList.contains('show'), null, { timeout: 6000 }).catch(() => {});
+  mkdirSync(captureDir, { recursive: true });
+  await target.screenshot({ path: join(captureDir, name), fullPage: false, animations: 'disabled' });
+};
 const shotDialog = async (target, name) => {
   if (!captureDir) return;
   mkdirSync(captureDir, { recursive: true });
@@ -170,6 +177,12 @@ try {
   await capture(page, '00c2-create-potential-filled-profile-guardians.png');
   await create.locator('.form-actions .primary').click();
   await create.waitFor({ state: 'detached' });
+  const createdNextSteps = page.getByRole('menu', { name: 'Thao tác với Khách thử sau lưu' });
+  await createdNextSteps.waitFor({ state: 'visible' });
+  assert.ok((await createdNextSteps.getByRole('menuitem').allTextContents()).includes('Đăng ký học thử'), 'Admin should see the next-step menu immediately after saving a lead');
+  assert.equal(await createdNextSteps.getByRole('menuitem').first().evaluate(item => item === document.activeElement), true, 'the first next-step action should receive keyboard focus');
+  await shotViewport(page, '00d-post-save-next-steps-admin.png');
+  await page.keyboard.press('Escape');
   await page.reload({ waitUntil: 'networkidle' });
   const row = page.locator('#screen table tbody tr', { hasText: 'Khách thử sau lưu' }).first();
   await row.locator('.potential-action-inline').waitFor({ state: 'visible' });
@@ -526,6 +539,12 @@ try {
   await capture(salePage, '10-sale-create-customer-form.png');
   await saleCreate.locator('.form-actions .primary').click();
   await saleCreate.waitFor({ state: 'detached' });
+  const saleCreatedNextSteps = salePage.getByRole('menu', { name: 'Thao tác với Khách Sale tự tạo' });
+  await saleCreatedNextSteps.waitFor({ state: 'visible' });
+  assert.ok((await saleCreatedNextSteps.getByRole('menuitem').allTextContents()).includes('Thêm lịch sử chăm sóc nhanh'), 'Sale should see allowed CRM next steps immediately after saving a lead');
+  assert.equal((await saleCreatedNextSteps.getByRole('menuitem').allTextContents()).includes('Tạo hợp đồng'), false, 'auto-open must preserve Sale finance restrictions');
+  await shotViewport(salePage, '10b-post-save-next-steps-sale.png');
+  await salePage.keyboard.press('Escape');
   await salePage.reload({ waitUntil: 'networkidle' });
   const saleProspectsAfterReload = await salePage.evaluate(async () => (await window.CenterEdu.api('/api/potential-customers?scope=sale')).data);
   assert.ok(saleProspectsAfterReload.length > 21, 'Sale route should expose all prospects instead of a 21-row subset');
