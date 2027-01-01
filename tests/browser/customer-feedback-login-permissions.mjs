@@ -194,6 +194,27 @@ try {
 
   const dialog = page.locator('.modal-backdrop');
   await dialog.waitFor();
+  await page.setViewportSize({ width: 1346, height: 640 });
+  const shortViewportDialog = dialog.locator('[role="dialog"]');
+  const shortViewportMetrics = await shortViewportDialog.evaluate(element => ({
+    clientHeight: element.clientHeight,
+    scrollHeight: element.scrollHeight,
+    overflowY: getComputedStyle(element).overflowY,
+    documentWidth: document.documentElement.scrollWidth,
+  }));
+  assert.equal(shortViewportMetrics.overflowY, 'auto', 'long staff forms should scroll within the modal on short viewports');
+  assert.ok(shortViewportMetrics.scrollHeight > shortViewportMetrics.clientHeight, 'short viewport should exercise modal scrolling');
+  assert.ok(shortViewportMetrics.documentWidth <= 1346, 'short staff modal should not widen the document');
+  const shortViewportSave = dialog.locator('form button[type="submit"]');
+  await shortViewportSave.scrollIntoViewIfNeeded();
+  const shortViewportSaveVisible = await shortViewportSave.evaluate(element => {
+    const rect = element.getBoundingClientRect();
+    return rect.top >= 0 && rect.bottom <= innerHeight;
+  });
+  assert.equal(shortViewportSaveVisible, true, 'staff save action should be reachable by scrolling the modal');
+  await screenshot(page, '02-admin-create-short-viewport-save-visible.png');
+  await shortViewportDialog.evaluate(element => { element.scrollTop = 0; });
+  await page.setViewportSize({ width: 1440, height: 1000 });
   assert.equal(await dialog.locator('[role="dialog"]').getAttribute('aria-modal'), 'true', 'staff form should announce itself as a modal dialog');
   assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('name')), 'fullname', 'opening the modal should move focus to its first field');
   await page.keyboard.press('Shift+Tab');

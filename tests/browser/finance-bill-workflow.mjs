@@ -32,6 +32,18 @@ const assertInvoicePrintHeadersFit = async (page, format) => {
   }));
   assert.deepEqual(overflow, [], `${format} invoice column labels must remain inside their cells`);
 };
+const assertInvoiceAmountWordsFit = async (page, format) => {
+  const overflow = await page.locator('.finance-bill-amount-words').evaluateAll(nodes => nodes.flatMap(node => {
+    const box = node.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return [...range.getClientRects()]
+      .filter(bounds => bounds.width > 0 && (bounds.left < box.left - 1 || bounds.right > box.right + 1))
+      .map(bounds => ({ text: node.textContent.trim(), left: bounds.left, right: bounds.right,
+        boxLeft: box.left, boxRight: box.right }));
+  }));
+  assert.deepEqual(overflow, [], `${format} amount in words must wrap inside the printable totals area`);
+};
 
 const browser = await chromium.launch({ headless: true });
 const page = await browser.newPage();
@@ -362,6 +374,7 @@ try {
   assert.ok(renderedBrandLogo.width >= 20 && renderedBrandLogo.height >= 20,
     `the printed center logo must be visible, received ${JSON.stringify(renderedBrandLogo)}`);
   await assertInvoicePrintHeadersFit(page, 'A5 landscape');
+  await assertInvoiceAmountWordsFit(page, 'A5 landscape');
   assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures').evaluate(node => getComputedStyle(node).display), 'grid');
   assert.equal(await page.locator('#finance-bill-print .finance-bill-signatures').evaluate(node => getComputedStyle(node).gridTemplateColumns.split(/\s+/).length), 3);
   await page.locator('#finance-bill-print').screenshot({ path: invoicePrintScreenshot });
@@ -520,6 +533,7 @@ try {
   assertInvoiceSignatures(landscapeInvoice);
   await page.emulateMedia({ media: 'print' });
   await assertInvoicePrintHeadersFit(page, 'A4 landscape');
+  await assertInvoiceAmountWordsFit(page, 'A4 landscape');
   await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-landscape.png` });
   if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a4-landscape.pdf`, preferCSSPageSize: true, printBackground: true }), 'A4 landscape');
   await page.emulateMedia({ media: 'screen' });
@@ -660,6 +674,7 @@ try {
   assert.equal((portraitInvoice?.text.match(/Prepared by/g) || []).length, 1);
   await page.emulateMedia({ media: 'print' });
   await assertInvoicePrintHeadersFit(page, 'A4 portrait');
+  await assertInvoiceAmountWordsFit(page, 'A4 portrait');
   await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-portrait.png` });
   if (process.env.CENTER_EDU_INVOICE_PRINT_LAYOUT_PREFIX) assertSinglePagePdf(await page.pdf({ path: `${printLayoutEvidencePrefix}-a4-portrait.pdf`, preferCSSPageSize: true, printBackground: true }), 'A4 portrait');
   await page.emulateMedia({ media: 'screen' });
@@ -677,6 +692,7 @@ try {
   assert.match(splitInvoice?.pageStyle || '', /@page\{size:A4 portrait;margin:6mm\}/);
   await page.emulateMedia({ media: 'print' });
   await assertInvoicePrintHeadersFit(page, 'A4 split');
+  await assertInvoiceAmountWordsFit(page, 'A4 split');
   await page.locator('#finance-bill-print').screenshot({ path: `${printLayoutEvidencePrefix}-a4-split.png` });
   const printOnlyScreenshot = process.env.CENTER_EDU_INVOICE_PRINT_ONLY_SCREENSHOT || invoicePrintScreenshot.replace(/-print\.png$/, '-print-only.png');
   await page.locator('#finance-bill-print').screenshot({ path: printOnlyScreenshot });
