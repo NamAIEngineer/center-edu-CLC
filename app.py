@@ -2204,6 +2204,8 @@ def seed(db: sqlite3.Connection) -> None:
         for ordinal, spec in enumerate(specs_data.get("screens", []) if isinstance(specs_data, dict) else [], start=1):
             if not isinstance(spec, dict) or not spec.get("route"):
                 continue
+            if spec.get("seed_local_demo_records") is False:
+                continue
             route = str(spec["route"])
             if db.execute("SELECT 1 FROM generated_screen_records WHERE route=? LIMIT 1", (route,)).fetchone():
                 continue
@@ -3860,6 +3862,8 @@ class CenterEduService:
                            "display_data": display_data,
                            "created_at": row["created_at"], "updated_at": row["updated_at"],
                            "version": row["version"] if "version" in row.keys() else 1})
+        if route == "/setup/facility":
+            output.sort(key=lambda item: (item["data"].get("display_order", 0), item["id"]))
         return {"spec": spec, "records": output, "total": len(output),
                 "contract_status": spec.get("api_status", "INFERRED_LOCAL_CONTRACT")}
 
@@ -4151,6 +4155,8 @@ class CenterEduService:
         if unknown:
             raise AppError(400, "VALIDATION_ERROR", "unknown fields: " + ", ".join(unknown))
         data = {key: value for key, value in raw.items() if key in allowed}
+        if route == "/setup/facility":
+            data = self._normalize_facility_data(data, creating=True)
         if not data:
             raise AppError(400, "VALIDATION_ERROR", "at least one observed field is required")
         if route == "/training/absent-v2":
@@ -4248,6 +4254,8 @@ class CenterEduService:
         if unknown:
             raise AppError(400, "VALIDATION_ERROR", "unknown fields: " + ", ".join(unknown))
         existing.update({key: value for key, value in raw.items() if key in allowed})
+        if route == "/setup/facility":
+            existing = self._normalize_facility_data(existing)
         if route == "/training/absent-v2":
             self._validate_generated_absence(
                 existing,
@@ -4519,6 +4527,28 @@ class CenterEduService:
             if url and (parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc):
                 raise AppError(400, "VALIDATION_ERROR", "material URL must use HTTP or HTTPS")
             data["material_url"] = url
+
+    @staticmethod
+    def _normalize_facility_data(data: Dict[str, Any], *, creating: bool = False) -> Dict[str, Any]:
+        """Validate the observed facility-room form at the generated-screen API boundary."""
+        result = dict(data)
+        if "name" in result:
+            result["name"] = clean_text(result["name"], 160)
+        if "note" in result:
+            result["note"] = clean_text(result["note"], 2000)
+        if creating and "display_order" not in result:
+            result["display_order"] = 0
+        if "display_order" in result:
+            raw_order = result["display_order"]
+            if raw_order in (None, ""):
+                raw_order = 0
+            if isinstance(raw_order, bool) or not re.fullmatch(r"\d+", str(raw_order).strip()):
+                raise AppError(400, "VALIDATION_ERROR", "Thứ tự hiển thị phải là số nguyên không âm")
+            order = int(str(raw_order).strip())
+            if order > 999999:
+                raise AppError(400, "VALIDATION_ERROR", "Thứ tự hiển thị không được vượt quá 999999")
+            result["display_order"] = order
+        return result
 
     @staticmethod
     def _screen_missing_required(spec: Dict[str, Any], data: Dict[str, Any]) -> List[str]:

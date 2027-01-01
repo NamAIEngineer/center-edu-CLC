@@ -2,7 +2,7 @@
   "schema_version": 1,
   "generated_at": "2026-11-01T19:26:57.663036+00:00",
   "source_status": "READ_ONLY_REFERENCE_OBSERVATION",
-  "total": 134,
+  "total": 137,
   "screens": [
     {
       "slug": "home",
@@ -15057,13 +15057,48 @@
       ],
       "entity": "report_training_daily_evaluation_index",
       "columns": [
-        {"label": "STT", "key": "no", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
-        {"label": "Ngày", "key": "ngay", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
-        {"label": "Lớp học", "key": "lop_hoc", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
-        {"label": "Họ tên học viên", "key": "ho_ten", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
-        {"label": "Trạng thái", "key": "trang_thai", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
-        {"label": "Điểm", "key": "diem", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"},
-        {"label": "Nhận xét", "key": "ghi_chu", "observed_label": "", "source_status": "INFERRED_LOCAL_CONTRACT"}
+        {
+          "label": "STT",
+          "key": "no",
+          "observed_label": "",
+          "source_status": "INFERRED_LOCAL_CONTRACT"
+        },
+        {
+          "label": "Ngày",
+          "key": "ngay",
+          "observed_label": "",
+          "source_status": "INFERRED_LOCAL_CONTRACT"
+        },
+        {
+          "label": "Lớp học",
+          "key": "lop_hoc",
+          "observed_label": "",
+          "source_status": "INFERRED_LOCAL_CONTRACT"
+        },
+        {
+          "label": "Họ tên học viên",
+          "key": "ho_ten",
+          "observed_label": "",
+          "source_status": "INFERRED_LOCAL_CONTRACT"
+        },
+        {
+          "label": "Trạng thái",
+          "key": "trang_thai",
+          "observed_label": "",
+          "source_status": "INFERRED_LOCAL_CONTRACT"
+        },
+        {
+          "label": "Điểm",
+          "key": "diem",
+          "observed_label": "",
+          "source_status": "INFERRED_LOCAL_CONTRACT"
+        },
+        {
+          "label": "Nhận xét",
+          "key": "ghi_chu",
+          "observed_label": "",
+          "source_status": "INFERRED_LOCAL_CONTRACT"
+        }
       ],
       "filters": [
         {
@@ -37669,6 +37704,98 @@
       "source_refs": [
         "/Users/nam/claude-center-audit/ref/reference-inventory.json",
         "/Users/nam/claude-center-audit/ref/forms/forms-inventory.json"
+      ]
+    },
+    {
+      "slug": "setup_facility",
+      "route": "/setup/facility",
+      "title": "Cơ sở vật chất",
+      "menu_labels": [
+        "Cơ sở vật chất"
+      ],
+      "entity": "facility_room",
+      "columns": [
+        {
+          "label": "Tên phòng/khu vực",
+          "key": "name",
+          "source_status": "INFERRED"
+        },
+        {
+          "label": "Thứ tự hiển thị",
+          "key": "display_order",
+          "source_status": "OBSERVED"
+        },
+        {
+          "label": "Ghi chú",
+          "key": "note",
+          "source_status": "OBSERVED"
+        },
+        {
+          "label": "Hành động",
+          "key": "action",
+          "source_status": "LOCAL_PRODUCT_CONTRACT"
+        }
+      ],
+      "filters": [
+        {
+          "label": "",
+          "placeholder": "Gõ tên phòng, ví dụ A.101",
+          "type": "text",
+          "name": "q",
+          "options": [],
+          "source_status": "OBSERVED"
+        }
+      ],
+      "buttons": [
+        "Thêm phòng",
+        "Xuất Excel"
+      ],
+      "tabs": [],
+      "form": {
+        "observed": true,
+        "url": "https://demo.center.edu.vn/setup/facility",
+        "fields": [
+          {
+            "name": "name",
+            "label": "Tên phòng/khu vực",
+            "type": "text",
+            "required": true,
+            "source_status": "OBSERVED"
+          },
+          {
+            "name": "display_order",
+            "label": "Thứ tự hiển thị",
+            "type": "number",
+            "required": false,
+            "default_value": 0,
+            "min": 0,
+            "step": 1,
+            "hint": "Số nhỏ hiện trước, mặc định 0",
+            "source_status": "OBSERVED"
+          },
+          {
+            "name": "note",
+            "label": "Ghi chú",
+            "type": "textarea",
+            "required": false,
+            "source_status": "OBSERVED"
+          }
+        ]
+      },
+      "contract_status": "OBSERVED",
+      "api_status": "LOCAL_PRODUCT_CONTRACT",
+      "runtime_status": "SOURCE_PRESENT",
+      "seed_local_demo_records": false,
+      "observation": {
+        "href": "https://demo.center.edu.vn/setup/facility",
+        "final_url": "https://demo.center.edu.vn/setup/facility",
+        "http_status": 200,
+        "form_screenshot": "demo-facility-form.png",
+        "list_columns_status": "INFERRED_FROM_FORM; demo list had no visible rows or headers",
+        "observed": true
+      },
+      "unknowns": [
+        "reference list-column layout with populated facility records"
       ]
     }
   ]

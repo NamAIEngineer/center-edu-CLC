@@ -1394,8 +1394,12 @@ function resolvedRouteTitle(route = state.route) {
   if (screen === 'class-detail') return 'Chi tiết lớp học';
   if (screen === 'class-students') return 'Học viên lớp học';
 
-  const parentRoute = navigationGroups().flatMap(([, items]) => items)
+  const navigationItems = navigationGroups().flatMap(([, items]) => items)
     .map(item => ({ item, path: referenceNavPath(item.route) }))
+  const exactRoute = navigationItems.find(entry => entry.path === path);
+  if (exactRoute) return navLabel(exactRoute.item);
+
+  const parentRoute = navigationItems
     .filter(entry => entry.path !== '/' && path.startsWith(entry.path + '/'))
     .sort((left, right) => right.path.length - left.path.length)[0];
   return parentRoute?.item.label || '';
@@ -1445,21 +1449,24 @@ function render(){
 async function renderOnce(){ const renderedRoute=state.route; const routeAllowed=canReadRoute(renderedRoute); const routeTitle=resolvedRouteTitle(renderedRoute); document.title=routeAllowed ? (routeTitle || 'Center EDU — Academic Operations') : 'Center EDU — Truy cập bị từ chối'; await loadFrontendModules(); const screen=$('#screen'); clearObservedScreenState(screen); screen.className = ''; screen.innerHTML='<div class="empty">Đang tải dữ liệu…</div>'; const crumb=$('#breadcrumb'); if(crumb){const customerViews={'/crm/potential/index':'Khách hàng tiềm năng','/crm/customer/raw':'Khách hàng thô','/crm/opportunity_history':'Lịch sử chăm sóc'};const title=routeAllowed?(customerViews[renderedRoute]||routeTitle):'Truy cập bị từ chối';const trail=routeAllowed&&customerViews[state.route]?'Khách hàng tiềm năng / Khách hàng thô / Lịch sử chăm sóc - ':'';crumb.innerHTML=`<a href="/">Trang chủ</a>${title?`<span> - ${trail}<span class="breadcrumb-current">${esc(title)}</span></span>`:""}`;} try { if(!routeAllowed){ accessDenied(screen); return; } const moduleRenderer=screenRendererForRoute(state.route); if(typeof moduleRenderer==='function'){ const handled=await moduleRenderer(screen,{api,state,route:state.route,screen:state.screen,navigate}); if(handled!==false)return handled; } if(state.screen==='overview') return await overview(screen); if(state.screen==='training-dashboard') return await trainingDashboard(screen); if(state.screen==='change-profile') return await changeProfile(screen); if(state.screen==='change-password') return await changePasswordPage(screen); if(state.screen==='class-students') return await classStudents(screen); if(state.screen==='class-detail') return await classDetailScreen(screen); if(state.screen==='app-management') return await appManagement(screen); if(state.screen==='students') return await students(screen); if(state.screen==='teachers') return await teachers(screen); if(state.screen==='staff') return await staff(screen); if(state.screen==='classes') return await classes(screen); if(state.screen==='courses') return await courses(screen); if(state.screen==='classrooms') return await classrooms(screen); if(state.screen==='session-slots') return await sessionSlots(screen); if(state.screen==='attendance') return await attendance(screen); if(state.screen==='timetable') return await timetable(screen); if(state.screen==='evaluations'){ screen.classList.add('training-evaluations-screen'); return await evaluations(screen); } if(state.screen==='tests') return await tests(screen); if(state.screen==='homework') return await homework(screen); if(state.screen==='trials') return await trials(screen); if(state.screen==='confirmations') return await confirmations(screen); if(state.screen==='customer-tests') return await customerTests(screen); if(state.screen==='pending') return await pending(screen); if(state.screen==='potential-customers') return await potentialCustomers(screen); if(state.screen==='care-appointments') return await careAppointments(screen); if(state.screen==='finance-contracts') return await financeContracts(screen); if(state.screen==='finance-transfers') return await financeTransfers(screen); if(state.screen==='finance-spends') return await financeSpends(screen); if(state.screen==='finance-appointments') return await financeAppointments(screen); if(state.screen==='finance-assessments') return await financeAssessments(screen); if(state.screen==='finance-reserves') return await financeReserves(screen); if(state.screen==='finance-points') return await financePoints(screen); if(state.screen==='finance-items') return await financeItems(screen); if(state.screen==='finance-debit-items') return await financeDebitItems(screen); if(state.screen==='finance-wallets') return await financeWallets(screen); if(state.screen==='finance-history-move') return await referenceScreen(screen); if(state.screen==='finance-bills') return await financeBills(screen); if(state.screen==='finance-revenues') return await financeRevenues(screen); if(state.screen==='surveys') return await surveys(screen); if(state.screen==='call-history') return await callHistory(screen); if(state.screen==='reports') return await reports(screen); if(state.screen==='audit') return await audit(screen); return await referenceScreen(screen); } catch(e){ if(e?.status===401 || e?.status===403){ accessDenied(screen); } else { screen.innerHTML='<div class="card empty">Không thể tải dữ liệu lúc này.</div>'; } } finally { wireDateInputs(screen); if(routeAllowed&&state.route===renderedRoute){await ensureObservedTabs(screen,renderedRoute).catch(()=>{}); if(!screen.dataset.w6FilterContract) await normalizeObservedControls(screen,renderedRoute).catch(()=>{});} } }
 function genericFieldHtml(field, value=''){
   const name=String(field.name||'field'), label=String(field.label||name), type=String(field.type||'text');
+  const labelHtml=field.required&&!/[*＊]\s*$/.test(label)?`${esc(label)}<span class="required-mark" aria-hidden="true"> *</span>`:esc(label);
   const required=field.required?' required':''; const placeholder=field.placeholder?` placeholder="${esc(field.placeholder)}"`:'';
+  const hint=field.hint?`<small class="muted">${esc(field.hint)}</small>`:'';
   const options=Array.isArray(field.options)?field.options.filter(x=>x!==null&&x!==undefined).map(x=>String(x)):[];
   const multi=type==='select-multiple'||field.multiple===true;
   if(type==='select-one'||type==='select'||multi||options.length) {
     const selected=new Set(Array.isArray(value)?value.map(String):String(value??'').split(',').map(x=>x.trim()).filter(Boolean));
-    return `<label>${esc(label)}<select name="${esc(name)}"${multi?' multiple':''}${required}>${options.map(x=>`<option value="${esc(x)}"${selected.has(x)?' selected':''}>${esc(x)}</option>`).join('')}</select></label>`;
+    return `<label><span class="field-label">${labelHtml}</span><select name="${esc(name)}"${multi?' multiple':''}${required}>${options.map(x=>`<option value="${esc(x)}"${selected.has(x)?' selected':''}>${esc(x)}</option>`).join('')}</select>${hint}</label>`;
   }
-  if(type==='textarea') return `<label class="wide">${esc(label)}<textarea name="${esc(name)}"${required}${placeholder}>${esc(value)}</textarea></label>`;
+  if(type==='textarea') return `<label class="wide"><span class="field-label">${labelHtml}</span><textarea name="${esc(name)}"${required}${placeholder}>${esc(value)}</textarea>${hint}</label>`;
   if(type==='richtext') return `<label class="wide richtext-field"><span class="richtext-field-label">${esc(label)}</span><div class="richtext-toolbar" role="toolbar" aria-label="Định dạng văn bản"><button type="button" data-cmd="bold" title="Đậm"><b>B</b></button><button type="button" data-cmd="italic" title="Nghiêng"><i>I</i></button><button type="button" data-cmd="underline" title="Gạch chân"><u>U</u></button><button type="button" data-cmd="insertUnorderedList" title="Danh sách">•</button><button type="button" data-cmd="insertOrderedList" title="Danh sách số">1.</button><button type="button" data-cmd="createLink" title="Chèn liên kết">🔗</button></div><div class="richtext-editor" contenteditable="true">${value||''}</div><input type="hidden" name="${esc(name)}" value="${esc(value||'')}"></label>`;
   if(type==='checkbox') return `<label class="generic-checkbox"><input name="${esc(name)}" type="checkbox" value="1"${['1','on','true','Đang kích hoạt'].includes(String(value))?' checked':''}> ${esc(label)}</label>`;
   const date=field.dateInput===true||type==='date';
   const inputType=date?'date':(['number','email','url','time','file'].includes(type)?type:'text');
   const dateAttrs=date?' data-date-input':'';
+  const numericAttrs=inputType==='number'?['min','max','step'].filter(key=>field[key]!==undefined&&field[key]!==null).map(key=>` ${key}="${esc(field[key])}"`).join(''):'';
   const display=date?parseDisplayDate(value):value;
-  return `<label>${esc(label)}<input name="${esc(name)}" type="${inputType}" value="${inputType==='file'?'':esc(display)}"${required}${placeholder}${dateAttrs}></label>`;
+  return `<label><span class="field-label">${labelHtml}</span><input name="${esc(name)}" type="${inputType}" value="${inputType==='file'?'':esc(display)}"${required}${placeholder}${numericAttrs}${dateAttrs}>${hint}</label>`;
 }
 function genericScreenFields(spec, data={}){
   const fields=Array.isArray(spec?.form?.fields)?spec.form.fields.filter(x=>x&&x.name):[];
@@ -1609,7 +1616,10 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
   const wrap=document.createElement('div'); wrap.className='modal-backdrop'; const data=record?.data||{};
   const fields=genericScreenFields(spec,data); const title=spec.route==='/crm/event2/index'?(record?'Sửa Form':'Tạo Form'):spec.route==='/crm/discount'&&record?'Cập nhật ưu đãi':(record?'Sửa thông tin':(createLabel||'Thêm mới'));
   const submitLabel=spec.route==='/crm/discount'&&record?'Cập nhật':'Lưu';
-  wrap.innerHTML=`<div class="modal modal-wide"><h2>${esc(title)}</h2><form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??'')).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button class="primary">${esc(submitLabel)}</button></div><p class="error modal-error"></p></form></div>`;
+  const isFacility=spec.route==='/setup/facility';
+  const titleId=`generated-form-title-${Math.random().toString(36).slice(2)}`;
+  const closeLabel=isFacility?'Đóng':'Hủy';
+  wrap.innerHTML=`<div class="modal modal-wide${isFacility?' facility-room-modal':''}" role="dialog" aria-modal="true" aria-labelledby="${titleId}"><h2 id="${titleId}">${esc(title)}</h2>${isFacility?'<button type="button" class="facility-modal-close close-modal" aria-label="Đóng">×</button>':''}<form><div class="form-grid">${fields.map(f=>genericFieldHtml(f,data[f.name]??f.default_value??'')).join('')}</div><div class="form-actions"><button type="button" class="ghost close-modal">${closeLabel}</button><button type="submit" class="primary">${esc(submitLabel)}</button></div><p class="error modal-error" role="alert"></p></form></div>`;
   document.body.append(wrap); wrap.querySelector('.close-modal').onclick=()=>wrap.remove();
   wireDateInputs(wrap);
   wrap.querySelectorAll('.richtext-field').forEach(field=>{
@@ -1623,7 +1633,8 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
       sync();
     }));
   });
-  wrap.querySelector('form').onsubmit=async e=>{e.preventDefault(); if(!e.currentTarget.reportValidity()) return; const fd=new FormData(e.currentTarget); const clean={}; fields.forEach(f=>{if(f.type==='select-multiple'||f.multiple===true) clean[f.name]=fd.getAll(f.name); else if(f.type==='checkbox') clean[f.name]=fd.has(f.name)?'1':'0'; else if(f.type==='file') { /* File upload needs a domain endpoint; never serialize a File as {}. */ } else if(fd.has(f.name)) clean[f.name]=(f.dateInput===true||f.type==='date')?parseDisplayDate(fd.get(f.name)):fd.get(f.name);});
+  wrap.querySelector('form').onsubmit=async e=>{e.preventDefault();const form=e.currentTarget;if(form.dataset.saving==='true'||!form.reportValidity())return;form.dataset.saving='true';const fd=new FormData(form);const clean={};fields.forEach(f=>{if(f.type==='select-multiple'||f.multiple===true)clean[f.name]=fd.getAll(f.name);else if(f.type==='checkbox')clean[f.name]=fd.has(f.name)?'1':'0';else if(f.type==='file'){/* File upload needs a domain endpoint; never serialize a File as {}. */}else if(fd.has(f.name))clean[f.name]=(f.dateInput===true||f.type==='date')?parseDisplayDate(fd.get(f.name)):fd.get(f.name);});
+    const restore=startButtonLoading(form.querySelector('[type="submit"]'),'Đang lưu…');
     try{
       if(spec.route==='/crm/event2/index'){
         if(!record && currentBranchId()) clean.branch_id=Number(currentBranchId());
@@ -1633,8 +1644,9 @@ function genericRecordModal(spec, record=null, onSaved, createLabel=''){
           clean.image=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(new Error('Không thể đọc ảnh'));reader.readAsDataURL(file);});
         }
       }
-      const url=record?`/api/generated/screens/${encodeURIComponent(record.id)}`:'/api/generated/screens';const body=record?{route:spec.route,data:clean,version:record.version,updated_at:record.updated_at,full_body:true}:{route:spec.route,data:clean};await api(url,{method:'POST',body});wrap.remove();toast('Đã lưu thông tin');if(onSaved)onSaved();else render();
-    }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved,createLabel))) wrap.querySelector('.modal-error').textContent=err.message;}
+      const url=record?`/api/generated/screens/${encodeURIComponent(record.id)}`:'/api/generated/screens';const body=record?{route:spec.route,data:clean,version:record.version,updated_at:record.updated_at,full_body:true}:{route:spec.route,data:clean};await api(url,{method:'POST',body});
+    }catch(err){if(!conflictMessage(err,wrap,()=>genericRecordModal(spec,record,onSaved,createLabel)))wrap.querySelector('.modal-error').textContent=err.message;delete form.dataset.saving;restore();return;}
+    wrap.remove();toast('Đã lưu thông tin');if(onSaved)onSaved();else render();
   };
 }
 function confirmActionModal({title='Xác nhận thao tác', name='', message='', warning='', actionLabel='Xác nhận', pendingLabel='Đang xử lý…', danger=false, onConfirm}) {
@@ -1684,11 +1696,10 @@ async function referenceScreen(el) {
   const actionColumn = column => /hành động|công cụ|action/i.test(String(column?.label||'')) || /^(action|hanh_ong|cong_cu)$/i.test(String(column?.key||''));
   const columns=(spec.columns||[]).filter(x=>x&&x.key&&String(x.key).toLowerCase()!=='no'&&String(x.label||'').trim().toLowerCase()!=='no.').map(x=>({label:x.label,key:x.key,render:(row,index)=>{
     if(String(x.key).toLowerCase()==='stt') return esc(index+1);
-    if(['/setup/criteria','/crm/event2/index','/crm/discount','/crm/packet'].includes(route) && actionColumn(x)) {
+    if(actionColumn(x)) {
       const actions = [
         canAction('update') ? `<button type="button" class="small-action generated-edit" data-id="${esc(row.id)}">Sửa</button>` : '',
-        // The demo never hard-deletes ưu đãi; it toggles Dừng/Kích hoạt (a status
-        // field the backend doesn't expose yet). Omit "Xóa" here until that lands.
+        // Discount status is controlled from its own form, not by a destructive delete action.
         (route!=='/crm/discount' && canAction('delete')) ? `<button type="button" class="small-action generated-delete" data-id="${esc(row.id)}">Xóa</button>` : '',
       ].filter(Boolean);
       return actions.join(' ') || '—';

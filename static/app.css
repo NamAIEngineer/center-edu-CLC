@@ -1419,3 +1419,17 @@ button.primary.is-disabled-by-guard:disabled,button.primary.is-disabled-by-guard
 .potential-care-chain-modal label small{color:var(--muted);font-size:11px;font-weight:500;line-height:1.45}
 .potential-care-chain-modal label select,.potential-care-chain-modal label textarea{font:inherit}
 @media(max-width:480px){.potential-care-chain-modal{padding:18px}.potential-care-chain-modal .form-actions{position:sticky;bottom:-18px;background:#fff;padding:10px 0 4px}}
+
+/* Match the observed Cơ sở vật chất add/edit dialog while keeping it in the shared generated-screen CRUD flow. */
+.facility-room-modal{position:relative;width:min(500px,100%);padding:0;border-radius:8px;overflow:auto}
+.facility-room-modal>h2{margin:0;padding:18px 24px;border-bottom:1px solid #edf0f5;font-size:18px;font-weight:500;letter-spacing:0}
+.facility-room-modal>.facility-modal-close{position:absolute;top:11px;right:15px;width:28px;height:28px;padding:0;background:transparent;color:#495266;font-size:22px;line-height:1}
+.facility-room-modal form{margin:0}
+.facility-room-modal .form-grid{grid-template-columns:1fr;gap:13px;padding:20px 24px 18px}
+.facility-room-modal textarea{min-height:68px;height:68px;resize:vertical;border:1px solid #d5dae5;border-radius:6px;padding:10px 12px}
+.facility-room-modal .required-mark{color:#dc3545}
+.facility-room-modal .form-actions{justify-content:flex-end;gap:8px;margin:0;padding:15px 16px;border-top:1px solid #edf0f5;background:#f8f9fb}
+.facility-room-modal .form-actions .ghost.close-modal{min-width:92px;border:1px solid #e1e5ed;background:#fff;color:#263044;border-radius:6px}
+.facility-room-modal .form-actions .primary{min-width:92px;background:#2bbf9a;border-radius:6px}
+.facility-room-modal .modal-error{margin:0;padding:0 24px 14px}
+@media(max-width:480px){.facility-room-modal .form-grid{padding:18px 18px 14px}.facility-room-modal>h2{padding-left:18px}}
