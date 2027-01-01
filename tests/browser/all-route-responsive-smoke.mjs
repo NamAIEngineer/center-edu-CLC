@@ -19,6 +19,11 @@ const screenshotRoutes = new Set([
   '/report/training/register_learning',
   '/setup/classroom',
 ]);
+const expectedBreadcrumbs = new Map([
+  ['/crm/potential/index', 'Trang chủ - Khách hàng tiềm năng'],
+  ['/crm/customer/raw', 'Trang chủ - Khách hàng thô'],
+  ['/crm/opportunity_history', 'Trang chủ - Lịch sử chăm sóc'],
+]);
 if (!base || !password || !['127.0.0.1', 'localhost'].includes(new URL(base).hostname)) {
   throw new Error('Set CENTER_EDU_TEST_BASE and CENTER_EDU_TEST_PASSWORD for a disposable local server');
 }
@@ -85,6 +90,7 @@ try {
             viewport: document.documentElement.clientWidth,
             documentWidth: document.documentElement.scrollWidth,
             bodyWidth: document.body.scrollWidth,
+            breadcrumbText: (document.querySelector('#breadcrumb')?.innerText || '').replace(/\s+/g, ' ').trim(),
             heading: (screen?.querySelector('h1,h2,h3')?.innerText || '').trim(),
             screenVisible: visible(screen),
             visibleButtons: [...(screen?.querySelectorAll('button') || [])].filter(visible).length,
@@ -104,6 +110,10 @@ try {
           });
         }
         if (state.route !== route) errors.push(`route mismatch: ${state.route}`);
+        const expectedBreadcrumb = expectedBreadcrumbs.get(route);
+        if (expectedBreadcrumb && state.breadcrumbText !== expectedBreadcrumb) {
+          errors.push(`CRM breadcrumb mismatch: ${state.breadcrumbText}`);
+        }
         results.push({ ...state, routeLoaded: true, errors });
       } catch (error) {
         results.push({ route, viewport: viewport.width, routeLoaded: false, errors: [...errors, `navigation: ${error.message}`] });
