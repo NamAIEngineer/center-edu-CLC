@@ -34,3 +34,12 @@ Local teacher and parent role workflows pass on synthetic data. They do not esta
 - **FACT (CURRENT LOCAL ROUTE SEARCH):** The local parent portal has overview, schedule, learning results, class notices and an absence-request tab/API. No parent conversation or support-request page/API appeared in the searched local role routes. This identifies a local scope gap to verify against the live demo; no such feature was added from marketing copy alone.
 - **UNKNOWN (DEMO AUTHENTICATED ROLES):** The supplied teacher and parent logins previously failed once on the demo web login. The role listings point to separate mobile apps, but the correct demo center-code flow, actual role login success, permitted actions, cross-role visibility and persisted behavior remain unverified. Do not retry credentials on the web login or report role parity based on app-store descriptions.
 - **STATUS:** Existing local synthetic teacher/parent flows remain passed as recorded above. Exact demo teacher/parent acceptance stays **IN_PROGRESS** until the appropriate authenticated reference session or the actual role app flow is available.
+
+
+## Fresh local teacher/parent rerun — 2027-01-02
+
+- **FACT (API/RBAC):** `python3 -m unittest tests.test_parent_portal tests.test_teacher_admin_actions tests.test_timetable_teacher_edit_browser -v` passed **13/13**.
+- **FACT (TEACHER BROWSER):** `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-role-fresh-20270102/teacher node tests/browser/attendance-session-teacher-workflow.mjs` passed assigned-class access, attendance/homework/departure persistence and reload, denial of unassigned scope, and the 390px roster.
+- **FACT (PARENT BROWSER):** `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-role-fresh-20270102/parent node tests/browser/parent-portal.mjs` passed linked-child access, absence submission/status/reload, staff request-origin label, logout and 390px layout.
+- **VISUAL REVIEW:** Captures are under `/private/tmp/easyup-role-fresh-20270102/{teacher,parent}/`. I visually reviewed `teacher/09-mobile-attendance-reloaded.png` and `parent/08-parent-absence-request-mobile.png`. Both use synthetic local records; the DBs are disposable test fixtures.
+- **LIMIT:** The browser provider for the current demo session is unavailable in this host and ORCA's listed demo tab could not be bound by page ID. No live/demo role login or write was attempted in this rerun. These are local passes only.

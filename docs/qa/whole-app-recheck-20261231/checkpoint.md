@@ -689,3 +689,10 @@ Browser screenshots are retained in this QA folder for inspection. PNG captures 
 - **FACT (OFFICIAL PUBLIC REFERENCE):** Current CenterOnline sources describe dedicated teacher and parent apps. Teacher scope includes class/schedule/attendance/evaluation/tests/lesson content, leave or replacement requests, communication, and center news; parent scope includes learning progress/results, notices, communication, leave, and support/feedback. Sources are linked in [`teacher-parent-current-source-20270101/report.md`](teacher-parent-current-source-20270101/report.md).
 - **FACT (LOCAL ROUTES):** Local parent synthetic evidence covers overview, schedule, results, class notices and absence requests. The current local route search did not find a parent conversation or support-request page/API.
 - **LIMIT:** Public app descriptions do not prove demo-account access, actual demo screens, authorization boundaries, or persistence. The earlier web login failure was not retried. Exact teacher/parent demo parity remains **UNKNOWN/IN_PROGRESS**; no role code changed.
+
+
+### Fresh local teacher/parent role rerun — 2027-01-02
+
+- **FACT (LOCAL):** `tests.test_parent_portal`, `tests.test_teacher_admin_actions`, and `tests.test_timetable_teacher_edit_browser` passed **13/13**. The teacher browser flow passed assigned scope, attendance/homework/departure persistence and 390px roster; the parent browser flow passed linked-child switch, absence submission/status/reload, staff origin label, logout and 390px layout.
+- **SCREENSHOTS:** Fresh captures are under `/private/tmp/easyup-role-fresh-20270102/{teacher,parent}/`; visually reviewed the teacher mobile roster after reload and parent mobile absence request. Only synthetic disposable data was used.
+- **LIMIT:** ORCA browser could not bind the listed demo tab and the browser host reported unavailable. No demo credential retry or demo write occurred; local role passes do not close authenticated demo parity.
