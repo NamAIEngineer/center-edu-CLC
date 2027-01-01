@@ -1,10 +1,12 @@
-# Teacher and parent current-source recheck — 2027-01-01
+# Teacher and parent current-source recheck — 2027-01-01, continued 2027-01-02
 
 ## What could not be verified
 
 - **UNKNOWN (DEMO TEACHER):** The active demo teacher record `mrandy` is visible in the Admin teacher list, but its supplied password had already failed in the previous documented attempt. I did not retry it or change that account. The teacher list exposes edit, lock, password change and center assignment, but no delete action; I did not create a new teacher that could not be cleaned up through the supported UI.
-- **UNKNOWN (CUSTOMER VIDEO):** The customer supplied a Google Drive MP4. The public viewer loaded, but pressing play returned “Đã xảy ra lỗi không mong muốn.” The file is 3.5 GB; the download path opened Google’s unscannable-file warning, and an anonymous HEAD request returned HTML rather than video. I did not download the 3.5 GB file. No teacher or parent feature claims below are based on that video.
-- These limits leave exact authenticated demo teacher/parent navigation and feature parity open.
+- **FACT (CUSTOMER VIDEO, 2027-01-02):** A 4,263-second visual sample of the supplied recording was inspected after an earlier viewer failure. The inspected derivative was downsampled to one source frame per 10 seconds and then reviewed in consecutive windows at roughly one frame per 25 seconds, without audio. This is sampled visual evidence, not a replay of every interaction and not audio evidence.
+- **FACT (SAMPLED ADMIN SCREENS):** Frames show the CenterOnline admin web UI, including prospect upload/create, care history and appointment forms, trial registration, contract and invoice forms, invoice/debt lists, promotion settings, inventory import/export and expenses, course/curriculum/materials/skills/tests, class lists, weekly schedules and timetable, class learner roster/transfer, attendance, daily evaluation, tests, homework, notices/posts, holidays, and classrooms. These are observed screen states. Except for visible status/toast changes, the video samples do not independently prove that every write persisted.
+- **UNKNOWN (TEACHER/PARENT VIDEO):** The browser tab labelled “CO Teacher” is visible in sampled frames but is never shown selected. No teacher or parent role screen, login, role-specific action, or permission boundary was observed in the sampled frames. The video therefore does not resolve teacher/parent parity.
+- These limits leave exact authenticated demo teacher/parent navigation and feature parity open. The previously supplied teacher login was not retried in this pass.
 
 ## Current-source synthetic evidence
 
