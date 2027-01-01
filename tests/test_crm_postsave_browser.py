@@ -58,7 +58,7 @@ class CrmPostSaveBrowserTests(unittest.TestCase):
             "00e-edit-potential-filled-profile.png",
             "00f-mobile-potential-profile-edit.png",
             "00d-post-save-next-steps-admin.png",
-            "10b-post-save-next-steps-sale.png",
+            "10b-post-save-next-steps-sale-mobile.png",
             "01-admin-post-save-actions.png",
             "07aa-contract-list-after-reload.png",
             "07cc-converted-parent-after-reload.png",

@@ -530,6 +530,7 @@ try {
   await salePage.locator('[name=password]').fill('SalePostSaveTest123');
   await salePage.locator('button[type=submit]').click();
   await salePage.goto(`${base}/sale/potential/index`, { waitUntil: 'networkidle' });
+  await salePage.setViewportSize({ width: 390, height: 844 });
   await salePage.locator('#add-potential').click();
   const saleCreate = salePage.locator('.modal-backdrop').filter({ hasText: 'Tạo khách hàng tiềm năng' });
   await saleCreate.locator('[name=full_name]').fill('Khách Sale tự tạo');
@@ -543,8 +544,21 @@ try {
   await saleCreatedNextSteps.waitFor({ state: 'visible' });
   assert.ok((await saleCreatedNextSteps.getByRole('menuitem').allTextContents()).includes('Thêm lịch sử chăm sóc nhanh'), 'Sale should see allowed CRM next steps immediately after saving a lead');
   assert.equal((await saleCreatedNextSteps.getByRole('menuitem').allTextContents()).includes('Tạo hợp đồng'), false, 'auto-open must preserve Sale finance restrictions');
-  await shotViewport(salePage, '10b-post-save-next-steps-sale.png');
+  const mobileMenuBounds = await saleCreatedNextSteps.evaluate(menu => {
+    const bounds = menu.getBoundingClientRect();
+    return {
+      left: Math.round(bounds.left), right: Math.round(bounds.right),
+      top: Math.round(bounds.top), bottom: Math.round(bounds.bottom),
+      width: window.innerWidth, height: window.innerHeight,
+      documentWidth: document.documentElement.scrollWidth,
+    };
+  });
+  assert.ok(mobileMenuBounds.left >= 0 && mobileMenuBounds.right <= mobileMenuBounds.width, `post-save menu must stay within 390px viewport: ${JSON.stringify(mobileMenuBounds)}`);
+  assert.ok(mobileMenuBounds.top >= 0 && mobileMenuBounds.bottom <= mobileMenuBounds.height, `post-save menu must remain reachable within mobile viewport: ${JSON.stringify(mobileMenuBounds)}`);
+  assert.ok(mobileMenuBounds.documentWidth <= mobileMenuBounds.width + 1, `post-save menu must not create horizontal overflow: ${JSON.stringify(mobileMenuBounds)}`);
+  await shotViewport(salePage, '10b-post-save-next-steps-sale-mobile.png');
   await salePage.keyboard.press('Escape');
+  await salePage.setViewportSize({ width: 1280, height: 800 });
   await salePage.reload({ waitUntil: 'networkidle' });
   const saleProspectsAfterReload = await salePage.evaluate(async () => (await window.CenterEdu.api('/api/potential-customers?scope=sale')).data);
   assert.ok(saleProspectsAfterReload.length > 21, 'Sale route should expose all prospects instead of a 21-row subset');
