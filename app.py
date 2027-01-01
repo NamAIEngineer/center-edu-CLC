@@ -1190,6 +1190,16 @@ CREATE TABLE IF NOT EXISTS potential_customers (
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+CREATE TABLE IF NOT EXISTS potential_customer_shares (
+    potential_customer_id INTEGER NOT NULL REFERENCES potential_customers(id) ON DELETE CASCADE,
+    sale_user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    shared_by INTEGER NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (potential_customer_id, sale_user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_potential_customer_shares_sale
+    ON potential_customer_shares(sale_user_id, potential_customer_id);
+
 CREATE TABLE IF NOT EXISTS potential_customer_care_chains (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     potential_customer_id INTEGER NOT NULL REFERENCES potential_customers(id) ON DELETE CASCADE,
@@ -13359,6 +13369,7 @@ class CenterEduService:
         scope = clean_text(scope, 24).lower()
         if scope not in {"", "sale"}:
             raise AppError(400, "VALIDATION_ERROR", "potential customer scope is invalid")
+        assistant_filter = ""
         scoped_ids = self.scoped_entity_ids(actor, "potential_customer")
         if scoped_ids is not None:
             if not scoped_ids:
@@ -13379,12 +13390,20 @@ class CenterEduService:
             params.append(status)
         for field, value, limit in (("sale_owner", sale_owner, 120), ("sale_assistant", sale_assistant, 120), ("source", source, 120)):
             if value:
-                filters.append(f"{field} LIKE ?")
-                params.append("%" + clean_text(value, limit) + "%")
+                if field == "sale_assistant":
+                    assistant_filter = self._crm_owner_token(clean_text(value, limit))
+                else:
+                    filters.append(f"{field} LIKE ?")
+                    params.append("%" + clean_text(value, limit) + "%")
         if filters:
             sql += " WHERE " + " AND ".join(filters)
         sql += " ORDER BY id DESC"
-        rows = rows_dict(self.db.execute(sql, params).fetchall())
+        source_rows = [row_dict(row) or {} for row in self.db.execute(sql, params).fetchall()]
+        share_rows = self._potential_customer_share_rows_for_many([int(row["id"]) for row in source_rows])
+        rows = [self._potential_customer_projection(row, share_rows.get(int(row["id"]), []))
+                for row in source_rows]
+        if assistant_filter:
+            rows = [row for row in rows if assistant_filter in self._crm_owner_token(row.get("sale_assistant"))]
         for row in rows:
             row.pop("interested_courses_json", None)
             row.pop("study_purposes_json", None)
@@ -13507,11 +13526,162 @@ class CenterEduService:
             values[name] = self._optional_date(payload.get(name, fallback or ""), name)
         return values
 
-    def _potential_customer_projection(self, row: Mapping[str, Any]) -> Dict[str, Any]:
+    def _potential_customer_projection(
+        self, row: Mapping[str, Any], shares: Optional[List[Dict[str, Any]]] = None,
+    ) -> Dict[str, Any]:
         result = dict(row)
         result["interested_courses"] = self._decode_potential_choice_values(result.pop("interested_courses_json", "[]"))
         result["study_purposes"] = self._decode_potential_choice_values(result.pop("study_purposes_json", "[]"))
+        if shares is None:
+            shares = self._potential_customer_share_rows(int(result["id"]))
+        result["shared_sale_user_ids"] = [int(share["id"]) for share in shares]
+        result["shared_sale_users"] = shares
+        assistant_labels: List[str] = []
+        legacy_assistant = clean_text(result.get("sale_assistant"), 120)
+        if legacy_assistant:
+            assistant_labels.append(legacy_assistant)
+        known = {self._crm_owner_token(label) for label in assistant_labels}
+        for share in shares:
+            label = clean_text(share.get("full_name"), 120)
+            token = self._crm_owner_token(label)
+            if label and token not in known:
+                assistant_labels.append(label)
+                known.add(token)
+        result["sale_assistant"] = ", ".join(assistant_labels)
         return result
+
+    def _potential_customer_share_rows(self, customer_id: int) -> List[Dict[str, Any]]:
+        return self._potential_customer_share_rows_for_many([int(customer_id)]).get(int(customer_id), [])
+
+    def _potential_customer_share_rows_for_many(
+        self, customer_ids: List[int],
+    ) -> Dict[int, List[Dict[str, Any]]]:
+        """Load active same-branch Sale shares without per-row CRM list queries."""
+        ids = sorted({int(customer_id) for customer_id in customer_ids if int(customer_id) > 0})
+        result: Dict[int, List[Dict[str, Any]]] = {customer_id: [] for customer_id in ids}
+        for offset in range(0, len(ids), 500):
+            batch = ids[offset:offset + 500]
+            marks = ",".join("?" for _ in batch)
+            rows = self.db.execute(
+                "SELECT share.potential_customer_id,shared_user.id,shared_user.full_name,shared_user.active,"
+                "shared_user.role,shared_user.permissions_json "
+                "FROM potential_customer_shares share "
+                "JOIN potential_customers customer ON customer.id=share.potential_customer_id AND customer.deleted_at IS NULL "
+                "LEFT JOIN bm_entity_scopes customer_scope ON customer_scope.entity='potential_customer' "
+                "AND customer_scope.entity_id=customer.id "
+                "LEFT JOIN bm_branches customer_branch ON customer_scope.entity_id IS NULL "
+                "AND customer_branch.id=customer.branch_id AND customer_branch.status='active' "
+                "JOIN users shared_user ON shared_user.id=share.sale_user_id "
+                "JOIN bm_entity_scopes staff_scope ON staff_scope.entity='staff' AND staff_scope.entity_id=shared_user.id "
+                f"WHERE share.potential_customer_id IN ({marks}) AND shared_user.role='STAFF' AND shared_user.active=1 "
+                "AND CASE WHEN customer_scope.entity_id IS NOT NULL THEN customer_scope.branch_id ELSE customer.branch_id END IS NOT NULL "
+                "AND staff_scope.tenant_id=CASE WHEN customer_scope.entity_id IS NOT NULL THEN customer_scope.tenant_id ELSE customer_branch.tenant_id END "
+                "AND staff_scope.branch_id=CASE WHEN customer_scope.entity_id IS NOT NULL THEN customer_scope.branch_id ELSE customer.branch_id END "
+                "ORDER BY share.potential_customer_id,shared_user.full_name,shared_user.id",
+                batch,
+            ).fetchall()
+            for row in rows:
+                if "Nhân viên sale" not in staff_permission_groups(row):
+                    continue
+                customer_id = int(row["potential_customer_id"])
+                result[customer_id].append({
+                    "id": int(row["id"]),
+                    "full_name": str(row["full_name"] or ""),
+                    "active": True,
+                })
+        return result
+
+    def potential_customer_share_options(self, actor: sqlite3.Row, customer_id: Any) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        if actor["role"] == "STAFF":
+            require_staff_group(actor, "Quản lý khách hàng tiềm năng")
+        customer = self._potential_customer(actor, customer_id)
+        tenant_id, branch_id = self._potential_customer_scope(actor, customer)
+        if branch_id is None:
+            raise AppError(409, "BRANCH_REQUIRED", "Assign the CRM prospect to a branch before sharing it with another Sale")
+        owner_id = self._potential_customer_owner_id(customer, tenant_id)
+        owner_rows = self.db.execute(
+            "SELECT candidate.id,candidate.username,candidate.full_name,candidate.role,candidate.permissions_json "
+            "FROM users candidate JOIN bm_entity_scopes candidate_scope "
+            "ON candidate_scope.entity='staff' AND candidate_scope.entity_id=candidate.id "
+            "WHERE candidate.role='STAFF' AND candidate.active=1 AND candidate_scope.tenant_id=? "
+            "AND candidate_scope.branch_id=? ORDER BY candidate.full_name,candidate.id",
+            (int(tenant_id), int(branch_id)),
+        ).fetchall()
+        options: Dict[int, Dict[str, Any]] = {}
+        for user in owner_rows:
+            if "Nhân viên sale" not in staff_permission_groups(user):
+                continue
+            user_id = int(user["id"])
+            if user_id == owner_id:
+                continue
+            options[user_id] = {
+                "id": user_id,
+                "full_name": str(user["full_name"] or user["username"] or ""),
+                "active": True,
+            }
+        current_shares = self._potential_customer_share_rows(int(customer["id"]))
+        for share in current_shares:
+            if int(share["id"]) != owner_id:
+                options.setdefault(int(share["id"]), share)
+        branch = self.db.execute("SELECT name FROM bm_branches WHERE id=?", (branch_id,)).fetchone() if branch_id else None
+        return {
+            "potential_customer_id": int(customer["id"]),
+            "sale_owner": str(customer["sale_owner"] or ""),
+            "sale_owner_user_id": owner_id,
+            "branch": str(branch["name"] or "") if branch else str(customer["branch"] or ""),
+            "branch_id": branch_id,
+            "options": sorted(options.values(), key=lambda option: (option["full_name"].casefold(), option["id"])),
+            "sale_user_ids": [int(share["id"]) for share in current_shares],
+            "version": int(customer["version"]),
+            "updated_at": str(customer["updated_at"] or ""),
+        }
+
+    def share_potential_customer(self, actor: sqlite3.Row, customer_id: Any, payload: Dict[str, Any]) -> Dict[str, Any]:
+        require_role(actor, "ADMIN", "STAFF")
+        if actor["role"] == "STAFF":
+            require_staff_group(actor, "Quản lý khách hàng tiềm năng")
+        if not isinstance(payload, dict) or set(payload) - {"sale_user_ids", "version"}:
+            raise AppError(400, "VALIDATION_ERROR", "Only sale_user_ids and version may be changed")
+        customer = self._potential_customer(actor, customer_id)
+        raw_ids = payload.get("sale_user_ids")
+        if not isinstance(raw_ids, list) or len(raw_ids) > 100:
+            raise AppError(400, "VALIDATION_ERROR", "sale_user_ids must be a list of at most 100 accounts")
+        selected_ids: List[int] = []
+        for raw_id in raw_ids:
+            user_id = self._integer(raw_id, "sale_user_ids", minimum=1)
+            if user_id not in selected_ids:
+                selected_ids.append(user_id)
+        version_token, _ = optimistic_token(payload)
+        if version_token is None:
+            raise AppError(428, "CONCURRENCY_TOKEN_REQUIRED", "Reload the CRM prospect before saving its Sale sharing")
+        check_optimistic_conflict(customer, payload)
+        try:
+            cur = self.db.execute(
+                "UPDATE potential_customers SET version=version+1,updated_at=CURRENT_TIMESTAMP WHERE id=? AND version=? AND deleted_at IS NULL",
+                (int(customer["id"]), int(version_token)),
+            )
+            if cur.rowcount != 1:
+                raise concurrency_conflict(self._potential_customer(actor, customer["id"]))
+            options = self.potential_customer_share_options(actor, customer_id)
+            allowed_ids = {int(option["id"]) for option in options["options"]}
+            if not set(selected_ids).issubset(allowed_ids):
+                raise AppError(400, "VALIDATION_ERROR", "Every shared account must be an active Sale in this branch or an existing share")
+            if int(options["sale_owner_user_id"] or 0) in selected_ids:
+                raise AppError(400, "VALIDATION_ERROR", "Sale chính cannot also be selected as Sale phụ")
+            self.db.execute("DELETE FROM potential_customer_shares WHERE potential_customer_id=?", (int(customer["id"]),))
+            self.db.executemany(
+                "INSERT INTO potential_customer_shares(potential_customer_id,sale_user_id,shared_by) VALUES(?,?,?)",
+                [(int(customer["id"]), user_id, int(actor["id"])) for user_id in selected_ids],
+            )
+            self.audit(actor["id"], "SHARE", "potential_customer", customer["id"], {
+                "sale_user_ids": selected_ids,
+            }, commit=False)
+            self.db.commit()
+        except Exception:
+            self.db.rollback()
+            raise
+        return self.potential_customer_detail(actor, customer["id"])
 
     @staticmethod
     def _crm_owner_token(value: Any) -> str:
@@ -13645,24 +13815,43 @@ class CenterEduService:
         return row
 
     def _require_potential_customer_owner(self, actor: sqlite3.Row, customer: Mapping[str, Any]) -> None:
-        """Keep writes to assigned CRM prospects with their current owner.
+        """Keep CRM and care writes within the primary and explicitly shared Sales.
 
         Reassignment is a separate CRM-manager operation. A manager does not
-        gain care rights over another Sale's assigned prospect. Other staff
-        may continue working an unassigned record, while an assigned record
-        is writable only by its resolved Sale owner.
+        gain care rights over another Sale's assigned prospect unless that
+        prospect was explicitly shared with the manager as a Sale account.
+        Other staff may continue working an unassigned record.
         Reads deliberately remain governed by the existing route and branch
         scope; this helper protects writes only.
         """
         if actor["role"] != "STAFF":
             return
-        stored_owner_id = customer["sale_owner_user_id"] if "sale_owner_user_id" in customer.keys() else None
         tenant_id = self._crm_tenant_id(actor)
-        owner_id = int(stored_owner_id) if stored_owner_id not in (None, "") else self._legacy_sale_owner_user_id(customer["sale_owner"], tenant_id=tenant_id)
-        if stored_owner_id in (None, "") and not self._crm_owner_token(customer["sale_owner"]):
+        owner_id = self._potential_customer_owner_id(customer, tenant_id)
+        if owner_id is None and not self._crm_owner_token(customer["sale_owner"]):
             return
-        if owner_id is None or owner_id != int(actor["id"]):
-            raise AppError(403, "PROSPECT_NOT_ASSIGNED", "Chỉ nhân viên sale đang phụ trách mới được chăm sóc khách hàng này")
+        shared_sale_ids = {int(share["id"]) for share in self._potential_customer_share_rows(int(customer["id"]))}
+        if owner_id == int(actor["id"]) or int(actor["id"]) in shared_sale_ids:
+            return
+        raise AppError(403, "PROSPECT_NOT_ASSIGNED", "Chỉ Sale chính hoặc Sale được chia sẻ mới được thao tác CRM hồ sơ này")
+
+    def _potential_customer_owner_id(self, customer: Mapping[str, Any], tenant_id: Optional[int]) -> Optional[int]:
+        stored_owner_id = customer["sale_owner_user_id"] if "sale_owner_user_id" in customer.keys() else None
+        if stored_owner_id not in (None, ""):
+            try:
+                return int(stored_owner_id)
+            except (TypeError, ValueError):
+                return None
+        return self._legacy_sale_owner_user_id(customer["sale_owner"], tenant_id=tenant_id)
+
+    def _require_potential_customer_primary_owner(self, actor: sqlite3.Row, customer: Mapping[str, Any]) -> None:
+        if actor["role"] != "STAFF":
+            return
+        owner_id = self._potential_customer_owner_id(customer, self._crm_tenant_id(actor))
+        if owner_id is None and not self._crm_owner_token(customer["sale_owner"]):
+            return
+        if owner_id != int(actor["id"]):
+            raise AppError(403, "PROSPECT_NOT_ASSIGNED", "Chỉ Sale chính mới được xóa hồ sơ này")
 
     def _potential_customer_owner_for_create(self, actor: sqlite3.Row, payload: Mapping[str, Any]) -> Tuple[str, Optional[int]]:
         owner_user = self._sale_owner_user(payload.get("sale_owner_user_id"), actor)
@@ -14307,7 +14496,7 @@ class CenterEduService:
     def delete_potential_customer(self, actor: sqlite3.Row, customer_id: Any) -> Dict[str, Any]:
         """Soft-delete an active prospect while preserving its care history."""
         current = self._potential_customer(actor, customer_id)
-        self._require_potential_customer_owner(actor, current)
+        self._require_potential_customer_primary_owner(actor, current)
         self.db.execute(
             "UPDATE potential_customers SET deleted_at=CURRENT_TIMESTAMP,updated_at=CURRENT_TIMESTAMP WHERE id=? AND deleted_at IS NULL",
             (current["id"],),
@@ -16651,6 +16840,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                     params.get("sale_owner", [""])[0], params.get("sale_assistant", [""])[0],
                     params.get("source", [""])[0], scope,
                 ), "summary": self.service.potential_customer_summary(user, scope)})
+            elif re.fullmatch(r"/api/potential-customers/[^/]+/share-options", path):
+                self.send_json(200, {"ok": True, "data": self.service.potential_customer_share_options(user, path.split("/")[-2])})
             elif path == "/api/care-appointments":
                 params = parse_qs(parsed.query)
                 self.send_json(200, {"ok": True, "data": self.service.care_appointments(
@@ -17305,6 +17496,8 @@ class RequestHandler(BaseHTTPRequestHandler):
                 self.send_json(200, {"ok": True, "data": self.service.update_call_record(user, path.rsplit("/", 1)[1], payload)})
             elif path == "/api/potential-customers/bulk-transfer":
                 self.send_json(200, {"ok": True, "data": self.service.bulk_transfer_potential_customers(user, payload)})
+            elif re.fullmatch(r"/api/potential-customers/[^/]+/shares", path):
+                self.send_json(200, {"ok": True, "data": self.service.share_potential_customer(user, path.split("/")[-2], payload)})
             elif re.fullmatch(r"/api/potential-customers/[^/]+/return-to-raw", path):
                 customer_id = path.split("/")[-2]
                 self.send_json(200, {"ok": True, "data": self.service.return_potential_customer_to_raw(user, customer_id, payload)})

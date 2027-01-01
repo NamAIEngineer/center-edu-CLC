@@ -4851,7 +4851,7 @@ function potentialInsightsMarkup(summary = {}) {
 
 const POTENTIAL_ACTIONS=[
   ['care-chain','Tạo chuỗi mới'],['followup','Thêm lịch sử chăm sóc nhanh'],['history','Lịch sử chăm sóc'],
-  ['transfer','Chuyển khách hàng'],['return-to-raw','Từ bỏ khách'],
+  ['share','Chia sẻ khách hàng'],['transfer','Chuyển khách hàng'],['return-to-raw','Từ bỏ khách'],
   ['trial','Đăng ký học thử'],['appointment','Thêm lịch hẹn test'],
   ['score','Thêm điểm test'],['contract','Tạo hợp đồng','/finance/contract'],
   ['class','Thêm lớp học','/finance/contract'],
@@ -4859,7 +4859,8 @@ const POTENTIAL_ACTIONS=[
   ['calls','Lịch sử cuộc gọi'],['edit','Sửa thông tin'],['delete','Xóa hồ sơ'],
 ];
 let closeOpenPotentialActionMenu=()=>{};
-function canCarePotentialCustomer(customer){if(state.user?.role==='ADMIN')return true;if(customer?.sale_owner_user_id==null||customer?.sale_owner_user_id==='')return !String(customer?.sale_owner||'').trim();return String(customer.sale_owner_user_id)===String(state.user?.id);}
+function isPrimaryPotentialCustomerOwner(customer){if(state.user?.role==='ADMIN')return true;if(customer?.sale_owner_user_id==null||customer?.sale_owner_user_id==='')return !String(customer?.sale_owner||'').trim();return String(customer.sale_owner_user_id)===String(state.user?.id);}
+function canCarePotentialCustomer(customer){if(isPrimaryPotentialCustomerOwner(customer))return true;return Array.isArray(customer?.shared_sale_user_ids)&&customer.shared_sale_user_ids.some(id=>String(id)===String(state.user?.id));}
 function potentialActionMenu(trigger,customer,mode='actions'){
   const wasOpen=trigger.getAttribute('aria-expanded')==='true';
   closeOpenPotentialActionMenu();
@@ -4874,7 +4875,7 @@ function potentialActionMenu(trigger,customer,mode='actions'){
   const canTransfer=canManagePotentialCustomers();
   const actions=mode==='status'
     ? (canCare&&customer.status!=='LOST'?[['cancel','Đã hủy tư vấn']]:[])
-    : POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history'||(action==='transfer'&&canTransfer))&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill','class'].includes(action))&&(action!=='transfer'||canTransfer));
+    : POTENTIAL_ACTIONS.filter(([action,,requiredRoute])=>(canCare||action==='history'||(action==='transfer'&&canTransfer)||(action==='share'&&canTransfer))&&(!requiredRoute||canReadRoute(requiredRoute))&&(canManageFinance||!['contract','bill','class'].includes(action))&&(action!=='transfer'||canTransfer)&&(action!=='share'||canTransfer)&&(action!=='delete'||isPrimaryPotentialCustomerOwner(customer)));
   if(!actions.length)return;
   menu.innerHTML=actions.map(([action,label])=>`<button type="button" role="menuitem" data-potential-action="${action}">${esc(label)}</button>`).join('');
   document.body.append(menu);
@@ -4978,6 +4979,7 @@ async function runPotentialAction(action,customer,trigger=null){
     document.dispatchEvent(new CustomEvent('center-edu:potential-transfer',{detail:{ids:[id]}}));
     return;
   }
+  if(action==='share')return potentialShareCustomerModal(customer,trigger);
   if(action==='return-to-raw')return potentialReturnToRawModal(customer);
   if(action==='followup')return potentialFollowupModal(id);
   if(action==='care-chain')return potentialCareChainModal(customer);
@@ -4992,6 +4994,49 @@ async function runPotentialAction(action,customer,trigger=null){
   if(action==='calls')return potentialCallHistoryModal(customer);
   if(action==='edit')return potentialCustomerEditModal(id);
   if(action==='delete')return confirmDeleteModal({title:'Xác nhận xóa khách hàng tiềm năng',message:'Khách hàng sẽ được xóa khỏi danh sách hiện tại.',onConfirm:async()=>{await api(`/api/potential-customers/${encodeURIComponent(id)}`,{method:'DELETE'});toast('Đã xóa khách hàng');render();}});
+}
+async function potentialShareCustomerModal(customer,trigger=null){
+  const id=encodeURIComponent(customer.id);
+  const payload=await api(`/api/potential-customers/${id}/share-options`);
+  const data=payload.data||{};
+  const selected=new Set((data.sale_user_ids||[]).map(value=>String(value)));
+  const options=Array.isArray(data.options)?data.options:[];
+  const wrap=document.createElement('div');
+  wrap.className='modal-backdrop';
+  const choices=options.map(option=>`<label class="crm-discount-scope-option"><input type="checkbox" name="sale_user_ids" value="${esc(option.id)}"${selected.has(String(option.id))?' checked':''}${option.active?'':' disabled'}><span>${esc(option.full_name)}${option.active?'':' · Tạm khóa'}</span></label>`).join('');
+  wrap.innerHTML=`<div class="modal" role="dialog" aria-modal="true" aria-labelledby="potential-share-title"><h2 id="potential-share-title">Chia sẻ khách hàng</h2><p>Sale chính: <strong>${esc(data.sale_owner||'Chưa phân công')}</strong></p><p>Chi nhánh: <strong>${esc(data.branch||'Chưa có chi nhánh')}</strong></p><form><fieldset class="crm-discount-scope-field wide"><legend>Chọn Sale phụ</legend><div class="crm-discount-scope-options" role="group" aria-label="Sale trong cùng chi nhánh">${choices||'<p class="crm-discount-no-options">Không có nhân viên Sale khác đang hoạt động trong chi nhánh này.</p>'}</div></fieldset><p id="potential-share-help">Sale phụ có thể xem và thao tác CRM/chăm sóc. Hợp đồng, hóa đơn và quyền chuyển hoặc xóa hồ sơ vẫn tuân theo quyền riêng.</p><div class="form-actions"><button type="button" class="ghost close-modal">Hủy</button><button type="submit" class="primary" ${options.length?'':'disabled'}>Lưu</button></div><p class="error modal-error" role="alert"></p></form></div>`;
+  document.body.append(wrap);
+  const previous=document.activeElement instanceof HTMLElement?document.activeElement:null;
+  const form=wrap.querySelector('form');
+  const submit=form.querySelector('[type="submit"]');
+  const errorNode=wrap.querySelector('.modal-error');
+  let saving=false;
+  const close=()=>{if(saving)return;document.removeEventListener('keydown',onKeyDown);wrap.remove();previous?.focus?.();};
+  const onKeyDown=event=>{if(event.key==='Escape'){event.preventDefault();close();}};
+  document.addEventListener('keydown',onKeyDown);
+  wrap.querySelector('.close-modal').addEventListener('click',close);
+  wrap.addEventListener('click',event=>{if(event.target===wrap)close();});
+  form.querySelector('input[name="sale_user_ids"]:not(:disabled)')?.focus();
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(saving)return;
+    saving=true;
+    const restore=startButtonLoading(submit,'Đang lưu…');
+    errorNode.textContent='';
+    try{
+      const saleUserIds=[...form.querySelectorAll('input[name="sale_user_ids"]:checked:not(:disabled)')].map(input=>Number(input.value));
+      await api(`/api/potential-customers/${id}/shares`,{method:'POST',body:{sale_user_ids:saleUserIds,version:data.version}});
+      document.removeEventListener('keydown',onKeyDown);
+      wrap.remove();
+      toast('Đã cập nhật Sale phụ');
+      render();
+    }catch(error){
+      errorNode.textContent=error.message||'Không thể chia sẻ khách hàng.';
+    }finally{
+      if(wrap.isConnected)restore();
+      saving=false;
+    }
+  });
 }
 function potentialReturnToRawModal(customer){
   const wrap=document.createElement('div');
@@ -5189,7 +5234,6 @@ function potentialFields(x={}, branchOptions=[], ownerOptions=[], courseOptions=
     {section:'Phân công và chăm sóc'},
     {name:'branch_id',label:'Chi nhánh',value:branchValue,required:true,disabled:branchOptions.length===1,options:branchOptions.length===1?branchOptions:[{value:'',label:'Chọn chi nhánh'},...branchOptions]},
     {name:'sale_owner_user_id',label:'Nhân viên sale phụ trách',value:x.sale_owner_user_id??'',required:false,options:ownerOptions},
-    {name:'sale_assistant',label:'Sale phụ',value:x.sale_assistant||'',required:false},
     {name:'source',label:'Nguồn dữ liệu',value:x.source||'',required:false},
     {name:'status',label:'Trạng thái',value:x.status||'NEW',options:['NEW','CONTACTED','QUALIFIED','CONVERTED','LOST'].map(s=>({value:s,label:statusLabel(s)}))},
     {name:'test_status',label:'Tình trạng test',value:x.test_status||'',required:false},

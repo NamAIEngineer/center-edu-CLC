@@ -162,6 +162,95 @@ class CrmOwnerScopeTests(unittest.TestCase):
         self.assertEqual(status, 200, options)
         self.assertIn(sale_id, {row["id"] for row in options["data"]})
 
+    def test_shared_sale_can_work_crm_but_cannot_delete_or_share_across_branches(self) -> None:
+        primary, primary_id = self._staff("crm_share_primary", "Primary Sale", ["Nhân viên sale"])
+        shared, shared_id = self._staff("crm_share_secondary", "Secondary Sale", ["Nhân viên sale"])
+        manager, _ = self._staff("crm_share_manager", "CRM Share Manager", ["Quản lý khách hàng tiềm năng"])
+        other_branch_status, other_branch = self.admin.request("POST", "/api/branch-manager/branches", {
+            "code": "CRM-SHARE-OTHER", "name": "CRM Share Other Branch",
+        })
+        self.assertEqual(other_branch_status, 201, other_branch)
+        other_branch_sale_status, other_branch_sale = self.admin.request("POST", "/api/staff", {
+            "fullname": "Other Branch Sale", "username": "crm_share_other_branch",
+            "email": "crm-share-other-branch@example.test", "password": "CrmOwnerQA123",
+            "branch_id": int(other_branch["data"]["id"]), "roles": ["Nhân viên sale"],
+        })
+        self.assertEqual(other_branch_sale_status, 201, other_branch_sale)
+        lead = self._prospect("Explicitly shared prospect", primary_id)
+
+        denied_options_status, _ = shared.request("GET", f"/api/potential-customers/{lead['id']}/share-options")
+        self.assertEqual(denied_options_status, 403)
+        options_status, options = manager.request("GET", f"/api/potential-customers/{lead['id']}/share-options")
+        self.assertEqual(options_status, 200, options)
+        option_ids = {row["id"] for row in options["data"]["options"]}
+        self.assertIn(shared_id, option_ids)
+        self.assertNotIn(primary_id, option_ids)
+        self.assertNotIn(int(other_branch_sale["data"]["id"]), option_ids)
+
+        invalid_status, _ = manager.request("POST", f"/api/potential-customers/{lead['id']}/shares", {
+            "sale_user_ids": [shared_id, int(other_branch_sale["data"]["id"])],
+            "version": options["data"]["version"],
+        })
+        self.assertEqual(invalid_status, 400)
+        self.assertEqual(self._followup(shared, lead["id"])[0], 403)
+
+        share_status, shared_detail = manager.request("POST", f"/api/potential-customers/{lead['id']}/shares", {
+            "sale_user_ids": [shared_id, shared_id], "version": options["data"]["version"],
+        })
+        self.assertEqual(share_status, 200, shared_detail)
+        self.assertEqual(shared_detail["data"]["shared_sale_user_ids"], [shared_id])
+        self.assertEqual(shared_detail["data"]["sale_assistant"], "Secondary Sale")
+        filter_status, filtered = manager.request("GET", "/api/potential-customers?sale_assistant=Secondary%20Sale")
+        self.assertEqual(filter_status, 200, filtered)
+        self.assertIn(lead["id"], {row["id"] for row in filtered["data"]})
+        self.assertEqual(self._followup(shared, lead["id"])[0], 201)
+        trial_status, trial = shared.request("POST", "/api/trial-registrations", {
+            "potential_customer_id": lead["id"], "full_name": lead["full_name"], "trial_date": "2027-01-05",
+        })
+        self.assertEqual(trial_status, 201, trial)
+        test_status, test = shared.request("POST", "/api/customer-tests", {
+            "potential_customer_id": lead["id"], "customer_name": lead["full_name"],
+            "test_date": "2027-01-05", "score": 7.5,
+        })
+        self.assertEqual(test_status, 201, test)
+        current_status, current = shared.request("GET", f"/api/potential-customers/{lead['id']}")
+        self.assertEqual(current_status, 200, current)
+        edit_status, edited = shared.request("POST", f"/api/potential-customers/{lead['id']}", {
+            "status": "CONTACTED", "version": current["data"]["version"],
+        })
+        self.assertEqual(edit_status, 200, edited)
+        self.assertEqual(edited["data"]["status"], "CONTACTED")
+        self.assertEqual(shared.request("DELETE", f"/api/potential-customers/{lead['id']}", {})[0], 403)
+        self.assertEqual(shared.request("POST", f"/api/potential-customers/{lead['id']}/shares", {
+            "sale_user_ids": [], "version": edited["data"]["version"],
+        })[0], 403)
+
+        stale_status, _ = manager.request("POST", f"/api/potential-customers/{lead['id']}/shares", {
+            "sale_user_ids": [], "version": options["data"]["version"],
+        })
+        self.assertEqual(stale_status, 409)
+        clear_options_status, clear_options = manager.request("GET", f"/api/potential-customers/{lead['id']}/share-options")
+        self.assertEqual(clear_options_status, 200, clear_options)
+
+        self.server.service.db.execute(
+            "UPDATE bm_entity_scopes SET branch_id=? WHERE entity='staff' AND entity_id=?",
+            (int(other_branch["data"]["id"]), shared_id),
+        )
+        self.server.service.db.commit()
+        moved_sale_status, _ = self._followup(shared, lead["id"])
+        self.assertIn(moved_sale_status, {403, 404})
+        stale_filter_status, stale_filtered = manager.request(
+            "GET", "/api/potential-customers?sale_assistant=Secondary%20Sale",
+        )
+        self.assertEqual(stale_filter_status, 200, stale_filtered)
+        self.assertNotIn(lead["id"], {row["id"] for row in stale_filtered["data"]})
+        clear_status, cleared = manager.request("POST", f"/api/potential-customers/{lead['id']}/shares", {
+            "sale_user_ids": [], "version": clear_options["data"]["version"],
+        })
+        self.assertEqual(clear_status, 200, cleared)
+        self.assertEqual(cleared["data"]["shared_sale_user_ids"], [])
+        self.assertEqual(self._followup(shared, lead["id"])[0], 403)
+
 
 if __name__ == "__main__":
     unittest.main()
