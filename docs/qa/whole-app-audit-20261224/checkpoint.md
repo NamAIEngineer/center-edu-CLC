@@ -460,3 +460,11 @@ At the start of this continuation, local `origin/main` and GitHub `main` were `1
 - **FACT (MOBILE / VISUAL):** Browser measured 0 px horizontal overflow at 390 px. The empty/saved/partial-paid/retry states and mobile action path were reviewed; captures and command are recorded in [`app-management recheck`](../app-management-recheck-20270101/report.md).
 - **FACT (DATA BOUNDARY):** Tests used and removed isolated SQLite fixtures. No workspace, demo or production business records were written. No runtime code changed in this evidence update.
 - **UNKNOWN / OPEN:** Production CRUD persistence and exact demo parity remain unverified. The whole-app goal and its other route, role, UI and live acceptance work remain open.
+
+
+## 2027-01-01 continuation — student, class and weekly schedule workflow
+
+- **FACT (LOCAL):** Current source passed four focused class/schedule/enrollment suites (**34/34**) and `tests/browser/customer-feedback-class-flow.mjs`. The workflow created a class with two weekday dropdown sessions, different rooms and teachers, advanced to the student roster, enrolled a synthetic learner, reloaded, and verified roster/list projection. It edited future schedule settings and passed reschedule/cancel/replace coverage.
+- **FACT (RECOVERY / MOBILE):** A simulated unavailable reference-data response showed a localized retry and recovered. The manual schedule fallback and the class edit/roster were checked at 390 px; browser assertions passed. Screenshots and commands: [`class workflow recheck`](../class-workflow-recheck-20270101/report.md).
+- **FACT (DATA BOUNDARY):** Synthetic browser fixtures used a disposable SQLite database. No workspace, demo or production business records were written.
+- **UNKNOWN / OPEN:** This confirms local workflow behavior only. Exact demo/role and current live CRUD parity remain open, as do the wider EasyUp acceptance rows.
