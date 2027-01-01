@@ -581,3 +581,10 @@ Browser screenshots are retained in this QA folder for inspection. PNG captures 
 - **CHANGE:** Session options identify session number, date, time, and room; roster rows show departure status and latest update time; history filters are collapsed; arrival and bulk editing use a required-status dialog with progress feedback.
 - **SCREENSHOTS (VISUALLY REVIEWED):** [attendance UI recheck](attendance-ui-recheck-20270101/report.md) includes synthetic desktop/mobile roster and departure dialog captures.
 - **LIMIT / STATUS:** This is local synthetic evidence only. A fresh populated demo action-by-action comparison was not done for this slice, so `TRN-005` and whole-app acceptance remain **IN_PROGRESS**. No DB was written and this slice has not yet been published, deployed, or checked live.
+
+### Branded production invoice print recheck — 2027-01-01
+
+- **FACT (CURRENT RELEASE):** Fresh read-only verification found production at `cdd5f43fc70cd3e50c6e83ecd92fcbd09d7f3804`, with the service active, internal health `ok:true`, and public asset hashes for `app.js`, `app.css`, and `training_routes.js` matching `origin/main`.
+- **FACT (B1):** The authenticated center-management screen loaded the exact requested EasyUp name, address, hotline, website, and a logo preview; the shared header showed the same name and logo after navigation. No configuration save was sent.
+- **FACT (B2 PRINT-ONLY):** Filtered the invoice table to the one owned synthetic invoice `HD-MXGD6CF3` before capturing evidence. The existing row was already confirmed with `0` paid and a note identifying it as synthetic. The UI's A4 portrait print action rendered the current brand and invoice details; it sent no save or confirmation action. The native print dialog was blocked by Orca, so the browser PDF was saved and visually checked at [`live-invoice-print-20270101/`](live-invoice-print-20270101/).
+- **OPEN:** Production create/save-and-print is still not proven by this read-only path. Exact original-logo binary comparison and demo teacher/parent authenticated parity remain unknown. B1/B2 print-only evidence is stronger, but the whole-app goal remains **IN_PROGRESS**.
