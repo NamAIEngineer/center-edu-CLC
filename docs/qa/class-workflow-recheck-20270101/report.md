@@ -14,6 +14,13 @@
 - **FACT (VISUAL):** Reviewed the [wizard entry](screenshots/class-create-opened-from-list.png), [two-session schedule](screenshots/class-schedule.png), [roster after schedule save](screenshots/class-students-step-after-schedule-save.png), [enrolled learner](screenshots/class-roster-after-enroll.png), [mobile class edit](screenshots/class-edit-mobile.png), and [rescheduled class detail](screenshots/class-detail-after-reschedule.png).
 - **FACT (DATA BOUNDARY):** Browser test fixtures were held in a temporary SQLite database and cleaned up by the test harness.
 
+## Current-source browser rerun — 2027-01-02
+
+- **SOURCE:** Re-ran from `/private/tmp/center-edu-goal-audit-20270102` at `HEAD = e0647e7f835a31110819324b418d7c9ceca23e86`. The change from the prior runtime baseline `a9a7622975fcc31c4d931288e53a2c94568afffe` contains tests and QA documentation only; no class/runtime file changed.
+- **FACT (LOCAL BROWSER):** `CENTER_EDU_VISUAL_CAPTURE_DIR=/private/tmp/easyup-class-flow-recheck-20270102-final node tests/browser/customer-feedback-class-flow.mjs` passed: student CRUD with pending/retry states, class creation, two-session weekly schedule, roster enrollment, schedule and roster workflows. The only observed 503s were deliberate retry simulations.
+- **FACT (VISUAL REVIEW):** Captures are in `/private/tmp/easyup-class-flow-recheck-20270102-final/`. Reviewed `class-schedule.png` (two weekday sessions with room and teacher assignments), `class-students-step-after-schedule-save.png` (the saved schedule leads to the student step and enrollment action), `class-edit-mobile.png` (both weekly sessions remain editable at 390 px), `class-roster-mobile-after-enroll.png` (enrolled learner and explicit horizontal-scroll hint), and the schedule failure/recovery captures. The failure path shows a localized alert while retaining a retry action; the subsequent flow reached the roster.
+- **LIMIT:** This is an isolated local test at the published test/docs-only commit. It does not close demo parity, role coverage, or live CRUD persistence gaps; whole-app acceptance remains **IN_PROGRESS**.
+
 ## Limits
 
 - This is current-source local evidence. Exact demo field, roster and role parity remains open; this run did not write to demo or production.
