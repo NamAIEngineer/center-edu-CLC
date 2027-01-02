@@ -925,3 +925,9 @@ Browser screenshots are retained in this QA folder for inspection. PNG captures 
 - **SOURCE / DATA:** Fresh current-main worktree at `e3f395cdbf127e0323b57bcb031f4c3d81994be2`; all create/edit/care/transfer tests used disposable SQLite databases. No demo or production business write occurred.
 - **LOCAL PROOF:** Six CRM unit modules passed **42/42**; the post-save browser test passed **1/1**; fresh care-chain, raw-intake and bulk-transfer browser flows passed. Screenshots and command details are in `docs/qa/whole-app-recheck-20270102/crm-workflow-qa.md`.
 - **LIMIT / STATUS:** The reported missing next-step menu did not reproduce locally; exact fresh demo create/save/menu parity and role-specific demo behavior remain **UNKNOWN**. No runtime change or deployment was made. `CRM-001` and whole-app acceptance remain **IN_PROGRESS**.
+
+### Current-main class creation and schedule recheck — 2027-01-02
+
+- **SOURCE / DATA:** Current `main` source at `7fc678ba8bf55a9699805e66517f0dd0635fd0e8`; the browser test used and removed its own temporary SQLite database.
+- **LOCAL PROOF:** Class weekly-slot, timetable, class schedule feedback and class management unit tests passed **37/37**. `tests/browser/customer-feedback-class-flow.mjs` passed the student CRUD/retry, class create, two-session weekly schedule, step-3 roster, enrollment, reload and schedule-edit flow. Mobile screenshots at 390 px were reviewed; a deliberately injected schedule-save error recovered on retry.
+- **SCREENSHOTS / LIMIT:** Reviewed evidence is under `docs/qa/whole-app-recheck-20270102/class-flow/` and summarized in `docs/qa/whole-app-recheck-20270102/class-workflow-qa.md`. Exact demo wizard/date-picker parity remains **UNKNOWN**. No runtime change or deployment occurred. `TRN-004`, `TRN-006` and whole-app acceptance remain **IN_PROGRESS**.
