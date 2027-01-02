@@ -367,7 +367,7 @@ textarea {
 }
 #screen [data-report-debt-layout] .finance-report-filter-fields {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 9px;
   align-items: center;
 }
@@ -389,11 +389,6 @@ textarea {
   border: 1px solid #dfe5ee;
   border-radius: 4px;
   background: #fff;
-}
-@media (min-width: 901px) and (max-width: 1150px) {
-  #screen [data-report-debt-layout] .finance-report-filter-fields {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 @media (min-width: 651px) and (max-width: 900px) {
   #screen [data-report-debt-layout] .finance-report-filter-fields {

@@ -151,7 +151,7 @@ try {
   await captureAfterRouteSettles(mobilePage, 'easyup-debt-report-mobile-filter-open.png');
   const expandedOverflow = await mobilePage.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.equal(expandedOverflow, 0, 'expanding the long filter must keep page-level overflow at zero');
-  for (const [width, expectedColumns] of [[390, 1], [768, 2], [1024, 4], [1280, 6]]) {
+  for (const [width, expectedColumns] of [[390, 1], [768, 2], [1024, 4], [1280, 4], [1440, 4]]) {
     await mobilePage.setViewportSize({ width, height: 844 });
     const columns = await mobilePage.locator('#screen .finance-report-filter-fields').evaluate(element =>
       getComputedStyle(element).gridTemplateColumns.split(' ').filter(Boolean).length);
