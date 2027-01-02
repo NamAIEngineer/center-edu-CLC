@@ -29,6 +29,13 @@ const pageErrors = [];
 const capture = async name => {
   if (!captureDir) return;
   await page.locator('.request-feedback').waitFor({ state: 'hidden' });
+  await page.evaluate(async () => {
+    const finiteRunning = document.getAnimations({ subtree: true }).filter(animation => {
+      const iterations = animation.effect?.getTiming().iterations;
+      return animation.playState === 'running' && Number.isFinite(iterations);
+    });
+    await Promise.all(finiteRunning.map(animation => animation.finished.catch(() => {})));
+  });
   await page.evaluate(() => window.scrollTo(0, 0));
   mkdirSync(captureDir, { recursive: true });
   await page.screenshot({ path: join(captureDir, name), fullPage: true });
@@ -62,7 +69,7 @@ try {
       code: `QA-CLASS-PAGE-${suffix}`, name: 'QA class page branch',
     } })).data;
     const course = (await CenterEdu.api('/api/courses', { method: 'POST', body: {
-      code: `QA-CLASS-PAGE-${suffix}`, name: 'QA pagination course', sessions_count: 12, fee_method: 'Theo khóa',
+      code: `QA-CLASS-PAGE-${suffix}`, name: 'QA pagination course', sessions_count: 12, fee_method: 'Theo khóa', daily_evaluation: 'Đánh giá chuẩn',
     } })).data;
     const classes = [];
     for (let index = 1; index <= 12; index += 1) {
@@ -187,7 +194,25 @@ try {
   await page.locator('[data-training-observed-route="/training/class"] .training-observed-filters').waitFor();
   const mobileListOverflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(mobileListOverflow <= 1, `class list should fit a 390 px viewport (overflow ${mobileListOverflow}px)`);
+  const mobileClassTable = page.locator('#screen .table-wrap[aria-label="Bảng danh sách lớp"]');
+  assert.equal(await mobileClassTable.getAttribute('tabindex'), '0', 'the horizontally scrollable class table should be keyboard reachable');
+  assert.equal(await mobileClassTable.getAttribute('aria-describedby'), 'class-list-scroll-help', 'the table region should expose its scroll instructions to assistive technology');
+  assert.ok(await mobileClassTable.evaluate(node => node.scrollWidth > node.clientWidth), 'the class columns should scroll inside the table wrapper instead of widening the page');
+  assert.equal(await page.locator('#screen .class-list-scroll-hint').isVisible(), true, 'mobile users should see how to reach hidden columns');
+  await mobileClassTable.focus();
+  await page.keyboard.press('ArrowRight');
+  assert.ok(await mobileClassTable.evaluate(node => node.scrollLeft > 0), 'the focused class table should scroll horizontally with the keyboard');
+  await page.keyboard.press('End');
+  assert.ok(await mobileClassTable.evaluate(node => node.scrollLeft === node.scrollWidth - node.clientWidth), 'End should reveal the last columns');
+  await page.keyboard.press('Home');
+  assert.equal(await mobileClassTable.evaluate(node => node.scrollLeft), 0, 'Home should return to the first columns');
+  await mobileClassTable.evaluate(node => { node.scrollLeft = 0; node.blur(); });
   await capture('class-list-mobile.png');
+  await page.setViewportSize({ width: 768, height: 1024 });
+  assert.equal(await page.locator('#screen .class-list-scroll-hint').isVisible(), true, 'tablet users should also be told how to reach hidden class columns');
+  assert.ok(await page.locator('#screen .table-wrap[aria-label="Bảng danh sách lớp"]').evaluate(node => node.scrollWidth > node.clientWidth), 'the class table should remain locally scrollable at tablet width');
+  assert.ok((await page.evaluate(() => document.documentElement.scrollWidth)) <= 768, 'tablet class list should not widen the page');
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('#screen input[data-class-filter="q"]').waitFor();
   await page.locator('#screen input[data-class-filter="q"]').fill('QA-NO-SUCH-CLASS');
   await page.getByText('Không tìm thấy dữ liệu', { exact: true }).waitFor();

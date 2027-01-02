@@ -3700,17 +3700,7 @@ async function renderTeacherTimetableRoute(target, { api } = {}) {
     const days = timetableWeekGrid(selected, week?.start || '');
     const times = [...new Set(selected.map(row => [row.start_time, row.end_time].filter(Boolean).join(' - ')).filter(Boolean))].sort();
     const wrap = document.createElement('div'); wrap.className = 'table-wrap'; wrap.setAttribute('role', 'region'); wrap.setAttribute('aria-label', 'Thời khóa biểu tuần, cuộn ngang để xem đầy đủ các ngày'); wrap.setAttribute('aria-describedby', scrollHint.id); wrap.tabIndex = 0;
-    wrap.addEventListener('keydown', (event) => {
-      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-      event.preventDefault();
-      const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
-      if (event.key === 'Home') wrap.scrollLeft = 0;
-      else if (event.key === 'End') wrap.scrollLeft = maxScroll;
-      else {
-        const distance = Math.max(100, Math.round(wrap.clientWidth * 0.75));
-        wrap.scrollLeft = Math.max(0, Math.min(maxScroll, wrap.scrollLeft + (event.key === 'ArrowRight' ? distance : -distance)));
-      }
-    });
+    bindHorizontalTableKeyboardScroll(wrap);
     const table = document.createElement('table'); table.className = 'timetable-grid';
     const head = document.createElement('thead'); const headRow = document.createElement('tr');
     ['', ...days.map(day => `${day.day}\n${displayDate(day.date)}`)].forEach(label => { const th = document.createElement('th'); th.scope = 'col'; th.textContent = label; headRow.append(th); });
@@ -5578,11 +5568,36 @@ function appendClassDetailButton(cell, row, api, tableBody, rowElement, columnCo
   cell.append(button);
 }
 
+function bindHorizontalTableKeyboardScroll(wrap) {
+  wrap.addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    const maxScroll = Math.max(0, wrap.scrollWidth - wrap.clientWidth);
+    if (maxScroll <= 0) return;
+    event.preventDefault();
+    if (event.key === 'Home') wrap.scrollLeft = 0;
+    else if (event.key === 'End') wrap.scrollLeft = maxScroll;
+    else {
+      const distance = Math.max(100, Math.round(wrap.clientWidth * 0.75));
+      wrap.scrollLeft = Math.max(0, Math.min(maxScroll, wrap.scrollLeft + (event.key === 'ArrowRight' ? distance : -distance)));
+    }
+  });
+}
+
 function renderClassTable(state) {
   const card = document.createElement('div');
   card.className = 'table-card';
+  const scrollHint = document.createElement('p');
+  scrollHint.className = 'class-list-scroll-hint';
+  scrollHint.id = 'class-list-scroll-help';
+  scrollHint.setAttribute('role', 'note');
+  scrollHint.textContent = 'Vuốt ngang, nhấn phím ← / → hoặc Home / End để xem các cột còn lại.';
   const tableWrap = document.createElement('div');
   tableWrap.className = 'table-wrap';
+  tableWrap.setAttribute('role', 'region');
+  tableWrap.setAttribute('aria-label', 'Bảng danh sách lớp');
+  tableWrap.setAttribute('aria-describedby', scrollHint.id);
+  tableWrap.tabIndex = 0;
+  bindHorizontalTableKeyboardScroll(tableWrap);
   const table = document.createElement('table');
   const thead = document.createElement('thead');
   const header = document.createElement('tr');
@@ -5636,7 +5651,7 @@ function renderClassTable(state) {
   }
   table.append(body);
   tableWrap.append(table);
-  card.append(tableWrap);
+  card.append(scrollHint, tableWrap);
   if (!state.loading && !state.error && state.rows.length) card.append(classTableFooter(state, card));
   return card;
 }
@@ -5694,6 +5709,8 @@ function classListStyle() {
       position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;
       clip:rect(0,0,0,0);white-space:nowrap;border:0;
     }
+    [data-training-observed-route="/training/class"] .class-list-scroll-hint {display:none}
+    [data-training-observed-route="/training/class"] .table-wrap[aria-label="Bảng danh sách lớp"]:focus-visible {outline:3px solid rgba(67,97,238,.42);outline-offset:2px}
     [data-training-observed-route="/training/class"] .class-multiline > small {
       color:#8490a6;font-size:10px;font-weight:500;
     }
@@ -5729,6 +5746,10 @@ function classListStyle() {
     @media(max-width:900px) {
       [data-training-observed-route="/training/class"] .training-observed-filters {grid-template-columns:repeat(2,minmax(0,1fr))}
       [data-training-observed-route="/training/class"] .training-class-summary {grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+    }
+    @media(max-width:1100px) {
+      [data-training-observed-route="/training/class"] .class-list-scroll-hint {display:block;margin:0;padding:8px 14px;color:#657089;font-size:12px;line-height:1.4;background:#f8fbff;border-bottom:1px solid #e8ebf1}
+      [data-training-observed-route="/training/class"] .table-wrap[aria-label="Bảng danh sách lớp"] {overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch}
     }
   `;
   return style;
