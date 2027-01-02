@@ -15,8 +15,15 @@ const probe = net.createServer();
 await new Promise((resolve) => probe.listen(0, '127.0.0.1', resolve));
 const port = probe.address().port;
 await new Promise((resolve) => probe.close(resolve));
-const server = spawn('python3', ['app.py', '--host', '127.0.0.1', '--port', String(port), '--db', join(dir, 'test.sqlite3')], {
-  cwd: root, env: { ...process.env, CENTER_EDU_DEMO_PASSWORD: password }, stdio: ['ignore', 'pipe', 'pipe'],
+const server = spawn('python3', ['app.py', '--host', '127.0.0.1', '--port', String(port), '--db', join(dir, 'test.sqlite3'), '--production-bootstrap'], {
+  cwd: root,
+  env: {
+    ...process.env,
+    CENTER_EDU_ADMIN_PASSWORD: password,
+    CENTER_EDU_INITIAL_BRANCH_CODE: 'FEEDBACK-A4-QA',
+    CENTER_EDU_INITIAL_BRANCH_NAME: 'Feedback attendance QA',
+  },
+  stdio: ['ignore', 'pipe', 'pipe'],
 });
 let serverOutput = '';
 server.stdout.on('data', (chunk) => { serverOutput += String(chunk); });
@@ -56,6 +63,30 @@ try {
   await page.locator('[name=password]').fill(password);
   await page.locator('button[type=submit]').click();
   await page.locator('#main-view:not([hidden])').waitFor();
+
+  const api = (path, options = {}) => page.evaluate(({ path, options }) => CenterEdu.api(path, options), { path, options });
+  const branch = (await api('/api/branch-manager/branches')).data[0];
+  assert.ok(branch?.id, 'production-bootstrap should create the disposable QA branch');
+  const course = (await api('/api/courses', { method: 'POST', body: {
+    code: 'FEEDBACK-A4-QA', name: 'Khóa kiểm thử điểm danh', sessions_count: 1,
+    daily_evaluation: 'Bài đánh giá QA',
+  } })).data;
+  const student = (await api('/api/students', { method: 'POST', body: {
+    student_code: 'FEEDBACK-A4-QA-01', full_name: 'Học viên kiểm thử điểm danh',
+    email: 'feedback-a4-qa@example.test', branch_id: branch.id,
+  } })).data;
+  const classroom = (await api('/api/classes', { method: 'POST', body: {
+    course_id: course.id, code: 'FEEDBACK-A4-QA', name: 'Lớp kiểm thử điểm danh', status: 'OPEN',
+  } })).data;
+  await api(`/api/classes/${classroom.id}/enrollments`, { method: 'POST', body: { student_id: student.id } });
+  const dateParts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Asia/Ho_Chi_Minh', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date()).map(part => [part.type, part.value]));
+  const sessionDate = `${dateParts.year}-${dateParts.month}-${dateParts.day}`;
+  const session = (await api('/api/timetable', { method: 'POST', body: {
+    class_id: classroom.id, session_date: sessionDate, start_time: '09:00', end_time: '10:00', room: 'QA-04',
+  } })).data;
+  assert.ok(session.id, 'attendance fixture should be created in the disposable database');
 
   await page.evaluate(() => navigate('/training/elearn/topic'));
   await page.locator('#screen h1').filter({ hasText: 'Tài liệu' }).waitFor();
@@ -116,28 +147,46 @@ try {
   await page.evaluate(() => navigate('/training/attendance'));
   const roster = page.locator('.attendance-roster-card');
   await roster.waitFor();
-  const classSelect = roster.getByRole('combobox', { name: 'Lớp' });
-  const classId = await classSelect.locator('option').nth(1).getAttribute('value');
+  const classSelect = page.locator('select[name="attendance_class"]');
+  const classId = String(classroom.id);
+  await page.locator(`select[name="attendance_class"] option[value="${classId}"]`).waitFor({ state: 'attached', timeout: 10000 });
   await classSelect.selectOption(classId);
-  await roster.getByLabel('Ngày').fill('2026-12-03');
-  const homework = roster.locator('select[data-homework-index="0"]');
-  await homework.waitFor();
-  const attendance = roster.locator('select[data-roster-index="0"]');
-  assert.equal(await roster.getByRole('button', { name: 'Lưu điểm danh' }).isDisabled(), true, 'an unmarked class starts without a saveable attendance record');
-  await attendance.selectOption('PRESENT');
-  await homework.selectOption('PARTIAL');
-  await roster.getByRole('button', { name: 'Lưu điểm danh' }).click();
-  await roster.getByText('Đã lưu điểm danh.').waitFor();
-  assert.equal(await attendance.inputValue(), 'PRESENT');
-  assert.equal(await roster.locator('select[data-homework-index="0"]').inputValue(), 'PARTIAL');
+  const sessionSelect = page.locator('select[name="attendance_session"]');
+  await page.locator(`select[name="attendance_session"] option[value="${session.id}"]`).waitFor({ state: 'attached', timeout: 10000 });
+  await sessionSelect.selectOption(String(session.id));
+  const studentRow = roster.locator(`tbody tr[data-student-id="${student.id}"]`);
+  await studentRow.waitFor();
+  await capture('attendance-unmarked-roster.png');
+  await studentRow.getByRole('button', { name: `Điểm danh ${student.full_name}` }).click();
+  const attendanceDialog = page.getByRole('dialog', { name: 'Điểm danh học viên' });
+  await attendanceDialog.waitFor();
+  await attendanceDialog.locator(`input[name="attendance_status_${student.id}"][value="PRESENT"]`).check();
+  await attendanceDialog.getByRole('combobox', { name: `Bài tập về nhà ${student.full_name}` }).selectOption('PARTIAL');
+  await attendanceDialog.getByLabel(`Ghi chú điểm danh ${student.full_name}`).fill('A4 attendance and homework saved');
+  await capture('attendance-edit-dialog.png');
+  await attendanceDialog.getByRole('button', { name: 'Lưu điểm danh' }).click();
+  await roster.getByRole('status').filter({ hasText: 'Đã lưu điểm danh cho 1 học viên.' }).waitFor();
+  assert.match(await studentRow.innerText(), /Đúng giờ/);
+  assert.match(await studentRow.innerText(), /Hoàn thành một phần/);
+  assert.match(await studentRow.innerText(), /A4 attendance and homework saved/);
+  const history = page.locator('.attendance-history-details');
+  await history.locator('summary').click();
+  await page.locator('.attendance-log-card').waitFor();
   assert.match(await page.locator('.attendance-log-card').innerText(), /Hoàn thành một phần/);
+  await capture('attendance-saved.png');
   await page.reload();
   const reloaded = page.locator('.attendance-roster-card');
-  await reloaded.getByRole('combobox', { name: 'Lớp' }).selectOption(classId);
-  await reloaded.getByLabel('Ngày').fill('2026-12-03');
-  await reloaded.locator('select[data-homework-index="0"]').waitFor();
-  assert.equal(await reloaded.locator('select[data-roster-index="0"]').inputValue(), 'PRESENT');
-  assert.equal(await reloaded.locator('select[data-homework-index="0"]').inputValue(), 'PARTIAL');
+  await reloaded.waitFor();
+  await page.locator(`select[name="attendance_class"] option[value="${classId}"]`).waitFor({ state: 'attached', timeout: 10000 });
+  await classSelect.selectOption(classId);
+  await page.locator(`select[name="attendance_session"] option[value="${session.id}"]`).waitFor({ state: 'attached', timeout: 10000 });
+  await sessionSelect.selectOption(String(session.id));
+  const reloadedRow = reloaded.locator(`tbody tr[data-student-id="${student.id}"]`);
+  await reloadedRow.waitFor();
+  assert.match(await reloadedRow.innerText(), /Đúng giờ/);
+  assert.match(await reloadedRow.innerText(), /Hoàn thành một phần/);
+  assert.match(await reloadedRow.innerText(), /A4 attendance and homework saved/);
+  await capture('attendance-reloaded.png');
   assert.deepEqual(errors, []);
   console.log('PASS menu navigation to daily evaluation, homework, and daily evaluation report; material CRUD/reload/delete; attendance completion save/reload; no console or page errors');
 } finally {
