@@ -5,6 +5,7 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
+from urllib.parse import urlencode
 from unittest.mock import patch
 
 from app import create_server
@@ -81,6 +82,40 @@ class ReportExportSettingsTests(unittest.TestCase):
         self.assertEqual(status, 403, payload)
         self.assertEqual(payload["error"]["code"], "FORBIDDEN")
         self.assertTrue(all(item["export_enabled"] for item in self.admin.request("GET", "/api/reports/catalog")[1]["data"]))
+
+    def test_teacher_hours_report_ignores_another_teacher_id(self):
+        branch = self.admin.request("POST", "/api/branch-manager/branches", {
+            "code": "REPORT-SCOPE-QA", "name": "Report scope QA",
+        })[1]["data"]
+        created = []
+        for name, username in (("Report Scope Teacher One", "report_scope_teacher_one"),
+                               ("Report Scope Teacher Two", "report_scope_teacher_two")):
+            status, payload = self.admin.request("POST", "/api/teachers", {
+                "full_name": name,
+                "username": username,
+                "email": username + "@example.test",
+                "password": "test-export-settings",
+                "branch_id": branch["id"],
+            })
+            self.assertEqual(status, 201, payload)
+            created.append(payload["data"])
+
+        teacher = ApiClient(self.server)
+        self.assertEqual(teacher.request("POST", "/api/auth/login", {
+            "login": created[0]["username"], "password": "test-export-settings",
+        })[0], 200)
+
+        route = "/report/teacher/sth/index"
+        query = urlencode({"route": route, "teacher_id": created[1]["id"]})
+        status, payload = teacher.request("GET", "/api/reports/run?" + query)
+        self.assertEqual(status, 200, payload)
+        self.assertEqual([row["giao_vien"] for row in payload["data"]["rows"]], [created[0]["full_name"]])
+
+        status, _, body = teacher.request_raw("GET", "/api/reports/export?" + query)
+        self.assertEqual(status, 200)
+        csv_text = body.decode("utf-8-sig")
+        self.assertIn(created[0]["full_name"], csv_text)
+        self.assertNotIn(created[1]["full_name"], csv_text)
 
 
 if __name__ == "__main__":

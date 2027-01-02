@@ -63,3 +63,10 @@ git diff --check
 Local tests và local disposable SQLite chứng minh lưu/mở lại phạm vi, quyền API và phép tính hợp đồng. Production deployment, asset hashes, health và khả năng hiển thị form đã được xác minh. **UNKNOWN:** chưa xác minh tạo/lưu ưu đãi production, lưu hợp đồng áp dụng ưu đãi hoặc tính tiền scoped trên dữ liệu production; không có fixture production do mình sở hữu kèm đường dọn an toàn, nên không ghi giao dịch tài chính để thử. Không sửa ưu đãi demo hoặc hóa đơn cũ. Goal toàn app, các role/menu khác, app giáo viên/phụ huynh, branding bản in, CRUD và responsive toàn cục tiếp tục mở.
 
 Toàn bộ suite trên commit tài liệu `51540448094941342bd80e60cdf2b17dc762b794` cũng đã chạy trong detached worktree: **110 root + 391 `tests/` + 32 `modules/tests/` = 533 test, PASS**. Suite sinh lại một số ảnh lịch sử trong worktree tạm; worktree đó đã được xóa, checkout chính vẫn sạch.
+
+## Xác minh lại source hiện tại — 2027-01-02
+
+- `HEAD` và `origin/main` cùng ở `a9a7622975fcc31c4d931288e53a2c94568afffe`; release `d5aadc7df104e349be2475640a251d75d391043c` là tổ tiên của source hiện tại. Lần này chỉ xác minh local; không suy ra production vẫn chạy release đó.
+- Chạy `CENTER_EDU_EVIDENCE_DIR=/private/tmp/easyup-discount-scope-20270102 python3 -m unittest tests.test_crm_discount_scope_browser tests.test_finance_contract_sections tests.test_crm_http_role_guards -v` — **20/20 passed**. Harness tự tạo loopback server và SQLite dùng riêng, chọn từng khóa/gói ở cả hai chế độ, từ chối phạm vi rỗng, lưu và mở lại sau reload; service tests xác nhận phép tính theo dòng, snapshot hợp đồng và role guards.
+- Đã xem lại ảnh `04-excluded-course-and-package-selected.png`, `06-exclusion-reopened-after-reload.png`, `08-specific-scope-reopened-after-reload.png`, và `09-specific-scope-mobile390.png` trong `/private/tmp/easyup-discount-scope-20270102/`. Mobile modal giữ nút thao tác trong vùng nhìn thấy; không có tràn ngang ở trang.
+- Không có ghi demo hoặc database trong workspace. Bằng chứng live trong phần trước của báo cáo vẫn là lần kiểm tra ngày 2027-01-01; live CRUD và exact demo contract calculation chưa được thử.
