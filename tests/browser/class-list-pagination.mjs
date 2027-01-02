@@ -187,8 +187,42 @@ try {
   await page.waitForFunction(() => document.querySelector('#sidebar').getBoundingClientRect().right <= 1);
   assert.equal(await page.locator('#sidebar-toggle').getAttribute('aria-expanded'), 'false');
   assert.ok((await page.locator('#sidebar').boundingBox()).x + (await page.locator('#sidebar').boundingBox()).width <= 1, 'menu button closes the mobile sidebar');
+  const assertActionLayout = async width => {
+    await page.setViewportSize({ width, height: 844 });
+    const layout = await page.evaluate(() => {
+      const groups = [...document.querySelectorAll('.class-detail-screen > .class-detail-lifecycle-actions, .class-detail-screen > .class-course-actions')];
+      return {
+        viewportWidth: window.innerWidth,
+        documentWidth: document.documentElement.scrollWidth,
+        groups: groups.map(group => ({
+          role: group.getAttribute('role'),
+          label: group.getAttribute('aria-label'),
+          columns: getComputedStyle(group).gridTemplateColumns.split(' ').length,
+          buttons: [...group.querySelectorAll('button')].map(button => ({ text: button.textContent.trim(), height: button.getBoundingClientRect().height })),
+        })),
+      };
+    });
+    assert.equal(layout.viewportWidth, width, JSON.stringify(layout));
+    assert.ok(layout.documentWidth <= width + 1, JSON.stringify(layout));
+    assert.equal(layout.groups.length, 2, JSON.stringify(layout));
+    assert.equal(layout.groups[0].role, 'group');
+    assert.equal(layout.groups[0].label, 'Thao tác lớp học');
+    for (const group of layout.groups) {
+      assert.equal(group.columns, 2, JSON.stringify(group));
+      assert.ok(group.buttons.every(button => button.height >= 44), JSON.stringify(group));
+    }
+  };
   assert.equal(await page.getByRole('navigation', { name: 'Các mục của khóa học' }).getByRole('button').count(), 4);
-  await capture('class-detail-screen-course-actions-mobile.png');
+  for (const width of [360, 390, 430, 640, 768, 800]) {
+    await assertActionLayout(width);
+    if (width === 390) await capture('class-detail-screen-course-actions-mobile.png');
+    if (width === 768) await capture('class-detail-screen-course-actions-tablet.png');
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('navigation', { name: 'Các mục của khóa học' }).getByRole('button', { name: 'Bài kiểm tra' }).focus();
+  await page.keyboard.press('Enter');
+  await page.waitForURL(`**/training/course/assignment/info/${fixture.courseId}`);
+  await page.locator('.course-drilldown').waitFor();
 
   await page.evaluate(() => navigate('/training/class?study_status=all'));
   await page.locator('[data-training-observed-route="/training/class"] .training-observed-filters').waitFor();

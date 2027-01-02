@@ -1055,6 +1055,29 @@ textarea {
   .training-class-detail-cell > * { width: calc(100vw - 90px); max-width: calc(100vw - 90px); box-sizing: border-box; }
   .training-class-detail { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+@media (max-width: 800px) {
+  .class-detail-screen > .class-detail-lifecycle-actions,
+  .class-detail-screen > .class-course-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    justify-content: stretch;
+    gap: 8px;
+  }
+  .class-detail-screen > .class-detail-lifecycle-actions > button,
+  .class-detail-screen > .class-course-actions > button {
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid #dce2eb;
+    border-radius: 8px;
+    background: #fff;
+    color: var(--ink);
+    overflow-wrap: anywhere;
+    text-align: center;
+    white-space: normal;
+  }
+}
 .training-wizard-schedule-preview { color: #315a9d; margin: 8px 0; }
 .training-wizard-help { margin: 0 0 8px; }
 .training-class-sessions { border-top: 1px solid #e5e8ef; margin-top: 16px; padding-top: 12px; }
